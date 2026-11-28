@@ -258,6 +258,9 @@ describe("Sarah chat gateway security contract", () => {
     expect(source).toContain("FRESH_DATABASE_READ_PERMISSION_REQUIRED");
     expect(source).toContain("successfulCapabilityNames: [...successfulCapabilityNames]");
     expect(source).toContain("JSON.stringify({ text, history })");
+    expect(source).toContain("const latestPriorUserMessage");
+    expect(source).toContain("const referentialFollowUp");
+    expect(source).toContain("freshReadRequirementGroups(policyInput)");
     expect(chatPage).toContain("const correlationId = crypto.randomUUID();");
     expect(freshReadPolicy).toContain("const pendingListIntent");
     expect(freshReadPolicy).toContain("customerScopedFinance");
