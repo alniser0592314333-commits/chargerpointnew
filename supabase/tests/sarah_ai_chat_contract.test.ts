@@ -4,6 +4,7 @@ import { describe, it, expect } from "vitest";
 
 const read = (path: string) => readFileSync(path, "utf8");
 const source = read("supabase/functions/sarah-ai-chat/index.ts");
+const freshReadPolicy = read("supabase/functions/sarah-ai-chat/freshReadPolicy.ts");
 const chatService = read("src/services/ai/sarahChatService.ts");
 const chatPage = read("src/components/pages/SarahChatPage.tsx");
 const inputQueue = read("src/application/ai/sarahInputQueue.ts");
@@ -247,6 +248,21 @@ describe("Sarah chat gateway security contract", () => {
     expect(source).toContain("multiple mutation calls in one response");
     expect(source).toContain("toolConfig: { functionCallingConfig: { mode: \"AUTO\" } }");
     expect(source).not.toContain("AI_TOOL_CALL_LIMIT_REACHED");
+  });
+
+  it("forces fresh database reads for current-data questions and rejects stale assistant history as evidence", () => {
+    expect(source).toContain('if (requiredFreshReadGroups.length > 0 && entry.role === "assistant") continue;');
+    expect(source).toContain('mode: requiredFreshReadGroups.length > 0 ? "ANY" : "AUTO"');
+    expect(source).toContain("hasSuccessfulFreshReads(requiredFreshReadGroups, successfulCapabilityNames)");
+    expect(source).toContain("FRESH_DATABASE_READ_NOT_VERIFIED");
+    expect(source).toContain("FRESH_DATABASE_READ_PERMISSION_REQUIRED");
+    expect(source).toContain("successfulCapabilityNames: [...successfulCapabilityNames]");
+    expect(source).toContain("JSON.stringify({ text, history })");
+    expect(chatPage).toContain("const correlationId = crypto.randomUUID();");
+    expect(freshReadPolicy).toContain("const pendingListIntent");
+    expect(freshReadPolicy).toContain("customerScopedFinance");
+    expect(freshReadPolicy).toContain("get_local_sync_status");
+    expect(freshReadPolicy).toContain("get_admin_audit_logs");
   });
 
   it("opens a missing business day only through the canonical OPEN_DAY command", () => {
