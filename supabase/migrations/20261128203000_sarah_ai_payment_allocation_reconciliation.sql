@@ -388,6 +388,7 @@ BEGIN
     'payment_status_mismatches',v_status_count,
     'unallocated_payments_minor',v_total_unallocated,
     'safely_repairable_minor',v_total_repairable,
+    'findings_truncated',v_issues>jsonb_array_length(v_rows),
     'customers',v_rows,
     'currency','ILS'
   );
@@ -437,6 +438,7 @@ DECLARE
   v_total_allocations integer := 0;
   v_total_allocated bigint := 0;
   v_total_status_fixed integer := 0;
+  v_reported_customers integer := 0;
   v_result jsonb;
 BEGIN
   PERFORM public.sarah_ai_assert_use_permission();
@@ -743,7 +745,9 @@ BEGIN
     v_total_status_fixed := v_total_status_fixed+v_status_fixed;
 
     IF v_allocation_amount>0 OR v_status_fixed>0 OR v_bad_allocations>0 OR v_unallocated>0 THEN
-      v_results := v_results || jsonb_build_array(jsonb_build_object(
+      v_reported_customers := v_reported_customers+1;
+      IF jsonb_array_length(v_results)<200 THEN
+        v_results := v_results || jsonb_build_array(jsonb_build_object(
         'customer_name',pg_catalog.left(v_customer.name,80),
         'customer_code',pg_catalog.upper(pg_catalog.left(pg_catalog.replace(v_customer.id::text,'-',''),4)),
         'balance_before_minor',v_balance_before,
@@ -766,7 +770,8 @@ BEGIN
           WHEN v_unallocated>0 AND v_due=0 THEN 'CREDIT_RETAINED'
           ELSE 'NO_CHANGE'
         END
-      ));
+        ));
+      END IF;
     END IF;
   END LOOP;
 
@@ -779,6 +784,9 @@ BEGIN
     'allocations_created',v_total_allocations,
     'allocated_minor',v_total_allocated,
     'payment_statuses_corrected',v_total_status_fixed,
+    'customers_with_findings',v_reported_customers,
+    'customers_returned',jsonb_array_length(v_results),
+    'customers_truncated',v_reported_customers>jsonb_array_length(v_results),
     'customers',v_results,
     'ledger_unchanged',true,
     'currency','ILS'
