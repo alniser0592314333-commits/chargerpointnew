@@ -2,9 +2,9 @@ export const freshReadRequirementGroups = (value: string): string[][] => {
   const groups: string[][] = [];
   const has = (pattern: RegExp) => pattern.test(value);
   if (has(/(?:رصيد|أرصدة|دفعات|دفعة|دفع|مدفوعات|المدفوعات|دين|ديون|عليه|عليها|مستحقات|مستحق|المتبقي|الباقي|الحساب|مالية|مالي|تدقيق مالي|كشف حساب|توزيع الدفعات|تحصيل|سدد|سدّد|payment|balance|financial|ledger|allocation|debt)/iu)) {
-    groups.push(["audit_customer_payment_allocations", "get_financial_summary", "get_customer_financial_summary", "get_customer_financial_history", "list_pending_payments"]);
+    groups.push(["audit_customer_payment_allocations", "get_financial_summary", "get_customer_financial_summary", "get_customer_financial_history"]);
   }
-  if (has(/(?:طلبات|الطلب|الطلبات|طلب|تسليم|تم الشحن|قيد الشحن|order|orders|delivery)/iu)) {
+  if (has(/(?:معلقة|بانتظار|قيد المراجعة|طلبات الدفع|دفعات معلقة|pending payments|pending payment)/iu)) groups.push(["list_pending_payments"]);\n  if (has(/(?:طلبات|الطلب|الطلبات|طلب|تسليم|تم الشحن|قيد الشحن|order|orders|delivery)/iu)) {
     groups.push(["get_customer_orders", "get_business_day_orders", "lookup_customers"]);
   }
   if (has(/(?:أهداف|هدف|الهدف|الأهداف|مكافأة|goal|goals)/iu)) groups.push(["get_goals_overview"]);
