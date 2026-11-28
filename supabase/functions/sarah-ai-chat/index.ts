@@ -315,6 +315,9 @@ Deno.serve(async (req) => {
     verifiedPrerequisiteNames: [],
     resultsByIndex: {},
     providerRetryCount: 0,
+    paymentAuditEvidence: [],
+    paymentAuditAttempted: false,
+    paymentAuditFailure: null,
   };
   const taskActor = userData.user.id;
   const taskSession = authSessionId;
@@ -353,9 +356,210 @@ Deno.serve(async (req) => {
   let taskState = loadedTask.state && typeof loadedTask.state === "object" && !Array.isArray(loadedTask.state)
     ? loadedTask.state as Record<string, unknown>
     : initialTaskState;
+  let paymentAuditEvidence: Array<Record<string, unknown>> = Array.isArray(taskState.paymentAuditEvidence)
+    ? (taskState.paymentAuditEvidence as unknown[]).filter((item): item is Record<string, unknown> =>
+        Boolean(item) && typeof item === "object" && !Array.isArray(item)
+      ).slice(-20)
+    : [];
+  let paymentAuditAttempted = taskState.paymentAuditAttempted === true;
+  let paymentAuditFailure = safeText(taskState.paymentAuditFailure, 80);
   if (!Number.isSafeInteger(taskVersion) || taskVersion < 1) {
     return respond(409, { ok: false, error: "AI_TASK_CHECKPOINT_INVALID" });
   }
+
+  const compactPaymentAudit = (value: Record<string, unknown>): Record<string, unknown> => {
+    const sourceRows = Array.isArray(value.customers) ? value.customers as Array<Record<string, unknown>> : [];
+    const rows = sourceRows.slice(0, 200).map((row) => {
+      const rawPayments = Array.isArray(row.unallocated_payments)
+        ? row.unallocated_payments
+        : Array.isArray(row.payments) ? row.payments : [];
+      const rawItems = Array.isArray(row.due_items)
+        ? row.due_items
+        : Array.isArray(row.items) ? row.items : [];
+      const rawAllocations = Array.isArray(row.allocations) ? row.allocations : [];
+      const paymentHistory = rawPayments.filter((item) => item && typeof item === "object" && !Array.isArray(item))
+        .map((item) => {
+          const p = item as Record<string, unknown>;
+          return {
+            payment_id: safeText(p.payment_id, 36),
+            amount_minor: Number(p.amount_minor || 0),
+            allocated_minor: Number(p.allocated_minor || 0),
+            unallocated_minor: Number(p.unallocated_minor || 0),
+            payment_method: safeText(p.payment_method, 40),
+            created_at: safeText(p.created_at, 40),
+          };
+        }).slice(0, 100);
+      const payments = paymentHistory.filter((p) => p.unallocated_minor > 0);
+      const items = rawItems.filter((item) => item && typeof item === "object" && !Array.isArray(item))
+        .map((item) => {
+          const i = item as Record<string, unknown>;
+          return {
+            item_id: safeText(i.item_id, 36),
+            order_id: safeText(i.order_id, 36),
+            order_number: Number(i.order_number || 0),
+            item_name: safeText(i.item_name ?? i.device_name_snapshot, 80),
+            charge_minor: Number(i.charge_minor ?? i.final_charge_snapshot_minor ?? 0),
+            allocated_minor: Number(i.allocated_minor || 0),
+            due_minor: Number(i.due_minor || 0),
+            payment_status: safeText(i.payment_status, 24),
+            created_at: safeText(i.created_at, 40),
+          };
+        }).filter((i) => i.due_minor > 0).slice(0, 100);
+      const allocations = rawAllocations.filter((item) => item && typeof item === "object" && !Array.isArray(item))
+        .map((item) => {
+          const a = item as Record<string, unknown>;
+          return {
+            payment_id: safeText(a.payment_id, 36),
+            order_number: Number(a.order_number || 0),
+            item_name: safeText(a.item_name, 80),
+            allocated_amount_minor: Number(a.allocated_amount_minor || 0),
+            allocated_at: safeText(a.allocated_at, 40),
+          };
+        }).filter((a) => a.allocated_amount_minor > 0).slice(0, 100);
+      return {
+        customer_name: safeText(row.customer_name, 80),
+        customer_code: safeText(row.customer_code, 4),
+        balance_minor: Number(row.balance_minor || 0),
+        payments_total_minor: Number(row.payments_total_minor || 0),
+        allocated_total_minor: Number(row.allocated_total_minor || 0),
+        unallocated_minor: Number(row.unallocated_minor || 0),
+        outstanding_items_minor: Number(row.outstanding_items_minor || 0),
+        safe_repair_minor: Number(row.safe_repair_minor || 0),
+        retained_credit_minor: Number(row.retained_credit_minor || 0),
+        allocation_integrity_errors: Number(row.allocation_integrity_errors || 0),
+        payment_status_mismatches: Number(row.payment_status_mismatches || 0),
+        classification: safeText(row.classification, 40),
+        details_available: row.details_available === true,
+        details_scope: safeText(row.details_scope, 64),
+        details_truncated: row.details_truncated === true || rawPayments.length > 100 || rawItems.length > 100 || rawAllocations.length > 100,
+        payment_history: paymentHistory,
+        unallocated_payments: payments,
+        due_items: items,
+        allocations,
+      };
+    });
+    return {
+      customer_filter: safeText(value.customer_filter, 24),
+      customers_scanned: Number(value.customers_scanned || 0),
+      customers_with_findings: Number(value.customers_with_findings || 0),
+      safe_repair_customers: Number(value.safe_repair_customers || 0),
+      manual_review_customers: Number(value.manual_review_customers || 0),
+      credit_remainder_customers: Number(value.credit_remainder_customers || 0),
+      payment_status_mismatches: Number(value.payment_status_mismatches || 0),
+      unallocated_payments_minor: Number(value.unallocated_payments_minor || 0),
+      safely_repairable_minor: Number(value.safely_repairable_minor || 0),
+      retained_credit_minor: Number(value.retained_credit_minor || 0),
+      retained_credit_customers: Number(value.retained_credit_customers || 0),
+      findings_truncated: value.findings_truncated === true,
+      customers: rows,
+    };
+  };
+
+  const formatAuditMoney = (minor: unknown): string => {
+    const amount = typeof minor === "number" && Number.isFinite(minor) ? Math.trunc(minor) : 0;
+    const absolute = Math.abs(amount);
+    return (amount < 0 ? "-" : "") + "₪" + Math.floor(absolute / 100) + "." + String(absolute % 100).padStart(2, "0");
+  };
+
+  const buildVerifiedPaymentAuditAnswer = (evidence: Array<Record<string, unknown>>): string | null => {
+    if (evidence.length === 0) return null;
+    const global = [...evidence].reverse().find((item) => item.customer_filter === "ALL_ACTIVE");
+    const primary = global || evidence[evidence.length - 1];
+    const primaryRows = Array.isArray(primary.customers) ? primary.customers as Array<Record<string, unknown>> : [];
+    if (primaryRows.length === 0) {
+      return "لم تُرجع قاعدة البيانات تفاصيل عملاء في نتيجة التدقيق؛ لذلك لم أستنتج أي أسماء أو مبالغ أو معرفات.";
+    }
+    const detailByCode = new Map<string, Record<string, unknown>>();
+    for (const item of evidence) {
+      const rows = Array.isArray(item.customers) ? item.customers as Array<Record<string, unknown>> : [];
+      for (const row of rows) {
+        const code = safeText(row.customer_code, 4);
+        if (code && row.details_available === true) detailByCode.set(code, row);
+      }
+    }
+    const lines: string[] = [];
+    if (primary.customer_filter === "ALL_ACTIVE") {
+      lines.push("تقرير تدقيق التوزيع المستخرج من نتائج قاعدة البيانات: تم فحص " + Number(primary.customers_scanned || 0) + " عميلاً.");
+      lines.push("العملاء ذوو الملاحظات: " + Number(primary.customers_with_findings || 0)
+        + "؛ القابلون للإصلاح: " + Number(primary.safe_repair_customers || 0)
+        + " بقيمة " + formatAuditMoney(primary.safely_repairable_minor)
+        + "؛ المراجعة اليدوية: " + Number(primary.manual_review_customers || 0)
+        + "؛ حالات الرصيد الدائن دون طلبات مستحقة: " + Number(primary.credit_remainder_customers || 0) + ".");
+      lines.push("الرصيد الدائن الذي يجب الاحتفاظ به دون توزيعه: " + formatAuditMoney(primary.retained_credit_minor) + " عبر " + Number(primary.retained_credit_customers || 0) + " عملاء.");
+    } else {
+      lines.push("تقرير تدقيق توزيع الدفعات للعميل، وفق السجلات التي أعادتها قاعدة البيانات:");
+    }
+    for (const summaryRow of primaryRows) {
+      const code = safeText(summaryRow.customer_code, 4);
+      const detailRow = detailByCode.get(code) || summaryRow;
+      const name = safeText(summaryRow.customer_name, 80) || "عميل";
+      const classification = safeText(summaryRow.classification, 40);
+      const classificationLabel = classification === "AUTO_REPAIRABLE" ? "قابل للإصلاح الآمن"
+        : classification === "NEEDS_MANUAL_REVIEW" ? "مراجعة يدوية"
+        : classification === "CREDIT_REMAINDER" ? "رصيد دائن محفوظ"
+        : classification === "NO_ISSUE" ? "لا توجد ملاحظات"
+        : "مراجعة حالة الدفع";
+      lines.push("\n• " + name + " (" + code + ") — " + classificationLabel
+        + ". الرصيد: " + formatAuditMoney(summaryRow.balance_minor)
+        + "؛ غير الموزع: " + formatAuditMoney(summaryRow.unallocated_minor)
+        + "؛ المستحق على العناصر المعترف بها: " + formatAuditMoney(summaryRow.outstanding_items_minor)
+        + "؛ القابل للتوزيع بأمان: " + formatAuditMoney(summaryRow.safe_repair_minor)
+        + "؛ الرصيد الدائن المحفوظ: " + formatAuditMoney(summaryRow.retained_credit_minor) + ".");
+      const payments = Array.isArray(detailRow.unallocated_payments) ? detailRow.unallocated_payments as Array<Record<string, unknown>> : [];
+      const items = Array.isArray(detailRow.due_items) ? detailRow.due_items as Array<Record<string, unknown>> : [];
+      if (detailRow.details_available !== true) {
+        lines.push("  تفاصيل الدفعات والطلبات لم تُرجع في هذه النتيجة؛ لم أضع أرقاماً أو معرفات تقديرية.");
+      } else {
+        if (payments.length > 0) {
+          lines.push("  الدفعات غير الموزعة:");
+          for (const payment of payments) {
+            const date = safeText(payment.created_at, 40).slice(0, 10) || "تاريخ غير متاح";
+            lines.push("  - " + formatAuditMoney(payment.unallocated_minor) + " من دفعة بتاريخ " + date + ".");
+          }
+        }
+        if (items.length > 0) {
+          lines.push("  العناصر المستحقة:");
+          for (const item of items) {
+            const orderNumber = Number(item.order_number || 0);
+            const orderLabel = orderNumber > 0 ? "طلب #" + orderNumber : "طلب دون رقم عرض";
+            const itemName = safeText(item.item_name, 80) || "عنصر";
+            lines.push("  - " + orderLabel + " — " + itemName + ": المتبقي "
+              + formatAuditMoney(item.due_minor) + "، الحالة "
+              + (safeText(item.payment_status, 24) || "غير متاحة") + ".");
+          }
+        }
+        const allocations = Array.isArray(detailRow.allocations) ? detailRow.allocations as Array<Record<string, unknown>> : [];
+        if (allocations.length > 0) {
+          lines.push("  التخصيصات المسجلة حالياً:");
+          const paymentHistory = Array.isArray(detailRow.payment_history)
+            ? detailRow.payment_history as Array<Record<string, unknown>>
+            : [];
+          const paymentDates = new Map(paymentHistory.map((payment) => [
+            safeText(payment.payment_id, 36),
+            safeText(payment.created_at, 40).slice(0, 10),
+          ]));
+          for (const allocation of allocations) {
+            const orderNumber = Number(allocation.order_number || 0);
+            const orderLabel = orderNumber > 0 ? "طلب #" + orderNumber : "طلب";
+            const paymentDate = paymentDates.get(safeText(allocation.payment_id, 36));
+            lines.push("  - دفعة " + (paymentDate || "بتاريخ غير متاح") + " → " + orderLabel + " — "
+              + (safeText(allocation.item_name, 80) || "عنصر")
+              + ": " + formatAuditMoney(allocation.allocated_amount_minor) + ".");
+          }
+        }
+        if (payments.length === 0 && items.length === 0 && allocations.length === 0) lines.push("  لم تُرجع النتيجة دفعات غير موزعة أو عناصر مستحقة لهذا العميل.");
+        if (detailRow.details_truncated === true) lines.push("  تنبيه: تفاصيل هذا العميل مختصرة بسبب حد الإرجاع؛ لا تعتبر القائمة كاملة.");
+      }
+    }
+    if (primary.findings_truncated === true) lines.push("\nتنبيه: عدد نتائج التدقيق تجاوز حد التفاصيل المعاد؛ يجب متابعة العملاء المتبقين قبل اعتبار التقرير كاملاً.");
+    const completeAnswer = lines.join("\n");
+    if (completeAnswer.length > MAX_ASSISTANT_OUTPUT_CHARS) {
+      return completeAnswer.slice(0, MAX_ASSISTANT_OUTPUT_CHARS - 180)
+        + "\n\nتم اختصار التقرير لحجم الرسالة. لا تعتبر التفاصيل المعروضة كاملة؛ استخدم تدقيقاً فردياً للعملاء المتبقين.";
+    }
+    return completeAnswer;
+  };
+
   const checkpointTask = async (
     status: "RUNNING" | "WAITING_CONFIRMATION" | "WAITING_CLARIFICATION" | "COMPLETED" | "FAILED",
     nextState: Record<string, unknown>,
@@ -772,7 +976,7 @@ Deno.serve(async (req) => {
       requiredPermissionGroups: [["customers:view", "customers:read"], ["customers:financial-view", "finance:view", "finances:read"], ["orders:view", "orders:read"]],
       declaration: {
         name: "audit_customer_payment_allocations",
-        description: "Audit payment allocation integrity against every payment, order item, and the authoritative customer ledger. Omit customer_code to scan all active customers; for one customer, first call lookup_customers and pass its exact code and name hint. Distinguishes safe FIFO allocation candidates from retained customer credit and ambiguous cases. For a customer-scoped audit, returns every payment, order item, and payment-to-order allocation row even when no anomaly exists. This tool is read-only and never repairs data.",
+        description: "Audit payment allocation integrity against the authoritative ledger. A global scan returns one summary row per finding plus exact unallocated_payments and due_items arrays (not all historical rows); these arrays contain real database IDs and may be marked details_truncated. A customer-scoped audit requires lookup_customers first and returns the complete payment, order-item, and allocation history. Never invent IDs or detail rows absent from the returned arrays. This tool is read-only and never repairs data.",
         parameters: {
           type: "OBJECT",
           properties: {
@@ -2823,10 +3027,28 @@ Deno.serve(async (req) => {
       const repaired = Number(resultRecord.customers_repaired || 0);
       const allocations = Number(resultRecord.allocations_created || 0);
       const amount = money(resultRecord.allocated_minor);
+      const retainedCredit = money(resultRecord.retained_credit_minor);
       const statuses = Number(resultRecord.payment_statuses_corrected || 0);
       const manual = Number(resultRecord.manual_review_customers || 0);
       const credit = Number(resultRecord.credit_remainder_customers || 0);
-      confirmationAnswer = `اكتمل تدقيق التوزيع والإصلاح الآمن: تمت معالجة ${repaired} عميل، وإنشاء ${allocations} عملية توزيع${amount ? ` بقيمة ${amount}` : ""}، وتصحيح ${statuses} حالة دفع. أبقيت أرصدة ${credit} عميل كرصيد دائن، وتركت ${manual} حالة للمراجعة اليدوية. لم يتغير الرصيد المحاسبي في السجل المالي.`;
+      const customerRows = Array.isArray(resultRecord.customers)
+        ? resultRecord.customers as Array<Record<string, unknown>>
+        : [];
+      const allocationLines = customerRows.flatMap((customer) => {
+        const details = Array.isArray(customer.allocation_details)
+          ? customer.allocation_details as Array<Record<string, unknown>>
+          : [];
+        return details.map((detail) => {
+          const orderNumber = Number(detail.order_number || 0);
+          const order = orderNumber > 0 ? "طلب #" + orderNumber : "طلب";
+          const item = safeText(detail.item_name, 80) || "عنصر";
+          return safeText(customer.customer_name, 80) + " — " + order + " — " + item
+            + ": " + money(detail.allocated_amount_minor);
+        });
+      }).slice(0, 40);
+      confirmationAnswer = `اكتمل تدقيق التوزيع والإصلاح الآمن: تمت معالجة ${repaired} عميل، وإنشاء ${allocations} عملية توزيع${amount ? ` بقيمة ${amount}` : ""}، وتصحيح ${statuses} حالة دفع. الرصيد الدائن المحفوظ دون توزيعه: ${retainedCredit || "₪0.00"} عبر ${credit} عميل. تُركت ${manual} حالة للمراجعة اليدوية. لم يتغير الرصيد المحاسبي في السجل المالي.`;
+      if (allocationLines.length > 0) confirmationAnswer += "\nتفاصيل التوزيع المؤكدة:\n" + allocationLines.join("\n");
+      if (resultRecord.customers_truncated === true) confirmationAnswer += "\nتنبيه: قائمة تفاصيل العملاء مختصرة بسبب حد الإرجاع.";
     }
     else if (confirmationName === "update_customer_protected_settings") confirmationAnswer = "تم تحديث إعدادات العميل المحمية بنجاح.";
     else if (confirmationName === "set_admin_permission") confirmationAnswer = "تم تحديث صلاحية الأدمن بنجاح.";
@@ -2857,7 +3079,7 @@ Deno.serve(async (req) => {
     ? `\n\nClient-reported result of the requested manual sync (not independently verified): \${JSON.stringify(localSyncActionResult)}. Do not request another manual sync in this response. If current device status is needed, call get_local_sync_status.`
     : "";
   const currentDatePrompt = `\\n\\nAuthoritative Palestine local date (Asia/Gaza): ${palestineBusinessDate}. For any request referring to today/اليوم, use this exact date for business-day tools; never infer today's date from conversation history or model knowledge. An explicit date stated in the current user message takes precedence.`;
-  const paymentReconciliationPolicy = "FINANCIAL PAYMENT RECONCILIATION: When asked to inspect customer balances, payments, or unpaid orders, call audit_customer_payment_allocations before making any financial change. Prefer a full scan when the administrator asks about all customers. Explain the authoritative balance, total payments, allocated amount, unallocated remainder, and outstanding recognized order items. In this ledger, a negative authoritative balance means the customer owes money and a positive balance means customer credit. Treat AUTO_REPAIRABLE as the only class eligible for automatic repair; keep CREDIT_REMAINDER as customer credit for future orders and never force it onto a non-existent due item. Do not repair NEEDS_MANUAL_REVIEW or structural integrity errors; explain why they need human review. When the administrator asks to fix the findings, call repair_customer_payment_allocations and let the database independently re-check every invariant. One secure BIN confirmation authorizes the safe batch only. Report repaired customers, allocated amounts, status corrections, retained credit, skipped/manual-review cases, and confirm that the authoritative ledger balance was unchanged. If findings_truncated or customers_truncated is true, explicitly say the aggregate scan covered all active customers but only the first returned detail rows are shown. Never claim the audit or repair succeeded without its database result.";
+  const paymentReconciliationPolicy = "FINANCIAL PAYMENT RECONCILIATION: When asked to inspect customer balances, payments, or unpaid orders, call audit_customer_payment_allocations before any financial change. Prefer a full scan for all customers. Treat every tool result as the only source of facts: never invent customer codes, UUIDs, payment IDs, order IDs, dates, amounts, or status values. For a global scan, use only each row exact unallocated_payments and due_items arrays for payment/order details; do not claim full history was returned. If details_available is not true, an array is null, or details_truncated is true, disclose that limitation and never fill gaps with examples or guesses. If a single customer needs full history, call lookup_customers first and then a customer-scoped audit with the exact returned code. Explain authoritative balance, total payments, allocated amount, unallocated remainder, and outstanding recognized order items. Negative authoritative balance means the customer owes; positive means customer credit. AUTO_REPAIRABLE is the only class eligible for automatic repair; retain CREDIT_REMAINDER and never force it onto a nonexistent due item. Do not repair NEEDS_MANUAL_REVIEW or integrity errors. When asked to repair, call repair_customer_payment_allocations and let the database independently re-check all invariants. One secure BIN confirmation authorizes only the database-validated safe batch. Report actual allocation details returned by the repair, status corrections, retained credit, skipped/manual-review cases, and that the authoritative ledger balance was unchanged. Disclose findings_truncated/customers_truncated. Never claim success without the database result.";
   const systemPromptWithLocalContext = `${systemPrompt}${paymentReconciliationPolicy}${currentDatePrompt}${localSyncPrompt}${localActionPrompt}`;
 
   const tools = enabledCapabilities.length > 0
@@ -3096,6 +3318,13 @@ Deno.serve(async (req) => {
           executedCapabilityNames.add(requestedCall.name);
           const execution = await executeCapability(requestedCall.name, requestedCall.args);
           if (execution.response) {
+            if (requestedCall.name === "audit_customer_payment_allocations") {
+              paymentAuditAttempted = true;
+              const auditFailure = await execution.response.clone().json().catch(() => ({})) as Record<string, unknown>;
+              paymentAuditFailure = safeText(auditFailure.error, 80) || "FINANCIAL_AUDIT_UNAVAILABLE";
+              taskState.paymentAuditAttempted = true;
+              taskState.paymentAuditFailure = paymentAuditFailure;
+            }
             if (execution.response.status === 428 && requestedCall.name === "send_sms") {
               const handoff = await execution.response.clone().json().catch(() => ({})) as Record<string, unknown>;
               const actionArgs = handoff.actionArgs && typeof handoff.actionArgs === "object" && !Array.isArray(handoff.actionArgs)
@@ -3174,6 +3403,14 @@ Deno.serve(async (req) => {
           const actionResult = execution.result && typeof execution.result === "object" && !Array.isArray(execution.result)
             ? execution.result as Record<string, unknown>
             : {};
+          if (requestedCall.name === "audit_customer_payment_allocations" && actionResult.ok === true) {
+            paymentAuditAttempted = true;
+            paymentAuditFailure = "";
+            paymentAuditEvidence = [...paymentAuditEvidence, compactPaymentAudit(actionResult)].slice(-20);
+            taskState.paymentAuditEvidence = paymentAuditEvidence;
+            taskState.paymentAuditAttempted = true;
+            taskState.paymentAuditFailure = null;
+          }
           if (actionResult.requires_bin === true && binProtectedCapabilityNames.has(requestedCall.name)) {
             const pendingAction = {
               token: await createPendingActionToken(
@@ -3308,6 +3545,13 @@ Deno.serve(async (req) => {
 
     if (!answer) return respond(502, { ok: false, error: "AI_EMPTY_RESPONSE" });
     answer = sanitizeAssistantAnswer(answer);
+    if (!executedCapabilityNames.has("repair_customer_payment_allocations")) {
+      if (paymentAuditEvidence.length > 0) {
+        answer = buildVerifiedPaymentAuditAnswer(paymentAuditEvidence) || answer;
+      } else if (paymentAuditAttempted) {
+        answer = "تعذر الحصول على نتيجة تدقيق مالية موثوقة من قاعدة البيانات (" + (paymentAuditFailure || "FINANCIAL_AUDIT_UNAVAILABLE") + "). لم أستنتج أسماء أو معرفات أو مبالغ، ولم أجرِ أي تعديل مالي.";
+      }
+    }
     await checkpointTask("COMPLETED", {
       phase: "COMPLETED",
       answer,
