@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUp, Sparkles, AlertCircle, X, LogOut, MessageSquare } from "lucide-react";
-import { sarahChatService, SarahPartialTaskError, type SarahPendingBinAction } from "../../services/ai/sarahChatService";
+import { sarahChatService, SarahPartialTaskError, SarahServiceError, type SarahPendingBinAction } from "../../services/ai/sarahChatService";
 import { sendSmsUsingSystemDefaultSim } from "../../services/nativeSms";
 import { UserSession } from "../../services/auth/authService";
 import { Button } from "../ui/Button";
@@ -618,7 +618,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         if (!isCurrent(accountId, operation)) return;
         const offline = typeof navigator !== "undefined" && !navigator.onLine;
         await sarahInputQueue.transition(accountId, id, offline ? "QUEUED_OFFLINE" : "NEEDS_ATTENTION", {
-          lastErrorCode: err instanceof Error ? err.message.slice(0, 80) : "AI_REQUEST_FAILED",
+          lastErrorCode: err instanceof SarahServiceError ? err.code : err instanceof SarahPartialTaskError ? err.errorCode : err instanceof Error ? err.message.slice(0, 80) : "AI_REQUEST_FAILED",
         });
         setMessages((prev) => prev.map((item) => item.queueId === id
           ? { ...item, status: offline ? "offline" : "failed", statusText: offline ? "بانتظار عودة الاتصال" : "فشلت المهمة" }
