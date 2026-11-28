@@ -345,7 +345,14 @@ BEGIN
   PERFORM public._cp_assert_active_admin_permission('customers:view');
   PERFORM public._cp_assert_active_admin_permission('customers:financial-view');
   PERFORM public._cp_assert_active_admin_permission('orders:view');
-  v_admin_id := public._cp_assert_active_admin_permission('finance:correction');
+  PERFORM public._cp_assert_active_admin_permission('finance:correction');
+  SELECT a.id INTO v_admin_id
+  FROM public.admins a
+  WHERE a.auth_user_id=auth.uid() AND a.is_active IS TRUE
+  LIMIT 1;
+  IF v_admin_id IS NULL THEN
+    RAISE EXCEPTION 'Active administrator profile not found' USING ERRCODE='42501';
+  END IF;
 
   IF auth.uid() IS NULL OR COALESCE(auth.jwt()->>'session_id','')='' OR p_request_id IS NULL THEN
     RAISE EXCEPTION 'Authenticated session and stable request id required' USING ERRCODE='28000';
