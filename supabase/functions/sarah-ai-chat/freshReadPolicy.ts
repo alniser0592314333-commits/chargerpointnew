@@ -1,6 +1,18 @@
+const financialTerms = String.raw`(?:رصيد|أرصدة|دين|ديون|عليه|عليها|مستحقات|مستحق|المتبقي|الباقي|الحساب المالي|مالية|مالي|تدقيق مالي|كشف حساب|توزيع الدفعات|تخصيص الدفعات|تحصيل|سدد|سدّد|دفعات|دفعة|مدفوعات|الدفع|دفع|payment history|financial|ledger|allocation|debt|balance)`;
+
+const negatedFinancialMention = new RegExp(
+  String.raw`(?:لا|لم|لن|بدون|دون|ليس|ليست|مش|ما\s+(?:بدي|أريد|اريد))\s*(?:(?:تعرض|تظهر|تجيب|تقرأ|تفحص|تسحب|تراجع|تذكر|تدرج|تحسب|تستعرض|اعرض|أعرض|اظهر|أظهر|اذكر|افحص|راجع|احسب|استعرض|عرض|إظهار|اظهار|قراءة|كشف|show|display|include|fetch|read|list)\s+)*(?:ال)?${financialTerms}(?:\s*(?:و|أو|ولا|and|or)\s*(?:ال)?${financialTerms})*`,
+  "giu",
+);
+
+const positiveIntentText = (value: string): string => value.replace(negatedFinancialMention, " ");
+
 export const freshReadRequirementGroups = (value: string): string[][] => {
   const groups: string[][] = [];
-  const has = (pattern: RegExp) => pattern.test(value);
+  // Negative mentions such as "لا تعرض الرصيد أو المدفوعات" must not
+  // force financial reads. Positive mentions elsewhere remain authoritative.
+  const intentText = positiveIntentText(value);
+  const has = (pattern: RegExp) => pattern.test(intentText);
   const pendingListIntent = has(/(?:معلقة|بانتظار|قيد المراجعة|طلبات الدفع|دفعات معلقة|pending payments|pending payment)/iu);
   const historyRequestIntent = has(/(?:طلب سجل|طلبات السجل|طلبات مراجعة السجل|history requests|customer history)/iu);
   const explicitFinancialIntent = has(/(?:رصيد|أرصدة|دين|ديون|عليه|عليها|مستحقات|مستحق|المتبقي|الباقي|الحساب المالي|مالية|مالي|تدقيق مالي|كشف حساب|توزيع الدفعات|تخصيص الدفعات|تحصيل|سدد|سدّد|payment history|financial|ledger|allocation|debt|balance)/iu);
