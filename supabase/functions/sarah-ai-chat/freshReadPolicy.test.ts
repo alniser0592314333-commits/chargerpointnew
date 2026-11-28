@@ -56,6 +56,12 @@ describe("Sarah fresh database read policy", () => {
     expect(hasSuccessfulFreshReads(auditGroups, new Set(["get_admin_audit_logs", "list_subordinate_admins"]))).toBe(true);
   });
 
+  it("does not mistake payment-recipient settings for customer payment history", () => {
+    const groups = freshReadRequirementGroups("اعرض إعدادات مستلم الدفع");
+    expect(groups.some((group) => group.includes("get_business_hours_settings") || group.includes("get_jawwal_pay_recipient"))).toBe(true);
+    expect(groups.some((group) => group.includes("audit_customer_payment_allocations"))).toBe(false);
+  });
+
   it("requires fresh reads for history requests and settings", () => {
     const historyGroups = freshReadRequirementGroups("اعرض طلبات مراجعة السجل");
     expect(hasSuccessfulFreshReads(historyGroups, new Set(["list_customer_history_requests"]))).toBe(true);
