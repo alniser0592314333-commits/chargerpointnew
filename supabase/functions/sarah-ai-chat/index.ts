@@ -377,7 +377,7 @@ Deno.serve(async (req) => {
         ? row.due_items
         : Array.isArray(row.items) ? row.items : [];
       const rawAllocations = Array.isArray(row.allocations) ? row.allocations : [];
-      const payments = rawPayments.filter((item) => item && typeof item === "object" && !Array.isArray(item))
+      const paymentHistory = rawPayments.filter((item) => item && typeof item === "object" && !Array.isArray(item))
         .map((item) => {
           const p = item as Record<string, unknown>;
           return {
@@ -388,7 +388,8 @@ Deno.serve(async (req) => {
             payment_method: safeText(p.payment_method, 40),
             created_at: safeText(p.created_at, 40),
           };
-        }).filter((p) => p.unallocated_minor > 0).slice(0, 100);
+        }).slice(0, 100);
+      const payments = paymentHistory.filter((p) => p.unallocated_minor > 0);
       const items = rawItems.filter((item) => item && typeof item === "object" && !Array.isArray(item))
         .map((item) => {
           const i = item as Record<string, unknown>;
@@ -408,6 +409,7 @@ Deno.serve(async (req) => {
         .map((item) => {
           const a = item as Record<string, unknown>;
           return {
+            payment_id: safeText(a.payment_id, 36),
             order_number: Number(a.order_number || 0),
             item_name: safeText(a.item_name, 80),
             allocated_amount_minor: Number(a.allocated_amount_minor || 0),
@@ -430,6 +432,7 @@ Deno.serve(async (req) => {
         details_available: row.details_available === true,
         details_scope: safeText(row.details_scope, 64),
         details_truncated: row.details_truncated === true || rawPayments.length > 100 || rawItems.length > 100 || rawAllocations.length > 100,
+        payment_history: paymentHistory,
         unallocated_payments: payments,
         due_items: items,
         allocations,
@@ -528,10 +531,19 @@ Deno.serve(async (req) => {
         const allocations = Array.isArray(detailRow.allocations) ? detailRow.allocations as Array<Record<string, unknown>> : [];
         if (allocations.length > 0) {
           lines.push("  التخصيصات المسجلة حالياً:");
+          const paymentHistory = Array.isArray(detailRow.payment_history)
+            ? detailRow.payment_history as Array<Record<string, unknown>>
+            : [];
+          const paymentDates = new Map(paymentHistory.map((payment) => [
+            safeText(payment.payment_id, 36),
+            safeText(payment.created_at, 40).slice(0, 10),
+          ]));
           for (const allocation of allocations) {
             const orderNumber = Number(allocation.order_number || 0);
             const orderLabel = orderNumber > 0 ? "طلب #" + orderNumber : "طلب";
-            lines.push("  - " + orderLabel + " — " + (safeText(allocation.item_name, 80) || "عنصر")
+            const paymentDate = paymentDates.get(safeText(allocation.payment_id, 36));
+            lines.push("  - دفعة " + (paymentDate || "بتاريخ غير متاح") + " → " + orderLabel + " — "
+              + (safeText(allocation.item_name, 80) || "عنصر")
               + ": " + formatAuditMoney(allocation.allocated_amount_minor) + ".");
           }
         }
