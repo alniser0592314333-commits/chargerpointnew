@@ -190,7 +190,7 @@ Deno.serve(async (req) => {
       && (item as Record<string, unknown>).role === "user"
       && typeof (item as Record<string, unknown>).text === "string"
   ) as { role: "user"; text: string } | undefined;
-  const referentialFollowUp = /(?:افحص(?:ه|ها|هم)|راجع(?:ه|ها|هم)|تحقق\\s+منه|تحقق\\s+منها|تابع(?:ه|ها|هم)|نفس(?:ه|ها|هم|\\s+العميل|\\s+الدفعات|\\s+الطلب|\\s+الحساب|\\s+السجل|\\s+الهدف)|(?:هل\\s+)?(?:تغير|تغيرت|تغيّر|تغيّرت)|آخر\\s+تحديث|المستجدات|(?:كمان|أيضًا|ايضا)\\s*(?:عنها|عنه|فيها|فيه)?)/iu.test(text);
+  const referentialFollowUp = /(?:افحص(?:ه|ها|هم)|راجع(?:ه|ها|هم)|تحقق\s+منه|تحقق\s+منها|تابع(?:ه|ها|هم)|نفس(?:ه|ها|هم|\s+العميل|\s+الدفعات|\s+الطلب|\s+الحساب|\s+السجل|\s+الهدف)|(?:هل\s+)?(?:تغير|تغيرت|تغيّر|تغيّرت)|آخر\s+تحديث|المستجدات|(?:كمان|أيضًا|ايضا)\s*(?:عنها|عنه|فيها|فيه)?)/iu.test(text);
   const policyInput = referentialFollowUp && latestPriorUserMessage
     ? `${latestPriorUserMessage.text}\\n${text}`
     : text;
