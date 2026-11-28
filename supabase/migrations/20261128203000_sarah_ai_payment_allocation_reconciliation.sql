@@ -623,11 +623,16 @@ BEGIN
       'allocated_minor',v_allocation_amount,
       'allocations_created',v_allocation_count,
       'payment_statuses_corrected',v_status_fixed,
+      'manual_review_reason',CASE
+        WHEN v_bad_allocations>0 THEN 'ALLOCATION_INTEGRITY_ERROR'
+        WHEN v_unallocated>0 AND v_due>0 AND v_balance_before<>(v_unallocated-v_due) THEN 'LEDGER_RECONCILIATION_MISMATCH'
+        ELSE NULL
+      END,
       'classification',CASE
-        WHEN v_allocation_amount>0 OR v_status_fixed>0 THEN 'REPAIRED'
         WHEN v_bad_allocations>0 THEN 'MANUAL_REVIEW'
         WHEN v_unallocated>0 AND v_due>0 AND v_balance_before<>(v_unallocated-v_due) THEN 'MANUAL_REVIEW'
-        WHEN v_unallocated>0 AND v_due>0 THEN 'MANUAL_REVIEW'
+        WHEN v_allocation_amount>0 THEN 'REPAIRED'
+        WHEN v_status_fixed>0 THEN 'STATUS_CORRECTED'
         WHEN v_unallocated>0 AND v_due=0 THEN 'CREDIT_RETAINED'
         ELSE 'NO_CHANGE'
       END
