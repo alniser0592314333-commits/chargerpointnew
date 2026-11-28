@@ -950,3 +950,9 @@ export const readOnlyCapabilityNames = new Set<string>([
     "set_customer_active_status","set_admin_permission","suspend_admin","activate_admin",
     "repair_customer_payment_allocations",
   ]);
+
+export const capabilitySuccessModes: Record<string, "boolean_true" | "configured_true"> = {
+  // These two legacy RPC contracts do not return the common { ok: true } shape.
+  clear_sarah_ai_provider_settings: "boolean_true",
+  update_sarah_ai_provider_settings: "configured_true",
+};
