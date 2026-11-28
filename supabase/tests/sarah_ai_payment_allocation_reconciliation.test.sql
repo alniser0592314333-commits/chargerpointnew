@@ -33,25 +33,32 @@ INSERT INTO public.order_items(
  final_charge_snapshot_minor,charger_fee_snapshot_minor,discount_snapshot_minor,
  device_name_snapshot,delivered_at,financially_recognized_at,created_at,payment_status,version
 )
-VALUES(
- '99000000-0000-4000-8000-000000000004',
- '99000000-0000-4000-8000-000000000003',
- '30000000-0000-4000-8000-000000000001',
- 1,'DELIVERED','RECOGNIZED','delivered',
- 1000,0,0,'هاتف اختبار',now()-interval '1 day',now()-interval '1 day',now()-interval '3 days','UNPAID',1
-)
+VALUES
+ ('99000000-0000-4000-8000-000000000004',
+  '99000000-0000-4000-8000-000000000003',
+  '30000000-0000-4000-8000-000000000001',
+  1,'DELIVERED','RECOGNIZED','delivered',
+  400,0,0,'هاتف اختبار أول',now()-interval '1 day',now()-interval '1 day',now()-interval '3 days','UNPAID',1),
+ ('99000000-0000-4000-8000-000000000009',
+  '99000000-0000-4000-8000-000000000003',
+  '30000000-0000-4000-8000-000000000001',
+  2,'DELIVERED','RECOGNIZED','delivered',
+  600,0,0,'هاتف اختبار ثان',now()-interval '1 day',now()-interval '1 day',now()-interval '2 days','UNPAID',1)
 ON CONFLICT(id) DO NOTHING;
 
 INSERT INTO public.payments(id,customer_id,amount_minor,payment_method,reference,command_id,created_at)
 VALUES
- ('99000000-0000-4000-8000-000000000005','99000000-0000-4000-8000-000000000001',700,'CASH','paid before delivery','99000000-0000-4000-8000-000000000006',now()-interval '2 days'),
+ ('99000000-0000-4000-8000-000000000005','99000000-0000-4000-8000-000000000001',250,'CASH','first payment','99000000-0000-4000-8000-000000000006',now()-interval '3 days'),
+ ('99000000-0000-4000-8000-000000000010','99000000-0000-4000-8000-000000000001',450,'CASH','second payment','99000000-0000-4000-8000-000000000011',now()-interval '2 days'),
  ('99100000-0000-4000-8000-000000000005','99100000-0000-4000-8000-000000000001',250,'CASH','future credit','99100000-0000-4000-8000-000000000006',now()-interval '2 days')
 ON CONFLICT(id) DO NOTHING;
 
 INSERT INTO public.financial_ledger(event_type,amount_minor,customer_id,order_id,order_item_id,reference_id,created_at)
 VALUES
- ('ORDER_ITEM_CHARGE',-1000,'99000000-0000-4000-8000-000000000001','99000000-0000-4000-8000-000000000003','99000000-0000-4000-8000-000000000004',NULL,now()-interval '1 day'),
- ('PAYMENT',700,'99000000-0000-4000-8000-000000000001',NULL,NULL,'99000000-0000-4000-8000-000000000005',now()-interval '2 days'),
+ ('ORDER_ITEM_CHARGE',-400,'99000000-0000-4000-8000-000000000001','99000000-0000-4000-8000-000000000003','99000000-0000-4000-8000-000000000004',NULL,now()-interval '1 day'),
+ ('ORDER_ITEM_CHARGE',-600,'99000000-0000-4000-8000-000000000001','99000000-0000-4000-8000-000000000003','99000000-0000-4000-8000-000000000009',NULL,now()-interval '1 day'),
+ ('PAYMENT',250,'99000000-0000-4000-8000-000000000001',NULL,NULL,'99000000-0000-4000-8000-000000000005',now()-interval '3 days'),
+ ('PAYMENT',450,'99000000-0000-4000-8000-000000000001',NULL,NULL,'99000000-0000-4000-8000-000000000010',now()-interval '2 days'),
  ('PAYMENT',250,'99100000-0000-4000-8000-000000000001',NULL,NULL,'99100000-0000-4000-8000-000000000005',now()-interval '2 days');
 
 INSERT INTO public.admin_custom_permissions(admin_id,permission,is_grant)
@@ -79,6 +86,8 @@ DECLARE
   v_repaired jsonb;
   v_replay jsonb;
   v_global jsonb;
+  v_global_audit jsonb;
+  v_global_customer jsonb;
   v_after jsonb;
   v_code text;
 BEGIN
@@ -87,6 +96,20 @@ BEGIN
     RAISE EXCEPTION 'Customer lookup failed for allocation fixture: %',v_lookup;
   END IF;
   v_code:=v_lookup->'matches'->0->>'customer_code';
+
+  v_global_audit:=public.sarah_ai_audit_payment_allocations(NULL,NULL,100);
+  SELECT row INTO v_global_customer
+  FROM jsonb_array_elements(v_global_audit->'customers') row
+  WHERE row->>'customer_code'=v_code;
+  IF v_global_audit->>'ok'<>'true'
+     OR v_global_customer->>'details_available'<>'true'
+     OR v_global_customer->>'details_scope'<>'UNALLOCATED_PAYMENTS_AND_DUE_ITEMS'
+     OR jsonb_array_length(v_global_customer->'unallocated_payments')<>2
+     OR jsonb_array_length(v_global_customer->'due_items')<>2
+     OR (SELECT sum((x->>'unallocated_minor')::bigint) FROM jsonb_array_elements(v_global_customer->'unallocated_payments') x)<>700
+     OR (SELECT sum((x->>'due_minor')::bigint) FROM jsonb_array_elements(v_global_customer->'due_items') x)<>1000 THEN
+    RAISE EXCEPTION 'Global audit did not return exact actionable payment and due-item evidence: %',v_global_customer;
+  END IF;
 
   v_audit:=public.sarah_ai_audit_payment_allocations(v_code,'عميل توزيع سارة',100);
   IF v_audit->>'ok'<>'true'
@@ -107,8 +130,9 @@ BEGIN
   );
   IF v_repaired->>'ok'<>'true'
      OR (v_repaired->>'customers_repaired')::integer<>1
-     OR (v_repaired->>'allocations_created')::integer<>1
+     OR (v_repaired->>'allocations_created')::integer<>3
      OR (v_repaired->>'allocated_minor')::bigint<>700
+     OR jsonb_array_length(v_repaired->'customers'->0->'allocation_details')<>3
      OR v_repaired->>'ledger_unchanged'<>'true' THEN
     RAISE EXCEPTION 'Safe payment allocation repair failed: %',v_repaired;
   END IF;
@@ -116,9 +140,9 @@ BEGIN
   v_after:=public.sarah_ai_audit_payment_allocations(v_code,'عميل توزيع سارة',100);
   IF v_after->>'customers_with_findings'<>'0'
      OR v_after->'customers'->0->>'classification'<>'NO_ISSUE'
-     OR jsonb_array_length(v_after->'customers'->0->'payments')<>1
-     OR jsonb_array_length(v_after->'customers'->0->'items')<>1
-     OR jsonb_array_length(v_after->'customers'->0->'allocations')<>1 THEN
+     OR jsonb_array_length(v_after->'customers'->0->'payments')<>2
+     OR jsonb_array_length(v_after->'customers'->0->'items')<>2
+     OR jsonb_array_length(v_after->'customers'->0->'allocations')<>3 THEN
     RAISE EXCEPTION 'Clean customer audit omitted payment allocation details';
   END IF;
 
@@ -134,7 +158,8 @@ BEGIN
   );
   IF v_global->>'ok'<>'true'
      OR (v_global->>'credit_remainder_customers')::integer<>1
-     OR v_global->>'ledger_unchanged'<>'true' THEN
+     OR v_global->>'ledger_unchanged'<>'true'
+     OR (v_global->>'retained_credit_minor')::bigint<>250 THEN
     RAISE EXCEPTION 'Global repair did not preserve a customer credit with no open order: %',v_global;
   END IF;
 END;
@@ -146,14 +171,25 @@ DECLARE
   v_balance bigint;
 BEGIN
   IF (SELECT count(*) FROM public.payment_allocations
-      WHERE payment_id='99000000-0000-4000-8000-000000000005')<>1
+      WHERE payment_id IN ('99000000-0000-4000-8000-000000000005','99000000-0000-4000-8000-000000000010'))<>3
      OR (SELECT sum(allocated_amount_minor) FROM public.payment_allocations
-         WHERE payment_id='99000000-0000-4000-8000-000000000005')<>700 THEN
-    RAISE EXCEPTION 'The original payment remainder was not allocated exactly once';
+         WHERE payment_id IN ('99000000-0000-4000-8000-000000000005','99000000-0000-4000-8000-000000000010'))<>700
+     OR (SELECT sum(allocated_amount_minor) FROM public.payment_allocations
+         WHERE payment_id='99000000-0000-4000-8000-000000000005'
+           AND order_item_id='99000000-0000-4000-8000-000000000004')<>250
+     OR (SELECT sum(allocated_amount_minor) FROM public.payment_allocations
+         WHERE payment_id='99000000-0000-4000-8000-000000000010'
+           AND order_item_id='99000000-0000-4000-8000-000000000004')<>150
+     OR (SELECT sum(allocated_amount_minor) FROM public.payment_allocations
+         WHERE payment_id='99000000-0000-4000-8000-000000000010'
+           AND order_item_id='99000000-0000-4000-8000-000000000009')<>300 THEN
+    RAISE EXCEPTION 'FIFO payment-to-item allocation did not preserve payment and item ordering';
   END IF;
   IF (SELECT payment_status FROM public.order_items
-      WHERE id='99000000-0000-4000-8000-000000000004')<>'PARTIALLY_PAID' THEN
-    RAISE EXCEPTION 'The order item payment status was not corrected to PARTIALLY_PAID';
+      WHERE id='99000000-0000-4000-8000-000000000004')<>'PAID'
+     OR (SELECT payment_status FROM public.order_items
+         WHERE id='99000000-0000-4000-8000-000000000009')<>'PARTIALLY_PAID' THEN
+    RAISE EXCEPTION 'Order item payment statuses did not match FIFO allocation totals';
   END IF;
   SELECT sum(amount_minor)::bigint INTO v_balance
   FROM public.financial_ledger
