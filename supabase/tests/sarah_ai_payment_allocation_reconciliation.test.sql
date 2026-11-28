@@ -77,6 +77,7 @@ DECLARE
   v_pending jsonb;
   v_repaired jsonb;
   v_replay jsonb;
+  v_global jsonb;
   v_code text;
 BEGIN
   v_lookup:=public.sarah_ai_lookup_customers('عميل توزيع سارة');
@@ -115,6 +116,15 @@ BEGIN
   );
   IF v_replay->>'idempotent_replay'<>'true' THEN
     RAISE EXCEPTION 'Repair retry was not idempotent: %',v_replay;
+  END IF;
+
+  v_global:=public.sarah_ai_repair_payment_allocations(
+    '99000000-0000-4000-8000-000000000008',NULL,NULL,'1234'
+  );
+  IF v_global->>'ok'<>'true'
+     OR (v_global->>'credit_remainder_customers')::integer<>1
+     OR v_global->>'ledger_unchanged'<>'true' THEN
+    RAISE EXCEPTION 'Global repair did not preserve a customer credit with no open order: %',v_global;
   END IF;
 END;
 $payment_allocation_audit_and_repair$;
@@ -174,3 +184,22 @@ BEGIN
   END IF;
 END;
 $payment_allocation_acl$;
+
+-- A regular admin may audit with financial visibility but cannot repair without
+-- the existing finance:correction permission, even when a valid BIN is supplied.
+SET ROLE authenticated;
+SELECT pg_catalog.set_config('request.jwt.claim.role','authenticated',false);
+SELECT pg_catalog.set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000002',false);
+SELECT pg_catalog.set_config('request.jwt.claim.session_id','20000000-0000-4000-8000-000000000002',false);
+DO $payment_allocation_permission_gate$
+BEGIN
+  BEGIN
+    PERFORM public.sarah_ai_repair_payment_allocations(
+      '99200000-0000-4000-8000-000000000001',NULL,NULL,'1234'
+    );
+    RAISE EXCEPTION 'Ordinary admin without finance:correction unexpectedly repaired allocations';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END;
+$payment_allocation_permission_gate$;
+RESET ROLE;
