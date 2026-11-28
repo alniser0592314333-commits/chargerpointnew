@@ -5,7 +5,8 @@ export const freshReadRequirementGroups = (value: string): string[][] => {
   const historyRequestIntent = has(/(?:طلب سجل|طلبات السجل|طلبات مراجعة السجل|history requests|customer history)/iu);
   const explicitFinancialIntent = has(/(?:رصيد|أرصدة|دين|ديون|عليه|عليها|مستحقات|مستحق|المتبقي|الباقي|الحساب المالي|مالية|مالي|تدقيق مالي|كشف حساب|توزيع الدفعات|تخصيص الدفعات|تحصيل|سدد|سدّد|payment history|financial|ledger|allocation|debt|balance)/iu);
   const paymentHistoryIntent = has(/(?:دفعات العميل|دفعات الزبون|سجل الدفعات|تاريخ الدفعات|مدفوعات العميل|customer payments|payment records)/iu);
-  const generalPaymentIntent = has(/(?:دفعات|دفعة|مدفوعات|الدفع|دفع|payment)/iu);
+  const paymentRecipientSettingsIntent = has(/(?:مستلم الدفع|رقم مستلم|recipient settings)/iu);
+  const generalPaymentIntent = !paymentRecipientSettingsIntent && has(/(?:دفعات|دفعة|مدفوعات|الدفع|دفع|payment)/iu);
 
   if (explicitFinancialIntent || paymentHistoryIntent || (generalPaymentIntent && !pendingListIntent)) {
     const customerScopedFinance = paymentHistoryIntent || generalPaymentIntent || has(/(?:عميل|العميل|العملاء|الزبون|الزبائن|customer|customers)/iu);
