@@ -8,6 +8,13 @@ describe("Sarah fresh database read policy", () => {
     expect(groups.some((group) => group.includes("lookup_customers"))).toBe(true);
   });
 
+  it("does not treat a pending-payment list as a full financial audit", () => {
+    const groups = freshReadRequirementGroups("افحص دفعات العميل");
+    const financialGroup = groups.find((group) => group.includes("audit_customer_payment_allocations"));
+    expect(financialGroup).toBeDefined();
+    expect(financialGroup).not.toContain("list_pending_payments");
+    expect(freshReadRequirementGroups("اعرض الدفعات المعلقة").some((group) => group.includes("list_pending_payments"))).toBe(true);
+  });
   it("requires live order and goal reads", () => {
     expect(freshReadRequirementGroups("اعرض طلبات اليوم").some((group) => group.includes("get_business_day_orders") || group.includes("get_customer_orders"))).toBe(true);
     expect(freshReadRequirementGroups("اعرض أهداف العميل").some((group) => group.includes("get_goals_overview"))).toBe(true);
