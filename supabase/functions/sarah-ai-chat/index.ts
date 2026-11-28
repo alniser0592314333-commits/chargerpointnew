@@ -664,24 +664,26 @@ Deno.serve(async (req) => {
       : {};
     const steps = calls.map((call, index) => {
       const name = safeText(call.name, 80);
-      if (!Object.prototype.hasOwnProperty.call(results, String(index))) {
+      const resultIndex = Number.isSafeInteger(call.index) ? Number(call.index) : index;
+      if (!Object.prototype.hasOwnProperty.call(results, String(resultIndex))) {
         return { capability: name, status: "pending" as const };
       }
-      const value = results[String(index)];
+      const value = results[String(resultIndex)];
       const result = value && typeof value === "object" && !Array.isArray(value)
         ? value as Record<string, unknown>
         : {};
-      if (result.executed === false || result.retry_after_prerequisites === true) {
-        return { capability: name, status: "not_executed" as const };
-      }
-      if (result.ok === false || result.success === false || typeof result.error === "string") {
-        return {
-          capability: name,
-          status: "failed" as const,
-          reasonCode: safeText(result.reasonCode, 80) || safeText(result.error, 80) || "ACTION_FAILED",
-        };
-      }
-      return { capability: name, status: "succeeded" as const };
+      const status = classifySarahStepResult(value, {
+        readOnly: readOnlyCapabilityNames.has(name),
+        successMode: capabilitySuccessModes[name],
+      });
+      const reasonCode = safeText(result.reasonCode, 80)
+        || safeText(result.error, 80)
+        || (status === "unknown" ? "MUTATION_SUCCESS_NOT_VERIFIED" : "");
+      return {
+        capability: name,
+        status,
+        ...(reasonCode ? { reasonCode } : {}),
+      };
     });
     return { steps: steps.filter((step) => Boolean(step.capability)) };
   };
@@ -2514,7 +2516,11 @@ Deno.serve(async (req) => {
             return respond(428, { ok: false, error: "BIN_REQUIRED", pendingAction });
           }
           resultsByIndex.set(requestedCall.index, execution.result);
-          const succeeded = actionResult.ok !== false && actionResult.success !== false;
+          const stepStatus = classifySarahStepResult(execution.result, {
+            readOnly: readOnlyCapabilityNames.has(requestedCall.name),
+            successMode: capabilitySuccessModes[requestedCall.name],
+          });
+          const succeeded = stepStatus === "succeeded";
           if (succeeded) {
             successfulCapabilityNames.add(requestedCall.name);
             taskState.successfulCapabilityNames = [...successfulCapabilityNames];
