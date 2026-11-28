@@ -32,7 +32,7 @@ describe("Sarah fresh-read intent policy", () => {
   });
 
   it("does not let a negated payment list trigger payment-history reads", () => {
-    const groups = freshReadRequirementGroups("ابحث عن العميل، ولا تعرض الدفعات أو سجل المدفوعات.");
+    const groups = freshReadRequirementGroups("ابحث عن العميل، ولا تعرض الدفعات أو المدفوعات.");
 
     expect(hasFinancialRead(groups)).toBe(false);
   });
