@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { readBoundedRequestBody, readBoundedResponseBody } from "../_shared/http/requestBodyLimit.ts";
+import { freshReadRequirementGroups, hasSuccessfulFreshReads } from "./freshReadPolicy.ts";
 
 const MAX_BODY_BYTES = 160 * 1024;
 const MAX_PROVIDER_RESPONSE_BYTES = 128 * 1024;
@@ -15,21 +16,6 @@ const respond = (status: number, body: Record<string, unknown>) =>
   new Response(JSON.stringify(body), { status, headers });
 const safeText = (value: unknown, max: number) =>
   typeof value === "string" && value.length <= max ? value.trim() : "";
-const freshReadRequirementGroups = (value: string): string[][] => {
-  const groups: string[][] = [];
-  const has = (pattern: RegExp) => pattern.test(value);
-  if (has(/(?:رصيد|أرصدة|دفعات|دفعة|دفع|مدفوعات|المدفوعات|دين|ديون|عليه|عليها|مستحقات|مستحق|المتبقي|الباقي|الحساب|مالية|مالي|تدقيق مالي|كشف حساب|توزيع الدفعات|تحصيل|سدد|سدّد|payment|balance|financial|ledger|allocation|debt)/iu)) {
-    groups.push(["audit_customer_payment_allocations", "get_financial_summary", "get_customer_financial_summary", "get_customer_financial_history", "list_pending_payments"]);
-  }
-  if (has(/(?:طلبات|الطلب|الطلبات|طلب|تسليم|تم الشحن|قيد الشحن|order|orders|delivery)/iu)) {
-    groups.push(["get_customer_orders", "get_business_day_orders", "lookup_customers"]);
-  }
-  if (has(/(?:أهداف|هدف|الهدف|الأهداف|مكافأة|goal|goals)/iu)) groups.push(["get_goals_overview"]);
-  if (has(/(?:عميل|العميل|العملاء|الزبون|الزبائن|customer|customers)/iu)) groups.push(["lookup_customers", "lookup_customer_accounts", "get_customer_profile"]);\n  if (has(/(?:بيانات|تفاصيل|سجل|حالة|اعرض|افحص|تحقق|ابحث|data|details|record|status|inspect|lookup)/iu)) groups.push(["lookup_customers", "lookup_customer_accounts", "get_customer_profile", "get_customer_orders", "get_goals_overview"]);
-  if (has(/(?:أدمن|ادمن|مدير|المشرفين|الصلاحيات|صلاحية|حسابات الأدمن|admin|permissions)/iu)) groups.push(["list_subordinate_admins", "get_admin_custom_permissions"]);
-  if (has(/(?:ساعات العمل|دوام|جوال باي|مستلم الدفع|إعدادات سارة|إعدادات النظام|business hours|settings)/iu)) groups.push(["get_business_hours_settings", "get_jawwal_pay_recipient", "get_sarah_ai_provider_settings"]);
-  return groups;
-};
 type LocalSyncContext = {
   online: boolean;
   pendingCount: number;
@@ -3577,10 +3563,7 @@ Deno.serve(async (req) => {
     }
 
     if (!answer) return respond(502, { ok: false, error: "AI_EMPTY_RESPONSE" });
-    const missingFreshReadGroups = requiredFreshReadGroups.filter(
-      (group) => !group.some((name) => successfulCapabilityNames.has(name)),
-    );
-    if (missingFreshReadGroups.length > 0) {
+    if (!hasSuccessfulFreshReads(requiredFreshReadGroups, successfulCapabilityNames)) {
       await checkpointTask("FAILED", {
         ...taskState,
         phase: "FAILED",
