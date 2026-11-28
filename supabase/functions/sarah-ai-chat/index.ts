@@ -316,6 +316,8 @@ Deno.serve(async (req) => {
     resultsByIndex: {},
     providerRetryCount: 0,
     paymentAuditEvidence: [],
+    paymentAuditAttempted: false,
+    paymentAuditFailure: null,
   };
   const taskActor = userData.user.id;
   const taskSession = authSessionId;
@@ -359,6 +361,8 @@ Deno.serve(async (req) => {
         Boolean(item) && typeof item === "object" && !Array.isArray(item)
       ).slice(-20)
     : [];
+  let paymentAuditAttempted = taskState.paymentAuditAttempted === true;
+  let paymentAuditFailure = safeText(taskState.paymentAuditFailure, 80);
   if (!Number.isSafeInteger(taskVersion) || taskVersion < 1) {
     return respond(409, { ok: false, error: "AI_TASK_CHECKPOINT_INVALID" });
   }
@@ -3274,6 +3278,13 @@ Deno.serve(async (req) => {
           executedCapabilityNames.add(requestedCall.name);
           const execution = await executeCapability(requestedCall.name, requestedCall.args);
           if (execution.response) {
+            if (requestedCall.name === "audit_customer_payment_allocations") {
+              paymentAuditAttempted = true;
+              const auditFailure = await execution.response.clone().json().catch(() => ({})) as Record<string, unknown>;
+              paymentAuditFailure = safeText(auditFailure.error, 80) || "FINANCIAL_AUDIT_UNAVAILABLE";
+              taskState.paymentAuditAttempted = true;
+              taskState.paymentAuditFailure = paymentAuditFailure;
+            }
             if (execution.response.status === 428 && requestedCall.name === "send_sms") {
               const handoff = await execution.response.clone().json().catch(() => ({})) as Record<string, unknown>;
               const actionArgs = handoff.actionArgs && typeof handoff.actionArgs === "object" && !Array.isArray(handoff.actionArgs)
@@ -3353,8 +3364,12 @@ Deno.serve(async (req) => {
             ? execution.result as Record<string, unknown>
             : {};
           if (requestedCall.name === "audit_customer_payment_allocations" && actionResult.ok === true) {
+            paymentAuditAttempted = true;
+            paymentAuditFailure = "";
             paymentAuditEvidence = [...paymentAuditEvidence, compactPaymentAudit(actionResult)].slice(-20);
             taskState.paymentAuditEvidence = paymentAuditEvidence;
+            taskState.paymentAuditAttempted = true;
+            taskState.paymentAuditFailure = null;
           }
           if (actionResult.requires_bin === true && binProtectedCapabilityNames.has(requestedCall.name)) {
             const pendingAction = {
@@ -3490,8 +3505,12 @@ Deno.serve(async (req) => {
 
     if (!answer) return respond(502, { ok: false, error: "AI_EMPTY_RESPONSE" });
     answer = sanitizeAssistantAnswer(answer);
-    if (paymentAuditEvidence.length > 0 && !executedCapabilityNames.has("repair_customer_payment_allocations")) {
-      answer = buildVerifiedPaymentAuditAnswer(paymentAuditEvidence) || answer;
+    if (!executedCapabilityNames.has("repair_customer_payment_allocations")) {
+      if (paymentAuditEvidence.length > 0) {
+        answer = buildVerifiedPaymentAuditAnswer(paymentAuditEvidence) || answer;
+      } else if (paymentAuditAttempted) {
+        answer = "تعذر الحصول على نتيجة تدقيق مالية موثوقة من قاعدة البيانات (" + (paymentAuditFailure || "FINANCIAL_AUDIT_UNAVAILABLE") + "). لم أستنتج أسماء أو معرفات أو مبالغ، ولم أجرِ أي تعديل مالي.";
+      }
     }
     await checkpointTask("COMPLETED", {
       phase: "COMPLETED",
