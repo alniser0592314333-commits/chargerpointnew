@@ -146,6 +146,7 @@ BEGIN
          AND (
            COALESCE(direct_order.customer_id,io.customer_id) IS DISTINCT FROM p.customer_id
            OR (pa.order_id IS NOT NULL AND oi.id IS NOT NULL AND pa.order_id IS DISTINCT FROM oi.order_id)
+           OR (oi.id IS NOT NULL AND (oi.financial_status IS DISTINCT FROM 'RECOGNIZED' OR oi.operational_status='CANCELLED'))
          ))
       +
       (SELECT count(*)::integer
