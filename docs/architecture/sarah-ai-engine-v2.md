@@ -28,7 +28,8 @@ The following was inspected directly in the repository and the connected Supabas
 - The request path already validates the authenticated user and session, loads current permission context, filters tools by permission, and relies on database RPCs to re-check permissions. Provider-secret and durable-task operations use service-role-only RPCs.
 - `sarah_ai_consume_my_quota` currently returns `allowed: true, unlimited: true`; the 2-model-call and 8-tool-execution limits are per Edge Function chunk, not hourly/daily admin quotas. The UI polls durable continuations.
 - Task checkpoints are bound to user + auth session + request ID and use optimistic version checks. They expire after seven days, with a daily `pg_cron` cleanup job.
-- The task history journal stores capability names and outcome labels, but not a structured failure taxonomy or step-level verification evidence.
+- The task history journal stores capability names and outcome labels, but not a structured failure taxonomy or step-level verification evidence. The final completion checkpoint currently omits `resultsByIndex` and the successful-read set, so the completed record is not a durable proof of every step's outcome.
+- The execution path and partial-progress formatter do not use one shared result classifier: the formatter checks an `error` field, while the success boolean does not. This is a concrete consistency risk.
 - In the last seven days, the task table showed 55 tasks: 47 completed, 3 failed with `FRESH_DATABASE_READ_NOT_VERIFIED`, 4 still marked `RUNNING`, and 1 waiting for confirmation. Some RUNNING records had not been updated since 27 November. They must be reconciled before any retry; this refactor will not mutate or auto-resume them.
 - The current fresh-read policy still classifies user text using Arabic/English regular expressions. This is the root architectural weakness behind the repeated negation/synonym failures.
 - The server emits error codes that are not all represented in the client message map. At least these five were missing when compared: `FRESH_DATABASE_READ_NOT_VERIFIED`, `FRESH_DATABASE_READ_PERMISSION_REQUIRED`, `LOCAL_SMS_REQUIRED`, `PAYMENT_ALLOCATION_AUDIT_INPUT_INVALID`, and `PAYMENT_ALLOCATION_REPAIR_INPUT_INVALID`.
@@ -93,7 +94,15 @@ Every failure must be a typed, stable contract, not an arbitrary string. The con
 
 The UI must not translate an unknown server code into an uninformative generic message. A contract test must compare all server-produced codes with the shared catalog. Raw SQL/provider errors, secrets, BIN/PIN, prompts, and tool arguments must never be returned as user-facing diagnostics.
 
-### 3.5 Weak operational visibility
+### 3.5 Completion is currently coupled to the model's final response
+
+The current terminal path checks that the answer is non-empty and that text-derived fresh-read groups were satisfied, then checkpoints the task as `COMPLETED`. It does not run a general step-outcome gate proving that every requested mutation has an authoritative postcondition. The final checkpoint also omits the full `resultsByIndex` and successful-read evidence set that were available during execution.
+
+There is also a classification mismatch: partial-progress formatting treats an `error` field as failure, while the execution path's `succeeded` boolean currently checks only `ok !== false` and `success !== false`. A result carrying an error string without either false flag can therefore be classified differently by the two paths.
+
+**Target:** separate `task terminal state` from `business outcome`. Persist a compact, redacted step ledger and explicit outcome for each step. The completion gate must reject success unless all required reads and writes have valid evidence. A task may terminate with `PARTIALLY_COMPLETED` or `FAILED` while still returning a useful report; a response being generated is not equivalent to the business task succeeding.
+
+### 3.6 Weak operational visibility
 
 The current task journal is useful for step names/status but cannot answer “why did this step fail?” in a structured way. HTTP Edge logs do not prove which capabilities executed.
 
@@ -211,7 +220,8 @@ Keep the existing Gemini provider configuration and Supabase Edge Functions/Post
 
 ### Phase A — Stabilize contracts and extract policy (in progress)
 - Extract the capability declarations and policy maps from the monolithic entry point.
-- Add a shared error catalog and a contract test covering every server-produced error code.
+- Add a shared typed error catalog and a contract test covering every server-produced error code.
+- Add a shared step-result classifier and tests for failed, deferred, waiting-confirmation, verified-success, and unknown outcomes.
 - Preserve existing database permission checks and task idempotency.
 - Add regression tests for Arabic negation, mixed intent, ambiguous customers, and tool/result contract mismatches.
 
@@ -223,6 +233,7 @@ Keep the existing Gemini provider configuration and Supabase Edge Functions/Post
 
 ### Phase C — Deterministic task engine
 - Move scheduling, checkpoint transitions, secure approval, idempotency, and recovery into dedicated modules.
+- Separate terminal task status from business outcome and persist a compact step/evidence ledger at completion.
 - Introduce explicit `OUTCOME_UNKNOWN` reconciliation.
 - Ensure all compound tasks resume without repeating confirmed writes.
 
