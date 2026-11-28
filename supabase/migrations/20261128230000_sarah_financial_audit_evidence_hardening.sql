@@ -206,6 +206,18 @@ BEGIN
         v_credit_only_count := v_credit_only_count+1;
       END IF;
 
+      -- Aggregate retained credit across every scanned customer, even when
+      -- the detailed customer list has reached its output limit.
+      v_retained_credit := CASE
+        WHEN v_safe THEN greatest(v_unallocated-least(v_unallocated,v_due),0)
+        WHEN v_bad_allocations=0 AND v_unallocated>0 AND v_due=0 THEN v_unallocated
+        ELSE 0
+      END;
+      IF v_retained_credit>0 THEN
+        v_total_retained_credit := v_total_retained_credit+v_retained_credit;
+        v_retained_credit_customers := v_retained_credit_customers+1;
+      END IF;
+
       IF jsonb_array_length(v_rows)<p_limit THEN
         v_payments := NULL;
         v_items := NULL;
@@ -215,15 +227,6 @@ BEGIN
         v_unallocated_payment_count := 0;
         v_due_item_count := 0;
         v_details_truncated := false;
-        v_retained_credit := CASE
-          WHEN v_safe THEN greatest(v_unallocated-least(v_unallocated,v_due),0)
-          WHEN v_bad_allocations=0 AND v_unallocated>0 AND v_due=0 THEN v_unallocated
-          ELSE 0
-        END;
-        IF v_retained_credit>0 THEN
-          v_total_retained_credit := v_total_retained_credit+v_retained_credit;
-          v_retained_credit_customers := v_retained_credit_customers+1;
-        END IF;
         IF v_customer_id IS NOT NULL THEN
           SELECT COALESCE(jsonb_agg(jsonb_build_object(
             'payment_id',p.id,
