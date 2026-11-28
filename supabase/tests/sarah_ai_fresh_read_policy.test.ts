@@ -19,6 +19,15 @@ describe("Sarah fresh-read intent policy", () => {
     expect(hasFinancialRead(groups)).toBe(false);
   });
 
+  it("does not treat 'لا تعرض أي بيانات مالية' as a positive finance request", () => {
+    const groups = freshReadRequirementGroups(
+      "ابحث عن العميل الذي رمز العميل الخاص به 7210 فقط، واعرض اسمه ورمزه فقط. لا تبحث بأجزاء الاسم ولا تعرض أي بيانات مالية.",
+    );
+
+    expect(groups).toEqual([["lookup_customers", "lookup_customer_accounts", "get_customer_profile"]]);
+    expect(hasFinancialRead(groups)).toBe(false);
+  });
+
   it("still requires financial reads when the user positively asks for a balance", () => {
     const groups = freshReadRequirementGroups("اعرض رصيد العميل تجريب.");
 
