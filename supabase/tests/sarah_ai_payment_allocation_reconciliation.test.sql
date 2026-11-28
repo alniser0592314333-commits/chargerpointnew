@@ -4,6 +4,7 @@
 ALTER TABLE public.order_items
   ADD COLUMN IF NOT EXISTS payment_status text NOT NULL DEFAULT 'UNPAID',
   ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now(),
+  ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now(),
   ADD COLUMN IF NOT EXISTS financially_recognized_at timestamptz;
 
 INSERT INTO public.customers(
