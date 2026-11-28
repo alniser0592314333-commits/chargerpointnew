@@ -20,6 +20,12 @@ describe("Sarah fresh database read policy", () => {
     expect(freshReadRequirementGroups("اعرض أهداف العميل").some((group) => group.includes("get_goals_overview"))).toBe(true);
   });
 
+  it("requires fresh reads for device catalog, history requests, audit logs, and sync status", () => {
+    expect(freshReadRequirementGroups("اعرض قائمة الأجهزة").some((group) => group.includes("get_device_catalog"))).toBe(true);
+    expect(freshReadRequirementGroups("اعرض طلبات مراجعة السجل").some((group) => group.includes("list_customer_history_requests"))).toBe(true);
+    expect(freshReadRequirementGroups("اعرض سجلات تدقيق الأدمن").some((group) => group.includes("get_admin_audit_logs"))).toBe(true);
+    expect(freshReadRequirementGroups("افحص حالة المزامنة").some((group) => group.includes("get_local_sync_status"))).toBe(true);
+  });
   it("does not force database reads for ordinary conversation", () => {
     expect(freshReadRequirementGroups("مرحبا، كيف حالك؟")).toEqual([]);
   });
