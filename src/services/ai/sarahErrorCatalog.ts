@@ -162,6 +162,8 @@ export const SARAH_ERROR_MESSAGES: Readonly<Record<string, string>> = {
         PAYMENT_ALLOCATION_AUDIT_INPUT_INVALID: "بيانات تدقيق توزيع الدفعات غير صالحة؛ لم يبدأ التدقيق.",
         PAYMENT_ALLOCATION_REPAIR_INPUT_INVALID: "بيانات إصلاح توزيع الدفعات غير صالحة؛ لم يتغير أي توزيع.",
         AI_DATABASE_ERROR: "تعذر إكمال خطوة في قاعدة البيانات. نتيجة هذه الخطوة غير مؤكدة؛ افحص سجل المهمة قبل إعادة المحاولة.",
+        SESSION_EXPIRED: "انتهت جلسة الأدمن أو لم تعد صالحة. سجّل الدخول مجددًا وافحص حالة المهمة قبل تكرار أي خطوة.",
+        INVALID_OPERATION_INPUT: "بيانات العملية غير مكتملة أو غير صالحة؛ لم تعتمد سارة تنفيذها.",
       };;
 
 const metadata: Readonly<Record<string, Omit<SarahErrorDefinition, "code" | "message">>> = {
@@ -172,6 +174,14 @@ const metadata: Readonly<Record<string, Omit<SarahErrorDefinition, "code" | "mes
   FRESH_DATABASE_READ_PERMISSION_REQUIRED: {
     category: "PERMISSION", retryable: false, executionOutcome: "NOT_EXECUTED",
     nextAction: "راجع صلاحيات الحساب الحالية.",
+  },
+  SESSION_EXPIRED: {
+    category: "AUTHENTICATION", retryable: false, executionOutcome: "UNKNOWN",
+    nextAction: "سجّل الدخول مجددًا ثم افحص الخطوات المؤكدة قبل المتابعة.",
+  },
+  INVALID_OPERATION_INPUT: {
+    category: "INPUT", retryable: false, executionOutcome: "NOT_EXECUTED",
+    nextAction: "راجع بيانات العملية والحقول المطلوبة.",
   },
   AI_DATABASE_ERROR: {
     category: "INTERNAL", retryable: false, executionOutcome: "UNKNOWN",
