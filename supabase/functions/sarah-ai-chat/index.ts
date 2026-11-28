@@ -210,6 +210,10 @@ Deno.serve(async (req) => {
       return respond(400, { ok: false, error: "INVALID_HISTORY" });
     }
     const entry = item as { role: "user" | "assistant"; text: string };
+    // For data-dependent requests, prior assistant answers are deliberately
+    // excluded: they may contain stale or hallucinated facts. User messages
+    // remain only to resolve references such as "that customer".
+    if (requiredFreshReadGroups.length > 0 && entry.role === "assistant") continue;
     if (/\bBIN\b\s*[:：]?\s*\d{4,32}/i.test(entry.text)) {
       return respond(400, { ok: false, error: "BIN_MUST_USE_SECURE_PROMPT" });
     }
