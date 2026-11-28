@@ -1,7 +1,8 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { readBoundedRequestBody, readBoundedResponseBody } from "../_shared/http/requestBodyLimit.ts";
 import { freshReadRequirementGroups, hasSuccessfulFreshReads } from "./freshReadPolicy.ts";
-import { capabilityRegistry, readOnlyCapabilityNames, readPrerequisites, deferredMutationPrerequisites, binProtectedCapabilityNames } from "./capabilityRegistry.ts";
+import { capabilityRegistry, readOnlyCapabilityNames, readPrerequisites, deferredMutationPrerequisites, binProtectedCapabilityNames, capabilitySuccessModes } from "./capabilityRegistry.ts";
+import { classifySarahStepResult, deriveSarahTaskOutcome } from "./taskState.ts";
 
 const MAX_BODY_BYTES = 160 * 1024;
 const MAX_PROVIDER_RESPONSE_BYTES = 128 * 1024;
