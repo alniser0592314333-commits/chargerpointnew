@@ -768,6 +768,37 @@ Deno.serve(async (req) => {
       },
     },
     {
+      name: "audit_customer_payment_allocations",
+      requiredPermissionGroups: [["customers:view", "customers:read"], ["customers:financial-view", "finance:view", "finances:read"], ["orders:view", "orders:read"]],
+      declaration: {
+        name: "audit_customer_payment_allocations",
+        description: "Audit payment allocation integrity against every payment, order item, and the authoritative customer ledger. Omit customer_code to scan all active customers; for one customer, first call lookup_customers and pass its exact code and name hint. Distinguishes safe FIFO allocation candidates from retained customer credit and ambiguous cases. This tool is read-only and never repairs data.",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            customer_code: { type: "STRING", description: "Optional exact four-character customer code returned by lookup_customers. Omit to scan all active customers." },
+            name_hint: { type: "STRING", description: "Optional customer name fragment to disambiguate a shared code." },
+            limit: { type: "INTEGER", description: "Maximum findings to return, 1 to 200; defaults to 100." },
+          },
+        },
+      },
+    },
+    {
+      name: "repair_customer_payment_allocations",
+      requiredPermissionGroups: [["customers:view", "customers:read"], ["customers:financial-view", "finance:view", "finances:read"], ["orders:view", "orders:read"], ["finance:correction"]],
+      declaration: {
+        name: "repair_customer_payment_allocations",
+        description: "Repair payment distribution only when the database proves that existing unallocated payment money exactly reconciles with recognized unpaid order items and the authoritative ledger. Omit customer_code to process every safely repairable customer in one audited batch; for one customer, first call lookup_customers and pass its exact code and name hint. Keeps genuine leftover credit for future orders, skips ambiguous cases for manual review, never changes payment amounts or the append-only financial ledger, and requires the account BIN through the separate secure confirmation prompt. Never request or send BIN in chat.",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            customer_code: { type: "STRING", description: "Optional exact four-character customer code returned by lookup_customers. Omit to repair all safely reconcilable active customers." },
+            name_hint: { type: "STRING", description: "Optional customer name fragment to disambiguate a shared code." },
+          },
+        },
+      },
+    },
+    {
       name: "get_business_day_orders",
       requiredPermissionGroups: [["orders:view"]],
       declaration: {
@@ -1367,7 +1398,7 @@ Deno.serve(async (req) => {
     "list_customers_above_debt_threshold",
     "get_device_catalog", "get_financial_summary", "list_pending_payments",
     "get_customer_financial_summary", "get_customer_financial_history",
-    "get_business_day_orders", "get_customer_orders", "list_customer_history_requests",
+    "audit_customer_payment_allocations", "get_business_day_orders", "get_customer_orders", "list_customer_history_requests",
     "get_customer_goal_proposal", "get_goals_overview", "list_subordinate_admins",
     "get_admin_custom_permissions", "get_admin_audit_logs", "get_business_hours_settings",
     "get_jawwal_pay_recipient", "get_local_sync_status", "get_sarah_ai_provider_settings",
@@ -1378,6 +1409,7 @@ Deno.serve(async (req) => {
     get_customer_financial_summary: ["lookup_customers"],
     get_customer_financial_history: ["lookup_customers"],
     get_customer_orders: ["lookup_customers"],
+    audit_customer_payment_allocations: [],
   };
   const deferredMutationPrerequisites: Record<string, string[]> = {
     create_order_with_items: ["lookup_customers", "get_device_catalog"],
@@ -1388,6 +1420,7 @@ Deno.serve(async (req) => {
     create_customer: ["lookup_customers"],
     update_customer_profile: ["lookup_customers"],
     adjust_customer_finances: ["lookup_customers"],
+    repair_customer_payment_allocations: ["audit_customer_payment_allocations"],
     update_customer_protected_settings: ["lookup_customers"],
     deliver_order_item: ["lookup_customers", "get_customer_orders"],
     cancel_order_item: ["lookup_customers", "get_customer_orders"],
@@ -1418,6 +1451,7 @@ Deno.serve(async (req) => {
     "record_and_approve_customer_payment","approve_payment_submission","adjust_customer_finances",
     "update_customer_protected_settings","deliver_order_item","cancel_order_item","cancel_order",
     "set_customer_active_status","set_admin_permission","suspend_admin","activate_admin",
+    "repair_customer_payment_allocations",
   ]);
   const hasEnabledCapabilities = enabledCapabilities.length > 0;
   let config: Record<string, unknown> = {};
@@ -1642,6 +1676,43 @@ Deno.serve(async (req) => {
         p_customer_code: customerCode,
         p_name_hint: nameHint,
         p_limit: 20,
+      });
+      toolResult = result.data;
+      toolError = result.error;
+    } else if (toolName === "audit_customer_payment_allocations") {
+      const rawCode = args.customer_code;
+      const customerCode = typeof rawCode === "string" ? safeText(rawCode,4) : null;
+      const rawNameHint = args.name_hint;
+      const nameHint = typeof rawNameHint === "string" ? safeText(rawNameHint,64) : null;
+      const limit = args.limit === undefined ? 100 : args.limit;
+      if ((rawCode !== undefined && rawCode !== null && (!customerCode || !/^[A-Fa-f0-9]{4}$/.test(customerCode)))
+        || (rawNameHint !== undefined && rawNameHint !== null && (typeof rawNameHint !== "string" || !nameHint || nameHint.length < 2))
+        || (customerCode === null && nameHint !== null)
+        || typeof limit !== "number" || !Number.isSafeInteger(limit) || limit < 1 || limit > 200) {
+        return { response: respond(400, { ok: false, error: "PAYMENT_ALLOCATION_AUDIT_INPUT_INVALID" }) };
+      }
+      const result = await caller.rpc("sarah_ai_audit_payment_allocations", {
+        p_customer_code: customerCode,
+        p_name_hint: nameHint,
+        p_limit: limit,
+      });
+      toolResult = result.data;
+      toolError = result.error;
+    } else if (toolName === "repair_customer_payment_allocations") {
+      const rawCode = args.customer_code;
+      const customerCode = typeof rawCode === "string" ? safeText(rawCode,4) : null;
+      const rawNameHint = args.name_hint;
+      const nameHint = typeof rawNameHint === "string" ? safeText(rawNameHint,64) : null;
+      if ((rawCode !== undefined && rawCode !== null && (!customerCode || !/^[A-Fa-f0-9]{4}$/.test(customerCode)))
+        || (rawNameHint !== undefined && rawNameHint !== null && (typeof rawNameHint !== "string" || !nameHint || nameHint.length < 2))
+        || (customerCode === null && nameHint !== null)) {
+        return { response: respond(400, { ok: false, error: "PAYMENT_ALLOCATION_REPAIR_INPUT_INVALID" }) };
+      }
+      const result = await caller.rpc("sarah_ai_repair_payment_allocations", {
+        p_request_id: actionRequestId,
+        p_customer_code: customerCode,
+        p_name_hint: nameHint,
+        p_bin: actionBin,
       });
       toolResult = result.data;
       toolError = result.error;
@@ -2748,6 +2819,15 @@ Deno.serve(async (req) => {
     else if (confirmationName === "deliver_order_item") confirmationAnswer = "تم تسليم العنصر وتحديث الطلب بنجاح.";
     else if (confirmationName === "cancel_order_item" || confirmationName === "cancel_order") confirmationAnswer = "تم تنفيذ الإلغاء بنجاح.";
     else if (confirmationName === "adjust_customer_finances") confirmationAnswer = "تم تنفيذ التسوية المالية المطلوبة بنجاح.";
+    else if (confirmationName === "repair_customer_payment_allocations") {
+      const repaired = Number(resultRecord.customers_repaired || 0);
+      const allocations = Number(resultRecord.allocations_created || 0);
+      const amount = money(resultRecord.allocated_minor);
+      const statuses = Number(resultRecord.payment_statuses_corrected || 0);
+      const manual = Number(resultRecord.manual_review_customers || 0);
+      const credit = Number(resultRecord.credit_remainder_customers || 0);
+      confirmationAnswer = `اكتمل تدقيق التوزيع والإصلاح الآمن: تمت معالجة ${repaired} عميل، وإنشاء ${allocations} عملية توزيع${amount ? ` بقيمة ${amount}` : ""}، وتصحيح ${statuses} حالة دفع. أبقيت أرصدة ${credit} عميل كرصيد دائن، وتركت ${manual} حالة للمراجعة اليدوية. لم يتغير الرصيد المحاسبي في السجل المالي.`;
+    }
     else if (confirmationName === "update_customer_protected_settings") confirmationAnswer = "تم تحديث إعدادات العميل المحمية بنجاح.";
     else if (confirmationName === "set_admin_permission") confirmationAnswer = "تم تحديث صلاحية الأدمن بنجاح.";
     else if (confirmationName === "suspend_admin" || confirmationName === "activate_admin") confirmationAnswer = confirmationName === "suspend_admin" ? "تم إيقاف حساب الأدمن بنجاح." : "تم تفعيل حساب الأدمن بنجاح.";
@@ -2777,7 +2857,8 @@ Deno.serve(async (req) => {
     ? `\n\nClient-reported result of the requested manual sync (not independently verified): \${JSON.stringify(localSyncActionResult)}. Do not request another manual sync in this response. If current device status is needed, call get_local_sync_status.`
     : "";
   const currentDatePrompt = `\\n\\nAuthoritative Palestine local date (Asia/Gaza): ${palestineBusinessDate}. For any request referring to today/اليوم, use this exact date for business-day tools; never infer today's date from conversation history or model knowledge. An explicit date stated in the current user message takes precedence.`;
-  const systemPromptWithLocalContext = `${systemPrompt}${currentDatePrompt}${localSyncPrompt}${localActionPrompt}`;
+  const paymentReconciliationPolicy = "FINANCIAL PAYMENT RECONCILIATION: When asked to inspect customer balances, payments, or unpaid orders, call audit_customer_payment_allocations before making any financial change. Prefer a full scan when the administrator asks about all customers. Explain the authoritative balance, total payments, allocated amount, unallocated remainder, and outstanding recognized order items. Treat AUTO_REPAIRABLE as the only class eligible for automatic repair; keep CREDIT_REMAINDER as customer credit for future orders and never force it onto a non-existent due item. Do not repair NEEDS_MANUAL_REVIEW or structural integrity errors; explain why they need human review. When the administrator asks to fix the findings, call repair_customer_payment_allocations and let the database independently re-check every invariant. One secure BIN confirmation authorizes the safe batch only. Report repaired customers, allocated amounts, status corrections, retained credit, skipped/manual-review cases, and confirm that the authoritative ledger balance was unchanged. Never claim the audit or repair succeeded without its database result.";
+  const systemPromptWithLocalContext = `${systemPrompt}${paymentReconciliationPolicy}${currentDatePrompt}${localSyncPrompt}${localActionPrompt}`;
 
   const tools = enabledCapabilities.length > 0
     ? [{ functionDeclarations: enabledCapabilities.map((capability) => capability.declaration) }]
@@ -2931,6 +3012,11 @@ Deno.serve(async (req) => {
         const readCalls = requestedCalls.filter((call) => readOnlyCapabilityNames.has(call.name));
         const mutationCalls = requestedCalls.filter((call) => !readOnlyCapabilityNames.has(call.name));
         const requiredForMutation = (call: { name: string; args: Record<string, unknown> }) => {
+          if (call.name === "repair_customer_payment_allocations") {
+            return call.args.customer_code
+              ? ["lookup_customers", "audit_customer_payment_allocations"]
+              : ["audit_customer_payment_allocations"];
+          }
           const required = deferredMutationPrerequisites[call.name];
           if (!required) return null;
           if (call.name === "adjust_customer_finances" && String(call.args.action || "").toUpperCase() === "REFUND") {
@@ -2938,8 +3024,10 @@ Deno.serve(async (req) => {
           }
           return required;
         };
-        const requiredForRead = (call: { name: string; args: Record<string, unknown> }) =>
-          readPrerequisites[call.name] || [];
+        const requiredForRead = (call: { name: string; args: Record<string, unknown> }) => {
+          if (call.name === "audit_customer_payment_allocations" && call.args.customer_code) return ["lookup_customers"];
+          return readPrerequisites[call.name] || [];
+        };
         const missingForMutation = (call: { name: string; args: Record<string, unknown> }) => {
           const required = requiredForMutation(call);
           return required
@@ -2959,7 +3047,7 @@ Deno.serve(async (req) => {
         const readExecutionOrder = [
           "lookup_customers", "lookup_customer_accounts", "get_customer_orders",
           "get_device_catalog", "list_pending_payments", "get_customer_financial_history",
-          "get_business_day_orders", "list_customer_history_requests", "get_goals_overview",
+          "audit_customer_payment_allocations", "get_business_day_orders", "list_customer_history_requests", "get_goals_overview",
           "list_subordinate_admins", "get_admin_custom_permissions", "get_business_hours_settings",
           "get_jawwal_pay_recipient", "get_sarah_ai_provider_settings",
         ];
