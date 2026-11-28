@@ -160,7 +160,6 @@ Deno.serve(async (req) => {
 
   const text = safeText(body.text, 20000);
   if (!text) return respond(400, { ok: false, error: "TEXT_REQUIRED" });
-  const requiredFreshReadGroups = freshReadRequirementGroups(text);
   if (/\bBIN\b\s*[:：]?\s*\d{4,32}/i.test(text)) {
     return respond(400, { ok: false, error: "BIN_MUST_USE_SECURE_PROMPT" });
   }
@@ -186,6 +185,16 @@ Deno.serve(async (req) => {
     ? body.localSmsActionResult as Record<string, unknown>
     : null;
   const history = Array.isArray(body.history) ? body.history.slice(-20) : [];
+  const latestPriorUserMessage = [...history].reverse().find((item) =>
+    item && typeof item === "object"
+      && (item as Record<string, unknown>).role === "user"
+      && typeof (item as Record<string, unknown>).text === "string"
+  ) as { role: "user"; text: string } | undefined;
+  const referentialFollowUp = /(?:افحص(?:ه|ها|هم)|راجع(?:ه|ها|هم)|تحقق\\s+منه|تحقق\\s+منها|تابع(?:ه|ها|هم)|نفس(?:ه|ها|هم|\\s+العميل|\\s+الدفعات|\\s+الطلب|\\s+الحساب|\\s+السجل|\\s+الهدف)|(?:هل\\s+)?(?:تغير|تغيرت|تغيّر|تغيّرت)|آخر\\s+تحديث|المستجدات|(?:كمان|أيضًا|ايضا)\\s*(?:عنها|عنه|فيها|فيه)?)/iu.test(text);
+  const policyInput = referentialFollowUp && latestPriorUserMessage
+    ? `${latestPriorUserMessage.text}\\n${text}`
+    : text;
+  const requiredFreshReadGroups = freshReadRequirementGroups(policyInput);
   const contents: Array<Record<string, unknown>> = [];
   let historyChars = 0;
   for (const item of history) {
