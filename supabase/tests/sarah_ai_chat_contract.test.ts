@@ -19,6 +19,9 @@ const addExistingOrderItemMigration = read("supabase/migrations/20261127260000_s
 const binPaymentIntentMigration = read("supabase/migrations/20261127270000_sarah_ai_freeze_bin_payment_intent.sql");
 const goalManagementMigration = read("supabase/migrations/20261127130000_sarah_ai_goal_management_capabilities.sql");
 const financialHistoryMigration = read("supabase/migrations/20261127140000_sarah_ai_customer_financial_history.sql");
+const paymentAllocationReconciliationMigration = read("supabase/migrations/20261128203000_sarah_ai_payment_allocation_reconciliation.sql");
+const paymentAllocationReconciliationSqlTest = read("supabase/tests/sarah_ai_payment_allocation_reconciliation.test.sql");
+const paymentAllocationReconciliationFixture = read("supabase/tests/sarah_ai_payment_allocation_reconciliation_fixture.sql");
 const permissionAlignmentMigration = read("supabase/migrations/20261127150000_sarah_ai_permission_projection_alignment.sql");
 const deviceCatalogMigration = read("supabase/migrations/20261127160000_sarah_ai_device_catalog_read.sql");
 const customerCreateMigration = read("supabase/migrations/20261127170000_sarah_ai_customer_create.sql");
@@ -614,6 +617,30 @@ describe("Sarah chat gateway security contract", () => {
     expect(financialHistoryMigration).toContain("customers:financial-view");
     expect(financialHistoryMigration).toContain("LIMIT p_limit");
     expect(financialHistoryMigration).not.toContain("GRANT EXECUTE ON FUNCTION public.sarah_ai_get_customer_financial_history(text,text,integer) TO service_role");
+  });
+
+  it("audits customer payments against order allocations and repairs only ledger-proven FIFO gaps", () => {
+    expect(source).toContain('name: "audit_customer_payment_allocations"');
+    expect(source).toContain('name: "repair_customer_payment_allocations"');
+    expect(source).toContain('caller.rpc("sarah_ai_audit_payment_allocations"');
+    expect(source).toContain('caller.rpc("sarah_ai_repair_payment_allocations"');
+    expect(source).toContain('"audit_customer_payment_allocations", "get_business_day_orders"');
+    expect(source).toContain('"repair_customer_payment_allocations",');
+    expect(source).toContain("paymentReconciliationPolicy");
+    expect(source).toContain("const paymentReconciliationPolicy =");
+    expect(source).toContain("requires_bin");
+    expect(paymentAllocationReconciliationMigration).toContain("public._cp_assert_active_admin_permission('finance:correction')");
+    expect(paymentAllocationReconciliationMigration).toContain("public.verify_admin_bin(p_bin)");
+    expect(paymentAllocationReconciliationMigration).toContain("v_balance_before=(v_unallocated-v_due)");
+    expect(paymentAllocationReconciliationMigration).toContain("public.record_canonical_change");
+    expect(paymentAllocationReconciliationMigration).toContain("public.sarah_ai_action_idempotency");
+    expect(paymentAllocationReconciliationMigration).toContain("ENABLE ROW LEVEL SECURITY");
+    expect(paymentAllocationReconciliationMigration).not.toContain("UPDATE public.financial_ledger");
+    expect(paymentAllocationReconciliationSqlTest).toContain("ledger_unchanged");
+    expect(paymentAllocationReconciliationSqlTest).toContain("PARTIALLY_PAID");
+    expect(paymentAllocationReconciliationSqlTest).toContain("genuine customer credit was incorrectly forced onto an order");
+    expect(paymentAllocationReconciliationFixture).toContain("CREATE TABLE IF NOT EXISTS public.payment_allocations");
+    expect(source).toContain("Never request or send BIN in chat");
   });
 
   it("registers delivery and cancellation only through same-session verified canonical order actions", () => {
