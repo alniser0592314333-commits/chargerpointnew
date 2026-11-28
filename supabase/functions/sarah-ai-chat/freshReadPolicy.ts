@@ -8,7 +8,10 @@ export const freshReadRequirementGroups = (value: string): string[][] => {
   const generalPaymentIntent = has(/(?:دفعات|دفعة|مدفوعات|الدفع|دفع|payment)/iu);
 
   if (explicitFinancialIntent || paymentHistoryIntent || (generalPaymentIntent && !pendingListIntent)) {
-    groups.push(["audit_customer_payment_allocations", "get_financial_summary", "get_customer_financial_summary", "get_customer_financial_history"]);
+    const customerScopedFinance = paymentHistoryIntent || has(/(?:عميل|العميل|العملاء|الزبون|الزبائن|customer|customers)/iu);
+    groups.push(customerScopedFinance
+      ? ["audit_customer_payment_allocations", "get_customer_financial_summary", "get_customer_financial_history"]
+      : ["audit_customer_payment_allocations", "get_financial_summary", "get_customer_financial_summary", "get_customer_financial_history"]);
   }
   if (pendingListIntent) groups.push(["list_pending_payments"]);
   if (!pendingListIntent && !historyRequestIntent && has(/(?:طلبات|الطلب|الطلبات|طلب|تسليم|تم الشحن|قيد الشحن|order|orders|delivery)/iu)) {
