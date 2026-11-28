@@ -1,0 +1,50 @@
+export const freshReadRequirementGroups = (value: string): string[][] => {
+  const groups: string[][] = [];
+  const has = (pattern: RegExp) => pattern.test(value);
+  const pendingListIntent = has(/(?:معلقة|بانتظار|قيد المراجعة|طلبات الدفع|دفعات معلقة|pending payments|pending payment)/iu);
+  const historyRequestIntent = has(/(?:طلب سجل|طلبات السجل|طلبات مراجعة السجل|history requests|customer history)/iu);
+  const explicitFinancialIntent = has(/(?:رصيد|أرصدة|دين|ديون|عليه|عليها|مستحقات|مستحق|المتبقي|الباقي|الحساب المالي|مالية|مالي|تدقيق مالي|كشف حساب|توزيع الدفعات|تخصيص الدفعات|تحصيل|سدد|سدّد|payment history|financial|ledger|allocation|debt|balance)/iu);
+  const paymentHistoryIntent = has(/(?:دفعات العميل|دفعات الزبون|سجل الدفعات|تاريخ الدفعات|مدفوعات العميل|customer payments|payment records)/iu);
+  const paymentRecipientSettingsIntent = has(/(?:مستلم الدفع|رقم مستلم|recipient settings)/iu);
+  const generalPaymentIntent = !paymentRecipientSettingsIntent && has(/(?:دفعات|دفعة|مدفوعات|الدفع|دفع|payment)/iu);
+
+  if (explicitFinancialIntent || paymentHistoryIntent || (generalPaymentIntent && !pendingListIntent)) {
+    const customerScopedFinance = paymentHistoryIntent || generalPaymentIntent || has(/(?:عميل|العميل|العملاء|الزبون|الزبائن|customer|customers)/iu);
+    groups.push(customerScopedFinance
+      ? ["audit_customer_payment_allocations", "get_customer_financial_summary", "get_customer_financial_history"]
+      : ["audit_customer_payment_allocations", "get_financial_summary", "get_customer_financial_summary", "get_customer_financial_history"]);
+  }
+  if (pendingListIntent) groups.push(["list_pending_payments"]);
+  if (!pendingListIntent && !historyRequestIntent && has(/(?:طلبات|الطلب|الطلبات|طلب|تسليم|تم الشحن|قيد الشحن|order|orders|delivery)/iu)) {
+    groups.push(["get_customer_orders", "get_business_day_orders", "lookup_customers"]);
+  }
+  if (has(/(?:أهداف|هدف|الهدف|الأهداف|مكافأة|goal|goals)/iu)) groups.push(["get_goals_overview"]);
+  if (has(/(?:عميل|العميل|العملاء|الزبون|الزبائن|customer|customers)/iu)) {
+    groups.push(["lookup_customers", "lookup_customer_accounts", "get_customer_profile"]);
+  }
+  if (has(/(?:بيانات|تفاصيل|سجل|حالة|افحصه|افحصها|افحصهم|تحقق منه|تحقق منها|راجعها|تغير|تغيرت|تغيّر|تغيّرت|تحديث|آخر تحديث|مستجدات|data|details|record|status|inspect|lookup)/iu)) {
+    groups.push([
+      "lookup_customers", "lookup_customer_accounts", "get_customer_profile", "get_customer_orders",
+      "get_business_day_orders", "get_goals_overview", "get_customer_goal_proposal", "get_device_catalog",
+      "audit_customer_payment_allocations", "get_financial_summary", "list_pending_payments",
+      "get_customer_financial_summary", "get_customer_financial_history", "list_subordinate_admins",
+      "get_admin_custom_permissions", "get_admin_audit_logs", "get_business_hours_settings",
+      "get_jawwal_pay_recipient", "get_local_sync_status", "get_sarah_ai_provider_settings",
+      "test_sarah_ai_provider_connection", "list_customer_history_requests", "list_customers_above_debt_threshold",
+    ]);
+  }
+  if (has(/(?:أدمن|ادمن|مدير|المشرفين|الصلاحيات|صلاحية|حسابات الأدمن|admin|permissions)/iu)) {
+    groups.push(["list_subordinate_admins", "get_admin_custom_permissions"]);
+  }
+  if (has(/(?:سجلات التدقيق|سجل الأدمن|سجل المدير|admin audit|audit logs)/iu)) groups.push(["get_admin_audit_logs"]);
+  if (has(/(?:أجهزة|جهاز|الأجهزة|نوع الجهاز|قائمة الأجهزة|device catalog|devices)/iu)) groups.push(["get_device_catalog"]);
+  if (historyRequestIntent) groups.push(["list_customer_history_requests"]);
+  if (has(/(?:مزامنة|حالة المزامنة|sync status|sync center)/iu)) groups.push(["get_local_sync_status"]);
+  if (has(/(?:ساعات العمل|دوام|جوال باي|مستلم الدفع|إعدادات سارة|إعدادات النظام|business hours|settings)/iu)) {
+    groups.push(["get_business_hours_settings", "get_jawwal_pay_recipient", "get_sarah_ai_provider_settings"]);
+  }
+  return groups;
+};
+
+export const hasSuccessfulFreshReads = (groups: string[][], successfulNames: ReadonlySet<string>): boolean =>
+  groups.every((group) => group.some((name) => successfulNames.has(name)));
