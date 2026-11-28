@@ -376,6 +376,7 @@ Deno.serve(async (req) => {
       const rawItems = Array.isArray(row.due_items)
         ? row.due_items
         : Array.isArray(row.items) ? row.items : [];
+      const rawAllocations = Array.isArray(row.allocations) ? row.allocations : [];
       const payments = rawPayments.filter((item) => item && typeof item === "object" && !Array.isArray(item))
         .map((item) => {
           const p = item as Record<string, unknown>;
@@ -403,6 +404,16 @@ Deno.serve(async (req) => {
             created_at: safeText(i.created_at, 40),
           };
         }).filter((i) => i.due_minor > 0).slice(0, 100);
+      const allocations = rawAllocations.filter((item) => item && typeof item === "object" && !Array.isArray(item))
+        .map((item) => {
+          const a = item as Record<string, unknown>;
+          return {
+            order_number: Number(a.order_number || 0),
+            item_name: safeText(a.item_name, 80),
+            allocated_amount_minor: Number(a.allocated_amount_minor || 0),
+            allocated_at: safeText(a.allocated_at, 40),
+          };
+        }).filter((a) => a.allocated_amount_minor > 0).slice(0, 100);
       return {
         customer_name: safeText(row.customer_name, 80),
         customer_code: safeText(row.customer_code, 4),
@@ -418,9 +429,10 @@ Deno.serve(async (req) => {
         classification: safeText(row.classification, 40),
         details_available: row.details_available === true,
         details_scope: safeText(row.details_scope, 64),
-        details_truncated: row.details_truncated === true,
+        details_truncated: row.details_truncated === true || rawPayments.length > 100 || rawItems.length > 100 || rawAllocations.length > 100,
         unallocated_payments: payments,
         due_items: items,
+        allocations,
       };
     });
     return {
@@ -513,7 +525,17 @@ Deno.serve(async (req) => {
               + (safeText(item.payment_status, 24) || "غير متاحة") + ".");
           }
         }
-        if (payments.length === 0 && items.length === 0) lines.push("  لم تُرجع النتيجة دفعات غير موزعة أو عناصر مستحقة لهذا العميل.");
+        const allocations = Array.isArray(detailRow.allocations) ? detailRow.allocations as Array<Record<string, unknown>> : [];
+        if (allocations.length > 0) {
+          lines.push("  التخصيصات المسجلة حالياً:");
+          for (const allocation of allocations) {
+            const orderNumber = Number(allocation.order_number || 0);
+            const orderLabel = orderNumber > 0 ? "طلب #" + orderNumber : "طلب";
+            lines.push("  - " + orderLabel + " — " + (safeText(allocation.item_name, 80) || "عنصر")
+              + ": " + formatAuditMoney(allocation.allocated_amount_minor) + ".");
+          }
+        }
+        if (payments.length === 0 && items.length === 0 && allocations.length === 0) lines.push("  لم تُرجع النتيجة دفعات غير موزعة أو عناصر مستحقة لهذا العميل.");
         if (detailRow.details_truncated === true) lines.push("  تنبيه: تفاصيل هذا العميل مختصرة بسبب حد الإرجاع؛ لا تعتبر القائمة كاملة.");
       }
     }
