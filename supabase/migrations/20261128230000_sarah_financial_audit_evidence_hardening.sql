@@ -216,7 +216,7 @@ BEGIN
         v_details_truncated := false;
         v_retained_credit := CASE
           WHEN v_safe THEN greatest(v_unallocated-least(v_unallocated,v_due),0)
-          WHEN v_unallocated>0 AND v_due=0 THEN v_unallocated
+          WHEN v_bad_allocations=0 AND v_unallocated>0 AND v_due=0 THEN v_unallocated
           ELSE 0
         END;
         IF v_retained_credit>0 THEN
@@ -802,7 +802,7 @@ BEGIN
 
     v_retained_credit := CASE
       WHEN v_allocation_amount>0 THEN greatest(v_unallocated-v_allocation_amount,0)
-      WHEN v_unallocated>0 AND v_due=0 THEN v_unallocated
+      WHEN v_bad_allocations=0 AND v_unallocated>0 AND v_due=0 THEN v_unallocated
       ELSE 0
     END;
     v_outstanding_after := greatest(v_due-v_allocation_amount,0);
@@ -917,10 +917,10 @@ BEGIN
         'classification',CASE
           WHEN v_bad_allocations>0 THEN 'MANUAL_REVIEW'
           WHEN v_unallocated>0 AND v_due>0 AND v_balance_before<>(v_unallocated-v_due) THEN 'MANUAL_REVIEW'
+          WHEN v_allocation_amount>0 AND v_retained_credit>0 THEN 'REPAIRED_WITH_CREDIT_REMAINDER'
           WHEN v_allocation_amount>0 THEN 'REPAIRED'
           WHEN v_status_fixed>0 THEN 'STATUS_CORRECTED'
-          WHEN v_unallocated>0 AND v_due=0 THEN 'CREDIT_RETAINED'
-          WHEN v_allocation_amount>0 AND v_retained_credit>0 THEN 'REPAIRED_WITH_CREDIT_REMAINDER'
+          WHEN v_bad_allocations=0 AND v_unallocated>0 AND v_due=0 THEN 'CREDIT_RETAINED'
           ELSE 'NO_CHANGE'
         END
         ));
