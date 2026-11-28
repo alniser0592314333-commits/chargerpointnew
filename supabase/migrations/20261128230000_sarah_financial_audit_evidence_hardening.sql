@@ -316,7 +316,7 @@ BEGIN
             WHERE p.customer_id=v_customer.id
               AND p.amount_minor>COALESCE(a.allocated_minor,0)
             ORDER BY p.created_at,p.id
-            LIMIT 200
+            LIMIT 100
           ) x;
 
           SELECT count(*)::integer INTO v_due_item_count
@@ -366,10 +366,10 @@ BEGIN
               AND oi.operational_status<>'CANCELLED'
               AND oi.final_charge_snapshot_minor>COALESCE(a.allocated_minor,0)
             ORDER BY o.created_at,oi.item_sequence,oi.created_at,oi.id
-            LIMIT 200
+            LIMIT 100
           ) x;
 
-          v_details_truncated := v_unallocated_payment_count>200 OR v_due_item_count>200;
+          v_details_truncated := v_unallocated_payment_count>100 OR v_due_item_count>100;
         END IF;
         v_rows := v_rows || jsonb_build_array(jsonb_build_object(
           'customer_name',pg_catalog.left(v_customer.name,80),
