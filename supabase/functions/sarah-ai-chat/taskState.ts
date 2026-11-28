@@ -71,3 +71,33 @@ export function deriveSarahTaskOutcome(statuses: readonly SarahStepStatus[]): Sa
   if (notExecuted > 0) return "not_executed";
   return "outcome_unknown";
 }
+
+export type SarahStepRecord = {
+  stepId: string;
+  capability: string;
+  status: SarahStepStatus;
+  reasonCode?: string;
+  updatedAt: string;
+};
+
+export function upsertSarahStepRecord(
+  existing: readonly SarahStepRecord[],
+  next: SarahStepRecord,
+): SarahStepRecord[] {
+  if (!/^[0-9a-f-]{36}$/i.test(next.stepId)
+    || !/^[a-z][a-z0-9_]{0,79}$/.test(next.capability)
+    || !["succeeded", "failed", "not_executed", "waiting_confirmation", "pending", "unknown"].includes(next.status)) {
+    return [...existing].slice(-100);
+  }
+  const reasonCode = next.reasonCode && /^[A-Z][A-Z0-9_]{0,79}$/.test(next.reasonCode)
+    ? next.reasonCode
+    : undefined;
+  const record: SarahStepRecord = {
+    stepId: next.stepId,
+    capability: next.capability,
+    status: next.status,
+    ...(reasonCode ? { reasonCode } : {}),
+    updatedAt: next.updatedAt,
+  };
+  return [...existing.filter((item) => item.stepId !== record.stepId), record].slice(-100);
+}
