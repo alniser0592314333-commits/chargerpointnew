@@ -247,16 +247,22 @@ const metadata: Readonly<Record<string, Omit<SarahErrorDefinition, "code" | "mes
   },
 };
 
-export function resolveSarahError(codeValue: unknown): SarahErrorDefinition {
+export function resolveSarahError(codeValue: unknown, fallbackCodeValue?: unknown): SarahErrorDefinition {
   const raw = typeof codeValue === "string" ? codeValue.trim() : "";
+  const fallbackRaw = typeof fallbackCodeValue === "string" ? fallbackCodeValue.trim() : "";
   const code = /^[A-Z][A-Z0-9_]{0,79}$/.test(raw) ? raw : "UNKNOWN_SERVER_ERROR";
-  const details = metadata[code] ?? {
-    category: (SARAH_ERROR_MESSAGES[code] ? "INTERNAL" : "UNKNOWN") as SarahErrorCategory,
+  const fallbackCode = /^[A-Z][A-Z0-9_]{0,79}$/.test(fallbackRaw) ? fallbackRaw : "";
+  const fallbackKnown = fallbackCode && (metadata[fallbackCode] || SARAH_ERROR_MESSAGES[fallbackCode])
+    ? fallbackCode
+    : "";
+  const details = metadata[code] ?? (fallbackKnown ? metadata[fallbackKnown] : undefined) ?? {
+    category: (SARAH_ERROR_MESSAGES[code] || (fallbackKnown && SARAH_ERROR_MESSAGES[fallbackKnown]) ? "INTERNAL" : "UNKNOWN") as SarahErrorCategory,
     retryable: false,
     executionOutcome: "UNKNOWN" as SarahExecutionOutcome,
     nextAction: "لا تعِد العملية الآن. افحص حالة المهمة والسجل المستهدف أولًا.",
   };
   const message = SARAH_ERROR_MESSAGES[code]
+    ?? (fallbackKnown ? SARAH_ERROR_MESSAGES[fallbackKnown] : undefined)
     ?? `تعذر إكمال الخطوة بأمان ولم تُعتبر ناجحة. رمز التشخيص: ${code}. افحص حالة المهمة قبل إعادة المحاولة.`;
   return { code, message, ...details };
 }
