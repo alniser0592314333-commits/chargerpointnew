@@ -30,6 +30,13 @@ describe("Sarah fresh database read policy", () => {
     expect(hasSuccessfulFreshReads(groups, new Set(["list_pending_payments"]))).toBe(true);
   });
 
+  it("carries the prior user intent into a referential follow-up without treating prior answers as evidence", () => {
+    const groups = freshReadRequirementGroups("افحص دفعات تجريب\\nافحصها");
+    expect(groups.some((group) => group.includes("audit_customer_payment_allocations"))).toBe(true);
+    expect(hasSuccessfulFreshReads(groups, new Set(["get_local_sync_status"]))).toBe(false);
+    expect(hasSuccessfulFreshReads(groups, new Set(["audit_customer_payment_allocations"]))).toBe(true);
+  });
+
   it("requires a full audit for customer payment history", () => {
     const groups = freshReadRequirementGroups("افحص دفعات العميل");
     expect(groups.some((group) => group.includes("audit_customer_payment_allocations"))).toBe(true);
