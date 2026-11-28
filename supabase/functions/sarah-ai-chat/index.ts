@@ -209,13 +209,15 @@ Deno.serve(async (req) => {
     : text;
   const requiredFreshReadGroups = freshReadRequirementGroups(policyInput);
   const contents: Array<Record<string, unknown>> = [];
-  let historyChars = 0;
+  let priorRequestText = "";
   for (const item of contextHistory) {
-    historyChars += item.text.length;
-    if (historyChars > 6000) return respond(400, { ok: false, error: "HISTORY_TOO_LARGE" });
-    contents.push({ role: "user", parts: [{ text: item.text }] });
+    priorRequestText = item.text;
+    if (priorRequestText.length > 6000) return respond(400, { ok: false, error: "HISTORY_TOO_LARGE" });
   }
-  contents.push({ role: "user", parts: [{ text }] });
+  const providerUserText = priorRequestText
+    ? "Previous user request for reference only:\n" + priorRequestText + "\n\nCurrent user request:\n" + text
+    : text;
+  contents.push({ role: "user", parts: [{ text: providerUserText }] });
 
   const caller = createClient(url, anonKey, {
     global: { headers: { Authorization: `Bearer ${bearer}` } },
