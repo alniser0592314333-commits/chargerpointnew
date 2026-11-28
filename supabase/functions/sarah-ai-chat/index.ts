@@ -2,7 +2,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { readBoundedRequestBody, readBoundedResponseBody } from "../_shared/http/requestBodyLimit.ts";
 import { freshReadRequirementGroups, hasSuccessfulFreshReads } from "./freshReadPolicy.ts";
 import { capabilityRegistry, readOnlyCapabilityNames, readPrerequisites, deferredMutationPrerequisites, binProtectedCapabilityNames, capabilitySuccessModes } from "./capabilityRegistry.ts";
-import { classifySarahStepResult } from "./taskState.ts";
+import { classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, type SarahStepRecord } from "./taskState.ts";
 
 const MAX_BODY_BYTES = 160 * 1024;
 const MAX_PROVIDER_RESPONSE_BYTES = 128 * 1024;
@@ -654,6 +654,33 @@ Deno.serve(async (req) => {
       ? taskState.executedCapabilityNames.filter((name): name is string => typeof name === "string")
       : [],
   );
+  const readStepLedger = (): SarahStepRecord[] => {
+    if (!Array.isArray(taskState.stepLedger)) return [];
+    return taskState.stepLedger.filter((item): item is SarahStepRecord => {
+      if (!item || typeof item !== "object" || Array.isArray(item)) return false;
+      const row = item as Record<string, unknown>;
+      return typeof row.stepId === "string"
+        && /^[0-9a-f-]{36}$/i.test(row.stepId)
+        && typeof row.capability === "string"
+        && /^[a-z][a-z0-9_]{0,79}$/.test(row.capability)
+        && ["succeeded", "failed", "not_executed", "waiting_confirmation", "pending", "unknown"].includes(String(row.status))
+        && typeof row.updatedAt === "string";
+    }).slice(-100);
+  };
+  const appendStepOutcome = (
+    stepId: string,
+    capability: string,
+    status: ReturnType<typeof classifySarahStepResult>,
+    reasonCode?: string,
+  ) => {
+    taskState.stepLedger = upsertSarahStepRecord(readStepLedger(), {
+      stepId,
+      capability,
+      status,
+      reasonCode,
+      updatedAt: new Date().toISOString(),
+    });
+  };
   const buildPartialProgress = () => {
     const calls = Array.isArray(taskState.requestedCalls)
       ? taskState.requestedCalls as Array<Record<string, unknown>>
@@ -662,13 +689,24 @@ Deno.serve(async (req) => {
       && !Array.isArray(taskState.resultsByIndex)
       ? taskState.resultsByIndex as Record<string, unknown>
       : {};
-    const steps = calls.map((call, index) => {
+    const ledger = readStepLedger();
+    const seen = new Set(ledger.map((step) => step.stepId));
+    const steps: Array<Record<string, unknown>> = ledger.map((step) => ({
+      capability: step.capability,
+      status: step.status,
+      ...(step.reasonCode ? { reasonCode: step.reasonCode } : {}),
+    }));
+    for (let index = 0; index < calls.length; index++) {
+      const call = calls[index];
       const name = safeText(call.name, 80);
-      const resultIndex = Number.isSafeInteger(call.index) ? Number(call.index) : index;
-      if (!Object.prototype.hasOwnProperty.call(results, String(resultIndex))) {
-        return { capability: name, status: "pending" as const };
+      const stepId = safeText(call.stepId, 80);
+      if (stepId && seen.has(stepId)) continue;
+      const valueExists = Object.prototype.hasOwnProperty.call(results, String(index));
+      if (!valueExists) {
+        steps.push({ capability: name, status: "pending" });
+        continue;
       }
-      const value = results[String(resultIndex)];
+      const value = results[String(index)];
       const result = value && typeof value === "object" && !Array.isArray(value)
         ? value as Record<string, unknown>
         : {};
@@ -679,12 +717,8 @@ Deno.serve(async (req) => {
       const reasonCode = safeText(result.reasonCode, 80)
         || safeText(result.error, 80)
         || (status === "unknown" ? "MUTATION_SUCCESS_NOT_VERIFIED" : "");
-      return {
-        capability: name,
-        status,
-        ...(reasonCode ? { reasonCode } : {}),
-      };
-    });
+      steps.push({ capability: name, status, ...(reasonCode ? { reasonCode } : {}) });
+    }
     return { steps: steps.filter((step) => Boolean(step.capability)) };
   };
   const taskHasProgress = taskState.phase !== "INITIAL" || taskStatus !== "RUNNING";
