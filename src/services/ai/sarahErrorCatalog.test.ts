@@ -7,8 +7,8 @@ describe("Sarah error contract", () => {
     const source = readFileSync("supabase/functions/sarah-ai-chat/index.ts", "utf8");
     const codes = new Set<string>();
 
-    for (const match of source.matchAll(/error:\\s*"([A-Z][A-Z0-9_]+)"/g)) codes.add(match[1]);
-    for (const match of source.matchAll(/return\\s+"([A-Z][A-Z0-9_]+)"/g)) codes.add(match[1]);
+    for (const match of source.matchAll(/error:\s*"([A-Z][A-Z0-9_]+)"/g)) codes.add(match[1]);
+    for (const match of source.matchAll(/return\s+"([A-Z][A-Z0-9_]+)"/g)) codes.add(match[1]);
 
     const missing = [...codes].filter((code) => !SARAH_ERROR_MESSAGES[code]);
     expect(missing).toEqual([]);
@@ -19,7 +19,7 @@ describe("Sarah error contract", () => {
     expect(result.category).toBe("DATA_INTEGRITY");
     expect(result.executionOutcome).toBe("UNKNOWN");
     expect(result.retryable).toBe(false);
-    expect(result.message).toContain("قراءات");
+    expect(result.message).toContain("قراءة البيانات");
   });
 
   it("distinguishes a confirmed mutation from an interrupted final response", () => {
