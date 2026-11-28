@@ -2983,10 +2983,28 @@ Deno.serve(async (req) => {
       const repaired = Number(resultRecord.customers_repaired || 0);
       const allocations = Number(resultRecord.allocations_created || 0);
       const amount = money(resultRecord.allocated_minor);
+      const retainedCredit = money(resultRecord.retained_credit_minor);
       const statuses = Number(resultRecord.payment_statuses_corrected || 0);
       const manual = Number(resultRecord.manual_review_customers || 0);
       const credit = Number(resultRecord.credit_remainder_customers || 0);
-      confirmationAnswer = `اكتمل تدقيق التوزيع والإصلاح الآمن: تمت معالجة ${repaired} عميل، وإنشاء ${allocations} عملية توزيع${amount ? ` بقيمة ${amount}` : ""}، وتصحيح ${statuses} حالة دفع. أبقيت أرصدة ${credit} عميل كرصيد دائن، وتركت ${manual} حالة للمراجعة اليدوية. لم يتغير الرصيد المحاسبي في السجل المالي.`;
+      const customerRows = Array.isArray(resultRecord.customers)
+        ? resultRecord.customers as Array<Record<string, unknown>>
+        : [];
+      const allocationLines = customerRows.flatMap((customer) => {
+        const details = Array.isArray(customer.allocation_details)
+          ? customer.allocation_details as Array<Record<string, unknown>>
+          : [];
+        return details.map((detail) => {
+          const orderNumber = Number(detail.order_number || 0);
+          const order = orderNumber > 0 ? "طلب #" + orderNumber : "طلب";
+          const item = safeText(detail.item_name, 80) || "عنصر";
+          return safeText(customer.customer_name, 80) + " — " + order + " — " + item
+            + ": " + money(detail.allocated_amount_minor);
+        });
+      }).slice(0, 40);
+      confirmationAnswer = `اكتمل تدقيق التوزيع والإصلاح الآمن: تمت معالجة ${repaired} عميل، وإنشاء ${allocations} عملية توزيع${amount ? ` بقيمة ${amount}` : ""}، وتصحيح ${statuses} حالة دفع. الرصيد الدائن المحفوظ دون توزيعه: ${retainedCredit || "₪0.00"} عبر ${credit} عميل. تُركت ${manual} حالة للمراجعة اليدوية. لم يتغير الرصيد المحاسبي في السجل المالي.`;
+      if (allocationLines.length > 0) confirmationAnswer += "\nتفاصيل التوزيع المؤكدة:\n" + allocationLines.join("\n");
+      if (resultRecord.customers_truncated === true) confirmationAnswer += "\nتنبيه: قائمة تفاصيل العملاء مختصرة بسبب حد الإرجاع.";
     }
     else if (confirmationName === "update_customer_protected_settings") confirmationAnswer = "تم تحديث إعدادات العميل المحمية بنجاح.";
     else if (confirmationName === "set_admin_permission") confirmationAnswer = "تم تحديث صلاحية الأدمن بنجاح.";
