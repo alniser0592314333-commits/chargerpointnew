@@ -25,3 +25,15 @@ CREATE TABLE IF NOT EXISTS public.payment_allocations (
   created_at timestamptz NOT NULL DEFAULT now(),
   CHECK (order_item_id IS NOT NULL OR order_id IS NOT NULL)
 );
+
+-- The provider-migration harness has no real administrator BIN secret store.
+-- Keep this deterministic test double isolated to the disposable CI database.
+CREATE OR REPLACE FUNCTION public.verify_admin_bin(p_bin text)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+  SELECT p_bin='1234';
+$function$;
