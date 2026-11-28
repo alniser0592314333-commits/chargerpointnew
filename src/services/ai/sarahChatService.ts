@@ -326,8 +326,8 @@ export const sarahChatService = {
       const code = typeof data.error === "string" ? data.error : "AI_REQUEST_FAILED";
       const reasonCode = typeof data.reasonCode === "string" ? data.reasonCode : "";
       const partialSummary = formatPartialProgress(data.partialProgress);
-      if (partialSummary) throw new SarahPartialTaskError(code, partialSummary);
-      const errorDefinition = resolveSarahError(reasonCode || code);
+      if (partialSummary) throw new SarahPartialTaskError(reasonCode || code, partialSummary);
+      const errorDefinition = resolveSarahError(reasonCode || code, code);
       throw new SarahServiceError(errorDefinition);
     }
     if (typeof data.answer !== "string" || typeof data.modelId !== "string") {
