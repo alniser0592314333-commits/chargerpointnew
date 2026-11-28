@@ -470,7 +470,7 @@ Deno.serve(async (req) => {
         + " بقيمة " + formatAuditMoney(primary.safely_repairable_minor)
         + "؛ المراجعة اليدوية: " + Number(primary.manual_review_customers || 0)
         + "؛ حالات الرصيد الدائن دون طلبات مستحقة: " + Number(primary.credit_remainder_customers || 0) + ".");
-      lines.push("الرصيد الدائن الذي يجب الاحتفاظ به دون توزيعه: " + formatAuditMoney(primary.retained_credit_minor) + ".");
+      lines.push("الرصيد الدائن الذي يجب الاحتفاظ به دون توزيعه: " + formatAuditMoney(primary.retained_credit_minor) + " عبر " + Number(primary.retained_credit_customers || 0) + " عملاء.");
     } else {
       lines.push("تقرير تدقيق توزيع الدفعات للعميل، وفق السجلات التي أعادتها قاعدة البيانات:");
     }
@@ -488,7 +488,8 @@ Deno.serve(async (req) => {
         + ". الرصيد: " + formatAuditMoney(summaryRow.balance_minor)
         + "؛ غير الموزع: " + formatAuditMoney(summaryRow.unallocated_minor)
         + "؛ المستحق على العناصر المعترف بها: " + formatAuditMoney(summaryRow.outstanding_items_minor)
-        + "؛ القابل للتوزيع بأمان: " + formatAuditMoney(summaryRow.safe_repair_minor) + ".");
+        + "؛ القابل للتوزيع بأمان: " + formatAuditMoney(summaryRow.safe_repair_minor)
+        + "؛ الرصيد الدائن المحفوظ: " + formatAuditMoney(summaryRow.retained_credit_minor) + ".");
       const payments = Array.isArray(detailRow.unallocated_payments) ? detailRow.unallocated_payments as Array<Record<string, unknown>> : [];
       const items = Array.isArray(detailRow.due_items) ? detailRow.due_items as Array<Record<string, unknown>> : [];
       if (detailRow.details_available !== true) {
