@@ -517,7 +517,12 @@ Deno.serve(async (req) => {
       }
     }
     if (primary.findings_truncated === true) lines.push("\nتنبيه: عدد نتائج التدقيق تجاوز حد التفاصيل المعاد؛ يجب متابعة العملاء المتبقين قبل اعتبار التقرير كاملاً.");
-    return lines.join("\n");
+    const completeAnswer = lines.join("\n");
+    if (completeAnswer.length > MAX_ASSISTANT_OUTPUT_CHARS) {
+      return completeAnswer.slice(0, MAX_ASSISTANT_OUTPUT_CHARS - 180)
+        + "\n\nتم اختصار التقرير لحجم الرسالة. لا تعتبر التفاصيل المعروضة كاملة؛ استخدم تدقيقاً فردياً للعملاء المتبقين.";
+    }
+    return completeAnswer;
   };
 
   const checkpointTask = async (
