@@ -185,18 +185,6 @@ Deno.serve(async (req) => {
     ? body.localSmsActionResult as Record<string, unknown>
     : null;
   const history = Array.isArray(body.history) ? body.history.slice(-20) : [];
-  const latestPriorUserMessage = [...history].reverse().find((item) =>
-    item && typeof item === "object"
-      && (item as Record<string, unknown>).role === "user"
-      && typeof (item as Record<string, unknown>).text === "string"
-  ) as { role: "user"; text: string } | undefined;
-  const referentialFollowUp = /(?:افحص(?:ه|ها|هم)|راجع(?:ه|ها|هم)|تحقق\s+منه|تحقق\s+منها|تابع(?:ه|ها|هم)|نفس(?:ه|ها|هم|\s+العميل|\s+الدفعات|\s+الطلب|\s+الحساب|\s+السجل|\s+الهدف)|(?:هل\s+)?(?:تغير|تغيرت|تغيّر|تغيّرت)|آخر\s+تحديث|المستجدات|(?:كمان|أيضًا|ايضا)\s*(?:عنها|عنه|فيها|فيه)?)/iu.test(text);
-  const policyInput = referentialFollowUp && latestPriorUserMessage
-    ? `${latestPriorUserMessage.text}\n${text}`
-    : text;
-  const requiredFreshReadGroups = freshReadRequirementGroups(policyInput);
-  const contents: Array<Record<string, unknown>> = [];
-  let historyChars = 0;
   for (const item of history) {
     if (!item || typeof item !== "object"
       || !["user", "assistant"].includes((item as Record<string, unknown>).role as string)
@@ -204,20 +192,28 @@ Deno.serve(async (req) => {
       || ((item as Record<string, unknown>).text as string).length > 6000) {
       return respond(400, { ok: false, error: "INVALID_HISTORY" });
     }
-    const entry = item as { role: "user" | "assistant"; text: string };
-    // For data-dependent requests, prior assistant answers are deliberately
-    // excluded: they may contain stale or hallucinated facts. User messages
-    // remain only to resolve references such as "that customer".
-    if (requiredFreshReadGroups.length > 0 && entry.role === "assistant") continue;
-    if (/\bBIN\b\s*[:：]?\s*\d{4,32}/i.test(entry.text)) {
+    if (/\bBIN\b\s*[:：]?\s*\d{4,32}/i.test((item as Record<string, unknown>).text as string)) {
       return respond(400, { ok: false, error: "BIN_MUST_USE_SECURE_PROMPT" });
     }
-    historyChars += entry.text.length;
-    if (historyChars > 12000) return respond(400, { ok: false, error: "HISTORY_TOO_LARGE" });
-    contents.push({
-      role: entry.role === "assistant" ? "model" : "user",
-      parts: [{ text: entry.text }],
-    });
+  }
+  const latestPriorUserMessage = [...history].reverse().find((item) =>
+    (item as Record<string, unknown>).role === "user"
+  ) as { role: "user"; text: string } | undefined;
+  // History is not a task queue. A new message starts with an empty provider
+  // context unless its wording explicitly refers to the immediately preceding
+  // user request. Carry only that one user message, never older turns or assistant output.
+  const referentialFollowUp = /(?:افحص(?:ه|ها|هم)|راجع(?:ه|ها|هم)|تحقق\s+منه|تحقق\s+منها|تابع(?:ه|ها|هم)|كمّل|كمل|كملي|استكمل|استكملي|نفس(?:ه|ها|هم|\s+العميل|\s+الدفعات|\s+الطلب|\s+الحساب|\s+السجل|\s+الهدف)|(?:هل\s+)?(?:تغير|تغيرت|تغيّر|تغيّرت)|آخر\s+تحديث|المستجدات|(?:كمان|أيضًا|ايضا)\s*(?:عنها|عنه|فيها|فيه)?)/iu.test(text);
+  const contextHistory = referentialFollowUp && latestPriorUserMessage ? [latestPriorUserMessage] : [];
+  const policyInput = contextHistory.length > 0
+    ? contextHistory[0].text + "\n" + text
+    : text;
+  const requiredFreshReadGroups = freshReadRequirementGroups(policyInput);
+  const contents: Array<Record<string, unknown>> = [];
+  let historyChars = 0;
+  for (const item of contextHistory) {
+    historyChars += item.text.length;
+    if (historyChars > 6000) return respond(400, { ok: false, error: "HISTORY_TOO_LARGE" });
+    contents.push({ role: "user", parts: [{ text: item.text }] });
   }
   contents.push({ role: "user", parts: [{ text }] });
 
