@@ -384,13 +384,6 @@ BEGIN
     RETURN v_saved_result || jsonb_build_object('idempotent_replay',true);
   END IF;
 
-  IF p_bin IS NULL OR pg_catalog.btrim(p_bin)='' THEN
-    RETURN jsonb_build_object('requires_bin',true,'status','AWAITING_BIN');
-  END IF;
-  IF public.verify_admin_bin(p_bin) IS NOT TRUE THEN
-    RAISE EXCEPTION 'Invalid BIN: Security verification failed' USING ERRCODE='P0003';
-  END IF;
-
   IF p_customer_code IS NOT NULL THEN
     SELECT count(*)::integer,(array_agg(c.id ORDER BY c.name,c.id))[1]
       INTO v_match_count,v_customer_id
@@ -410,6 +403,13 @@ BEGIN
     ELSIF v_match_count>1 THEN
       RAISE EXCEPTION 'Customer code is ambiguous; provide a more specific name hint' USING ERRCODE='P0409';
     END IF;
+  END IF;
+
+  IF p_bin IS NULL OR pg_catalog.btrim(p_bin)='' THEN
+    RETURN jsonb_build_object('requires_bin',true,'status','AWAITING_BIN');
+  END IF;
+  IF public.verify_admin_bin(p_bin) IS NOT TRUE THEN
+    RAISE EXCEPTION 'Invalid BIN: Security verification failed' USING ERRCODE='P0003';
   END IF;
 
   FOR v_customer IN
@@ -545,6 +545,9 @@ BEGIN
           ),1
         );
       END LOOP;
+      IF v_allocation_amount<>least(v_unallocated,v_due) THEN
+        RAISE EXCEPTION 'Planned payment allocation amount did not match the verified remainder' USING ERRCODE='P0001';
+      END IF;
     ELSIF v_bad_allocations>0 OR (v_unallocated>0 AND v_due>0) THEN
       v_manual_customers := v_manual_customers+1;
     ELSIF v_unallocated>0 AND v_due=0 THEN
@@ -604,6 +607,26 @@ BEGIN
       HAVING COALESCE(sum(pa.allocated_amount_minor),0)>p.amount_minor
     ) THEN
       RAISE EXCEPTION 'Payment allocation exceeded the original payment amount' USING ERRCODE='P0001';
+    END IF;
+
+    IF v_bad_allocations=0 AND EXISTS (
+      SELECT 1
+      FROM public.orders o
+      JOIN public.order_items oi ON oi.order_id=o.id
+      LEFT JOIN public.payment_allocations pa ON pa.order_item_id=oi.id
+      WHERE o.customer_id=v_customer.id
+        AND oi.deleted_at IS NULL
+        AND oi.financial_status='RECOGNIZED'
+        AND oi.operational_status<>'CANCELLED'
+        AND oi.final_charge_snapshot_minor>0
+      GROUP BY oi.id,oi.payment_status,oi.final_charge_snapshot_minor
+      HAVING oi.payment_status IS DISTINCT FROM CASE
+        WHEN COALESCE(sum(pa.allocated_amount_minor),0)>=oi.final_charge_snapshot_minor THEN 'PAID'
+        WHEN COALESCE(sum(pa.allocated_amount_minor),0)>0 THEN 'PARTIALLY_PAID'
+        ELSE 'UNPAID'
+      END
+    ) THEN
+      RAISE EXCEPTION 'Payment status did not reconcile with verified allocation rows' USING ERRCODE='P0001';
     END IF;
 
     IF v_allocation_amount>0 OR v_status_fixed>0 THEN
