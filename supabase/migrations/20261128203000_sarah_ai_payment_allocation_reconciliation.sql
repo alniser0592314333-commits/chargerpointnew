@@ -41,6 +41,7 @@ DECLARE
   v_rows jsonb := '[]'::jsonb;
   v_payments jsonb;
   v_items jsonb;
+  v_allocations jsonb;
   v_scanned integer := 0;
   v_issues integer := 0;
   v_safe_count integer := 0;
@@ -213,6 +214,7 @@ BEGIN
       IF jsonb_array_length(v_rows)<p_limit THEN
         v_payments := NULL;
         v_items := NULL;
+        v_allocations := NULL;
         IF v_customer_id IS NOT NULL THEN
           SELECT COALESCE(jsonb_agg(jsonb_build_object(
             'payment_id',p.id,
@@ -252,6 +254,22 @@ BEGIN
             FROM public.payment_allocations pa WHERE pa.order_item_id=oi.id
           ) a ON true
           WHERE o.customer_id=v_customer.id AND oi.deleted_at IS NULL;
+
+          SELECT COALESCE(jsonb_agg(jsonb_build_object(
+            'payment_id',pa.payment_id,
+            'order_id',COALESCE(pa.order_id,oi.order_id),
+            'order_number',o.display_number,
+            'order_item_id',pa.order_item_id,
+            'item_name',oi.device_name_snapshot,
+            'allocated_amount_minor',pa.allocated_amount_minor,
+            'allocated_at',pa.created_at
+          ) ORDER BY pa.created_at,pa.id),'[]'::jsonb)
+          INTO v_allocations
+          FROM public.payment_allocations pa
+          JOIN public.payments p ON p.id=pa.payment_id
+          LEFT JOIN public.order_items oi ON oi.id=pa.order_item_id
+          LEFT JOIN public.orders o ON o.id=COALESCE(pa.order_id,oi.order_id)
+          WHERE p.customer_id=v_customer.id;
         END IF;
 
         v_rows := v_rows || jsonb_build_array(jsonb_build_object(
@@ -272,9 +290,90 @@ BEGIN
             ELSE 'STATUS_REVIEW'
           END,
           'payments',v_payments,
-          'items',v_items
+          'items',v_items,
+          'allocations',v_allocations
         ));
       END IF;
+    END IF;
+
+    -- A customer-scoped audit must show the complete payment/order picture
+    -- even when the account has no current allocation findings.
+    IF v_customer_id IS NOT NULL
+       AND v_unallocated=0
+       AND v_status_mismatches=0
+       AND COALESCE(v_bad_allocations,0)=0
+       AND jsonb_array_length(v_rows)<p_limit THEN
+      SELECT COALESCE(jsonb_agg(jsonb_build_object(
+        'payment_id',p.id,
+        'amount_minor',p.amount_minor,
+        'allocated_minor',COALESCE(a.allocated_minor,0),
+        'unallocated_minor',p.amount_minor-COALESCE(a.allocated_minor,0),
+        'payment_method',p.payment_method,
+        'reference',p.reference,
+        'created_at',p.created_at
+      ) ORDER BY p.created_at,p.id),'[]'::jsonb)
+      INTO v_payments
+      FROM public.payments p
+      LEFT JOIN LATERAL (
+        SELECT sum(pa.allocated_amount_minor)::bigint allocated_minor
+        FROM public.payment_allocations pa WHERE pa.payment_id=p.id
+      ) a ON true
+      WHERE p.customer_id=v_customer.id;
+
+      SELECT COALESCE(jsonb_agg(jsonb_build_object(
+        'item_id',oi.id,
+        'order_id',o.id,
+        'order_number',o.display_number,
+        'charge_minor',oi.final_charge_snapshot_minor,
+        'allocated_minor',COALESCE(a.allocated_minor,0),
+        'due_minor',greatest(oi.final_charge_snapshot_minor-COALESCE(a.allocated_minor,0),0),
+        'payment_status',oi.payment_status,
+        'financial_status',oi.financial_status,
+        'operational_status',oi.operational_status,
+        'created_at',oi.created_at,
+        'recognized_at',oi.financially_recognized_at
+      ) ORDER BY o.created_at,oi.item_sequence,oi.created_at),'[]'::jsonb)
+      INTO v_items
+      FROM public.orders o
+      JOIN public.order_items oi ON oi.order_id=o.id
+      LEFT JOIN LATERAL (
+        SELECT sum(pa.allocated_amount_minor)::bigint allocated_minor
+        FROM public.payment_allocations pa WHERE pa.order_item_id=oi.id
+      ) a ON true
+      WHERE o.customer_id=v_customer.id AND oi.deleted_at IS NULL;
+
+      SELECT COALESCE(jsonb_agg(jsonb_build_object(
+        'payment_id',pa.payment_id,
+        'order_id',COALESCE(pa.order_id,oi.order_id),
+        'order_number',o.display_number,
+        'order_item_id',pa.order_item_id,
+        'item_name',oi.device_name_snapshot,
+        'allocated_amount_minor',pa.allocated_amount_minor,
+        'allocated_at',pa.created_at
+      ) ORDER BY pa.created_at,pa.id),'[]'::jsonb)
+      INTO v_allocations
+      FROM public.payment_allocations pa
+      JOIN public.payments p ON p.id=pa.payment_id
+      LEFT JOIN public.order_items oi ON oi.id=pa.order_item_id
+      LEFT JOIN public.orders o ON o.id=COALESCE(pa.order_id,oi.order_id)
+      WHERE p.customer_id=v_customer.id;
+
+      v_rows := v_rows || jsonb_build_array(jsonb_build_object(
+        'customer_name',pg_catalog.left(v_customer.name,80),
+        'customer_code',pg_catalog.upper(pg_catalog.left(pg_catalog.replace(v_customer.id::text,'-',''),4)),
+        'balance_minor',v_balance,
+        'payments_total_minor',v_payment_total,
+        'allocated_total_minor',v_allocated_total,
+        'unallocated_minor',v_unallocated,
+        'outstanding_items_minor',v_due,
+        'safe_repair_minor',0,
+        'allocation_integrity_errors',0,
+        'payment_status_mismatches',0,
+        'classification','NO_ISSUE',
+        'payments',v_payments,
+        'items',v_items,
+        'allocations',v_allocations
+      ));
     END IF;
   END LOOP;
 
