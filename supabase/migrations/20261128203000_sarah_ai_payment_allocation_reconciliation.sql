@@ -742,30 +742,32 @@ BEGIN
     v_total_allocated := v_total_allocated+v_allocation_amount;
     v_total_status_fixed := v_total_status_fixed+v_status_fixed;
 
-    v_results := v_results || jsonb_build_array(jsonb_build_object(
-      'customer_name',pg_catalog.left(v_customer.name,80),
-      'customer_code',pg_catalog.upper(pg_catalog.left(pg_catalog.replace(v_customer.id::text,'-',''),4)),
-      'balance_before_minor',v_balance_before,
-      'balance_after_minor',v_balance_after,
-      'unallocated_before_minor',v_unallocated,
-      'outstanding_before_minor',v_due,
-      'allocated_minor',v_allocation_amount,
-      'allocations_created',v_allocation_count,
-      'payment_statuses_corrected',v_status_fixed,
-      'manual_review_reason',CASE
-        WHEN v_bad_allocations>0 THEN 'ALLOCATION_INTEGRITY_ERROR'
-        WHEN v_unallocated>0 AND v_due>0 AND v_balance_before<>(v_unallocated-v_due) THEN 'LEDGER_RECONCILIATION_MISMATCH'
-        ELSE NULL
-      END,
-      'classification',CASE
-        WHEN v_bad_allocations>0 THEN 'MANUAL_REVIEW'
-        WHEN v_unallocated>0 AND v_due>0 AND v_balance_before<>(v_unallocated-v_due) THEN 'MANUAL_REVIEW'
-        WHEN v_allocation_amount>0 THEN 'REPAIRED'
-        WHEN v_status_fixed>0 THEN 'STATUS_CORRECTED'
-        WHEN v_unallocated>0 AND v_due=0 THEN 'CREDIT_RETAINED'
-        ELSE 'NO_CHANGE'
-      END
-    ));
+    IF v_allocation_amount>0 OR v_status_fixed>0 OR v_bad_allocations>0 OR v_unallocated>0 THEN
+      v_results := v_results || jsonb_build_array(jsonb_build_object(
+        'customer_name',pg_catalog.left(v_customer.name,80),
+        'customer_code',pg_catalog.upper(pg_catalog.left(pg_catalog.replace(v_customer.id::text,'-',''),4)),
+        'balance_before_minor',v_balance_before,
+        'balance_after_minor',v_balance_after,
+        'unallocated_before_minor',v_unallocated,
+        'outstanding_before_minor',v_due,
+        'allocated_minor',v_allocation_amount,
+        'allocations_created',v_allocation_count,
+        'payment_statuses_corrected',v_status_fixed,
+        'manual_review_reason',CASE
+          WHEN v_bad_allocations>0 THEN 'ALLOCATION_INTEGRITY_ERROR'
+          WHEN v_unallocated>0 AND v_due>0 AND v_balance_before<>(v_unallocated-v_due) THEN 'LEDGER_RECONCILIATION_MISMATCH'
+          ELSE NULL
+        END,
+        'classification',CASE
+          WHEN v_bad_allocations>0 THEN 'MANUAL_REVIEW'
+          WHEN v_unallocated>0 AND v_due>0 AND v_balance_before<>(v_unallocated-v_due) THEN 'MANUAL_REVIEW'
+          WHEN v_allocation_amount>0 THEN 'REPAIRED'
+          WHEN v_status_fixed>0 THEN 'STATUS_CORRECTED'
+          WHEN v_unallocated>0 AND v_due=0 THEN 'CREDIT_RETAINED'
+          ELSE 'NO_CHANGE'
+        END
+      ));
+    END IF;
   END LOOP;
 
   v_result := jsonb_build_object(
