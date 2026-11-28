@@ -772,7 +772,7 @@ Deno.serve(async (req) => {
       requiredPermissionGroups: [["customers:view", "customers:read"], ["customers:financial-view", "finance:view", "finances:read"], ["orders:view", "orders:read"]],
       declaration: {
         name: "audit_customer_payment_allocations",
-        description: "Audit payment allocation integrity against every payment, order item, and the authoritative customer ledger. Omit customer_code to scan all active customers; for one customer, first call lookup_customers and pass its exact code and name hint. Distinguishes safe FIFO allocation candidates from retained customer credit and ambiguous cases. This tool is read-only and never repairs data.",
+        description: "Audit payment allocation integrity against every payment, order item, and the authoritative customer ledger. Omit customer_code to scan all active customers; for one customer, first call lookup_customers and pass its exact code and name hint. Distinguishes safe FIFO allocation candidates from retained customer credit and ambiguous cases. For a customer-scoped audit, returns every payment, order item, and payment-to-order allocation row even when no anomaly exists. This tool is read-only and never repairs data.",
         parameters: {
           type: "OBJECT",
           properties: {
