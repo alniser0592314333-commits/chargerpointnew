@@ -21,7 +21,7 @@ export const freshReadRequirementGroups = (value: string): string[][] => {
   if (has(/(?:عميل|العميل|العملاء|الزبون|الزبائن|customer|customers)/iu)) {
     groups.push(["lookup_customers", "lookup_customer_accounts", "get_customer_profile"]);
   }
-  if (has(/(?:بيانات|تفاصيل|سجل|حالة|افحصه|افحصها|افحصهم|تحقق منه|تحقق منها|راجعها|data|details|record|status|inspect|lookup)/iu)) {
+  if (has(/(?:بيانات|تفاصيل|سجل|حالة|افحصه|افحصها|افحصهم|تحقق منه|تحقق منها|راجعها|تغير|تغيرت|تغيّر|تغيّرت|تحديث|آخر تحديث|مستجدات|data|details|record|status|inspect|lookup)/iu)) {
     groups.push([
       "lookup_customers", "lookup_customer_accounts", "get_customer_profile", "get_customer_orders",
       "get_business_day_orders", "get_goals_overview", "get_customer_goal_proposal", "get_device_catalog",
