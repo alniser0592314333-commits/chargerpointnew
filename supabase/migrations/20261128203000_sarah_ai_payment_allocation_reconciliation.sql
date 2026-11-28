@@ -163,6 +163,13 @@ BEGIN
          GROUP BY oi.id,oi.final_charge_snapshot_minor
          HAVING COALESCE(sum(pa.allocated_amount_minor),0)>oi.final_charge_snapshot_minor
        ) over_items)
+      +
+      (SELECT count(*)::integer
+       FROM public.payment_allocations pa
+       JOIN public.payments p ON p.id=pa.payment_id
+       WHERE p.customer_id=v_customer.id
+         AND pa.order_id IS NOT NULL
+         AND pa.order_item_id IS NULL)
     INTO v_bad_allocations;
 
     SELECT count(*)::integer
@@ -544,43 +551,45 @@ BEGIN
       v_credit_customers := v_credit_customers+1;
     END IF;
 
-    FOR v_item IN
-      SELECT oi.id,oi.payment_status,
-        CASE
-          WHEN COALESCE(a.allocated_minor,0)>=oi.final_charge_snapshot_minor THEN 'PAID'
-          WHEN COALESCE(a.allocated_minor,0)>0 THEN 'PARTIALLY_PAID'
-          ELSE 'UNPAID'
-        END AS expected_status
-      FROM public.orders o
-      JOIN public.order_items oi ON oi.order_id=o.id
-      LEFT JOIN LATERAL (
-        SELECT sum(pa.allocated_amount_minor)::bigint allocated_minor
-        FROM public.payment_allocations pa WHERE pa.order_item_id=oi.id
-      ) a ON true
-      WHERE o.customer_id=v_customer.id AND oi.deleted_at IS NULL
-        AND oi.financial_status='RECOGNIZED'
-        AND oi.operational_status<>'CANCELLED'
-        AND oi.final_charge_snapshot_minor>0
-        AND oi.payment_status IS DISTINCT FROM CASE
-          WHEN COALESCE(a.allocated_minor,0)>=oi.final_charge_snapshot_minor THEN 'PAID'
-          WHEN COALESCE(a.allocated_minor,0)>0 THEN 'PARTIALLY_PAID'
-          ELSE 'UNPAID'
-        END
-      ORDER BY o.created_at,oi.item_sequence,oi.created_at
-    LOOP
-      UPDATE public.order_items
-      SET payment_status=v_item.expected_status,
-          updated_at=now(),
-          version=version+1
-      WHERE id=v_item.id
-      RETURNING version INTO v_new_version;
-      v_status_fixed := v_status_fixed+1;
-      PERFORM public.record_canonical_change(
-        'order_items',v_item.id,'UPDATE',
-        jsonb_build_object('id',v_item.id,'payment_status',v_item.expected_status),
-        v_new_version
-      );
-    END LOOP;
+    IF v_bad_allocations=0 THEN
+      FOR v_item IN
+        SELECT oi.id,oi.payment_status,
+          CASE
+            WHEN COALESCE(a.allocated_minor,0)>=oi.final_charge_snapshot_minor THEN 'PAID'
+            WHEN COALESCE(a.allocated_minor,0)>0 THEN 'PARTIALLY_PAID'
+            ELSE 'UNPAID'
+          END AS expected_status
+        FROM public.orders o
+        JOIN public.order_items oi ON oi.order_id=o.id
+        LEFT JOIN LATERAL (
+          SELECT sum(pa.allocated_amount_minor)::bigint allocated_minor
+          FROM public.payment_allocations pa WHERE pa.order_item_id=oi.id
+        ) a ON true
+        WHERE o.customer_id=v_customer.id AND oi.deleted_at IS NULL
+          AND oi.financial_status='RECOGNIZED'
+          AND oi.operational_status<>'CANCELLED'
+          AND oi.final_charge_snapshot_minor>0
+          AND oi.payment_status IS DISTINCT FROM CASE
+            WHEN COALESCE(a.allocated_minor,0)>=oi.final_charge_snapshot_minor THEN 'PAID'
+            WHEN COALESCE(a.allocated_minor,0)>0 THEN 'PARTIALLY_PAID'
+            ELSE 'UNPAID'
+          END
+        ORDER BY o.created_at,oi.item_sequence,oi.created_at
+      LOOP
+        UPDATE public.order_items
+        SET payment_status=v_item.expected_status,
+            updated_at=now(),
+            version=version+1
+        WHERE id=v_item.id
+        RETURNING version INTO v_new_version;
+        v_status_fixed := v_status_fixed+1;
+        PERFORM public.record_canonical_change(
+          'order_items',v_item.id,'UPDATE',
+          jsonb_build_object('id',v_item.id,'payment_status',v_item.expected_status),
+          v_new_version
+        );
+      END LOOP;
+    END IF;
 
     v_balance_after := public.calculate_customer_authoritative_balance(v_customer.id);
     IF v_balance_after IS DISTINCT FROM v_balance_before THEN
