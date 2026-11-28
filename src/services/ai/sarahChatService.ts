@@ -30,7 +30,7 @@ export interface SarahPendingBinAction {
 
 export interface SarahPartialProgressStep {
   capability: string;
-  status: "succeeded" | "failed" | "not_executed" | "pending";
+  status: "succeeded" | "failed" | "not_executed" | "waiting_confirmation" | "pending" | "unknown";
   reasonCode?: string;
 }
 
@@ -110,7 +110,7 @@ const formatPartialProgress = (value: unknown): string | null => {
     get_goals_overview: "قراءة الأهداف وطلباتها",
   };
   const groups: Record<SarahPartialProgressStep["status"], string[]> = {
-    succeeded: [], failed: [], not_executed: [], pending: [],
+    succeeded: [], failed: [], not_executed: [], waiting_confirmation: [], pending: [], unknown: [],
   };
   const failureReasons: Record<string, string> = {
     AI_CAPABILITY_PERMISSION_REQUIRED: "الصلاحية المطلوبة غير متاحة",
@@ -123,6 +123,7 @@ const formatPartialProgress = (value: unknown): string | null => {
     BIN_REQUIRED: "تحتاج إلى تأكيد أمني",
     BIN_INVALID: "رمز التأكيد غير صحيح",
     ACTION_FAILED: "تعذر تنفيذ العملية لسبب غير محدد",
+    MUTATION_SUCCESS_NOT_VERIFIED: "لم يصل تأكيد صريح من قاعدة البيانات على نجاح التعديل",
   };
   for (const item of rawSteps) {
     if (!item || typeof item !== "object" || Array.isArray(item)) continue;
@@ -138,13 +139,19 @@ const formatPartialProgress = (value: unknown): string | null => {
       groups[status as SarahPartialProgressStep["status"]].push(label);
     }
   }
-  if (!groups.succeeded.length && !groups.failed.length) return null;
+  if (!groups.succeeded.length && !groups.failed.length && !groups.not_executed.length && !groups.waiting_confirmation.length && !groups.pending.length && !groups.unknown.length) return null;
   const lines = ["ملخص التنفيذ قبل التوقف:"];
   if (groups.succeeded.length) lines.push(`نجح: ${groups.succeeded.join("، ")}.`);
   if (groups.failed.length) lines.push(`فشل: ${groups.failed.join("، ")}.`);
-  if (groups.not_executed.length) lines.push(`لم يُنفّذ بعد: ${groups.not_executed.join("، ")}.`);
+  if (groups.not_executed.length) lines.push(`لم يُنفّذ: ${groups.not_executed.join("، ")}.`);
+  if (groups.waiting_confirmation.length) lines.push(`بانتظار التأكيد الأمني: ${groups.waiting_confirmation.join("، ")}.`);
   if (groups.pending.length) lines.push(`بانتظار التنفيذ: ${groups.pending.join("، ")}.`);
-  lines.push("حُفظ تقدم المهمة. عند طلب «أعد المحاولة» سأستكمل الخطوات غير المكتملة فقط، ولن أعيد الخطوات الناجحة.");
+  if (groups.unknown.length) lines.push(`النتيجة غير محسومة: ${groups.unknown.join("، ")}.`);
+  if (groups.unknown.length) {
+    lines.push("لا تعِد أي تعديل الآن؛ يجب فحص حالة السجل أولًا.");
+  } else {
+    lines.push("حُفظ تقدم المهمة. عند طلب «أعد المحاولة» سأستكمل الخطوات غير المكتملة فقط، ولن أعيد الخطوات الناجحة.");
+  }
   return lines.join("\n");
 };
 
