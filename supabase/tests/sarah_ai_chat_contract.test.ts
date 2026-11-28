@@ -99,7 +99,7 @@ describe("Sarah chat gateway security contract", () => {
     expect(source).not.toContain("firstResponse.json()");
     expect(source).not.toContain("secondResponse.json()");
     expect(source).toContain("safeText(body.text, 20000)");
-    expect(source).toContain("historyChars > 12000");
+    expect(source).toContain("priorRequestText.length > 6000");
     expect(source).toContain(".text as string).length > 6000");
     expect(source).toContain("AbortController");
     expect(source).toContain("maxOutputTokens");
@@ -250,8 +250,15 @@ describe("Sarah chat gateway security contract", () => {
     expect(source).not.toContain("AI_TOOL_CALL_LIMIT_REACHED");
   });
 
+  it("isolates each new request from unrelated prior conversation turns", () => {
+    expect(source).toContain("const contextHistory = referentialFollowUp && latestPriorUserMessage ? [latestPriorUserMessage] : [];");
+    expect(source).toContain("for (const item of contextHistory)");
+    expect(source).toContain("History is not a task queue");
+    expect(source).toContain("كمّل|كمل|كملي|استكمل|استكملي");
+  });
   it("forces fresh database reads for current-data questions and rejects stale assistant history as evidence", () => {
-    expect(source).toContain('if (requiredFreshReadGroups.length > 0 && entry.role === "assistant") continue;');
+    expect(source).toContain("const contextHistory = referentialFollowUp && latestPriorUserMessage ? [latestPriorUserMessage] : [];");
+    expect(source).not.toContain("role: entry.role === \"assistant\" ? \"model\" : \"user\"");
     expect(source).toContain('mode: requiredFreshReadGroups.length > 0 ? "ANY" : "AUTO"');
     expect(source).toContain("hasSuccessfulFreshReads(requiredFreshReadGroups, successfulCapabilityNames)");
     expect(source).toContain("FRESH_DATABASE_READ_NOT_VERIFIED");
