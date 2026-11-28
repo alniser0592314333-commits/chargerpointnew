@@ -1430,7 +1430,11 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261128203000_sarah_ai_payment_allocation_reconciliation.sql
-      - name: Verify Sarah payment allocation audit, safe repair, and ledger preservation
+      - name: Apply Sarah financial audit evidence hardening migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261128230000_sarah_financial_audit_evidence_hardening.sql
+      - name: Verify Sarah payment allocation audit, FIFO repair, and ledger preservation
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/sarah_ai_payment_allocation_reconciliation.test.sql
