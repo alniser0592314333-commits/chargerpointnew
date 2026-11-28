@@ -1,0 +1,176 @@
+-- Runtime test for Sarah's read-only payment allocation audit and BIN-protected repair.
+-- Run after sarah_ai_admin_read_capabilities_fixture.sql and its migrations.
+
+ALTER TABLE public.order_items
+  ADD COLUMN IF NOT EXISTS payment_status text NOT NULL DEFAULT 'UNPAID',
+  ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now(),
+  ADD COLUMN IF NOT EXISTS financially_recognized_at timestamptz;
+
+INSERT INTO public.customers(
+  id,name,phone,balance,is_active,deleted_at,status,charger_fee_exempt,debt_limit_minor,updated_at,version,notes
+)
+VALUES
+ ('99000000-0000-4000-8000-000000000001','عميل توزيع سارة','0590000001',0,true,NULL,'ACTIVE',false,0,now(),1,''),
+ ('99100000-0000-4000-8000-000000000001','عميل رصيد سارة','0590000002',0,true,NULL,'ACTIVE',false,0,now(),1,'')
+ON CONFLICT(id) DO NOTHING;
+
+INSERT INTO public.business_days(id,business_date,display_number,status,is_closed,opened_at,created_at,updated_at,version)
+VALUES('99000000-0000-4000-8000-000000000002','2099-01-01',990,'OPEN',false,now(),now(),now(),1)
+ON CONFLICT(id) DO NOTHING;
+
+INSERT INTO public.orders(id,day_id,customer_id,display_number,status,notes,created_at,updated_at,version)
+VALUES(
+ '99000000-0000-4000-8000-000000000003',
+ '99000000-0000-4000-8000-000000000002',
+ '99000000-0000-4000-8000-000000000001',
+ 990,'delivered','allocation reconciliation fixture',now()-interval '4 days',now(),1
+)
+ON CONFLICT(id) DO NOTHING;
+
+INSERT INTO public.order_items(
+ id,order_id,device_type_id,item_sequence,operational_status,financial_status,status,
+ final_charge_snapshot_minor,charger_fee_snapshot_minor,discount_snapshot_minor,
+ device_name_snapshot,delivered_at,financially_recognized_at,created_at,payment_status,version
+)
+VALUES(
+ '99000000-0000-4000-8000-000000000004',
+ '99000000-0000-4000-8000-000000000003',
+ '30000000-0000-4000-8000-000000000001',
+ 1,'DELIVERED','RECOGNIZED','delivered',
+ 1000,0,0,'هاتف اختبار',now()-interval '1 day',now()-interval '1 day',now()-interval '3 days','UNPAID',1
+)
+ON CONFLICT(id) DO NOTHING;
+
+INSERT INTO public.payments(id,customer_id,amount_minor,payment_method,reference,command_id,created_at)
+VALUES
+ ('99000000-0000-4000-8000-000000000005','99000000-0000-4000-8000-000000000001',700,'CASH','paid before delivery','99000000-0000-4000-8000-000000000006',now()-interval '2 days'),
+ ('99100000-0000-4000-8000-000000000005','99100000-0000-4000-8000-000000000001',250,'CASH','future credit','99100000-0000-4000-8000-000000000006',now()-interval '2 days')
+ON CONFLICT(id) DO NOTHING;
+
+INSERT INTO public.financial_ledger(event_type,amount_minor,customer_id,order_id,order_item_id,reference_id,created_at)
+VALUES
+ ('ORDER_ITEM_CHARGE',-1000,'99000000-0000-4000-8000-000000000001','99000000-0000-4000-8000-000000000003','99000000-0000-4000-8000-000000000004',NULL,now()-interval '1 day'),
+ ('PAYMENT',700,'99000000-0000-4000-8000-000000000001',NULL,NULL,'99000000-0000-4000-8000-000000000005',now()-interval '2 days'),
+ ('PAYMENT',250,'99100000-0000-4000-8000-000000000001',NULL,NULL,'99100000-0000-4000-8000-000000000005',now()-interval '2 days');
+
+INSERT INTO public.admin_custom_permissions(admin_id,permission,is_grant)
+SELECT a.id,p.permission,true
+FROM public.admins a
+CROSS JOIN (VALUES
+ ('ai:use'),('customers:view'),('customers:financial-view'),('orders:view'),('finance:correction')
+) p(permission)
+WHERE a.auth_user_id='10000000-0000-4000-8000-000000000001'
+ON CONFLICT(admin_id,permission) DO UPDATE SET is_grant=EXCLUDED.is_grant;
+
+DELETE FROM public.sarah_ai_usage_windows
+WHERE actor_auth_user_id='10000000-0000-4000-8000-000000000001';
+
+SET ROLE authenticated;
+SELECT pg_catalog.set_config('request.jwt.claim.role','authenticated',false);
+SELECT pg_catalog.set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000001',false);
+SELECT pg_catalog.set_config('request.jwt.claim.session_id','20000000-0000-4000-8000-000000000001',false);
+
+DO $payment_allocation_audit_and_repair$
+DECLARE
+  v_lookup jsonb;
+  v_audit jsonb;
+  v_pending jsonb;
+  v_repaired jsonb;
+  v_replay jsonb;
+  v_code text;
+BEGIN
+  v_lookup:=public.sarah_ai_lookup_customers('عميل توزيع سارة');
+  IF v_lookup->>'match_count'<>'1' THEN
+    RAISE EXCEPTION 'Customer lookup failed for allocation fixture: %',v_lookup;
+  END IF;
+  v_code:=v_lookup->'matches'->0->>'customer_code';
+
+  v_audit:=public.sarah_ai_audit_payment_allocations(v_code,'عميل توزيع سارة',100);
+  IF v_audit->>'ok'<>'true'
+     OR (v_audit->>'safe_repair_customers')::integer<>1
+     OR (v_audit->>'safely_repairable_minor')::bigint<>700 THEN
+    RAISE EXCEPTION 'Audit did not identify the exactly reconcilable payment remainder: %',v_audit;
+  END IF;
+
+  v_pending:=public.sarah_ai_repair_payment_allocations(
+    '99000000-0000-4000-8000-000000000007',v_code,'عميل توزيع سارة',NULL
+  );
+  IF v_pending->>'requires_bin'<>'true' THEN
+    RAISE EXCEPTION 'Repair did not defer to the separate secure BIN prompt: %',v_pending;
+  END IF;
+
+  v_repaired:=public.sarah_ai_repair_payment_allocations(
+    '99000000-0000-4000-8000-000000000007',v_code,'عميل توزيع سارة','1234'
+  );
+  IF v_repaired->>'ok'<>'true'
+     OR (v_repaired->>'customers_repaired')::integer<>1
+     OR (v_repaired->>'allocations_created')::integer<>1
+     OR (v_repaired->>'allocated_minor')::bigint<>700
+     OR v_repaired->>'ledger_unchanged'<>'true' THEN
+    RAISE EXCEPTION 'Safe payment allocation repair failed: %',v_repaired;
+  END IF;
+
+  v_replay:=public.sarah_ai_repair_payment_allocations(
+    '99000000-0000-4000-8000-000000000007',v_code,'عميل توزيع سارة',NULL
+  );
+  IF v_replay->>'idempotent_replay'<>'true' THEN
+    RAISE EXCEPTION 'Repair retry was not idempotent: %',v_replay;
+  END IF;
+END;
+$payment_allocation_audit_and_repair$;
+RESET ROLE;
+
+DO $payment_allocation_persisted$
+DECLARE
+  v_balance bigint;
+BEGIN
+  IF (SELECT count(*) FROM public.payment_allocations
+      WHERE payment_id='99000000-0000-4000-8000-000000000005')<>1
+     OR (SELECT sum(allocated_amount_minor) FROM public.payment_allocations
+         WHERE payment_id='99000000-0000-4000-8000-000000000005')<>700 THEN
+    RAISE EXCEPTION 'The original payment remainder was not allocated exactly once';
+  END IF;
+  IF (SELECT payment_status FROM public.order_items
+      WHERE id='99000000-0000-4000-8000-000000000004')<>'PARTIALLY_PAID' THEN
+    RAISE EXCEPTION 'The order item payment status was not corrected to PARTIALLY_PAID';
+  END IF;
+  SELECT sum(amount_minor)::bigint INTO v_balance
+  FROM public.financial_ledger
+  WHERE customer_id='99000000-0000-4000-8000-000000000001';
+  IF v_balance<>-300 THEN
+    RAISE EXCEPTION 'Repair changed the authoritative ledger balance: %',v_balance;
+  END IF;
+  IF EXISTS(
+    SELECT 1 FROM public.payment_allocations
+    WHERE payment_id='99100000-0000-4000-8000-000000000005'
+  ) THEN
+    RAISE EXCEPTION 'A genuine customer credit was incorrectly forced onto an order';
+  END IF;
+  IF NOT EXISTS(
+    SELECT 1 FROM public.sarah_ai_financial_reconciliation_runs
+    WHERE request_id='99000000-0000-4000-8000-000000000007'
+      AND result->>'ledger_unchanged'='true'
+  ) THEN
+    RAISE EXCEPTION 'The repair audit record was not persisted';
+  END IF;
+END;
+$payment_allocation_persisted$;
+
+DO $payment_allocation_acl$
+BEGIN
+  IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid='public.sarah_ai_financial_reconciliation_runs'::regclass)
+     OR has_table_privilege('authenticated','public.sarah_ai_financial_reconciliation_runs','SELECT')
+     OR has_table_privilege('service_role','public.sarah_ai_financial_reconciliation_runs','SELECT')
+     OR NOT has_function_privilege('authenticated','public.sarah_ai_audit_payment_allocations(text,text,integer)','EXECUTE')
+     OR NOT has_function_privilege('authenticated','public.sarah_ai_repair_payment_allocations(uuid,text,text,text)','EXECUTE')
+     OR has_function_privilege('anon','public.sarah_ai_repair_payment_allocations(uuid,text,text,text)','EXECUTE')
+     OR has_function_privilege('service_role','public.sarah_ai_repair_payment_allocations(uuid,text,text,text)','EXECUTE') THEN
+    RAISE EXCEPTION 'Sarah payment allocation reconciliation ACLs are incorrect';
+  END IF;
+  IF position('verify_admin_bin' in pg_get_functiondef('public.sarah_ai_repair_payment_allocations(uuid,text,text,text)'::regprocedure))=0
+     OR position('finance:correction' in pg_get_functiondef('public.sarah_ai_repair_payment_allocations(uuid,text,text,text)'::regprocedure))=0
+     OR position('UPDATE public.financial_ledger' in pg_get_functiondef('public.sarah_ai_repair_payment_allocations(uuid,text,text,text)'::regprocedure))>0 THEN
+    RAISE EXCEPTION 'Repair must require BIN/finance:correction and must never mutate the financial ledger';
+  END IF;
+END;
+$payment_allocation_acl$;
