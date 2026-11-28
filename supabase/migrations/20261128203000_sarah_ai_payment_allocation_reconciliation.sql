@@ -204,10 +204,10 @@ BEGIN
       IF v_safe THEN
         v_safe_count := v_safe_count+1;
         v_total_repairable := v_total_repairable+least(v_unallocated,v_due);
-      ELSIF v_unallocated>0 AND v_due=0 AND COALESCE(v_bad_allocations,0)=0 THEN
-        v_credit_only_count := v_credit_only_count+1;
-      ELSIF v_unallocated>0 AND v_due>0 THEN
+      ELSIF COALESCE(v_bad_allocations,0)>0 OR (v_unallocated>0 AND v_due>0) THEN
         v_manual_count := v_manual_count+1;
+      ELSIF v_unallocated>0 AND v_due=0 THEN
+        v_credit_only_count := v_credit_only_count+1;
       END IF;
 
       IF jsonb_array_length(v_rows)<p_limit THEN
@@ -267,8 +267,8 @@ BEGIN
           'payment_status_mismatches',v_status_mismatches,
           'classification',CASE
             WHEN v_safe THEN 'AUTO_REPAIRABLE'
-            WHEN v_unallocated>0 AND v_due=0 AND COALESCE(v_bad_allocations,0)=0 THEN 'CREDIT_REMAINDER'
-            WHEN v_unallocated>0 AND v_due>0 THEN 'NEEDS_MANUAL_REVIEW'
+            WHEN COALESCE(v_bad_allocations,0)>0 OR (v_unallocated>0 AND v_due>0) THEN 'NEEDS_MANUAL_REVIEW'
+            WHEN v_unallocated>0 AND v_due=0 THEN 'CREDIT_REMAINDER'
             ELSE 'STATUS_REVIEW'
           END,
           'payments',v_payments,
@@ -545,7 +545,7 @@ BEGIN
           ),1
         );
       END LOOP;
-    ELSIF v_unallocated>0 AND v_due>0 THEN
+    ELSIF v_bad_allocations>0 OR (v_unallocated>0 AND v_due>0) THEN
       v_manual_customers := v_manual_customers+1;
     ELSIF v_unallocated>0 AND v_due=0 THEN
       v_credit_customers := v_credit_customers+1;
@@ -625,9 +625,10 @@ BEGIN
       'payment_statuses_corrected',v_status_fixed,
       'classification',CASE
         WHEN v_allocation_amount>0 OR v_status_fixed>0 THEN 'REPAIRED'
-        WHEN v_unallocated>0 AND v_due=0 THEN 'CREDIT_RETAINED'
-        WHEN v_unallocated>0 AND v_due>0 AND v_bad_allocations>0 THEN 'MANUAL_REVIEW'
+        WHEN v_bad_allocations>0 THEN 'MANUAL_REVIEW'
         WHEN v_unallocated>0 AND v_due>0 AND v_balance_before<>(v_unallocated-v_due) THEN 'MANUAL_REVIEW'
+        WHEN v_unallocated>0 AND v_due>0 THEN 'MANUAL_REVIEW'
+        WHEN v_unallocated>0 AND v_due=0 THEN 'CREDIT_RETAINED'
         ELSE 'NO_CHANGE'
       END
     ));
