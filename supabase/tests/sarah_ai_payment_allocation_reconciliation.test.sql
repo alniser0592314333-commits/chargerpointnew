@@ -79,6 +79,7 @@ DECLARE
   v_repaired jsonb;
   v_replay jsonb;
   v_global jsonb;
+  v_after jsonb;
   v_code text;
 BEGIN
   v_lookup:=public.sarah_ai_lookup_customers('عميل توزيع سارة');
@@ -110,6 +111,15 @@ BEGIN
      OR (v_repaired->>'allocated_minor')::bigint<>700
      OR v_repaired->>'ledger_unchanged'<>'true' THEN
     RAISE EXCEPTION 'Safe payment allocation repair failed: %',v_repaired;
+  END IF;
+
+  v_after:=public.sarah_ai_audit_payment_allocations(v_code,'عميل توزيع سارة',100);
+  IF v_after->>'customers_with_findings'<>'0'
+     OR v_after->'customers'->0->>'classification'<>'NO_ISSUE'
+     OR jsonb_array_length(v_after->'customers'->0->'payments')<>1
+     OR jsonb_array_length(v_after->'customers'->0->'items')<>1
+     OR jsonb_array_length(v_after->'customers'->0->'allocations')<>1 THEN
+    RAISE EXCEPTION 'Clean customer audit omitted payment allocation details';
   END IF;
 
   v_replay:=public.sarah_ai_repair_payment_allocations(
