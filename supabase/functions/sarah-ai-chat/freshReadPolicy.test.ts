@@ -31,7 +31,7 @@ describe("Sarah fresh database read policy", () => {
   });
 
   it("carries the prior user intent into a referential follow-up without treating prior answers as evidence", () => {
-    const groups = freshReadRequirementGroups("افحص دفعات تجريب\\nافحصها");
+    const groups = freshReadRequirementGroups("افحص دفعات تجريب\nافحصها");
     expect(groups.some((group) => group.includes("audit_customer_payment_allocations"))).toBe(true);
     expect(hasSuccessfulFreshReads(groups, new Set(["get_local_sync_status"]))).toBe(false);
     expect(hasSuccessfulFreshReads(groups, new Set(["audit_customer_payment_allocations"]))).toBe(true);
