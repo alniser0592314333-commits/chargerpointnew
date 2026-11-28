@@ -9,6 +9,13 @@ describe("Sarah fresh database read policy", () => {
     expect(hasSuccessfulFreshReads(groups, new Set(["audit_customer_payment_allocations", "lookup_customers"]))).toBe(true);
   });
 
+
+  it("does not let an aggregate global report satisfy a customer-specific financial query", () => {
+    const groups = freshReadRequirementGroups("افحص دفعات العميل ورصيده");
+    expect(hasSuccessfulFreshReads(groups, new Set(["get_financial_summary", "lookup_customers"]))).toBe(false);
+    expect(hasSuccessfulFreshReads(groups, new Set(["get_customer_financial_history", "lookup_customers"]))).toBe(true);
+  });
+
   it("does not confuse pending-payment lists with full financial audits or order lists", () => {
     const groups = freshReadRequirementGroups("اعرض طلبات الدفع والدفعات المعلقة");
     expect(groups.some((group) => group.includes("list_pending_payments"))).toBe(true);
