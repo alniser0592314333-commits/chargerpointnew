@@ -1145,7 +1145,13 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
       </div>}
       <div ref={messagesContainerRef} className="min-h-0 flex-1 flex flex-col gap-3 overflow-y-auto overscroll-contain px-1 py-2">
         {!messages.length && <p className="py-12 text-center text-sm text-gray-500">احكيلي شو بدك، وبساعدك.</p>}
-        {busy && <div className="text-sm text-gray-500 animate-pulse">سارة بتفكر...</div>}
+        {busy && <div role="status" aria-live="polite" className="flex items-center gap-2 px-1">
+          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-[#0c312b] dark:text-emerald-200"><Sparkles className="h-4 w-4" /></span>
+          <div className="flex items-center gap-3 rounded-2xl bg-gray-100 px-4 py-3 text-xs text-gray-600 dark:bg-[#0c312b] dark:text-[#daf1de]">
+            <span>سارة تعمل على طلبك...</span>
+            <span className="flex items-center gap-1" aria-hidden="true"><i className="h-1.5 w-1.5 animate-bounce rounded-full bg-current" /><i className="h-1.5 w-1.5 animate-bounce rounded-full bg-current [animation-delay:120ms]" /><i className="h-1.5 w-1.5 animate-bounce rounded-full bg-current [animation-delay:240ms]" /></span>
+          </div>
+        </div>}
         {error && <div className="flex items-start gap-2 rounded-xl bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950/30 dark:text-red-300"><AlertCircle className="h-4 w-4 shrink-0" /><span>{error}</span></div>}
         {messages.map((message, index) => {
           const identity = messageIdentity(message, index);
