@@ -337,8 +337,7 @@ BEGIN
     'postcondition_verified', true
   );
 END;
-$function$
-
+$function$;
 
 CREATE OR REPLACE FUNCTION public.sarah_ai_review_payment_submission(p_request_id uuid, p_submission_id uuid, p_action text, p_approved_amount_minor bigint DEFAULT NULL::bigint, p_rejection_reason text DEFAULT NULL::text, p_bin text DEFAULT NULL::text)
  RETURNS jsonb
@@ -476,8 +475,7 @@ BEGIN
   WHERE auth_user_id=auth.uid() AND request_id=p_request_id;
   RETURN v_result;
 END;
-$function$
-
+$function$;
 
 CREATE OR REPLACE FUNCTION public.sarah_ai_record_and_approve_payment(p_request_id uuid, p_customer_code text, p_name_hint text, p_amount_minor bigint, p_note text, p_bin text)
  RETURNS jsonb
@@ -649,7 +647,6 @@ BEGIN
   WHERE auth_user_id=auth.uid() AND request_id=p_request_id;
   RETURN v_result;
 END;
-$function$
-
+$function$;
 
 COMMIT;
