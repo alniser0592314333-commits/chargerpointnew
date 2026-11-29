@@ -160,6 +160,7 @@ jobs:
         run: npx vitest run src/tests/sarah_ai_settings_contract.test.ts
       # Sarah engine foundation: registry, argument permissions, step outcomes, error catalog, and durable completion.
       # Local-sync resume and client-reported SMS delivery boundaries are covered by dedicated contracts.
+      # Capability declaration assertions live in capabilityRegistry.ts after the engine extraction.
       - name: Run Sarah AI chat gateway and account-isolation tests
         env:
           VITE_SUPABASE_URL: ''
