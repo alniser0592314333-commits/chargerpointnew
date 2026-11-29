@@ -171,9 +171,9 @@ describe("Sarah structured execution plans", () => {
     }));
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.plan.executionOrder).toEqual([]);
     expect(result.plan.steps[0].missingPrerequisites).toEqual(["lookup_customers"]);
     expect(result.plan.steps[1].missingPrerequisites).toEqual(["lookup_customer_accounts"]);
+    expect(result.plan.executionOrder).toEqual([]);
   });
 
   it("rejects cyclic prerequisite graphs before execution", () => {
