@@ -20,6 +20,7 @@ DECLARE
   v_payment_ledger_id uuid := '1b000000-0000-4000-8000-000000000003';
   v_bonus_ledger_id uuid := '1b000000-0000-4000-8000-000000000004';
   v_operation_id uuid := '1c000000-0000-4000-8000-000000000001';
+  v_operation2_id uuid := '1c000000-0000-4000-8000-000000000002';
   v_preview jsonb;
   v_result jsonb;
   v_reversal_minor bigint;
@@ -222,6 +223,47 @@ BEGIN
   END IF;
   IF (SELECT count(*) FROM public.financial_ledger WHERE event_type='REVERSAL' AND linked_ledger_id IN (v_charge_id,v_bonus_ledger_id)) <> 2 THEN
     RAISE EXCEPTION 'Idempotent retry duplicated financial reversals';
+  END IF;
+
+  -- A second pass selects one item from a multi-item order. The parent order
+  -- and its unselected replacement item must remain operational.
+  UPDATE public.admin_bin_session_proofs
+  SET verified_at=now(),expires_at=now()+interval '5 minutes',consumed_at=NULL
+  WHERE auth_session_id=v_session_id;
+  v_preview := public.admin_preview_order_cleanup(
+    DATE '2026-11-29','{}'::uuid[],ARRAY[v_remaining_item_id]::uuid[]
+  );
+  IF jsonb_array_length(v_preview->'order_ids') <> 0
+     OR jsonb_array_length(v_preview->'item_ids') <> 1
+     OR (v_preview->>'charge_reversal_minor')::bigint <> 300
+     OR jsonb_array_length(v_preview->'blockers') <> 0 THEN
+    RAISE EXCEPTION 'Unexpected partial-item cleanup preview: %',v_preview;
+  END IF;
+
+  v_result := public.admin_execute_order_cleanup(
+    DATE '2026-11-29','{}'::uuid[],ARRAY[v_remaining_item_id]::uuid[],
+    'Remove one mistaken item',v_preview->>'preview_hash',v_operation2_id
+  );
+  IF coalesce((v_result->>'ok')::boolean,false) IS NOT TRUE
+     OR (v_result->>'deleted_orders')::integer <> 0
+     OR (v_result->>'deleted_items')::integer <> 1 THEN
+    RAISE EXCEPTION 'Partial item cleanup result was incorrect: %',v_result;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.orders WHERE id=v_remaining_order_id)
+     OR NOT EXISTS (SELECT 1 FROM public.order_items WHERE id=v_replacement_item_id)
+     OR EXISTS (SELECT 1 FROM public.order_items WHERE id=v_remaining_item_id) THEN
+    RAISE EXCEPTION 'Partial item cleanup removed the parent order or an unselected item';
+  END IF;
+  IF (SELECT current_progress FROM public.goals WHERE id=v_active_goal_id) <> 0 THEN
+    RAISE EXCEPTION 'Active goal progress did not reconcile after partial item deletion';
+  END IF;
+  SELECT sum(amount_minor)::bigint INTO v_balance_minor
+  FROM public.financial_ledger WHERE customer_id=v_customer_id;
+  IF v_balance_minor IS DISTINCT FROM 500 THEN
+    RAISE EXCEPTION 'Partial item cleanup did not restore the second charge: %',v_balance_minor;
+  END IF;
+  IF (SELECT count(*) FROM public.order_cleanup_archive WHERE operation_id=v_operation2_id) <> 1 THEN
+    RAISE EXCEPTION 'Partial item cleanup archive must contain only the selected item';
   END IF;
 END;
 $deep_cleanup_runtime$;
