@@ -50,6 +50,14 @@ const open = (): Promise<IDBDatabase> => new Promise((resolve, reject) => {
   request.onerror = () => reject(request.error || new Error("DURABLE_STORAGE_UNAVAILABLE"));
 });
 const validDate = (date: string) => /^\d{4}-\d{2}-\d{2}$/.test(date);
+const belongsToGazaDate = (message: SarahConversationMessage, date: string): boolean => {
+  if (typeof message.createdAt !== "string" || !Number.isFinite(Date.parse(message.createdAt))) return false;
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Gaza", year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(new Date(message.createdAt));
+  const part = (name: string) => parts.find((item) => item.type === name)?.value || "";
+  return `${part("year")}-${part("month")}-${part("day")}` === date;
+};
 const dailyId = (accountId: string, date: string) => `${accountId}:${date}`;
 const transactionResult = <T>(db: IDBDatabase, stores: string[], mode: IDBTransactionMode, run: (tx: IDBTransaction, resolve: (value: T) => void, reject: (error: unknown) => void) => void): Promise<T> =>
   new Promise((resolve, reject) => {
@@ -123,17 +131,7 @@ export const sarahConversationStore = {
             result = {
               id, accountId, date, title,
               messages: Array.isArray(legacy?.messages)
-                ? legacy.messages.filter((message: any) => {
-                    // The legacy store held one cross-day transcript. Only migrate
-                    // timestamped messages that belong to this exact Gaza-local day;
-                    // untimestamped/other-day messages must never leak into a new day.
-                    if (!message || typeof message.createdAt !== "string" || !Number.isFinite(Date.parse(message.createdAt))) return false;
-                    const parts = new Intl.DateTimeFormat("en-CA", {
-                      timeZone: "Asia/Gaza", year: "numeric", month: "2-digit", day: "2-digit",
-                    }).formatToParts(new Date(message.createdAt));
-                    const part = (name: string) => parts.find((item) => item.type === name)?.value || "";
-                    return `${part("year")}-${part("month")}-${part("day")}` === date;
-                  })
+                ? legacy.messages.filter((message: SarahConversationMessage) => belongsToGazaDate(message, date))
                 : [],
               updatedAt: new Date().toISOString(),
               generation: 0,
@@ -161,7 +159,13 @@ export const sarahConversationStore = {
   },
   async loadDaily(accountId: string, date: string, title: string): Promise<SarahConversationSnapshot> {
     const conversation = await this.ensureDaily(accountId, date, title);
-    return { messages: conversation.messages, generation: conversation.generation };
+    // Repair older daily rows that may already contain messages copied from the
+    // legacy cross-day transcript. A daily chat must contain only that Gaza day.
+    const messages = conversation.messages.filter((message) => belongsToGazaDate(message, date));
+    if (messages.length !== conversation.messages.length) {
+      await this.saveDaily(accountId, date, messages, conversation.generation, title);
+    }
+    return { messages, generation: conversation.generation };
   },
   async saveDaily(accountId: string, date: string, messages: SarahConversationMessage[], generation: number, title: string): Promise<void> {
     if (!accountId || !validDate(date)) throw new Error("INVALID_DAILY_CONVERSATION");
