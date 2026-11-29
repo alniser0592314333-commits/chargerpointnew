@@ -232,10 +232,10 @@ BEGIN
     ON CONFLICT(auth_user_id) DO UPDATE SET failed_attempts=0;
     RETURN true;
   END IF;
-  INSERT INTO public.sarah_ai_test_bin_attempts(auth_user_id,failed_attempts)
+  INSERT INTO public.sarah_ai_test_bin_attempts AS existing(auth_user_id,failed_attempts)
   VALUES(v_actor,1)
   ON CONFLICT(auth_user_id) DO UPDATE
-    SET failed_attempts=public.sarah_ai_test_bin_attempts.failed_attempts+1;
+    SET failed_attempts=existing.failed_attempts+1;
   RETURN false;
 END;
 $function$;
