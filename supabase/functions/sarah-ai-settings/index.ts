@@ -8,7 +8,6 @@ type GenerationConfig = {
   temperature?: number;
   maxOutputTokens?: number;
   timeoutMs?: number;
-  thinkingLevel?: "minimal" | "low" | "medium" | "high";
 };
 
 const MAX_BODY_BYTES = 16 * 1024;
@@ -35,7 +34,7 @@ const isSuperAdminRole = (value: unknown) =>
 const parseGenerationConfig = (value: unknown): GenerationConfig | null => {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const input = value as Record<string, unknown>;
-  const allowed = new Set(["temperature", "maxOutputTokens", "timeoutMs", "thinkingLevel"]);
+  const allowed = new Set(["temperature", "maxOutputTokens", "timeoutMs"]);
   if (Object.keys(input).some((key) => !allowed.has(key))) return null;
 
   const result: GenerationConfig = {};
@@ -46,17 +45,13 @@ const parseGenerationConfig = (value: unknown): GenerationConfig | null => {
   }
   if (input.maxOutputTokens !== undefined) {
     if (!Number.isInteger(input.maxOutputTokens) ||
-      Number(input.maxOutputTokens) < 1 || Number(input.maxOutputTokens) > 8192) return null;
+      Number(input.maxOutputTokens) < 1 || Number(input.maxOutputTokens) > 4096) return null;
     result.maxOutputTokens = Number(input.maxOutputTokens);
   }
   if (input.timeoutMs !== undefined) {
     if (!Number.isInteger(input.timeoutMs) ||
       Number(input.timeoutMs) < 5000 || Number(input.timeoutMs) > 120000) return null;
     result.timeoutMs = Number(input.timeoutMs);
-  }
-  if (input.thinkingLevel !== undefined) {
-    if (!["minimal", "low", "medium", "high"].includes(String(input.thinkingLevel).toLowerCase())) return null;
-    result.thinkingLevel = String(input.thinkingLevel).toLowerCase() as GenerationConfig["thinkingLevel"];
   }
   return result;
 };
