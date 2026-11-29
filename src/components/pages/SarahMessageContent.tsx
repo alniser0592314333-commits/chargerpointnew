@@ -114,9 +114,19 @@ const parseBlocks = (source: string): Block[] => {
 };
 
 const renderInline = (value: string): React.ReactNode[] => {
-  const pattern = /(\`[^\`]+\`|\*\*[^*]+\*\*|__[^_]+__|~~[^~]+~~|\*[^*]+\*)/g;
+  const pattern = /(\[[^\]]+\]\(https?:\/\/[^)\s]+\)|https?:\/\/[^\s<]+|\`[^\`]+\`|\*\*[^*]+\*\*|__[^_]+__|~~[^~]+~~|\*[^*]+\*)/g;
   const parts = value.split(pattern);
   return parts.map((part, index) => {
+    const markdownLink = part.match(/^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/);
+    if (markdownLink) {
+      return <a key={index} href={markdownLink[2]} target="_blank" rel="noopener noreferrer" className="break-all text-emerald-700 underline decoration-emerald-500/50 underline-offset-2 dark:text-emerald-300">{markdownLink[1]}</a>;
+    }
+    if (/^https?:\/\//i.test(part)) {
+      const urlMatch = part.match(/^(https?:\/\/[^\s<]+?)([.,!?،؛)]*)$/);
+      const url = urlMatch?.[1] || part;
+      const trailing = urlMatch?.[2] || "";
+      return <React.Fragment key={index}><a href={url} target="_blank" rel="noopener noreferrer" className="break-all text-emerald-700 underline decoration-emerald-500/50 underline-offset-2 dark:text-emerald-300">{url}</a>{trailing}</React.Fragment>;
+    }
     if (part.startsWith("`") && part.endsWith("`")) {
       return <code key={index} className="rounded-md bg-black/5 px-1.5 py-0.5 font-mono text-[0.92em] dark:bg-white/10">{part.slice(1, -1)}</code>;
     }
