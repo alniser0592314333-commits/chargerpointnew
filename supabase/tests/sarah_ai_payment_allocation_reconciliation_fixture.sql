@@ -38,3 +38,21 @@ SET search_path = ''
 AS $function$
   SELECT p_bin='1234';
 $function$;
+
+-- The isolated Sarah provider database intentionally starts from a minimal schema.
+-- The canonical dispatcher reads the reset generation, so provide the same
+-- system-settings shape used by the application before financial runtime tests.
+CREATE TABLE IF NOT EXISTS public.system_settings (
+  key text PRIMARY KEY,
+  value_type text,
+  value_string text,
+  value_number bigint,
+  value_boolean boolean,
+  value_json jsonb,
+  updated_at timestamptz,
+  updated_by uuid
+);
+INSERT INTO public.system_settings(key, value_number)
+VALUES ('server_reset_generation', 1)
+ON CONFLICT (key) DO UPDATE
+SET value_number = EXCLUDED.value_number;
