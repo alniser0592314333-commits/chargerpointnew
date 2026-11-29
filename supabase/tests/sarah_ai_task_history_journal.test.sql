@@ -27,12 +27,14 @@ DECLARE
   v_actor uuid := '10000000-0000-4000-8000-000000000001';
   v_session uuid := '20000000-0000-4000-8000-000000000001';
   v_request uuid := '70000000-0000-4000-8000-000000000097';
+  v_unknown_request uuid := '70000000-0000-4000-8000-000000000098';
   v_hash text := repeat('f',64);
   v_result jsonb;
   v_tasks jsonb;
   v_steps jsonb;
   v_current_task jsonb;
   v_backfilled_task jsonb;
+  v_unknown_task jsonb;
 BEGIN
   PERFORM public.sarah_ai_task_gateway_load_or_create(
     v_actor, v_session, v_request, v_hash, '{"phase":"INITIAL"}'::jsonb
@@ -55,10 +57,27 @@ BEGIN
     }'::jsonb
   );
 
+  PERFORM public.sarah_ai_task_gateway_load_or_create(
+    v_actor, v_session, v_unknown_request, repeat('e',64), '{"phase":"INITIAL"}'::jsonb
+  );
+
+  PERFORM public.sarah_ai_task_gateway_checkpoint(
+    v_actor, v_session, v_unknown_request, 1, 'COMPLETED',
+    '{
+      "phase":"COMPLETED",
+      "executionOutcome":"OUTCOME_UNKNOWN",
+      "stepLedger":[
+        {"stepId":"71000000-0000-4000-8000-000000000001","capability":"lookup_customers","status":"succeeded","updatedAt":"2026-11-29T00:00:00Z"},
+        {"stepId":"71000000-0000-4000-8000-000000000002","capability":"adjust_customer_finances","status":"unknown","reasonCode":"MUTATION_SUCCESS_NOT_VERIFIED","updatedAt":"2026-11-29T00:00:01Z"},
+        {"stepId":"71000000-0000-4000-8000-000000000003","capability":"send_sms","status":"waiting_confirmation","reasonCode":"LOCAL_SMS_REQUIRED","updatedAt":"2026-11-29T00:00:02Z"}
+      ]
+    }'::jsonb
+  );
+
   v_result := public.sarah_ai_task_history_list(v_actor, v_session, 20, true, NULL);
   v_tasks := v_result -> 'tasks';
-  IF jsonb_array_length(v_tasks) <> 2 THEN
-    RAISE EXCEPTION 'Expected the new failure plus one backfilled historical task, got %', v_result;
+  IF jsonb_array_length(v_tasks) <> 3 THEN
+    RAISE EXCEPTION 'Expected the current failure, unverified step-ledger task, and one backfilled historical task, got %', v_result;
   END IF;
   SELECT item.value INTO v_current_task
   FROM jsonb_array_elements(v_tasks) AS item(value)
@@ -66,7 +85,10 @@ BEGIN
   SELECT item.value INTO v_backfilled_task
   FROM jsonb_array_elements(v_tasks) AS item(value)
   WHERE item.value ->> 'request_id' = '70000000-0000-4000-8000-000000000096';
-  IF v_current_task IS NULL OR v_backfilled_task IS NULL THEN
+  SELECT item.value INTO v_unknown_task
+  FROM jsonb_array_elements(v_tasks) AS item(value)
+  WHERE item.value ->> 'request_id' = v_unknown_request::text;
+  IF v_current_task IS NULL OR v_backfilled_task IS NULL OR v_unknown_task IS NULL THEN
     RAISE EXCEPTION 'Current or pre-existing task is missing from the journal: %', v_tasks;
   END IF;
   v_steps := v_current_task -> 'steps';
@@ -94,6 +116,20 @@ BEGIN
      OR v_backfilled_task -> 'steps' -> 0 ->> 'status' <> 'failed' THEN
     RAISE EXCEPTION 'Pre-existing failed checkpoint was not accurately backfilled: %', v_backfilled_task;
   END IF;
+  IF v_unknown_task ->> 'succeeded_count' <> '1'
+     OR v_unknown_task ->> 'unknown_count' <> '1'
+     OR v_unknown_task ->> 'waiting_confirmation_count' <> '1'
+     OR v_unknown_task ->> 'execution_outcome' <> 'OUTCOME_UNKNOWN'
+     OR v_unknown_task -> 'steps' -> 1 ->> 'status' <> 'unknown'
+     OR v_unknown_task -> 'steps' -> 1 ->> 'reason_code' <> 'MUTATION_SUCCESS_NOT_VERIFIED'
+     OR v_unknown_task -> 'steps' -> 2 ->> 'status' <> 'waiting_confirmation' THEN
+    RAISE EXCEPTION 'Durable step ledger did not preserve unknown/confirmation outcomes: %', v_unknown_task;
+  END IF;
+  IF (v_unknown_task -> 'steps')::text ILIKE '%BIN%'
+     OR (v_unknown_task -> 'steps')::text ILIKE '%PIN%'
+     OR (v_unknown_task -> 'steps')::text ILIKE '%PRIVATE%' THEN
+    RAISE EXCEPTION 'Step ledger must not contain secrets or raw business data: %', v_unknown_task -> 'steps';
+  END IF;
 END;
 $task_history_capture$;
 
@@ -117,7 +153,7 @@ INSERT INTO public.sarah_ai_task_history (
 DELETE FROM public.sarah_ai_tasks
 WHERE auth_user_id = '10000000-0000-4000-8000-000000000001'
   AND auth_session_id = '20000000-0000-4000-8000-000000000001'
-  AND request_id = '70000000-0000-4000-8000-000000000097';
+  AND request_id IN ('70000000-0000-4000-8000-000000000097','70000000-0000-4000-8000-000000000098');
 
 SET ROLE service_role;
 DO $task_history_survives$
@@ -129,7 +165,7 @@ BEGIN
     '20000000-0000-4000-8000-000000000001',
     20, true, NULL
   );
-  IF jsonb_array_length(v_result -> 'tasks') <> 2 THEN
+  IF jsonb_array_length(v_result -> 'tasks') <> 3 THEN
     RAISE EXCEPTION 'Historical task journal was deleted with its resumable checkpoint or leaked another account: %', v_result;
   END IF;
 END;

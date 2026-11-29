@@ -1,0 +1,56 @@
+import { describe, expect, it } from "vitest";
+import {
+  capabilityRegistry,
+  capabilitySuccessModes,
+  requiredArgumentPermissions,
+} from "./capabilityRegistry";
+
+describe("Sarah capability registry contracts", () => {
+  it("keeps capability names unique and registry policies explicit", () => {
+    const names = capabilityRegistry.map((entry) => entry.name);
+    expect(new Set(names).size).toBe(names.length);
+    expect(capabilityRegistry.every((entry) => Array.isArray(entry.requiredPermissionGroups))).toBe(true);
+  });
+
+  it("filters credit adjustments by the requested financial operation", () => {
+    expect(requiredArgumentPermissions("adjust_customer_finances", { action: "ADD_CREDIT" }))
+      .toEqual(["finance:credit-adjustment"]);
+    expect(requiredArgumentPermissions("adjust_customer_finances", { action: "USE_CREDIT" }))
+      .toEqual(["finance:credit-adjustment"]);
+    expect(requiredArgumentPermissions("adjust_customer_finances", { action: "REFUND" }))
+      .toEqual(["finance:refund"]);
+  });
+
+  it("keeps basic profile editing separate from protected-field permissions", () => {
+    const profile = capabilityRegistry.find((entry) => entry.name === "update_customer_profile");
+    const protectedSettings = capabilityRegistry.find((entry) => entry.name === "update_customer_protected_settings");
+
+    expect(profile?.requiredPermissionGroups).toEqual([
+      ["customers:view", "customers:read"],
+      ["customers:edit", "customers:write"],
+    ]);
+    expect(protectedSettings?.requiredPermissionGroups).toContainEqual([
+      "customers:debt-limit",
+      "customers:charger-exemption",
+    ]);
+  });
+
+  it("filters protected customer fields by the exact field being changed", () => {
+    expect(requiredArgumentPermissions("update_customer_protected_settings", { debt_limit_minor: -2000 }))
+      .toEqual(["customers:debt-limit"]);
+    expect(requiredArgumentPermissions("update_customer_protected_settings", { charger_fee_exempt: true }))
+      .toEqual(["customers:charger-exemption"]);
+    expect(requiredArgumentPermissions("update_customer_protected_settings", {
+      debt_limit_minor: -2000,
+      charger_fee_exempt: true,
+    })).toEqual(["customers:debt-limit", "customers:charger-exemption"]);
+  });
+
+  it("does not invent argument-specific permissions for unrelated capabilities", () => {
+    expect(requiredArgumentPermissions("lookup_customers", { query: "test" })).toEqual([]);
+  });
+
+  it("declares legacy success result shapes explicitly", () => {
+    expect(capabilitySuccessModes.update_business_hours_settings).toBe("exists_true");
+  });
+});

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 
 describe("Sarah phone defaults and secure payment confirmation", () => {
   const edge = readFileSync("supabase/functions/sarah-ai-chat/index.ts", "utf8");
+  const capabilityRegistry = readFileSync("supabase/functions/sarah-ai-chat/capabilityRegistry.ts", "utf8");
   const migration = readFileSync(
     "supabase/migrations/20261128131216_sarah_phone_defaults_and_super_admin_payment_review.sql",
     "utf8",
@@ -17,7 +18,7 @@ describe("Sarah phone defaults and secure payment confirmation", () => {
   it("defaults a generic or unspecified phone to Xiaomi without asking", () => {
     expect(edge).toContain('const genericPhoneNames = new Set(["جوال", "هاتف", "موبايل"');
     expect(edge).toContain('? "هاتف شاومي"');
-    expect(edge).toContain("the server resolves Xiaomi");
+    expect(capabilityRegistry).toContain("the server resolves Xiaomi");
     expect(migration).toContain("'هاتف شاومي'");
     expect(migration).toContain("'cellphone'");
   });
