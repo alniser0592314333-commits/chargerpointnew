@@ -24,7 +24,10 @@ BEGIN
      OR NOT has_function_privilege('service_role','public.sarah_ai_task_gateway_resume(uuid,uuid,uuid,text)','EXECUTE')
      OR has_function_privilege('anon','public.sarah_ai_task_gateway_checkpoint(uuid,uuid,uuid,bigint,text,jsonb)','EXECUTE')
      OR has_function_privilege('authenticated','public.sarah_ai_task_gateway_checkpoint(uuid,uuid,uuid,bigint,text,jsonb)','EXECUTE')
-     OR NOT has_function_privilege('service_role','public.sarah_ai_task_gateway_checkpoint(uuid,uuid,uuid,bigint,text,jsonb)','EXECUTE') THEN
+     OR NOT has_function_privilege('service_role','public.sarah_ai_task_gateway_checkpoint(uuid,uuid,uuid,bigint,text,jsonb)','EXECUTE')
+     OR has_function_privilege('anon','public.sarah_ai_task_gateway_read_progress(uuid,uuid,uuid)','EXECUTE')
+     OR has_function_privilege('authenticated','public.sarah_ai_task_gateway_read_progress(uuid,uuid,uuid)','EXECUTE')
+     OR NOT has_function_privilege('service_role','public.sarah_ai_task_gateway_read_progress(uuid,uuid,uuid)','EXECUTE') THEN
     RAISE EXCEPTION 'Sarah task gateway RPC grants are not service-role-only';
   END IF;
 
@@ -105,6 +108,12 @@ BEGIN
     RAISE EXCEPTION 'Service gateway failed to resume the saved Sarah task: %',v;
   END IF;
 
+  v := public.sarah_ai_task_gateway_read_progress(v_actor,v_session,v_request);
+  IF v->>'status'<>'WAITING_CONFIRMATION' OR v->>'phase'<>'waiting_confirmation'
+     OR v->>'request_id'<>v_request::text OR v ? 'state' THEN
+    RAISE EXCEPTION 'Progress gateway leaked or omitted its sanitized task snapshot: %',v;
+  END IF;
+
   BEGIN
     PERFORM public.sarah_ai_task_gateway_resume(
       '10000000-0000-4000-8000-000000000099',
@@ -112,6 +121,16 @@ BEGIN
       v_request,v_hash
     );
     RAISE EXCEPTION 'Gateway accepted a different admin without ai:use';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+
+  BEGIN
+    PERFORM public.sarah_ai_task_gateway_read_progress(
+      '10000000-0000-4000-8000-000000000099',
+      '20000000-0000-4000-8000-000000000099',
+      v_request
+    );
+    RAISE EXCEPTION 'Progress gateway accepted a different admin without ai:use';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
 

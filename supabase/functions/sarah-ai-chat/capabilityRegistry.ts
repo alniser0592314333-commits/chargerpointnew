@@ -8,7 +8,7 @@ export const capabilityRegistry = [
       requiredPermissionGroups: [["customers:view", "customers:read"]],
       declaration: {
         name: "lookup_customers",
-        description: "Find active ChargerPoint customers using ONLY a customer-name fragment or exact four-character customer code. Extract the customer name from the user sentence first; never include action words, payment verbs, amounts, dates, filler words, or the rest of the sentence in query. Example: for «الزبون تجريب دفع عشرة» search query «تجريب» only. Returns up to five candidate names and codes; compare returned names with the intended full name and ask the administrator to confirm any non-exact or multiple match before mutation.",
+        description: "Find active ChargerPoint customers using ONLY a customer-name fragment or exact four-character customer code. Extract the customer name from the user sentence first; never include action words, payment verbs, amounts, dates, filler words, or the rest of the sentence in query. Example: for «الزبون تجريب دفع عشرة» search query «تجريب» only. Uses typo-tolerant Arabic candidate matching for common spelling/keyboard variants and returns up to five candidate names and codes. This is candidate discovery only, never identity proof: compare returned names with the intended full name and ask the administrator to confirm any non-exact or multiple match before mutation.",
         parameters: {
           type: "OBJECT",
           properties: {
@@ -192,7 +192,7 @@ export const capabilityRegistry = [
       requiredPermissionGroups: [["customers:create"]],
       declaration: {
         name: "create_customer",
-        description: "Create one new active customer through the canonical customer command. The app's default debt limit is 2000 ILS minor units (₪20); charger-fee exemption is off. Do not invent a phone number.",
+        description: "Create one new active customer ONLY when the current administrator message explicitly asks to add/register/create a new customer or open a new customer account. A customer name mentioned in an order, payment, or lookup request is NOT creation intent. Always search existing customers first. Customer lookup is Arabic typo-tolerant and returns plausible spelling variants as candidates; never treat a fuzzy candidate as the exact identity. If any exact or plausible candidate exists, do not create a duplicate: ask the administrator to confirm whether they meant the existing customer. The database independently blocks likely duplicate names and returns CUSTOMER_POSSIBLE_DUPLICATE with candidates. The server independently rejects calls without explicit creation intent. The app's default debt limit is 2000 ILS minor units (₪20); charger-fee exemption is off. Do not invent a phone number.",
         parameters: {
           type: "OBJECT",
           properties: {

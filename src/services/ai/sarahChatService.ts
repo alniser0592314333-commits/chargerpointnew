@@ -155,6 +155,17 @@ const formatPartialProgress = (value: unknown): string | null => {
   return lines.join("\n");
 };
 
+export interface SarahTaskProgress {
+  status: string;
+  phase: string;
+  currentCapability: string;
+  steps: Array<{ capability: string; status: string }>;
+  failureCode: string;
+  providerError: string;
+  providerRetryCount: number;
+  updatedAt: string | null;
+}
+
 export interface SarahChatResponse {
   answer: string;
   modelId: string;
@@ -213,6 +224,59 @@ const tokenSubject = (token: string): string => {
 };
 
 export const sarahChatService = {
+  async getProgress(
+    expectedAuthUserId: string,
+    requestId: string,
+    signal?: AbortSignal,
+  ): Promise<SarahTaskProgress | null> {
+    if (!expectedAuthUserId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId)) {
+      return null;
+    }
+    const before = getStoredSupabaseAuthSession();
+    if (before?.user?.id !== expectedAuthUserId) return null;
+    const session = await getFreshSupabaseAuthToken();
+    if (!session.token) return null;
+    const after = getStoredSupabaseAuthSession();
+    if (tokenSubject(session.token) !== expectedAuthUserId || after?.user?.id !== expectedAuthUserId) return null;
+
+    const response = await fetch(endpoint(), {
+      method: "POST",
+      headers: {
+        apikey: config.supabaseAnonKey,
+        Authorization: `Bearer ${session.token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ progressOnly: true, requestId }),
+      cache: "no-store",
+      signal,
+    });
+    if (response.status === 404) return null;
+    if (!response.ok) return null;
+    const data = await response.json().catch(() => null) as Record<string, unknown> | null;
+    const raw = data?.progress && typeof data.progress === "object" && !Array.isArray(data.progress)
+      ? data.progress as Record<string, unknown>
+      : null;
+    if (data?.ok !== true || !raw) return null;
+    const rawSteps = Array.isArray(raw.steps) ? raw.steps : [];
+    return {
+      status: typeof raw.status === "string" ? raw.status : "RUNNING",
+      phase: typeof raw.phase === "string" ? raw.phase : "INITIAL",
+      currentCapability: typeof raw.currentCapability === "string" ? raw.currentCapability : "",
+      steps: rawSteps.slice(0, 24).flatMap((item) => {
+        if (!item || typeof item !== "object" || Array.isArray(item)) return [];
+        const step = item as Record<string, unknown>;
+        if (typeof step.capability !== "string" || typeof step.status !== "string") return [];
+        return [{ capability: step.capability.slice(0, 80), status: step.status.slice(0, 32) }];
+      }),
+      failureCode: typeof raw.failureCode === "string" ? raw.failureCode : "",
+      providerError: typeof raw.providerError === "string" ? raw.providerError : "",
+      providerRetryCount: typeof raw.providerRetryCount === "number" && Number.isSafeInteger(raw.providerRetryCount)
+        ? Math.max(0, Math.min(10, raw.providerRetryCount))
+        : 0,
+      updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : null,
+    };
+  },
+
   async send(
     text: string,
     expectedAuthUserId: string,
@@ -228,22 +292,24 @@ export const sarahChatService = {
     if (clean.length > 20000) throw new Error("TEXT_TOO_LARGE");
     if (!expectedAuthUserId) throw new Error("AUTH_IDENTITY_REQUIRED");
 
+    const stableRequestId = requestId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId)
+      ? requestId
+      : crypto.randomUUID();
+
     // Capture and re-check the selected Auth identity around token refresh.
     // Account switches can occur while getFreshSupabaseAuthToken awaits a refresh.
     const before = getStoredSupabaseAuthSession();
     if (before?.user?.id !== expectedAuthUserId) throw new Error("ACCOUNT_CHANGED");
 
+    const tokenStartedAt = performance.now();
     const session = await getFreshSupabaseAuthToken();
+    console.info("[SarahClientTiming]", { requestId: stableRequestId, stage: "auth_token", durationMs: Math.round(performance.now() - tokenStartedAt), available: Boolean(session.token) });
     if (!session.token) throw new Error(session.reason || "AUTH_SESSION_REQUIRED");
 
     const after = getStoredSupabaseAuthSession();
     if (tokenSubject(session.token) !== expectedAuthUserId || after?.user?.id !== expectedAuthUserId) {
       throw new Error("ACCOUNT_CHANGED");
     }
-
-    const stableRequestId = requestId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId)
-      ? requestId
-      : crypto.randomUUID();
 
     if (bin !== undefined && (!/^\d{4,}$/.test(bin) || bin.length > 32)) throw new Error("BIN_FORMAT_INVALID");
 
@@ -260,6 +326,8 @@ export const sarahChatService = {
     if (confirmationAction) requestBody.confirmationAction = { token: confirmationAction.token };
     if (resumeTask) requestBody.resumeTask = true;
 
+    const serializedRequestBody = JSON.stringify(requestBody);
+    const networkStartedAt = performance.now();
     let response: Response;
     try {
       response = await fetch(endpoint(), {
@@ -271,10 +339,12 @@ export const sarahChatService = {
         },
         // Stable across retries of the same queued message; used only for server-side
         // action idempotency and never included in the Gemini prompt/history.
-        body: JSON.stringify(requestBody),
+        body: serializedRequestBody,
         cache: "no-store",
       });
-    } catch {
+      console.info("[SarahClientTiming]", { requestId: stableRequestId, stage: "chat_http_response", status: response.status, durationMs: Math.round(performance.now() - networkStartedAt), requestBytes: new TextEncoder().encode(serializedRequestBody).length });
+    } catch (error) {
+      console.warn("[SarahClientTiming]", { requestId: stableRequestId, stage: "chat_network_failure", durationMs: Math.round(performance.now() - networkStartedAt), errorName: error instanceof Error ? error.name : "UNKNOWN" });
       throw new Error("AI_SETTINGS_NETWORK_ERROR");
     }
 

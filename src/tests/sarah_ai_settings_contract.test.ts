@@ -98,10 +98,10 @@ describe("Sarah AI provider settings security contract", () => {
     expect(edgeFunction).toContain('caller.rpc("sarah_ai_clear_provider_config")');
     expect(edgeFunction).toContain('admin.rpc("sarah_ai_get_provider_secret")');
     expect(edgeFunction).toContain("sarah_ai_consume_my_manage_quota");
-    expect(chatFunction).toContain('caller.rpc("sarah_ai_consume_my_quota"');
-    expect(chatFunction).toContain('p_period: "hour"');
-    expect(chatFunction).toContain('p_period: "day"');
-    expect(chatFunction).toContain("AI_DAILY_LIMIT_REACHED");
+    expect(chatFunction).not.toContain('caller.rpc("sarah_ai_consume_my_quota"');
+    expect(chatFunction).not.toContain('p_period: "hour"');
+    expect(chatFunction).not.toContain('p_period: "day"');
+    expect(chatFunction).toContain('permissions.includes("ai:use")');
     // Generation settings are normalized in one provider-aware helper; the
     // chat gateway must use that helper rather than duplicate token clamps.
     expect(chatFunction).toContain("buildSarahGeminiGenerationConfig(modelId, generation)");

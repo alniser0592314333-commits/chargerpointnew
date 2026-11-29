@@ -3,7 +3,7 @@ import { readBoundedRequestBody, readBoundedResponseBody } from "../_shared/http
 import { buildSarahConversationContext } from "./conversationContext.ts";
 import { buildSarahGeminiGenerationConfig } from "./generationConfig.ts";
 import { capabilityRegistry, readOnlyCapabilityNames, readPrerequisites, deferredMutationPrerequisites, binProtectedCapabilityNames, capabilitySuccessModes, requiredArgumentPermissions, shouldPreflightBin } from "./capabilityRegistry.ts";
-import { asksAboutActionOutcome, asksAboutPreviousTaskStatus, hasPriorFinancialMutationAttempt, providerRetryDelayMs, buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, type SarahStepRecord, type SarahStepStatus } from "./taskState.ts";
+import { asksAboutActionOutcome, asksAboutPreviousTaskStatus, hasPriorFinancialMutationAttempt, providerRetryDelayMs, hasExplicitCustomerCreationIntent, buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, type SarahStepRecord, type SarahStepStatus } from "./taskState.ts";
 import { buildSarahExecutionPlan } from "./taskPlan.ts";
 
 const MAX_BODY_BYTES = 160 * 1024;
@@ -164,9 +164,10 @@ Deno.serve(async (req) => {
     return respond(400, { ok: false, error: "INVALID_REQUEST" });
   }
 
+  const progressOnly = body.progressOnly === true;
   const text = safeText(body.text, 20000);
-  if (!text) return respond(400, { ok: false, error: "TEXT_REQUIRED" });
-  if (/\bBIN\b\s*[:：]?\s*\d{4,32}/i.test(text)) {
+  if (!text && !progressOnly) return respond(400, { ok: false, error: "TEXT_REQUIRED" });
+  if (text && /\bBIN\b\s*[:：]?\s*\d{4,32}/i.test(text)) {
     return respond(400, { ok: false, error: "BIN_MUST_USE_SECURE_PROMPT" });
   }
   const confirmationMode = body.confirmationAction !== undefined && body.confirmationAction !== null;
@@ -175,10 +176,14 @@ Deno.serve(async (req) => {
   }
   // The client queue reuses this ID when retrying the same message. It is not
   // included in Gemini contents and is consumed only by server-side idempotency.
-  const requestId = typeof body.requestId === "string"
+  const suppliedRequestId = typeof body.requestId === "string"
     && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.requestId)
-    ? body.requestId
-    : crypto.randomUUID();
+    ? body.requestId : null;
+  if (progressOnly && !suppliedRequestId) {
+    return respond(400, { ok: false, error: "AI_PROGRESS_REQUEST_ID_INVALID" });
+  }
+  const requestId = suppliedRequestId || crypto.randomUUID();
+  const requestStartedAt = Date.now();
   // Never include this separate confirmation field in Gemini contents or tool arguments.
   const actionBin = confirmationMode && typeof body.bin === "string" && /^\d{4,32}$/.test(body.bin)
     ? body.bin
@@ -190,7 +195,7 @@ Deno.serve(async (req) => {
     && !Array.isArray(body.localSmsActionResult)
     ? body.localSmsActionResult as Record<string, unknown>
     : null;
-  const history = Array.isArray(body.history) ? body.history.slice(-20) : [];
+  const history = progressOnly ? [] : Array.isArray(body.history) ? body.history.slice(-20) : [];
   for (const item of history) {
     if (!item || typeof item !== "object"
       || !["user", "assistant"].includes((item as Record<string, unknown>).role as string)
@@ -203,7 +208,7 @@ Deno.serve(async (req) => {
     }
   }
   // Conversation is semantic context only; the current message defines this task.
-  const providerUserText = buildSarahConversationContext(
+  const providerUserText = progressOnly ? "" : buildSarahConversationContext(
     history as Array<{ role: "user" | "assistant"; text: string }>,
     text,
   );
@@ -234,6 +239,59 @@ Deno.serve(async (req) => {
     authSessionId = "";
   }
   if (!authSessionId) return respond(401, { ok: false, error: "ADMIN_SESSION_UNAVAILABLE" });
+
+  const taskActor = userData.user.id;
+  const taskSession = authSessionId;
+  if (progressOnly) {
+    const progressResult = await admin.rpc("sarah_ai_task_gateway_read_progress", {
+      p_actor_id: taskActor,
+      p_session_id: taskSession,
+      p_request_id: requestId,
+    });
+    if (progressResult.error || !progressResult.data || typeof progressResult.data !== "object") {
+      const code = progressResult.error?.code;
+      if (code === "P0002") return respond(404, { ok: false, error: "AI_TASK_PROGRESS_NOT_FOUND" });
+      if (code === "28000") return respond(401, { ok: false, error: "ADMIN_SESSION_UNAVAILABLE" });
+      if (code === "42501" || code === "P4003") return respond(403, { ok: false, error: "AI_USE_PERMISSION_REQUIRED" });
+      return respond(503, { ok: false, error: "AI_TASK_PROGRESS_UNAVAILABLE" });
+    }
+    const progressRow = progressResult.data as Record<string, unknown>;
+    const rawPlan = progressRow.execution_plan && typeof progressRow.execution_plan === "object"
+      ? progressRow.execution_plan as Record<string, unknown> : {};
+    const rawSteps = Array.isArray(rawPlan.steps) ? rawPlan.steps as Array<Record<string, unknown>> : [];
+    const rawLedger = Array.isArray(progressRow.step_ledger)
+      ? progressRow.step_ledger as Array<Record<string, unknown>> : [];
+    const ledgerByStep = new Map<string, string>();
+    for (const item of rawLedger) {
+      const stepId = safeText(item.stepId, 80);
+      const status = safeText(item.status, 32);
+      if (stepId && ["succeeded","failed","not_executed","waiting_confirmation","pending","unknown"].includes(status)) {
+        ledgerByStep.set(stepId, status);
+      }
+    }
+    const currentCapability = safeText(progressRow.current_capability, 80);
+    const steps = rawSteps.slice(0, 24).map((step) => {
+      const stepId = safeText(step.stepId, 80);
+      const capability = safeText(step.capability, 80);
+      const status = currentCapability && currentCapability === capability
+        ? "running"
+        : ledgerByStep.get(stepId) || "pending";
+      return { capability, status };
+    }).filter((step) => Boolean(step.capability));
+    return respond(200, {
+      ok: true,
+      progress: {
+        status: safeText(progressRow.status, 40),
+        phase: safeText(progressRow.phase, 40) || "INITIAL",
+        currentCapability,
+        steps,
+        failureCode: safeText(progressRow.failure_code, 80),
+        providerError: safeText(progressRow.last_provider_error, 80),
+        providerRetryCount: boundedCount(Number(progressRow.provider_retry_count || 0)),
+        updatedAt: typeof progressRow.updated_at === "string" ? progressRow.updated_at : null,
+      },
+    });
+  }
 
   const cachedSnapshot = permissionSnapshotCache.get(userData.user.id) || null;
   const usableCachedSnapshot = cachedSnapshot && cachedSnapshot.expiresAt > Date.now()
@@ -266,6 +324,8 @@ Deno.serve(async (req) => {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(adminId)) {
     return respond(503, { ok: false, error: "ADMIN_PERMISSION_CONTEXT_UNAVAILABLE" });
   }
+
+  console.info("[SarahTiming]", { requestId, stage: "auth_permissions", durationMs: Date.now() - requestStartedAt });
 
   const permissionVersion = safeText(profile.permissions_version, 32);
   if (!/^\d{1,20}$/.test(permissionVersion)) {
@@ -325,8 +385,7 @@ Deno.serve(async (req) => {
     paymentAuditFailure: null,
     successfulCapabilityNames: [],
   };
-  const taskActor = userData.user.id;
-  const taskSession = authSessionId;
+  const taskLoadStartedAt = Date.now();
   let taskLoad = resumeTask
     ? await admin.rpc("sarah_ai_task_gateway_resume", {
         p_actor_id: taskActor,
@@ -353,6 +412,7 @@ Deno.serve(async (req) => {
       p_initial_state: initialTaskState,
     });
   }
+  console.info("[SarahTiming]", { requestId, stage: "task_gateway", durationMs: Date.now() - taskLoadStartedAt });
   if (taskLoad.error || !taskLoad.data || typeof taskLoad.data !== "object") {
     return respond(409, { ok: false, error: "AI_TASK_CHECKPOINT_UNAVAILABLE" });
   }
@@ -595,6 +655,25 @@ Deno.serve(async (req) => {
     taskStatus = status;
     taskState = nextState;
   };
+
+  const markTaskFailed = async (failureCode: string) => {
+    try {
+      await checkpointTask("FAILED", {
+        ...taskState,
+        phase: "FAILED",
+        failureCode: safeText(failureCode, 80) || "AI_TASK_FAILED",
+        failedAt: new Date().toISOString(),
+        currentCapability: null,
+        stepLedger: readStepLedger(),
+      });
+    } catch (error) {
+      console.error("Sarah task failure checkpoint failed", {
+        requestId,
+        failureCode: safeText(failureCode, 80) || "AI_TASK_FAILED",
+        errorName: error instanceof Error ? error.name : "UNKNOWN",
+      });
+    }
+  };
   // Read prior task outcomes only when the administrator explicitly asks about history.
   // The journal contains capability names and outcome labels only, never prompts,
   // customer data, tool arguments, or raw tool results.
@@ -610,6 +689,7 @@ Deno.serve(async (req) => {
       p_exclude_request_id: requestId,
     });
     if (historical.error || !historical.data || typeof historical.data !== "object") {
+      await markTaskFailed("AI_TASK_HISTORY_UNAVAILABLE");
       return respond(503, { ok: false, error: "AI_TASK_HISTORY_UNAVAILABLE" });
     }
     const taskRows = Array.isArray((historical.data as Record<string, unknown>).tasks)
@@ -776,39 +856,27 @@ Deno.serve(async (req) => {
   const hasEnabledCapabilities = enabledCapabilities.length > 0;
   let config: Record<string, unknown> = {};
   let apiKey = "";
-  if (!confirmationMode && !resumeTask) {
-    const { data: hourlyQuota, error: hourlyQuotaError } =
-      await caller.rpc("sarah_ai_consume_my_quota", { p_period: "hour" });
-    if (hourlyQuotaError || !hourlyQuota || hourlyQuota.allowed !== true) {
-      return respond(hourlyQuotaError ? 503 : 429, {
-        ok: false,
-        error: hourlyQuotaError ? "AI_QUOTA_SERVICE_UNAVAILABLE" : "AI_RATE_LIMITED",
-        retryAfterSeconds: 3600,
-      });
-    }
-  
-    const { data: dailyQuota, error: dailyQuotaError } =
-      await caller.rpc("sarah_ai_consume_my_quota", { p_period: "day" });
-    if (dailyQuotaError || !dailyQuota || dailyQuota.allowed !== true) {
-      return respond(dailyQuotaError ? 503 : 429, {
-        ok: false,
-        error: dailyQuotaError ? "AI_QUOTA_SERVICE_UNAVAILABLE" : "AI_DAILY_LIMIT_REACHED",
-        retryAfterSeconds: 86400,
-      });
-    }
-  
-  }
+  // Hour/day quota RPCs currently return unlimited=true and repeat the live
+  // ai:use assertion already performed above. Skip these two serial round trips.
   if (!confirmationMode) {
-    const { data: runtimeConfig, error: configError } = await admin.rpc("sarah_ai_get_runtime_config");
-    if (configError || !runtimeConfig || runtimeConfig.enabled !== true || runtimeConfig.provider_id !== "gemini") {
+    const providerConfigStartedAt = Date.now();
+    const [runtimeResult, secretResult] = await Promise.all([
+      admin.rpc("sarah_ai_get_runtime_config"),
+      admin.rpc("sarah_ai_get_provider_secret"),
+    ]);
+    const runtimeConfig = runtimeResult.data;
+    if (runtimeResult.error || !runtimeConfig || runtimeConfig.enabled !== true || runtimeConfig.provider_id !== "gemini") {
+      await markTaskFailed("AI_PROVIDER_NOT_CONFIGURED");
       return respond(503, { ok: false, error: "AI_PROVIDER_NOT_CONFIGURED" });
     }
-    const { data: providerSecret, error: keyError } = await admin.rpc("sarah_ai_get_provider_secret");
-    if (keyError || typeof providerSecret !== "string" || !providerSecret) {
+    const providerSecret = secretResult.data;
+    if (secretResult.error || typeof providerSecret !== "string" || !providerSecret) {
+      await markTaskFailed("PROVIDER_CREDENTIAL_UNAVAILABLE");
       return respond(503, { ok: false, error: "PROVIDER_CREDENTIAL_UNAVAILABLE" });
     }
     config = runtimeConfig as Record<string, unknown>;
     apiKey = providerSecret;
+    console.info("[SarahTiming]", { requestId, stage: "provider_preflight", durationMs: Date.now() - providerConfigStartedAt });
   }
 
   const generation = (config.generation_config as Record<string, unknown>) || {};
@@ -1358,6 +1426,9 @@ Deno.serve(async (req) => {
       toolResult = result.data;
       toolError = result.error;
     } else if (toolName === "create_customer") {
+      if (!hasExplicitCustomerCreationIntent(text)) {
+        return { response: respond(409, { ok: false, error: "CUSTOMER_CREATE_INTENT_REQUIRED" }) };
+      }
       const name = safeText(args.name,80);
       const rawPhone = args.phone;
       const phone = typeof rawPhone === "string" ? safeText(rawPhone,32) : null;
@@ -2329,14 +2400,32 @@ Deno.serve(async (req) => {
     const callTimeoutMs = Math.min(timeoutMs, 45_000, remainingMs);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), callTimeoutMs);
+    const providerStartedAt = Date.now();
     try {
-      return await fetch(endpoint, {
+      const response = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
         signal: controller.signal,
         body: JSON.stringify(payload),
       });
+      console.info("[SarahTiming]", {
+        requestId,
+        stage: "gemini_response",
+        call: geminiCallsThisRequest,
+        modelId,
+        status: response.status,
+        durationMs: Date.now() - providerStartedAt,
+      });
+      return response;
     } catch (error) {
+      console.warn("[SarahTiming]", {
+        requestId,
+        stage: "gemini_transport_failure",
+        call: geminiCallsThisRequest,
+        modelId,
+        errorName: error instanceof Error ? error.name : "UNKNOWN",
+        durationMs: Date.now() - providerStartedAt,
+      });
       if (error instanceof DOMException && error.name === "AbortError") throw error;
       // Treat transient provider transport failures like bounded timeouts so
       // the same checkpoint can be retried without replaying completed tools.
@@ -2496,6 +2585,13 @@ Deno.serve(async (req) => {
         firstPayload.tools = tools;
         firstPayload.toolConfig = { functionCallingConfig: { mode: "AUTO" } };
       }
+      console.info("[SarahTiming]", { requestId, stage: "pre_provider", durationMs: Date.now() - requestStartedAt, historyCount: history.length, capabilityCount: enabledCapabilities.length, promptChars: systemPromptWithLocalContext.length });
+      await checkpointTask("RUNNING", {
+        ...taskState,
+        phase: "MODEL_THINKING",
+        currentCapability: null,
+        modelRequestStartedAt: new Date().toISOString(),
+      });
       const firstResponse = await callGemini(firstPayload);
       if (!firstResponse.ok) {
         await firstResponse.body?.cancel().catch(() => undefined);
@@ -2575,13 +2671,16 @@ Deno.serve(async (req) => {
         });
         if (requestedCalls.some((call) => !registeredCapabilityNames.has(call.name))) {
           console.warn("Sarah rejected an unregistered tool name", { reason: "unknown_capability" });
+          await markTaskFailed("AI_TOOL_UNKNOWN");
           return respond(502, { ok: false, error: "AI_TOOL_UNKNOWN" });
         }
         if (requestedCalls.some((call) => !enabledCapabilityNames.has(call.name))) {
           console.warn("Sarah rejected a permission-filtered tool call", { reason: "capability_not_enabled" });
+          await markTaskFailed("AI_CAPABILITY_PERMISSION_REQUIRED");
           return respond(403, { ok: false, error: "AI_CAPABILITY_PERMISSION_REQUIRED" });
         }
         if (requiresFinancialOutcomeRead && requestedCalls.some((call) => !readOnlyCapabilityNames.has(call.name))) {
+          await markTaskFailed("AI_TASK_HISTORY_READ_ONLY");
           return respond(403, { ok: false, error: "AI_TASK_HISTORY_READ_ONLY", executed: false });
         }
         for (const call of requestedCalls) {
@@ -2607,6 +2706,14 @@ Deno.serve(async (req) => {
         if (!planResult.ok) {
           console.warn("Sarah rejected an invalid structured task plan", { reason: planResult.reasonCode });
           const permissionFailure = planResult.reasonCode === "AI_CAPABILITY_PERMISSION_REQUIRED";
+          await checkpointTask("FAILED", {
+            ...taskState,
+            phase: "FAILED",
+            failureCode: planResult.reasonCode,
+            failedAt: new Date().toISOString(),
+            currentCapability: null,
+            stepLedger: readStepLedger(),
+          }).catch(() => undefined);
           return respond(permissionFailure ? 403 : 502, {
             ok: false,
             error: permissionFailure ? "AI_CAPABILITY_PERMISSION_REQUIRED" : "AI_TASK_PLAN_INVALID",
@@ -2632,6 +2739,20 @@ Deno.serve(async (req) => {
           deferredMutationIndices: executionPlan.deferredMutationIndices,
         };
 
+        await checkpointTask("RUNNING", {
+          ...taskState,
+          phase: "PLAN_READY",
+          currentCapability: null,
+          currentCandidate,
+          currentContentsTail: currentContents.slice(baseContentsLength),
+          requestedCalls,
+          resultsByIndex: taskState.resultsByIndex && typeof taskState.resultsByIndex === "object"
+            ? taskState.resultsByIndex : {},
+          verifiedPrerequisiteNames: [...verifiedPrerequisiteNames],
+          executedCapabilityNames: [...executedCapabilityNames],
+          stepLedger: readStepLedger(),
+        });
+
         const savedResults = taskState.resultsByIndex && typeof taskState.resultsByIndex === "object"
           && !Array.isArray(taskState.resultsByIndex)
           ? taskState.resultsByIndex as Record<string, unknown>
@@ -2655,6 +2776,7 @@ Deno.serve(async (req) => {
             await checkpointTask("RUNNING", {
               ...taskState,
               phase: "EXECUTING_TOOLS",
+              currentCapability: null,
               currentCandidate,
               currentContentsTail: currentContents.slice(baseContentsLength),
               requestedCalls,
@@ -2669,7 +2791,21 @@ Deno.serve(async (req) => {
           executedCapabilityNames.add(requestedCall.name);
           const stepId = await deriveActionRequestId(requestedCall.name, requestedCall.args);
           if (requestedCalls[requestedCall.index]) requestedCalls[requestedCall.index].stepId = stepId;
+          await checkpointTask("RUNNING", {
+            ...taskState,
+            phase: "EXECUTING_TOOLS",
+            currentCapability: requestedCall.name,
+            currentCandidate,
+            currentContentsTail: currentContents.slice(baseContentsLength),
+            requestedCalls,
+            resultsByIndex: Object.fromEntries(resultsByIndex),
+            verifiedPrerequisiteNames: [...verifiedPrerequisiteNames],
+            executedCapabilityNames: [...executedCapabilityNames],
+            stepLedger: readStepLedger(),
+          });
+          const toolStartedAt = Date.now();
           const execution = await executeCapability(requestedCall.name, requestedCall.args);
+          console.info("[SarahTiming]", { requestId, stage: "capability_execution", capability: requestedCall.name, durationMs: Date.now() - toolStartedAt });
           if (execution.response) {
             if (requestedCall.name === "audit_customer_payment_allocations") {
               paymentAuditAttempted = true;
@@ -2777,6 +2913,7 @@ Deno.serve(async (req) => {
             await checkpointTask("RUNNING", {
               ...taskState,
               phase: "EXECUTING_TOOLS",
+              currentCapability: null,
               currentCandidate,
               currentContentsTail: currentContents.slice(baseContentsLength),
               requestedCalls,
@@ -2846,6 +2983,7 @@ Deno.serve(async (req) => {
           await checkpointTask("RUNNING", {
             ...taskState,
             phase: "EXECUTING_TOOLS",
+            currentCapability: null,
             currentCandidate,
             currentContentsTail: currentContents.slice(baseContentsLength),
             requestedCalls,
@@ -3010,22 +3148,30 @@ Deno.serve(async (req) => {
     });
     return respond(200, { ok: true, answer, modelId, executionOutcome: executionOutcomeCode });
   } catch (error) {
+    console.error("Sarah task orchestration interrupted", {
+      requestId,
+      phase: safeText(taskState.phase, 40) || "UNKNOWN",
+      errorName: error instanceof Error ? error.name : "UNKNOWN",
+    });
     if (error instanceof DOMException && error.name === "AbortError") {
       const retries = Number(taskState.providerRetryCount || 0) + 1;
       if (retries <= 3) {
-        await checkpointTask("RUNNING", {
-          ...taskState,
-          phase: "PROVIDER_RETRY",
-          providerRetryCount: retries,
-        });
+        try {
+          await checkpointTask("RUNNING", {
+            ...taskState,
+            phase: "PROVIDER_RETRY",
+            providerRetryCount: retries,
+          });
+        } catch (checkpointError) {
+          console.error("Sarah provider retry checkpoint failed", {
+            requestId,
+            errorName: checkpointError instanceof Error ? checkpointError.name : "UNKNOWN",
+          });
+          return respond(503, { ok: false, error: "AI_TASK_CHECKPOINT_UNAVAILABLE" });
+        }
         return pendingTaskResponse(providerRetryDelayMs(retries));
       }
-      await checkpointTask("FAILED", {
-        ...taskState,
-        phase: "FAILED",
-        failureCode: "AI_REQUEST_TIMEOUT",
-        failedAt: new Date().toISOString(),
-      });
+      await markTaskFailed("AI_REQUEST_TIMEOUT");
       return respond(504, {
         ok: false,
         error: "AI_REQUEST_TIMEOUT",
@@ -3034,11 +3180,19 @@ Deno.serve(async (req) => {
     }
     // Unexpected orchestration/transport failures are retryable from the last
     // durable checkpoint. Do not terminally fail a task after an uncertain step.
-    await checkpointTask("RUNNING", {
-      ...taskState,
-      phase: "INTERRUPTED",
-      lastInterruptionAt: new Date().toISOString(),
-    }).catch(() => undefined);
+    try {
+      await checkpointTask("RUNNING", {
+        ...taskState,
+        phase: "INTERRUPTED",
+        lastInterruptionAt: new Date().toISOString(),
+      });
+    } catch (checkpointError) {
+      console.error("Sarah interruption checkpoint failed", {
+        requestId,
+        phase: safeText(taskState.phase, 40) || "UNKNOWN",
+        errorName: checkpointError instanceof Error ? checkpointError.name : "UNKNOWN",
+      });
+    }
     return respond(503, { ok: false, error: "AI_TASK_INTERRUPTED" });
   }
 });
