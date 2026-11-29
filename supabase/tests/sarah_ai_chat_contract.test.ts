@@ -915,6 +915,15 @@ describe("Sarah durable orchestration checkpoint contract", () => {
     expect(source).toContain("executedCapabilityNames: [...executedCapabilityNames]");
   });
 
+  it("checkpoints transient Gemini HTTP failures and retries without leaving tasks in INITIAL/RUNNING", () => {
+    expect(source).toContain("handleGeminiResponseFailure");
+    expect(source).toContain('phase: "PROVIDER_RETRY"');
+    expect(source).toContain("providerRetryDelayMs(retries)");
+    expect(source).toContain('checkpointTask("FAILED"');
+    expect(source).toContain("return await handleGeminiResponseFailure(firstResponse.status)");
+    expect(source).toContain("return await handleGeminiResponseFailure(followUpResponse.status)");
+  });
+
   it("does not restart a task that belongs to another or expired Auth session", () => {
     expect(durableTaskMigration).toContain("Sarah task belongs to another or expired session");
     expect(durableTaskMigration).toContain("auth_user_id = v_actor");
