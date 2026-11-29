@@ -327,3 +327,79 @@ VALUES
  ('99200000-0000-4000-8000-000000000008','99200000-0000-4000-8000-000000000001',700,'CASH','PENDING',now(),now(),1),
  ('99200000-0000-4000-8000-000000000009','99200000-0000-4000-8000-000000000001',500,'CASH','PENDING',now(),now(),1)
 ON CONFLICT(id) DO NOTHING;
+
+SET ROLE authenticated;
+SELECT pg_catalog.set_config('request.jwt.claim.role','authenticated',false);
+SELECT pg_catalog.set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000001',false);
+SELECT pg_catalog.set_config('request.jwt.claim.session_id','20000000-0000-4000-8000-000000000001',false);
+
+DO $payment_postconditions$
+DECLARE
+  v_lookup jsonb;
+  v_code text;
+  v_first jsonb;
+  v_second jsonb;
+  v_first_payment uuid;
+  v_second_payment uuid;
+  v_balance bigint;
+BEGIN
+  v_lookup:=public.sarah_ai_lookup_customers('عميل اختبار تحقق الدفعات');
+  IF v_lookup->>'match_count'<>'1' THEN RAISE EXCEPTION 'Payment customer lookup failed: %',v_lookup; END IF;
+  v_code:=v_lookup->'matches'->0->>'customer_code';
+
+  v_first:=public.sarah_ai_review_payment_submission(
+    '99200000-0000-4000-8000-000000000010',
+    '99200000-0000-4000-8000-000000000008',
+    'APPROVE',700,NULL,'1234'
+  );
+  IF v_first->>'ok'<>'true'
+     OR v_first->>'allocation_verified'<>'true'
+     OR v_first->>'postcondition_verified'<>'true'
+     OR (v_first->>'allocated_minor')::bigint<>700
+     OR (v_first->>'unallocated_minor')::bigint<>0
+     OR (v_first->>'balance_before_minor')::bigint<>-1000
+     OR (v_first->>'balance_after_minor')::bigint<>-300 THEN
+    RAISE EXCEPTION 'First payment allocation verification failed: %',v_first;
+  END IF;
+  v_first_payment:=(v_first->>'payment_id')::uuid;
+
+  v_second:=public.sarah_ai_review_payment_submission(
+    '99200000-0000-4000-8000-000000000011',
+    '99200000-0000-4000-8000-000000000009',
+    'APPROVE',500,NULL,'1234'
+  );
+  IF v_second->>'ok'<>'true'
+     OR v_second->>'allocation_verified'<>'true'
+     OR v_second->>'postcondition_verified'<>'true'
+     OR (v_second->>'allocated_minor')::bigint<>300
+     OR (v_second->>'unallocated_minor')::bigint<>200
+     OR (v_second->>'balance_before_minor')::bigint<>-300
+     OR (v_second->>'balance_after_minor')::bigint<>200 THEN
+    RAISE EXCEPTION 'Second payment allocation verification failed: %',v_second;
+  END IF;
+  v_second_payment:=(v_second->>'payment_id')::uuid;
+
+  IF (SELECT COALESCE(sum(pa.allocated_amount_minor),0) FROM public.payment_allocations pa
+      WHERE pa.payment_id=v_first_payment AND pa.order_item_id='99200000-0000-4000-8000-000000000004')<>400
+     OR (SELECT COALESCE(sum(pa.allocated_amount_minor),0) FROM public.payment_allocations pa
+         WHERE pa.payment_id=v_first_payment AND pa.order_item_id='99200000-0000-4000-8000-000000000005')<>300
+     OR (SELECT COALESCE(sum(pa.allocated_amount_minor),0) FROM public.payment_allocations pa
+         WHERE pa.payment_id=v_second_payment AND pa.order_item_id='99200000-0000-4000-8000-000000000005')<>300
+     OR EXISTS(SELECT 1 FROM public.payment_allocations pa WHERE pa.payment_id IN (v_first_payment,v_second_payment)
+       AND pa.order_item_id IN ('99200000-0000-4000-8000-000000000006','99200000-0000-4000-8000-000000000007')) THEN
+    RAISE EXCEPTION 'FIFO allocation did not follow the expected order-item sequence';
+  END IF;
+
+  IF (SELECT payment_status FROM public.order_items WHERE id='99200000-0000-4000-8000-000000000004')<>'PAID'
+     OR (SELECT payment_status FROM public.order_items WHERE id='99200000-0000-4000-8000-000000000005')<>'PAID'
+     OR (SELECT payment_status FROM public.order_items WHERE id='99200000-0000-4000-8000-000000000006')<>'UNPAID'
+     OR (SELECT payment_status FROM public.order_items WHERE id='99200000-0000-4000-8000-000000000007')<>'UNPAID' THEN
+    RAISE EXCEPTION 'Order-item payment statuses do not match allocation totals';
+  END IF;
+
+  SELECT public.calculate_customer_authoritative_balance('99200000-0000-4000-8000-000000000001')
+  INTO v_balance;
+  IF v_balance<>200 THEN RAISE EXCEPTION 'Unexpected final authoritative balance: %',v_balance; END IF;
+END;
+$payment_postconditions$;
+RESET ROLE;
