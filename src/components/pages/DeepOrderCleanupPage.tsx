@@ -14,7 +14,7 @@ export const DeepOrderCleanupPage: React.FC<{onBack:()=>void}> = ({onBack}) => {
  const {locale}=useI18n(); const ar=locale==="ar";
  const [date,setDate]=useState(localDate); const [orders,setOrders]=useState<Order[]>([]);
  const [orderIds,setOrderIds]=useState<string[]>([]); const [itemIds,setItemIds]=useState<string[]>([]);
- const [preview,setPreview]=useState<Preview|null>(null); const [reason,setReason]=useState("");
+ const [preview,setPreview]=useState<Preview|null>(null); const [reason,setReason]=useState(""); const [pendingOperationId,setPendingOperationId]=useState<string|null>(null);
  const [bin,setBin]=useState(""); const [showBin,setShowBin]=useState(false);
  const [expanded,setExpanded]=useState<string[]>([]); const [loading,setLoading]=useState(false);
  const [previewing,setPreviewing]=useState(false); const [executing,setExecuting]=useState(false);
@@ -22,7 +22,7 @@ export const DeepOrderCleanupPage: React.FC<{onBack:()=>void}> = ({onBack}) => {
  const selectedCount=orderIds.length+itemIds.length;
 
  const loadDay=useCallback(async(preserveSuccess=false)=>{
-  setLoading(true);setError("");if(!preserveSuccess)setSuccess(null);setPreview(null);
+  setLoading(true);setError("");if(!preserveSuccess){setSuccess(null);setPendingOperationId(null);}setPreview(null);
   try {
    const r=await invokeSupabaseRpc<any>("admin_get_day_orders_for_cleanup",{p_business_date:date});
    if(r.error) throw new Error(r.error);
@@ -35,11 +35,12 @@ export const DeepOrderCleanupPage: React.FC<{onBack:()=>void}> = ({onBack}) => {
  useEffect(()=>{void loadDay();},[loadDay]);
 
  const toggleOrder=(order:Order)=>{
-  setOrderIds(old=>old.includes(order.id)?old.filter(x=>x!==order.id):[...old,order.id]);
+  setPendingOperationId(null);setOrderIds(old=>old.includes(order.id)?old.filter(x=>x!==order.id):[...old,order.id]);
   setItemIds(old=>old.filter(x=>!order.items.some(i=>i.id===x)));
   setPreview(null);setSuccess(null);
  };
  const toggleItem=(order:Order,item:Item)=>{
+  setPendingOperationId(null);
   if(orderIds.includes(order.id)){
    setOrderIds(old=>old.filter(x=>x!==order.id));
    setItemIds(old=>[...old.filter(x=>!order.items.some(i=>i.id===x)),...order.items.filter(i=>i.id!==item.id).map(i=>i.id)]);
@@ -62,17 +63,17 @@ export const DeepOrderCleanupPage: React.FC<{onBack:()=>void}> = ({onBack}) => {
    const verified=await invokeSupabaseRpc<any>("verify_admin_bin_with_attempt_tracking",{p_bin:enteredBin});
    if(verified.error)throw new Error(verified.error);
    if(!(verified.data?.success===true||verified.data?.verified===true))throw new Error(verified.data?.error||"BIN_VERIFICATION_FAILED");
-   const operationId=globalThis.crypto?.randomUUID?.();if(!operationId)throw new Error("SECURE_OPERATION_ID_UNAVAILABLE");
+   const operationId=pendingOperationId||globalThis.crypto?.randomUUID?.();if(!operationId)throw new Error("SECURE_OPERATION_ID_UNAVAILABLE");setPendingOperationId(operationId);
    const result=await invokeSupabaseRpc<any>("admin_execute_order_cleanup",{
     p_business_date:date,p_order_ids:orderIds,p_item_ids:itemIds,p_reason:reason.trim(),
     p_preview_hash:preview.preview_hash,p_operation_id:operationId
    });
    if(result.error)throw new Error(result.error);if(!result.data?.ok)throw new Error(result.data?.message||"CLEANUP_NOT_CONFIRMED");
-   setSuccess(result.data);setPreview(null);setOrderIds([]);setItemIds([]);await loadDay(true);
+   setSuccess(result.data);setPendingOperationId(null);setPreview(null);setOrderIds([]);setItemIds([]);await loadDay(true);
   }catch(e:any){setError(e?.message||"تعذر إتمام التنظيف");}
   finally{setBin("");setShowBin(false);setExecuting(false);}
  };
- const clear=()=>{setOrderIds([]);setItemIds([]);setPreview(null);setSuccess(null);};
+ const clear=()=>{setOrderIds([]);setItemIds([]);setPreview(null);setSuccess(null);setPendingOperationId(null);};
  const toggleExpanded=(id:string)=>setExpanded(old=>old.includes(id)?old.filter(x=>x!==id):[...old,id]);
 
  return <div className="max-w-4xl mx-auto px-4 sm:px-6 pb-24 space-y-5" dir={ar?"rtl":"ltr"}>
@@ -87,7 +88,7 @@ export const DeepOrderCleanupPage: React.FC<{onBack:()=>void}> = ({onBack}) => {
   <section className="rounded-2xl border border-gray-200 dark:border-[#17463e] bg-white dark:bg-[#08231f] p-4 space-y-3">
    <label className="block text-sm font-semibold">{ar?"يوم العمل":"Business day"}</label>
    <div className="flex flex-col sm:flex-row gap-2">
-    <div className="flex-1 flex items-center gap-2 border border-gray-200 dark:border-[#17463e] rounded-xl px-3 py-2"><CalendarDays className="w-4 h-4 text-gray-500"/><input type="date" value={date} onChange={e=>setDate(e.target.value)} className="w-full bg-transparent text-sm outline-none"/></div>
+    <div className="flex-1 flex items-center gap-2 border border-gray-200 dark:border-[#17463e] rounded-xl px-3 py-2"><CalendarDays className="w-4 h-4 text-gray-500"/><input type="date" value={date} onChange={e=>{setPendingOperationId(null);setDate(e.target.value);}} className="w-full bg-transparent text-sm outline-none"/></div>
     <Button type="button" variant="outline" onClick={()=>loadDay()} disabled={loading}>{loading?<Loader2 className="w-4 h-4 animate-spin"/>:<RefreshCw className="w-4 h-4"/>}{ar?"تحميل الطلبات":"Load orders"}</Button>
    </div>
    <div className="text-xs text-gray-500 dark:text-[#8eb698]">{ar?"عدد الطلبات في هذا اليوم: ":"Orders on this day: "}{orders.length}</div>
@@ -134,7 +135,7 @@ export const DeepOrderCleanupPage: React.FC<{onBack:()=>void}> = ({onBack}) => {
    {preview.goal_effects?.length>0&&<div className="space-y-2"><h3 className="text-sm font-semibold">{ar?"تأثير الأهداف":"Goal impact"}</h3>{preview.goal_effects.map(g=><div key={g.goal_id} className="rounded-xl bg-white dark:bg-[#08231f] p-3 text-xs space-y-1"><div>{ar?"التقدم: ":"Progress: "}{g.current_progress} ← {g.remaining_progress} {ar?"من ":"of "}{g.target_quantity}</div>{g.requires_bonus_reversal&&<div className="text-amber-700 dark:text-amber-300">{ar?"سيتم عكس المكافأة: ":"Bonus reversal: "}{money(g.remaining_bonus_reversal_minor)}</div>}</div>)}</div>}
    {preview.blockers?.length>0&&<div className="rounded-xl border border-red-300 dark:border-red-900 bg-red-50 dark:bg-red-950/30 p-3 space-y-1 text-sm text-red-700 dark:text-red-300"><div className="font-bold flex items-center gap-2"><AlertTriangle className="w-4 h-4"/>{ar?"لا يمكن تنفيذ الحذف بهذه الحالة":"Cleanup is blocked"}</div>{preview.blockers.map((b,i)=><p key={i}>{b}</p>)}</div>}
    <label className="block text-sm font-semibold">{ar?"سبب الحذف (للتوثيق)":"Reason for cleanup (audit)"}</label>
-   <textarea value={reason} onChange={e=>setReason(e.target.value)} rows={2} maxLength={500} className="w-full rounded-xl border border-gray-300 dark:border-[#28574e] bg-white dark:bg-[#08231f] p-3 text-sm outline-none" placeholder={ar?"مثال: طلب أُضيف بالخطأ باسم عميل لم يطلبه":"Example: order was mistakenly entered for a customer who did not place it"}/>
+   <textarea value={reason} onChange={e=>{setPendingOperationId(null);setReason(e.target.value);}} rows={2} maxLength={500} className="w-full rounded-xl border border-gray-300 dark:border-[#28574e] bg-white dark:bg-[#08231f] p-3 text-sm outline-none" placeholder={ar?"مثال: طلب أُضيف بالخطأ باسم عميل لم يطلبه":"Example: order was mistakenly entered for a customer who did not place it"}/>
    <Button type="button" variant="danger" onClick={()=>setShowBin(true)} disabled={!!preview.blockers?.length||reason.trim().length<3||executing}><Trash2 className="w-4 h-4"/>{ar?"تأكيد الحذف النهائي":"Confirm permanent deletion"}</Button>
   </section>}
   {showBin&&<div className="fixed inset-0 z-[100] bg-black/60 flex items-center justify-center p-4"><div className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#08231f] border border-gray-200 dark:border-[#28574e] p-5 space-y-4" dir={ar?"rtl":"ltr"}>
