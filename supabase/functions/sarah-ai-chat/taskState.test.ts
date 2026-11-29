@@ -1,5 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord } from "./taskState";
+import { buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, asksAboutPreviousTaskStatus } from "./taskState";
+
+
+describe("Sarah colloquial previous-task status detection", () => {
+  it("recognizes short Arabic follow-ups asking whether a protected payment was recorded", () => {
+    expect(asksAboutPreviousTaskStatus("سجلت الدفعة او لا")).toBe(true);
+    expect(asksAboutPreviousTaskStatus("تاكدي مرة ثانية")).toBe(true);
+    expect(asksAboutPreviousTaskStatus("قصدي تسجل بحساب العميل تجريب دفعة او لا")).toBe(true);
+    expect(asksAboutPreviousTaskStatus("1 تاكد منو وصلو 10 او لا")).toBe(true);
+  });
+
+  it("does not classify a new payment request as a historical status question", () => {
+    expect(asksAboutPreviousTaskStatus("سجلي دفعة جديدة لتجريب 10 شيكل")).toBe(false);
+    expect(asksAboutPreviousTaskStatus("اعرضلي المدفوعات المعلقة")).toBe(false);
+  });
+});
 
 describe("Sarah step outcome classifier", () => {
   it("accepts empty arrays as successful read results", () => {
