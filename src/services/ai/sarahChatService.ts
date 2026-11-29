@@ -160,7 +160,7 @@ export interface SarahChatResponse {
   modelId: string;
   requiresBin?: boolean;
   pendingAction?: SarahPendingBinAction;
-  binError?: "BIN_INVALID";
+  binError?: "BIN_INVALID" | "BIN_VERIFICATION_UNAVAILABLE";
   requiresLocalSms?: boolean;
   localSmsAction?: SarahPendingBinAction;
   requiresLocalSync?: boolean;
@@ -326,6 +326,32 @@ export const sarahChatService = {
           }
         : undefined;
       return { answer: "", modelId: "", requiresBin: true, pendingAction };
+    }
+    if (response.status === 503 && data.error === "BIN_VERIFICATION_UNAVAILABLE") {
+      const pending = data.pendingAction && typeof data.pendingAction === "object" && !Array.isArray(data.pendingAction)
+        ? data.pendingAction as Record<string, unknown>
+        : null;
+      const pendingAction = pending
+        && typeof pending.token === "string"
+        && pending.token.length <= 12000
+        && typeof pending.name === "string"
+        && pending.args && typeof pending.args === "object" && !Array.isArray(pending.args)
+        && typeof pending.actionRequestId === "string"
+        && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(pending.actionRequestId)
+        ? {
+            token: pending.token,
+            name: pending.name,
+            args: pending.args as Record<string, unknown>,
+            actionRequestId: pending.actionRequestId,
+          }
+        : undefined;
+      return {
+        answer: "",
+        modelId: "",
+        requiresBin: true,
+        pendingAction,
+        binError: "BIN_VERIFICATION_UNAVAILABLE",
+      };
     }
     if (response.status === 403 && data.error === "BIN_INVALID") {
       return { answer: "", modelId: "", requiresBin: true, binError: "BIN_INVALID" };
