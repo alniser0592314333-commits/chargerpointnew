@@ -208,8 +208,47 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.evaluate_customer_active_goal_internal(p_customer_id uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER AS $
+DECLARE
+  v_goal public.goals%ROWTYPE;
+  v_progress integer;
+  v_bonus_id uuid;
+BEGIN
+  SELECT * INTO v_goal FROM public.goals
+  WHERE customer_id=p_customer_id AND status='ACTIVE'
+  FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('hasActiveGoal',false); END IF;
+
+  SELECT count(DISTINCT i.id)::integer INTO v_progress
+  FROM public.order_items i JOIN public.orders o ON o.id=i.order_id
+  WHERE o.customer_id=p_customer_id AND i.status='delivered'
+    AND i.operational_status='DELIVERED' AND i.financial_status='RECOGNIZED'
+    AND i.delivered_at>=v_goal.started_at AND i.delivered_at<=v_goal.expires_at
+    AND i.deleted_at IS NULL;
+
+  IF v_progress>=v_goal.target_quantity THEN
+    INSERT INTO public.financial_ledger(event_type,amount_minor,customer_id,reference_id,metadata)
+    VALUES ('BONUS',v_goal.bonus_amount_minor,p_customer_id,v_goal.id,
+      jsonb_build_object('reason','GOAL_COMPLETED')) RETURNING id INTO v_bonus_id;
+    UPDATE public.goals SET current_progress=v_progress,status='COMPLETED',
+      completed_at=now(),bonus_ledger_id=v_bonus_id,updated_at=now(),version=version+1
+    WHERE id=v_goal.id;
+    RETURN jsonb_build_object('hasActiveGoal',true,'status','COMPLETED','progress',v_progress);
+  ELSIF now()>v_goal.expires_at THEN
+    UPDATE public.goals SET current_progress=v_progress,status='FAILED',
+      updated_at=now(),version=version+1 WHERE id=v_goal.id;
+    RETURN jsonb_build_object('hasActiveGoal',true,'status','FAILED','progress',v_progress);
+  END IF;
+
+  UPDATE public.goals SET current_progress=v_progress,updated_at=now(),version=version+1
+  WHERE id=v_goal.id AND current_progress IS DISTINCT FROM v_progress;
+  RETURN jsonb_build_object('hasActiveGoal',true,'status','ACTIVE','progress',v_progress);
+END;
+$;
+
 CREATE OR REPLACE FUNCTION public.trg_change_capture()
-RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $
 BEGIN
   IF TG_OP='DELETE' THEN
     INSERT INTO public.change_log(entity_type,entity_id,action,payload,version,changed_at)
