@@ -94,6 +94,14 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   const swipeOffsetRef = useRef<{ id: string; value: number } | null>(null);
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
   const lastObservedTodayRef = useRef(gazaDateKey());
+
+  // Keep the newest message visible without relying on reversed flex layout.
+  // This runs only when the transcript length/day changes, not on every render.
+  useLayoutEffect(() => {
+    const container = messagesContainerRef.current;
+    if (!container) return;
+    container.scrollTop = container.scrollHeight;
+  }, [messages.length, selectedDate]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
