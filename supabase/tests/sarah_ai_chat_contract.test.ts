@@ -46,6 +46,8 @@ const taskGatewayMigration = read("supabase/migrations/20261127298000_sarah_ai_t
 const taskGatewayRevokeMigration = read("supabase/migrations/20261127298100_revoke_legacy_sarah_task_rpcs.sql");
 const taskGatewaySqlTest = read("supabase/tests/sarah_ai_task_gateway_only.test.sql");
 const taskProgressGatewayMigration = read("supabase/migrations/20261129190000_sarah_ai_task_progress_gateway.sql");
+const fuzzyCustomerMatchingMigration = read("supabase/migrations/20261129191000_sarah_ai_fuzzy_customer_matching.sql");
+const fuzzyCustomerMatchingSqlTest = read("supabase/tests/sarah_ai_customer_name_matching.test.sql");
 const deviceManagementMigration = read("supabase/migrations/20261127220000_sarah_ai_device_management.sql");
 const financialAdjustmentsMigration = read("supabase/migrations/20261127230000_sarah_ai_customer_financial_adjustments.sql");
 const jawwalRecipientMigration = read("supabase/migrations/20261024130000_admin_managed_jawwal_recipient.sql");
@@ -1031,5 +1033,26 @@ describe("Sarah live progress visibility contract", () => {
     expect(source).toContain("hasExplicitCustomerCreationIntent(text)");
     expect(source).toContain("CUSTOMER_CREATE_INTENT_REQUIRED");
     expect(taskStateSource).toContain("export function hasExplicitCustomerCreationIntent");
+  });
+});
+
+
+describe("Sarah Arabic customer matching and duplicate prevention contract", () => {
+  it("returns plausible Arabic spelling variants as candidates without auto-selecting them", () => {
+    expect(fuzzyCustomerMatchingMigration).toContain("sarah_ai_normalize_customer_lookup_text");
+    expect(fuzzyCustomerMatchingMigration).toContain("sarah_ai_customer_name_edit_distance");
+    expect(fuzzyCustomerMatchingMigration).toContain("sarah_ai_customer_name_match_score");
+    expect(fuzzyCustomerMatchingMigration).toContain("match_score < 1000");
+    expect(fuzzyCustomerMatchingMigration).toContain("CUSTOMER_POSSIBLE_DUPLICATE");
+    expect(fuzzyCustomerMatchingMigration).not.toContain("UPDATE public.customers");
+    expect(fuzzyCustomerMatchingSqlTest).toContain("إبراهيم الدعور");
+    expect(fuzzyCustomerMatchingSqlTest).toContain("إبراهيم الضاعور");
+  });
+
+  it("keeps customer creation blocked unless the current user message explicitly requests it", () => {
+    expect(source).toContain("hasExplicitCustomerCreationIntent(text)");
+    expect(source).toContain("CUSTOMER_CREATE_INTENT_REQUIRED");
+    expect(capabilityRegistrySource).toContain("customer name mentioned in an order, payment, or lookup request is NOT creation intent");
+    expect(capabilityRegistrySource).toContain("never treat a fuzzy candidate as the exact identity");
   });
 });
