@@ -3156,19 +3156,22 @@ Deno.serve(async (req) => {
     if (error instanceof DOMException && error.name === "AbortError") {
       const retries = Number(taskState.providerRetryCount || 0) + 1;
       if (retries <= 3) {
-        await checkpointTask("RUNNING", {
-          ...taskState,
-          phase: "PROVIDER_RETRY",
-          providerRetryCount: retries,
-        });
+        try {
+          await checkpointTask("RUNNING", {
+            ...taskState,
+            phase: "PROVIDER_RETRY",
+            providerRetryCount: retries,
+          });
+        } catch (checkpointError) {
+          console.error("Sarah provider retry checkpoint failed", {
+            requestId,
+            errorName: checkpointError instanceof Error ? checkpointError.name : "UNKNOWN",
+          });
+          return respond(503, { ok: false, error: "AI_TASK_CHECKPOINT_UNAVAILABLE" });
+        }
         return pendingTaskResponse(providerRetryDelayMs(retries));
       }
-      await checkpointTask("FAILED", {
-        ...taskState,
-        phase: "FAILED",
-        failureCode: "AI_REQUEST_TIMEOUT",
-        failedAt: new Date().toISOString(),
-      });
+      await markTaskFailed("AI_REQUEST_TIMEOUT");
       return respond(504, {
         ok: false,
         error: "AI_REQUEST_TIMEOUT",
