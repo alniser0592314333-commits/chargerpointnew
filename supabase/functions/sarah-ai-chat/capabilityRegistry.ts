@@ -951,10 +951,7 @@ export const readOnlyCapabilityNames = new Set<string>([
     "repair_customer_payment_allocations",
   ]);
 
-export const capabilitySuccessModes: Record<string, "boolean_true" | "configured_true" | "exists_true"> = {
-  // These two legacy RPC contracts do not return the common { ok: true } shape.
-  clear_sarah_ai_provider_settings: "boolean_true",
-  update_sarah_ai_provider_settings: "configured_true",
+export const capabilitySuccessModes: Record<string, "exists_true"> = {
   // business-hours returns { config, exists: true } rather than { ok: true }.
   update_business_hours_settings: "exists_true",
 };
