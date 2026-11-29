@@ -3177,11 +3177,19 @@ Deno.serve(async (req) => {
     }
     // Unexpected orchestration/transport failures are retryable from the last
     // durable checkpoint. Do not terminally fail a task after an uncertain step.
-    await checkpointTask("RUNNING", {
-      ...taskState,
-      phase: "INTERRUPTED",
-      lastInterruptionAt: new Date().toISOString(),
-    }).catch(() => undefined);
+    try {
+      await checkpointTask("RUNNING", {
+        ...taskState,
+        phase: "INTERRUPTED",
+        lastInterruptionAt: new Date().toISOString(),
+      });
+    } catch (checkpointError) {
+      console.error("Sarah interruption checkpoint failed", {
+        requestId,
+        phase: safeText(taskState.phase, 40) || "UNKNOWN",
+        errorName: checkpointError instanceof Error ? checkpointError.name : "UNKNOWN",
+      });
+    }
     return respond(503, { ok: false, error: "AI_TASK_INTERRUPTED" });
   }
 });
