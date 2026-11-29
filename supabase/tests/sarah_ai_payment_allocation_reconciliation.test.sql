@@ -65,7 +65,8 @@ INSERT INTO public.admin_custom_permissions(admin_id,permission,is_grant)
 SELECT a.id,p.permission,true
 FROM public.admins a
 CROSS JOIN (VALUES
- ('ai:use'),('customers:view'),('customers:financial-view'),('orders:view'),('finance:correction')
+ ('ai:use'),('customers:view'),('customers:financial-view'),('orders:view'),('finance:correction'),
+ ('finance:approve-payment'),('finance:create-payment'),('finance:credit-adjustment'),('finance:refund')
 ) p(permission)
 WHERE a.auth_user_id='10000000-0000-4000-8000-000000000001'
 ON CONFLICT(admin_id,permission) DO UPDATE SET is_grant=EXCLUDED.is_grant;
@@ -250,3 +251,4 @@ BEGIN
 END;
 $payment_allocation_permission_gate$;
 RESET ROLE;
+
