@@ -19,7 +19,9 @@ describe("Sarah daily conversation persistence", () => {
 
   it("migrates the existing single transcript into today's daily conversation", () => {
     expect(store).toContain('tx.objectStore(STORE).get(accountId)');
-    expect(store).toContain("Array.isArray(legacy?.messages) ? legacy.messages : []");
+    expect(store).toContain("Array.isArray(legacy?.messages)");
+    expect(store).toContain("legacy.messages.filter((message: SarahConversationMessage) => belongsToGazaDate(message, date))");
+    expect(store).toContain('timeZone: "Asia/Gaza"');
     expect(store).toContain("daily.add(result)");
   });
 
@@ -99,10 +101,12 @@ describe("Sarah daily conversation persistence", () => {
   });
 
   it("opens conversations at the latest message and scrolls upward for older history", () => {
-    expect(page).toContain("flex flex-col-reverse gap-3 overflow-y-auto");
-    expect(page).toContain("messages.slice().reverse().map");
+    expect(page).toContain("flex flex-col gap-3 overflow-y-auto");
+    expect(page).toContain("{messages.map((message, index) =>");
+    expect(page).toContain("container.scrollTop = container.scrollHeight");
+    expect(page).not.toContain("flex-col-reverse");
+    expect(page).not.toContain("messages.slice().reverse().map");
     expect(page).not.toContain("scroll-smooth");
-    expect(page).not.toContain("container.scrollTop = container.scrollHeight");
   });
 
   it("locks timestamp reveal to horizontal swipes and always resets interrupted gestures", () => {
