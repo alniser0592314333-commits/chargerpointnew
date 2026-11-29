@@ -2188,7 +2188,12 @@ BEGIN
     'payment_id', v_payment_id,
     'amount_minor', p_approved_amount_minor,
     'balance_before_minor', v_balance_before_minor,
-    'balance_after_minor', v_balance_after_minor
+    'balance_after_minor', v_balance_after_minor,
+    'allocation_count', v_allocation_count,
+    'allocated_minor', v_allocated_minor,
+    'unallocated_minor', v_unallocated_minor,
+    'allocation_verified', true,
+    'postcondition_verified', true
   );
 END;
 $function$
@@ -2352,8 +2357,17 @@ BEGIN
     END IF;
   END IF;
 
-  v_result:=public.execute_sync_command(
-    p_request_id,v_command_type,v_aggregate_type,v_aggregate_id,v_payload,NULL
+  -- Call the private canonical dispatcher installed by this migration.
+  -- The public legacy wrapper still targets the pre-extraction dispatcher and
+  -- rejects these financial command types; this private function retains the
+  -- same authentication, permission, BIN, idempotency, and canonical-write gates.
+  v_result:=public.execute_canonical_sync_command_unlocked_internal(
+    p_request_id,
+    v_command_type,
+    v_payload,
+    pg_catalog.md5(v_payload::text),
+    'sarah-ai-financial-adjustment',
+    auth.uid()
   );
   IF COALESCE((v_result->>'success')::boolean,false) IS NOT TRUE THEN
     RAISE EXCEPTION 'Canonical financial command did not confirm success' USING ERRCODE='P0001';
@@ -2721,5 +2735,8 @@ BEGIN
 END;
 $function$
 ;
+
+REVOKE ALL ON FUNCTION public.execute_canonical_sync_command_unlocked_internal(uuid,text,jsonb,text,text,uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
 
 COMMIT;
