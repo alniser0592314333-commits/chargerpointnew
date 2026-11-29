@@ -21,16 +21,40 @@ export type SarahSuccessMode = "exists_true";
  * Recognize short Arabic/English follow-ups that ask whether a recent task
  * actually happened. These are history lookups, never permission to replay it.
  */
-export function asksAboutPreviousTaskStatus(text: string): boolean {
+export function asksAboutActionOutcome(text: string): boolean {
   const value = text.normalize("NFKC").trim();
   if (!value) return false;
-  const explicitHistory = /(?:سابق(?:ة|ات|ا)?|الماضي|الأيام الماضية|من قبل|تاريخ المهام|سجل المهام|فشل|فشلت|فاشل(?:ة|ون)?|إخفاق|تعثر|غير مكتمل|previous|prior|earlier|history|failed|failure|incomplete|retry)/iu.test(value);
-  if (explicitHistory) return true;
   const asksForOutcome = /(?:هل|أو\s*لا|او\s*لا|ولا|مرة\s+ثانية|مره\s+ثانيه|تأكد|تاكد|تأكدي|تاكدي|تأكدلي|تاكدلي|confirm\s+again|check\s+again|did\s+(?:it|you)|was\s+it)/iu.test(value);
   const mentionsAction = /(?:الدفعة|دفعة|الدفع|الرصيد|المبلغ|العملية|الطلب|سجل|تسجل|انضاف|انحط|وصل|نزل|نفذ|تم|payment|balance|operation|recorded|added|sent|done)/iu.test(value);
   return asksForOutcome && (mentionsAction || /(?:مرة\s+ثانية|مره\s+ثانيه|again)/iu.test(value));
 }
 
+export function asksAboutPreviousTaskStatus(text: string): boolean {
+  const value = text.normalize("NFKC").trim();
+  return asksAboutActionOutcome(value)
+    || /(?:سابق(?:ة|ات|ا)?|الماضي|الأيام الماضية|من قبل|تاريخ المهام|سجل المهام|فشل|فشلت|فاشل(?:ة|ون)?|إخفاق|تعثر|غير مكتمل|previous|prior|earlier|history|failed|failure|incomplete|retry)/iu.test(value);
+}
+
+const financialMutationCapabilities = new Set([
+  "record_and_approve_customer_payment",
+  "approve_payment_submission",
+  "adjust_customer_finances",
+  "repair_customer_payment_allocations",
+]);
+
+/** The task journal stores capability/status labels only, never financial values. */
+export function hasPriorSuccessfulFinancialMutation(
+  rows: readonly Record<string, unknown>[],
+): boolean {
+  return rows.some((row) => Array.isArray(row.steps)
+    && (row.steps as unknown[]).some((item) => {
+      if (!item || typeof item !== "object" || Array.isArray(item)) return false;
+      const step = item as Record<string, unknown>;
+      return typeof step.capability === "string"
+        && financialMutationCapabilities.has(step.capability)
+        && step.status === "succeeded";
+    }));
+}
 
 type ClassifyOptions = {
   readOnly: boolean;
