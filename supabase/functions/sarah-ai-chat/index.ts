@@ -2400,6 +2400,28 @@ Deno.serve(async (req) => {
           stepLedger: readStepLedger(),
         });
       }
+    } else if (localSyncActionResult?.action === "manual_sync") {
+      const priorCalls = Array.isArray(taskState.requestedCalls)
+        ? taskState.requestedCalls as Array<Record<string, unknown>>
+        : [];
+      const priorSyncCall = priorCalls.find((call) => call.name === "request_manual_sync");
+      const syncArgs = priorSyncCall?.args && typeof priorSyncCall.args === "object" && !Array.isArray(priorSyncCall.args)
+        ? priorSyncCall.args as Record<string, unknown>
+        : {};
+      const syncStepId = safeText(priorSyncCall?.stepId, 80)
+        || await deriveActionRequestId("request_manual_sync", syncArgs);
+      const syncSucceeded = localSyncActionResult.success === true;
+      appendStepOutcome(
+        syncStepId,
+        "request_manual_sync",
+        syncSucceeded ? "unknown" : "failed",
+        syncSucceeded ? "CLIENT_REPORTED_SYNC_RESULT" : safeText(localSyncActionResult.errorCode, 80) || "LOCAL_SYNC_FAILED",
+      );
+      await checkpointTask("RUNNING", {
+        ...taskState,
+        phase: "MODEL_CONTINUATION",
+        stepLedger: readStepLedger(),
+      });
     }
     let firstCandidate: Record<string, unknown> | undefined;
     if (savedCandidate) {
