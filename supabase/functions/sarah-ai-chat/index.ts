@@ -655,6 +655,25 @@ Deno.serve(async (req) => {
     taskStatus = status;
     taskState = nextState;
   };
+
+  const markTaskFailed = async (failureCode: string) => {
+    try {
+      await checkpointTask("FAILED", {
+        ...taskState,
+        phase: "FAILED",
+        failureCode: safeText(failureCode, 80) || "AI_TASK_FAILED",
+        failedAt: new Date().toISOString(),
+        currentCapability: null,
+        stepLedger: readStepLedger(),
+      });
+    } catch (error) {
+      console.error("Sarah task failure checkpoint failed", {
+        requestId,
+        failureCode: safeText(failureCode, 80) || "AI_TASK_FAILED",
+        errorName: error instanceof Error ? error.name : "UNKNOWN",
+      });
+    }
+  };
   // Read prior task outcomes only when the administrator explicitly asks about history.
   // The journal contains capability names and outcome labels only, never prompts,
   // customer data, tool arguments, or raw tool results.
@@ -670,6 +689,7 @@ Deno.serve(async (req) => {
       p_exclude_request_id: requestId,
     });
     if (historical.error || !historical.data || typeof historical.data !== "object") {
+      await markTaskFailed("AI_TASK_HISTORY_UNAVAILABLE");
       return respond(503, { ok: false, error: "AI_TASK_HISTORY_UNAVAILABLE" });
     }
     const taskRows = Array.isArray((historical.data as Record<string, unknown>).tasks)
@@ -846,10 +866,12 @@ Deno.serve(async (req) => {
     ]);
     const runtimeConfig = runtimeResult.data;
     if (runtimeResult.error || !runtimeConfig || runtimeConfig.enabled !== true || runtimeConfig.provider_id !== "gemini") {
+      await markTaskFailed("AI_PROVIDER_NOT_CONFIGURED");
       return respond(503, { ok: false, error: "AI_PROVIDER_NOT_CONFIGURED" });
     }
     const providerSecret = secretResult.data;
     if (secretResult.error || typeof providerSecret !== "string" || !providerSecret) {
+      await markTaskFailed("PROVIDER_CREDENTIAL_UNAVAILABLE");
       return respond(503, { ok: false, error: "PROVIDER_CREDENTIAL_UNAVAILABLE" });
     }
     config = runtimeConfig as Record<string, unknown>;
@@ -2649,13 +2671,16 @@ Deno.serve(async (req) => {
         });
         if (requestedCalls.some((call) => !registeredCapabilityNames.has(call.name))) {
           console.warn("Sarah rejected an unregistered tool name", { reason: "unknown_capability" });
+          await markTaskFailed("AI_TOOL_UNKNOWN");
           return respond(502, { ok: false, error: "AI_TOOL_UNKNOWN" });
         }
         if (requestedCalls.some((call) => !enabledCapabilityNames.has(call.name))) {
           console.warn("Sarah rejected a permission-filtered tool call", { reason: "capability_not_enabled" });
+          await markTaskFailed("AI_CAPABILITY_PERMISSION_REQUIRED");
           return respond(403, { ok: false, error: "AI_CAPABILITY_PERMISSION_REQUIRED" });
         }
         if (requiresFinancialOutcomeRead && requestedCalls.some((call) => !readOnlyCapabilityNames.has(call.name))) {
+          await markTaskFailed("AI_TASK_HISTORY_READ_ONLY");
           return respond(403, { ok: false, error: "AI_TASK_HISTORY_READ_ONLY", executed: false });
         }
         for (const call of requestedCalls) {
