@@ -239,6 +239,59 @@ Deno.serve(async (req) => {
   }
   if (!authSessionId) return respond(401, { ok: false, error: "ADMIN_SESSION_UNAVAILABLE" });
 
+  const taskActor = userData.user.id;
+  const taskSession = authSessionId;
+  if (progressOnly) {
+    const progressResult = await admin.rpc("sarah_ai_task_gateway_read_progress", {
+      p_actor_id: taskActor,
+      p_session_id: taskSession,
+      p_request_id: requestId,
+    });
+    if (progressResult.error || !progressResult.data || typeof progressResult.data !== "object") {
+      const code = progressResult.error?.code;
+      if (code === "P0002") return respond(404, { ok: false, error: "AI_TASK_PROGRESS_NOT_FOUND" });
+      if (code === "28000") return respond(401, { ok: false, error: "ADMIN_SESSION_UNAVAILABLE" });
+      if (code === "42501" || code === "P4003") return respond(403, { ok: false, error: "AI_USE_PERMISSION_REQUIRED" });
+      return respond(503, { ok: false, error: "AI_TASK_PROGRESS_UNAVAILABLE" });
+    }
+    const progressRow = progressResult.data as Record<string, unknown>;
+    const rawPlan = progressRow.execution_plan && typeof progressRow.execution_plan === "object"
+      ? progressRow.execution_plan as Record<string, unknown> : {};
+    const rawSteps = Array.isArray(rawPlan.steps) ? rawPlan.steps as Array<Record<string, unknown>> : [];
+    const rawLedger = Array.isArray(progressRow.step_ledger)
+      ? progressRow.step_ledger as Array<Record<string, unknown>> : [];
+    const ledgerByStep = new Map<string, string>();
+    for (const item of rawLedger) {
+      const stepId = safeText(item.stepId, 80);
+      const status = safeText(item.status, 32);
+      if (stepId && ["succeeded","failed","not_executed","waiting_confirmation","pending","unknown"].includes(status)) {
+        ledgerByStep.set(stepId, status);
+      }
+    }
+    const currentCapability = safeText(progressRow.current_capability, 80);
+    const steps = rawSteps.slice(0, 24).map((step) => {
+      const stepId = safeText(step.stepId, 80);
+      const capability = safeText(step.capability, 80);
+      const status = currentCapability && currentCapability === capability
+        ? "running"
+        : ledgerByStep.get(stepId) || "pending";
+      return { capability, status };
+    }).filter((step) => Boolean(step.capability));
+    return respond(200, {
+      ok: true,
+      progress: {
+        status: safeText(progressRow.status, 40),
+        phase: safeText(progressRow.phase, 40) || "INITIAL",
+        currentCapability,
+        steps,
+        failureCode: safeText(progressRow.failure_code, 80),
+        providerError: safeText(progressRow.last_provider_error, 80),
+        providerRetryCount: boundedCount(Number(progressRow.provider_retry_count || 0)),
+        updatedAt: typeof progressRow.updated_at === "string" ? progressRow.updated_at : null,
+      },
+    });
+  }
+
   const cachedSnapshot = permissionSnapshotCache.get(userData.user.id) || null;
   const usableCachedSnapshot = cachedSnapshot && cachedSnapshot.expiresAt > Date.now()
     ? cachedSnapshot
@@ -329,58 +382,6 @@ Deno.serve(async (req) => {
     paymentAuditFailure: null,
     successfulCapabilityNames: [],
   };
-  const taskActor = userData.user.id;
-  const taskSession = authSessionId;
-  if (progressOnly) {
-    const progressResult = await admin.rpc("sarah_ai_task_gateway_read_progress", {
-      p_actor_id: taskActor,
-      p_session_id: taskSession,
-      p_request_id: requestId,
-    });
-    if (progressResult.error || !progressResult.data || typeof progressResult.data !== "object") {
-      const code = progressResult.error?.code;
-      if (code === "P0002") return respond(404, { ok: false, error: "AI_TASK_PROGRESS_NOT_FOUND" });
-      if (code === "28000") return respond(401, { ok: false, error: "ADMIN_SESSION_UNAVAILABLE" });
-      if (code === "42501" || code === "P4003") return respond(403, { ok: false, error: "AI_USE_PERMISSION_REQUIRED" });
-      return respond(503, { ok: false, error: "AI_TASK_PROGRESS_UNAVAILABLE" });
-    }
-    const progressRow = progressResult.data as Record<string, unknown>;
-    const rawPlan = progressRow.execution_plan && typeof progressRow.execution_plan === "object"
-      ? progressRow.execution_plan as Record<string, unknown> : {};
-    const rawSteps = Array.isArray(rawPlan.steps) ? rawPlan.steps as Array<Record<string, unknown>> : [];
-    const rawLedger = Array.isArray(progressRow.step_ledger)
-      ? progressRow.step_ledger as Array<Record<string, unknown>> : [];
-    const ledgerByStep = new Map<string, string>();
-    for (const item of rawLedger) {
-      const stepId = safeText(item.stepId, 80);
-      const status = safeText(item.status, 32);
-      if (stepId && ["succeeded","failed","not_executed","waiting_confirmation","pending","unknown"].includes(status)) {
-        ledgerByStep.set(stepId, status);
-      }
-    }
-    const currentCapability = safeText(progressRow.current_capability, 80);
-    const steps = rawSteps.slice(0, 24).map((step) => {
-      const stepId = safeText(step.stepId, 80);
-      const capability = safeText(step.capability, 80);
-      const status = currentCapability && currentCapability === capability
-        ? "running"
-        : ledgerByStep.get(stepId) || "pending";
-      return { capability, status };
-    }).filter((step) => Boolean(step.capability));
-    return respond(200, {
-      ok: true,
-      progress: {
-        status: safeText(progressRow.status, 40),
-        phase: safeText(progressRow.phase, 40) || "INITIAL",
-        currentCapability,
-        steps,
-        failureCode: safeText(progressRow.failure_code, 80),
-        providerError: safeText(progressRow.last_provider_error, 80),
-        providerRetryCount: boundedCount(Number(progressRow.provider_retry_count || 0)),
-        updatedAt: typeof progressRow.updated_at === "string" ? progressRow.updated_at : null,
-      },
-    });
-  }
   let taskLoad = resumeTask
     ? await admin.rpc("sarah_ai_task_gateway_resume", {
         p_actor_id: taskActor,
