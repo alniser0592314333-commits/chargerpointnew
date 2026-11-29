@@ -192,7 +192,7 @@ export const capabilityRegistry = [
       requiredPermissionGroups: [["customers:create"]],
       declaration: {
         name: "create_customer",
-        description: "Create one new active customer through the canonical customer command. The app's default debt limit is 2000 ILS minor units (₪20); charger-fee exemption is off. Do not invent a phone number.",
+        description: "Create one new active customer ONLY when the current administrator message explicitly asks to add/register/create a new customer or open a new customer account. A customer name mentioned in an order, payment, or lookup request is NOT creation intent. Always search existing customers first; if an exact or plausible spelling variant exists, do not create a duplicate and ask to confirm any non-exact candidate. The server independently rejects calls without explicit creation intent. The app's default debt limit is 2000 ILS minor units (₪20); charger-fee exemption is off. Do not invent a phone number.",
         parameters: {
           type: "OBJECT",
           properties: {
