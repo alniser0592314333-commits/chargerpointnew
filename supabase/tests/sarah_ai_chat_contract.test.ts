@@ -7,6 +7,7 @@ const source = read("supabase/functions/sarah-ai-chat/index.ts");
 const capabilityRegistrySource = read("supabase/functions/sarah-ai-chat/capabilityRegistry.ts");
 const freshReadPolicy = read("supabase/functions/sarah-ai-chat/freshReadPolicy.ts");
 const chatService = read("src/services/ai/sarahChatService.ts");
+const errorCatalog = read("src/services/ai/sarahErrorCatalog.ts");
 const chatPage = read("src/components/pages/SarahChatPage.tsx");
 const inputQueue = read("src/application/ai/sarahInputQueue.ts");
 const supabaseConfig = read("supabase/config.toml");
@@ -854,7 +855,7 @@ describe("Sarah durable orchestration checkpoint contract", () => {
     expect(durableTaskMigration).toContain("Sarah task belongs to another or expired session");
     expect(durableTaskMigration).toContain("auth_user_id = v_actor");
     expect(durableTaskSqlTest).toContain("Expired Sarah task unexpectedly resumed");
-    expect(chatService).toContain("AI_TASK_CHECKPOINT_UNAVAILABLE");
+    expect(errorCatalog).toContain("AI_TASK_CHECKPOINT_UNAVAILABLE");
   });
 
   it("does not persist raw user transcript text and safely recovers a task row lost before first creation", () => {
