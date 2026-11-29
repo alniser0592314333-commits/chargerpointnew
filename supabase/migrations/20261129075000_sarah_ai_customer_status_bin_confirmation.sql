@@ -97,6 +97,9 @@ BEGIN
   IF p_bin IS NULL THEN
     RAISE EXCEPTION 'BIN_REQUIRED' USING ERRCODE='P4004';
   END IF;
+  IF public.verify_admin_bin(p_bin) IS NOT TRUE THEN
+    RAISE EXCEPTION 'BIN_INVALID' USING ERRCODE='P0003';
+  END IF;
 
   v_quota:=public.sarah_ai_consume_my_quota('tool_hour');
   IF COALESCE((v_quota->>'allowed')::boolean,false) IS NOT TRUE THEN
@@ -110,7 +113,7 @@ BEGIN
   IF v_current_active IS DISTINCT FROM p_is_active THEN
     v_command_result:=public.sarah_ai_execute_sync_command(
       p_request_id,'UPDATE_CUSTOMER','customers',v_customer_id,
-      jsonb_build_object('id',v_customer_id,'isActive',p_is_active,'expectedVersion',v_current_version,'bin',p_bin),
+      jsonb_build_object('id',v_customer_id,'isActive',p_is_active,'expectedVersion',v_current_version,'bin',NULL),
       v_current_version
     );
     IF COALESCE((v_command_result->>'success')::boolean,false) IS NOT TRUE THEN
