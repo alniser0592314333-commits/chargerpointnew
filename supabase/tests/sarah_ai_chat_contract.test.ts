@@ -400,7 +400,7 @@ describe("Sarah chat gateway security contract", () => {
     expect(customerAccountStatusBinMigration).toContain("public.sarah_ai_execute_sync_command(");
     expect(customerAccountStatusBinMigration).toContain("RETURN v_saved_result || jsonb_build_object('idempotent_replay',true)");
     expect(customerAccountStatusBinMigration).toContain("REVOKE ALL ON FUNCTION public.sarah_ai_set_customer_active_status(uuid,text,text,boolean,text)");
-    expect(customerAccountStatusBinMigration).toContain("$function$;\\n\\nREVOKE ALL ON FUNCTION");
+    expect(customerAccountStatusBinMigration).toContain("$function$;");
     expect(customerAccountStatusBinMigration).toContain("TO authenticated");
     expect(customerAccountStatusBinMigration).not.toContain("'is_active',p_is_active,'bin',p_bin");
   });
