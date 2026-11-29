@@ -65,6 +65,7 @@ BEGIN
     v_actor, v_session, v_unknown_request, 1, 'COMPLETED',
     '{
       "phase":"COMPLETED",
+      "executionOutcome":"OUTCOME_UNKNOWN",
       "stepLedger":[
         {"stepId":"71000000-0000-4000-8000-000000000001","capability":"lookup_customers","status":"succeeded","updatedAt":"2026-11-29T00:00:00Z"},
         {"stepId":"71000000-0000-4000-8000-000000000002","capability":"adjust_customer_finances","status":"unknown","reasonCode":"MUTATION_SUCCESS_NOT_VERIFIED","updatedAt":"2026-11-29T00:00:01Z"},
@@ -118,6 +119,7 @@ BEGIN
   IF v_unknown_task ->> 'succeeded_count' <> '1'
      OR v_unknown_task ->> 'unknown_count' <> '1'
      OR v_unknown_task ->> 'waiting_confirmation_count' <> '1'
+     OR v_unknown_task ->> 'execution_outcome' <> 'OUTCOME_UNKNOWN'
      OR v_unknown_task -> 'steps' -> 1 ->> 'status' <> 'unknown'
      OR v_unknown_task -> 'steps' -> 1 ->> 'reason_code' <> 'MUTATION_SUCCESS_NOT_VERIFIED'
      OR v_unknown_task -> 'steps' -> 2 ->> 'status' <> 'waiting_confirmation' THEN
