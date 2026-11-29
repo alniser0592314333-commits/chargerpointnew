@@ -104,6 +104,9 @@ describe("Sarah daily conversation persistence", () => {
     expect(page).toContain("await refreshQueue(accountId, operation)");
     expect(page).toContain('if (current.state === "COMPLETED")');
     expect(page).toContain("canResumeBinConfirmationState(current.state)");
+    expect(page).toContain('if (durable.state === "COMPLETED")');
+    expect(page).toContain("لم أُرسل رمز BIN ولم أكرر العملية");
+    expect(page).toContain("await sarahInputQueue.list(activeAccountId)");
     expect(page).toContain("لم أرسل BIN مرة أخرى ولم أكرر العملية");
     expect(page).not.toContain("const record = pending.find((item) =>");
   });
