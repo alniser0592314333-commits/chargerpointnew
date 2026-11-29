@@ -4,6 +4,7 @@ import { describe, it, expect } from "vitest";
 
 const read = (path: string) => readFileSync(path, "utf8");
 const source = read("supabase/functions/sarah-ai-chat/index.ts");
+const taskStateSource = read("supabase/functions/sarah-ai-chat/taskState.ts");
 const sarahChatServiceSource = read("src/services/ai/sarahChatService.ts");
 const sarahChatPageSource = read("src/components/pages/SarahChatPage.tsx");
 const capabilityRegistrySource = read("supabase/functions/sarah-ai-chat/capabilityRegistry.ts");
@@ -869,7 +870,9 @@ describe("Sarah durable orchestration checkpoint contract", () => {
     expect(source).toContain('phase: "MODEL_RESPONSE"');
     expect(source).toContain('phase: "EXECUTING_TOOLS"');
     expect(source).toContain('phase: "WAITING_CONFIRMATION"');
-    expect(source).toContain('phase: "CONFIRMED_ACTION"');
+    expect(source).toContain('await checkpointTask("RUNNING", confirmedContinuationState)');
+    expect(source).toContain("buildSarahConfirmedContinuationState");
+    expect(taskStateSource).toContain('phase: "CONFIRMED_ACTION"');
     expect(source).toContain('checkpointTask("COMPLETED"');
     expect(source).toContain("resultsByIndex: Object.fromEntries(resultsByIndex)");
   });
@@ -879,7 +882,8 @@ describe("Sarah durable orchestration checkpoint contract", () => {
     expect(source).toContain("const savedResults = taskState.resultsByIndex");
     expect(source).toContain("executionCalls = executionCalls.filter((call) => !resultsByIndex.has(call.index))");
     expect(source).toContain("pendingCallIndex: requestedCall.index");
-    expect(source).toContain("confirmedResults");
+    expect(source).toContain("buildSarahConfirmedContinuationState");
+    expect(taskStateSource).toContain("resultsByIndex: confirmedResults");
   });
 
   it("revalidates all saved tool and prerequisite permissions before resuming any progressed task", () => {

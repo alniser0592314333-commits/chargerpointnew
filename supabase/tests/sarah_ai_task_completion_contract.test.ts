@@ -2,16 +2,20 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const source = readFileSync("supabase/functions/sarah-ai-chat/index.ts", "utf8");
+const taskStateSource = readFileSync("supabase/functions/sarah-ai-chat/taskState.ts", "utf8");
 
 describe("Sarah durable task completion contract", () => {
-  it("closes a secure-confirmation task before returning a successful response", () => {
+  it("keeps a multi-step task running after secure confirmation so the client can resume it", () => {
     const confirmationStart = source.indexOf("if (confirmationInput)");
-    const completionCheckpoint = source.indexOf('await checkpointTask("COMPLETED"', confirmationStart);
-    const successResponse = source.indexOf("confirmationApplied: true", confirmationStart);
+    const confirmationEnd = source.indexOf("const gazaDateParts", confirmationStart);
+    const confirmationPath = source.slice(confirmationStart, confirmationEnd);
 
     expect(confirmationStart).toBeGreaterThanOrEqual(0);
-    expect(completionCheckpoint).toBeGreaterThan(confirmationStart);
-    expect(successResponse).toBeGreaterThan(completionCheckpoint);
+    expect(confirmationPath).toContain('await checkpointTask("RUNNING", confirmedContinuationState)');
+    expect(confirmationPath).toContain("confirmationApplied: true");
+    expect(confirmationPath).toContain("continuationRequired: true");
+    expect(confirmationPath).not.toContain('await checkpointTask("COMPLETED"');
+    expect(confirmationPath).not.toContain('executionOutcome: "EXECUTION_RESULTS_CONFIRMED"');
   });
 
   it("persists a compact step ledger on confirmed and normal completion paths", () => {
@@ -20,20 +24,20 @@ describe("Sarah durable task completion contract", () => {
     const confirmationPath = source.slice(confirmationStart, confirmationEnd);
     const normalCompletion = source.slice(source.lastIndexOf('await checkpointTask("COMPLETED"'));
 
-    expect(confirmationPath).toContain("stepLedger: readStepLedger()");
-    expect(confirmationPath).toContain('executionOutcome: "EXECUTION_RESULTS_CONFIRMED"');
+    expect(confirmationPath).toContain("readStepLedger(),");
+    expect(taskStateSource).toContain("stepLedger: [...stepLedger].slice(-100)");
     expect(normalCompletion).toContain("stepLedger: readStepLedger()");
     expect(normalCompletion).toContain("executionOutcome: executionOutcomeCode");
   });
 
   it("does not persist raw tool results in the confirmed-actions summary", () => {
-    const start = source.indexOf("confirmedActions: [...confirmedActions");
-    const end = source.indexOf("].slice(-100)", start);
-    const summary = source.slice(start, end);
+    const start = taskStateSource.indexOf("confirmedActions: [...existingActions");
+    const end = taskStateSource.indexOf("].slice(-100)", start);
+    const summary = taskStateSource.slice(start, end);
 
     expect(start).toBeGreaterThanOrEqual(0);
-    expect(summary).toContain('outcome: confirmationName === "send_sms" ? "client_reported" : "rpc_confirmed"');
-    expect(summary).not.toContain("result: execution.result");
+    expect(summary).toContain('outcome: capabilityName === "send_sms" ? "client_reported" : "rpc_confirmed"');
+    expect(summary).not.toContain("result: result");
   });
 
   it("records a stable step ID before execution and persists pending chunk steps", () => {

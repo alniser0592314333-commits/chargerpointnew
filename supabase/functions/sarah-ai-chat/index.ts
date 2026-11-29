@@ -2,7 +2,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { readBoundedRequestBody, readBoundedResponseBody } from "../_shared/http/requestBodyLimit.ts";
 import { freshReadRequirementGroups, hasSuccessfulFreshReads } from "./freshReadPolicy.ts";
 import { capabilityRegistry, readOnlyCapabilityNames, readPrerequisites, deferredMutationPrerequisites, binProtectedCapabilityNames, capabilitySuccessModes, requiredArgumentPermissions } from "./capabilityRegistry.ts";
-import { classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, type SarahStepRecord, type SarahStepStatus } from "./taskState.ts";
+import { buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, type SarahStepRecord, type SarahStepStatus } from "./taskState.ts";
 import { buildSarahExecutionPlan } from "./taskPlan.ts";
 
 const MAX_BODY_BYTES = 160 * 1024;
@@ -2213,31 +2213,20 @@ Deno.serve(async (req) => {
       confirmationName === "send_sms" ? "CLIENT_REPORTED_SMS_RESULT" : undefined,
     );
     executedCapabilityNames.add(confirmationName);
-    const confirmedActions = Array.isArray(taskState.confirmedActions) ? taskState.confirmedActions : [];
-    const savedResults = taskState.resultsByIndex && typeof taskState.resultsByIndex === "object"
-      && !Array.isArray(taskState.resultsByIndex)
-      ? taskState.resultsByIndex as Record<string, unknown>
-      : {};
-    const pendingCallIndex = Number(taskState.pendingCallIndex);
-    const confirmedResults = Number.isInteger(pendingCallIndex) && pendingCallIndex >= 0
-      ? { ...savedResults, [String(pendingCallIndex)]: execution.result }
-      : savedResults;
-    const stateWithoutPendingAction = { ...taskState };
-    delete stateWithoutPendingAction.pendingAction;
-    delete stateWithoutPendingAction.pendingCallIndex;
-    await checkpointTask("RUNNING", {
-      ...stateWithoutPendingAction,
-      phase: "CONFIRMED_ACTION",
-      resultsByIndex: confirmedResults,
-      executedCapabilityNames: [...executedCapabilityNames],
-      confirmedActions: [...confirmedActions, {
-        name: confirmationName,
-        actionRequestId: confirmationRequestId,
-        outcome: confirmationName === "send_sms" ? "client_reported" : "rpc_confirmed",
-        confirmedAt: new Date().toISOString(),
-      }].slice(-100),
-      stepLedger: readStepLedger(),
-    });
+    const confirmedContinuationState = buildSarahConfirmedContinuationState(
+      taskState,
+      Number(taskState.pendingCallIndex),
+      execution.result,
+      confirmationName,
+      confirmationRequestId,
+      new Date().toISOString(),
+      [...executedCapabilityNames],
+      readStepLedger(),
+    );
+    // Keep the durable task RUNNING. The client immediately resumes this same
+    // request; the saved candidate + indexed result let the executor skip the
+    // confirmed call and continue the remaining steps without replaying it.
+    await checkpointTask("RUNNING", confirmedContinuationState);
     const money = (value: unknown) => {
       if (typeof value !== "number" || !Number.isSafeInteger(value)) return null;
       const absolute = Math.abs(value);
@@ -2286,22 +2275,14 @@ Deno.serve(async (req) => {
     else if (confirmationName === "set_customer_active_status") confirmationAnswer = "أكدت قاعدة البيانات تحديث حالة حساب العميل.";
     else if (confirmationName === "send_sms") return pendingTaskResponse();
     const finalConfirmationAnswer = sanitizeAssistantAnswer(confirmationAnswer);
-    await checkpointTask("COMPLETED", {
-      phase: "COMPLETED",
-      answer: finalConfirmationAnswer,
-      modelId,
-      completedAt: new Date().toISOString(),
-      confirmedActions: Array.isArray(taskState.confirmedActions) ? taskState.confirmedActions : [],
-      executedCapabilityNames: [...executedCapabilityNames],
-      executionPlan: taskState.executionPlan || null,
-      stepLedger: readStepLedger(),
-      executionOutcome: "EXECUTION_RESULTS_CONFIRMED",
-    });
+    // This response acknowledges only the protected step. It must not mark
+    // the whole task COMPLETED: the client will resume the saved task next.
     return respond(200, {
       ok: true,
       answer: finalConfirmationAnswer,
       modelId,
       confirmationApplied: true,
+      continuationRequired: true,
       executionOutcome: "RPC_CONFIRMED",
     });
   }

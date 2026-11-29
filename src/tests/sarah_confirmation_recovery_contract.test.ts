@@ -9,6 +9,7 @@ describe("Sarah UI, secure confirmation, and actionable failure contract", () =>
   const service = read("src/services/ai/sarahChatService.ts");
   const errorCatalog = read("src/services/ai/sarahErrorCatalog.ts");
   const edge = read("supabase/functions/sarah-ai-chat/index.ts");
+  const taskState = read("supabase/functions/sarah-ai-chat/taskState.ts");
 
   it("uses the Sarah brand as the only drawer trigger and centers the short exit action", () => {
     expect(page).not.toContain("Menu,");
@@ -38,7 +39,9 @@ describe("Sarah UI, secure confirmation, and actionable failure contract", () =>
   it("returns a server-side confirmation acknowledgement only after the protected RPC succeeds", () => {
     expect(edge).toContain("confirmationApplied: true");
     expect(edge).toContain("await checkpointTask(\"RUNNING\"");
-    expect(edge).toContain("phase: \"CONFIRMED_ACTION\"");
+    expect(edge).toContain("buildSarahConfirmedContinuationState");
+    expect(edge).toContain("continuationRequired: true");
+    expect(taskState).toContain("phase: \"CONFIRMED_ACTION\"");
     expect(edge).toContain("verifyPendingActionToken");
     expect(edge).toContain("signedAction.actorId !== userData.user.id");
     expect(edge).toContain("signedAction.sessionId !== authSessionId");
