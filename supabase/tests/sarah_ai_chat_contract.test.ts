@@ -34,6 +34,7 @@ const changeLogRedactionMigration = read("supabase/migrations/20261127190000_red
 const historicalChangeLogRedactionMigration = read("supabase/tests/fixtures/redact_historical_change_log_secrets.sql");
 const protectedCustomerSettingsMigration = read("supabase/migrations/20261127210000_sarah_ai_customer_protected_settings.sql");
 const customerAccountStatusMigration = read("supabase/migrations/20261127240000_sarah_ai_customer_account_status.sql");
+const customerAccountStatusBinMigration = read("supabase/migrations/20261129075000_sarah_ai_customer_status_bin_confirmation.sql");
 const dayOrderRenumberingMigration = read("supabase/migrations/20261127250000_sarah_ai_day_order_renumbering.sql");
 const durableTaskMigration = read("supabase/migrations/20261127296000_sarah_ai_durable_task_checkpoints.sql");
 const durableTaskSqlTest = read("supabase/tests/sarah_ai_durable_task_checkpoints.test.sql");
@@ -384,6 +385,21 @@ describe("Sarah chat gateway security contract", () => {
     expect(customerAccountStatusMigration).toContain("proof.auth_session_id=v_session_id");
     expect(customerAccountStatusMigration).toContain("'UPDATE_CUSTOMER','customers'");
     expect(customerAccountStatusMigration).toContain("expires_at>now()");
+  });
+
+  it("requires the secure BIN at the database boundary for customer activation and deactivation", () => {
+    expect(source).toContain('caller.rpc("sarah_ai_set_customer_active_status", {');
+    expect(source).toContain("p_is_active: isActive,\n        p_bin: actionBin,");
+    expect(capabilityRegistrySource).toContain('"set_customer_active_status"');
+    expect(customerAccountStatusBinMigration).toContain("p_bin text DEFAULT NULL::text");
+    expect(customerAccountStatusBinMigration).toContain("IF p_bin IS NULL THEN");
+    expect(customerAccountStatusBinMigration).toContain("USING ERRCODE='P4004'");
+    expect(customerAccountStatusBinMigration).toContain("'bin',p_bin");
+    expect(customerAccountStatusBinMigration).toContain("public.verify_admin_bin(v_bin)");
+    expect(customerAccountStatusBinMigration).toContain("RETURN v_saved_result || jsonb_build_object('idempotent_replay',true)");
+    expect(customerAccountStatusBinMigration).toContain("REVOKE ALL ON FUNCTION public.sarah_ai_set_customer_active_status(uuid,text,text,boolean,text)");
+    expect(customerAccountStatusBinMigration).toContain("TO authenticated");
+    expect(customerAccountStatusBinMigration).not.toContain("'is_active',p_is_active,'bin',p_bin");
   });
 
   it("registers granular BIN-protected customer settings without exposing BIN to Gemini", () => {
