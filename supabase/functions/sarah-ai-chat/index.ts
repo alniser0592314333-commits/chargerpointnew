@@ -2495,6 +2495,8 @@ Deno.serve(async (req) => {
           }
           toolExecutionsThisRequest += 1;
           executedCapabilityNames.add(requestedCall.name);
+          const stepId = await deriveActionRequestId(requestedCall.name, requestedCall.args);
+          if (requestedCalls[requestedCall.index]) requestedCalls[requestedCall.index].stepId = stepId;
           const execution = await executeCapability(requestedCall.name, requestedCall.args);
           if (execution.response) {
             if (requestedCall.name === "audit_customer_payment_allocations") {
@@ -2510,6 +2512,8 @@ Deno.serve(async (req) => {
                 ? handoff.actionArgs as Record<string, unknown>
                 : requestedCall.args;
               const actionRequestId = await deriveActionRequestId(requestedCall.name, actionArgs);
+              if (requestedCalls[requestedCall.index]) requestedCalls[requestedCall.index].stepId = actionRequestId;
+              appendStepOutcome(actionRequestId, requestedCall.name, "waiting_confirmation", "LOCAL_SMS_REQUIRED");
               const pendingAction = {
                 token: await createPendingActionToken(requestedCall.name, actionArgs, actionRequestId),
                 name: requestedCall.name,
@@ -2531,15 +2535,18 @@ Deno.serve(async (req) => {
               return respond(428, { ok: false, error: "LOCAL_SMS_REQUIRED", pendingAction });
             }
             if (execution.response.status === 428 && binProtectedCapabilityNames.has(requestedCall.name)) {
+              const actionRequestId = await deriveActionRequestId(requestedCall.name, requestedCall.args);
+              if (requestedCalls[requestedCall.index]) requestedCalls[requestedCall.index].stepId = actionRequestId;
+              appendStepOutcome(actionRequestId, requestedCall.name, "waiting_confirmation", "BIN_REQUIRED");
               const pendingAction = {
                 token: await createPendingActionToken(
                   requestedCall.name,
                   requestedCall.args,
-                  await deriveActionRequestId(requestedCall.name, requestedCall.args),
+                  actionRequestId,
                 ),
                 name: requestedCall.name,
                 args: requestedCall.args,
-                actionRequestId: await deriveActionRequestId(requestedCall.name, requestedCall.args),
+                actionRequestId,
               };
               await checkpointTask("WAITING_CONFIRMATION", {
                 ...taskState,
@@ -2555,12 +2562,24 @@ Deno.serve(async (req) => {
               });
               return respond(428, { ok: false, error: "BIN_REQUIRED", pendingAction });
             }
-            if (execution.response.status === 401) return execution.response;
+            if (execution.response.status === 401) {
+              appendStepOutcome(stepId, requestedCall.name, "failed", "ADMIN_SESSION_UNAVAILABLE");
+              await checkpointTask("FAILED", {
+                ...taskState,
+                phase: "FAILED",
+                failureCode: "ADMIN_SESSION_UNAVAILABLE",
+                failedAt: new Date().toISOString(),
+                stepLedger: readStepLedger(),
+              }).catch(() => undefined);
+              return execution.response;
+            }
             const failurePayload = await execution.response.clone().json().catch(() => ({})) as Record<string, unknown>;
-            const failureCode = safeText(failurePayload.error, 80)
+            const failureCode = safeText(failurePayload.reasonCode, 80)
+              || safeText(failurePayload.error, 80)
               || (execution.response.status === 403 ? "PERMISSION_DENIED"
                 : execution.response.status === 404 ? "TARGET_NOT_FOUND"
                 : "ACTION_FAILED");
+            appendStepOutcome(stepId, requestedCall.name, "failed", failureCode);
             resultsByIndex.set(requestedCall.index, {
               ok: false,
               error: failureCode,
@@ -2576,6 +2595,7 @@ Deno.serve(async (req) => {
               resultsByIndex: Object.fromEntries(resultsByIndex),
               verifiedPrerequisiteNames: [...verifiedPrerequisiteNames],
                 executedCapabilityNames: [...executedCapabilityNames],
+              stepLedger: readStepLedger(),
             });
             continue;
           }
@@ -2591,15 +2611,18 @@ Deno.serve(async (req) => {
             taskState.paymentAuditFailure = null;
           }
           if (actionResult.requires_bin === true && binProtectedCapabilityNames.has(requestedCall.name)) {
+            const actionRequestId = await deriveActionRequestId(requestedCall.name, requestedCall.args);
+            if (requestedCalls[requestedCall.index]) requestedCalls[requestedCall.index].stepId = actionRequestId;
+            appendStepOutcome(actionRequestId, requestedCall.name, "waiting_confirmation", "BIN_REQUIRED");
             const pendingAction = {
               token: await createPendingActionToken(
                 requestedCall.name,
                 requestedCall.args,
-                await deriveActionRequestId(requestedCall.name, requestedCall.args),
+                actionRequestId,
               ),
               name: requestedCall.name,
               args: requestedCall.args,
-              actionRequestId: await deriveActionRequestId(requestedCall.name, requestedCall.args),
+              actionRequestId,
             };
             await checkpointTask("WAITING_CONFIRMATION", {
               ...taskState,
@@ -2620,6 +2643,10 @@ Deno.serve(async (req) => {
             readOnly: readOnlyCapabilityNames.has(requestedCall.name),
             successMode: capabilitySuccessModes[requestedCall.name],
           });
+          const resultReasonCode = safeText(actionResult.reasonCode, 80)
+            || safeText(actionResult.error, 80)
+            || (stepStatus === "unknown" ? "MUTATION_SUCCESS_NOT_VERIFIED" : "");
+          appendStepOutcome(stepId, requestedCall.name, stepStatus, resultReasonCode);
           const succeeded = stepStatus === "succeeded";
           if (succeeded) {
             successfulCapabilityNames.add(requestedCall.name);
@@ -2636,7 +2663,8 @@ Deno.serve(async (req) => {
             requestedCalls,
             resultsByIndex: Object.fromEntries(resultsByIndex),
             verifiedPrerequisiteNames: [...verifiedPrerequisiteNames],
-                executedCapabilityNames: [...executedCapabilityNames],
+            executedCapabilityNames: [...executedCapabilityNames],
+            stepLedger: readStepLedger(),
           });
         }
 
