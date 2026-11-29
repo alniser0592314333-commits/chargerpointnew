@@ -4,6 +4,7 @@ import { describe, it, expect } from "vitest";
 
 const read = (path: string) => readFileSync(path, "utf8");
 const source = read("supabase/functions/sarah-ai-chat/index.ts");
+const conversationContextSource = read("supabase/functions/sarah-ai-chat/conversationContext.ts");
 const taskStateSource = read("supabase/functions/sarah-ai-chat/taskState.ts");
 const sarahChatServiceSource = read("src/services/ai/sarahChatService.ts");
 const sarahChatPageSource = read("src/components/pages/SarahChatPage.tsx");
@@ -116,7 +117,8 @@ describe("Sarah chat gateway security contract", () => {
     expect(source).not.toContain("firstResponse.json()");
     expect(source).not.toContain("secondResponse.json()");
     expect(source).toContain("safeText(body.text, 20000)");
-    expect(source).toContain("priorRequestText.length > 6000");
+    expect(source).toContain('typeof (item as Record<string, unknown>).text === "string"');
+    expect(source).toContain('((item as Record<string, unknown>).text as string).length > 6000');
     expect(source).toContain(".text as string).length > 6000");
     expect(source).toContain("AbortController");
     expect(source).toContain("maxOutputTokens");
@@ -268,13 +270,17 @@ describe("Sarah chat gateway security contract", () => {
   });
 
   it("isolates each new request from unrelated prior conversation turns", () => {
-    expect(source).toContain("const contextHistory = referentialFollowUp && latestPriorUserMessage ? [latestPriorUserMessage] : [];");
-    expect(source).toContain("for (const item of contextHistory)");
-    expect(source).toContain("History is not a task queue");
-    expect(source).toContain("كمّل|كمل|كملي|استكمل|استكملي");
+    expect(source).toContain('import { buildSarahConversationContext } from "./conversationContext.ts"');
+    expect(source).toContain("buildSarahConversationContext(");
+    expect(conversationContextSource).toContain("DEFAULT_MAX_MESSAGES = 12");
+    expect(conversationContextSource).toContain("DEFAULT_MAX_CONTEXT_CHARS = 18_000");
+    expect(conversationContextSource).toContain("Recent conversation context");
+    expect(conversationContextSource).toContain("Current user request (the only task to execute in this turn)");
+    expect(conversationContextSource).toContain("history.slice(-maxMessages)");
   });
   it("forces fresh database reads for current-data questions and rejects stale assistant history as evidence", () => {
-    expect(source).toContain("const contextHistory = referentialFollowUp && latestPriorUserMessage ? [latestPriorUserMessage] : [];");
+    expect(source).toContain("buildSarahConversationContext(");
+    expect(conversationContextSource).toContain("Current user request (the only task to execute in this turn)");
     expect(source).not.toContain("role: entry.role === \"assistant\" ? \"model\" : \"user\"");
     expect(source).toContain('mode: requiredFreshReadGroups.length > 0 ? "ANY" : "AUTO"');
     expect(source).toContain("hasSuccessfulFreshReads(requiredFreshReadGroups, successfulCapabilityNames)");
@@ -423,7 +429,8 @@ describe("Sarah chat gateway security contract", () => {
     expect(source).toContain('caller.rpc("verify_admin_bin", { p_bin: actionBin })');
     expect(source).toContain("confirmationMode && typeof body.bin === \"string\"");
     expect(source).toContain("requiresBinPreflight(toolName, args)");
-    expect(source).toContain('action === "ADD_CREDIT" || action === "REFUND"');
+    expect(source).toContain("shouldPreflightBin(toolName, args)");
+    expect(capabilityRegistrySource).toContain('return action === "ADD_CREDIT" || action === "REFUND";');
     expect(customerAccountStatusBinMigration).not.toContain("'is_active',p_is_active,'bin',p_bin");
   });
 
