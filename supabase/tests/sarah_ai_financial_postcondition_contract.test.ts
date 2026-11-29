@@ -27,7 +27,9 @@ describe("Sarah financial postcondition migration", () => {
     const review = functionBody("review_qr_payment_submission");
     expect(review).toContain("v_expected_allocated_minor := LEAST(p_approved_amount_minor, v_due_before_minor)");
     expect(review).toContain("v_command_remainder_minor IS DISTINCT FROM v_unallocated_minor");
-    expect(review).toContain("v_invalid_allocations > 0 OR v_overallocated_items > 0 OR v_status_mismatches > 0");
+    expect(review).toContain("v_invalid_allocations > 0 OR v_overallocated_items > 0");
+    expect(review).toContain("v_fifo_mismatches > 0");
+    expect(review).toContain("ORDER BY created_at ASC, id ASC");
     expect(review).toContain("v_balance_after_minor IS DISTINCT FROM (v_balance_before_minor + p_approved_amount_minor)");
     expect(review).toContain("'allocation_verified', true");
     expect(review).toContain("'postcondition_verified', true");
