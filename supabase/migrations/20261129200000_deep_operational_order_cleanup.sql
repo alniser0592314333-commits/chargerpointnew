@@ -370,19 +370,6 @@ BEGIN
     RAISE EXCEPTION 'A stable operation id and a reason of 3 to 500 characters are required' USING ERRCODE='22023';
   END IF;
 
-  SELECT result INTO v_existing FROM public.order_cleanup_operations WHERE id=p_operation_id;
-  IF FOUND THEN
-    IF EXISTS (
-      SELECT 1 FROM public.order_cleanup_operations
-      WHERE id=p_operation_id AND actor_admin_id=v_admin_id
-        AND business_date=p_business_date AND reason=btrim(p_reason)
-    ) THEN
-      RETURN coalesce(v_existing,jsonb_build_object('ok',true,'status','ALREADY_COMPLETED','operation_id',p_operation_id))
-        || jsonb_build_object('idempotent_replay',true);
-    END IF;
-    RAISE EXCEPTION 'Operation id already belongs to another cleanup request' USING ERRCODE='P0409';
-  END IF;
-
   v_session_id := nullif(auth.jwt()->>'session_id','')::uuid;
   IF v_session_id IS NULL THEN RAISE EXCEPTION 'Authenticated session id required' USING ERRCODE='28000'; END IF;
 
@@ -403,6 +390,22 @@ BEGIN
   SET consumed_at=now()
   WHERE auth_session_id=v_session_id AND auth_user_id=auth.uid()
     AND consumed_at IS NULL AND expires_at>now();
+
+  -- Consume a fresh BIN proof even on a retry. A stable operation id makes a
+  -- response-lost retry return the prior result without repeating any mutation.
+  SELECT result INTO v_existing FROM public.order_cleanup_operations WHERE id=p_operation_id;
+  IF FOUND THEN
+    IF EXISTS (
+      SELECT 1 FROM public.order_cleanup_operations
+      WHERE id=p_operation_id AND actor_admin_id=v_admin_id
+        AND business_date=p_business_date AND reason=btrim(p_reason)
+        AND preview_hash=p_preview_hash
+    ) THEN
+      RETURN coalesce(v_existing,jsonb_build_object('ok',true,'status','ALREADY_COMPLETED','operation_id',p_operation_id))
+        || jsonb_build_object('idempotent_replay',true);
+    END IF;
+    RAISE EXCEPTION 'Operation id already belongs to another cleanup request' USING ERRCODE='P0409';
+  END IF;
 
   v_preview := public.admin_preview_order_cleanup(p_business_date,p_order_ids,p_item_ids);
   IF v_preview->>'preview_hash' IS DISTINCT FROM p_preview_hash THEN
