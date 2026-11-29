@@ -224,6 +224,7 @@ Keep the existing Gemini provider configuration and Supabase Edge Functions/Post
 - Add a shared step-result classifier and tests for failed, deferred, waiting-confirmation, explicit RPC success, and unknown outcomes.
 - Persist a redacted step ledger across model continuations and in the historical journal, including waiting-confirmation and unknown counts.
 - Close secure-confirmation tasks before returning a successful response; retain only a compact confirmation summary on terminal completion.
+- Resume local manual-sync handoffs by injecting the device result into the saved function-call response instead of re-running the handoff. Mark client-reported sync/SMS results as unverified; an SMS submission is not proof of carrier delivery.
 - Preserve existing database permission checks and task idempotency.
 - Add regression tests for Arabic negation, mixed intent, ambiguous customers, and tool/result contract mismatches.
 
