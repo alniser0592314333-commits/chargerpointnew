@@ -2066,16 +2066,44 @@ Deno.serve(async (req) => {
     if (!enabledCapabilityNames.has(confirmationName)) return respond(403, { ok: false, error: "AI_CAPABILITY_PERMISSION_REQUIRED" });
     const execution = await executeCapability(confirmationName, confirmationArgs, confirmationRequestId);
     if (execution.response) {
+      const failurePayload = await execution.response.clone().json().catch(() => ({})) as Record<string, unknown>;
       if (execution.response.status === 428) {
+        appendStepOutcome(confirmationRequestId, confirmationName, "waiting_confirmation", "BIN_REQUIRED");
+        await checkpointTask("WAITING_CONFIRMATION", {
+          ...taskState,
+          phase: "WAITING_CONFIRMATION",
+          stepLedger: readStepLedger(),
+        }).catch(() => undefined);
         return respond(428, { ok: false, error: "BIN_REQUIRED", pendingAction: {
           token: confirmationToken, name: confirmationName, args: confirmationArgs, actionRequestId: confirmationRequestId,
         } });
       }
+      if (execution.response.status === 403 && failurePayload.error === "BIN_INVALID") return execution.response;
+      const failureCode = safeText(failurePayload.reasonCode, 80)
+        || safeText(failurePayload.error, 80)
+        || "AI_CAPABILITY_EXECUTION_FAILED";
+      appendStepOutcome(confirmationRequestId, confirmationName, "failed", failureCode);
+      const failedState = { ...taskState };
+      delete failedState.pendingAction;
+      delete failedState.pendingCallIndex;
+      await checkpointTask("FAILED", {
+        ...failedState,
+        phase: "FAILED",
+        failureCode,
+        failedAt: new Date().toISOString(),
+        stepLedger: readStepLedger(),
+      }).catch(() => undefined);
       return execution.response;
     }
     const resultRecord = execution.result && typeof execution.result === "object" && !Array.isArray(execution.result)
       ? execution.result as Record<string, unknown> : {};
     if (resultRecord.requires_bin === true) {
+      appendStepOutcome(confirmationRequestId, confirmationName, "waiting_confirmation", "BIN_REQUIRED");
+      await checkpointTask("WAITING_CONFIRMATION", {
+        ...taskState,
+        phase: "WAITING_CONFIRMATION",
+        stepLedger: readStepLedger(),
+      });
       return respond(428, {
         ok: false,
         error: "BIN_REQUIRED",
@@ -2087,15 +2115,34 @@ Deno.serve(async (req) => {
         },
       });
     }
-    if (resultRecord.ok === false) {
-      const rawResultError = safeText(resultRecord.error, 80);
-      const resultError = /^[A-Z][A-Z0-9_]{1,79}$/.test(rawResultError) ? rawResultError : "AI_CAPABILITY_CONFLICT";
-      return respond(409, {
+    const confirmationStepStatus = classifySarahStepResult(execution.result, {
+      readOnly: readOnlyCapabilityNames.has(confirmationName),
+      successMode: capabilitySuccessModes[confirmationName],
+    });
+    if (confirmationStepStatus !== "succeeded") {
+      const rawResultError = safeText(resultRecord.reasonCode, 80) || safeText(resultRecord.error, 80);
+      const resultError = /^[A-Z][A-Z0-9_]{0,79}$/.test(rawResultError)
+        ? rawResultError
+        : confirmationStepStatus === "unknown" ? "AI_CAPABILITY_RESULT_UNVERIFIED" : "AI_CAPABILITY_CONFLICT";
+      appendStepOutcome(confirmationRequestId, confirmationName, confirmationStepStatus, resultError);
+      const failedState = { ...taskState };
+      delete failedState.pendingAction;
+      delete failedState.pendingCallIndex;
+      await checkpointTask("FAILED", {
+        ...failedState,
+        phase: "FAILED",
+        failureCode: resultError,
+        failedAt: new Date().toISOString(),
+        stepLedger: readStepLedger(),
+      }).catch(() => undefined);
+      return respond(confirmationStepStatus === "unknown" ? 503 : 409, {
         ok: false,
-        error: resultError === "CUSTOMER_NEEDS_DISAMBIGUATION" ? "AI_CUSTOMER_NEEDS_DISAMBIGUATION" : "AI_CAPABILITY_CONFLICT",
+        error: resultError === "CUSTOMER_NEEDS_DISAMBIGUATION" ? "AI_CUSTOMER_NEEDS_DISAMBIGUATION" : resultError,
         reasonCode: resultError,
+        partialProgress: buildPartialProgress(),
       });
     }
+    appendStepOutcome(confirmationRequestId, confirmationName, "succeeded");
     executedCapabilityNames.add(confirmationName);
     const confirmedActions = Array.isArray(taskState.confirmedActions) ? taskState.confirmedActions : [];
     const savedResults = taskState.resultsByIndex && typeof taskState.resultsByIndex === "object"
@@ -2117,9 +2164,10 @@ Deno.serve(async (req) => {
       confirmedActions: [...confirmedActions, {
         name: confirmationName,
         actionRequestId: confirmationRequestId,
-        result: execution.result,
+        outcome: "rpc_confirmed",
         confirmedAt: new Date().toISOString(),
       }].slice(-100),
+      stepLedger: readStepLedger(),
     });
     const money = (value: unknown) => {
       if (typeof value !== "number" || !Number.isSafeInteger(value)) return null;
@@ -2168,7 +2216,24 @@ Deno.serve(async (req) => {
     else if (confirmationName === "suspend_admin" || confirmationName === "activate_admin") confirmationAnswer = confirmationName === "suspend_admin" ? "تم إيقاف حساب الأدمن بنجاح." : "تم تفعيل حساب الأدمن بنجاح.";
     else if (confirmationName === "set_customer_active_status") confirmationAnswer = "تم تحديث حالة حساب العميل بنجاح.";
     else if (confirmationName === "send_sms") return pendingTaskResponse();
-    return respond(200, { ok: true, answer: sanitizeAssistantAnswer(confirmationAnswer), modelId, confirmationApplied: true });
+    const finalConfirmationAnswer = sanitizeAssistantAnswer(confirmationAnswer);
+    await checkpointTask("COMPLETED", {
+      phase: "COMPLETED",
+      answer: finalConfirmationAnswer,
+      modelId,
+      completedAt: new Date().toISOString(),
+      confirmedActions: Array.isArray(taskState.confirmedActions) ? taskState.confirmedActions : [],
+      executedCapabilityNames: [...executedCapabilityNames],
+      stepLedger: readStepLedger(),
+      executionOutcome: "RPC_CONFIRMED",
+    });
+    return respond(200, {
+      ok: true,
+      answer: finalConfirmationAnswer,
+      modelId,
+      confirmationApplied: true,
+      executionOutcome: "RPC_CONFIRMED",
+    });
   }
   const gazaDateParts = new Intl.DateTimeFormat("en-US", {
     timeZone: "Asia/Gaza",
