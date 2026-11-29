@@ -445,18 +445,25 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     const updatedAt = progress.updatedAt ? Date.parse(progress.updatedAt) : NaN;
     const stale = Number.isFinite(updatedAt) && Date.now() - updatedAt > 30_000
       && progress.status === "RUNNING";
-    const statusText = stale
-      ? currentLabel + " — آخر تحديث محفوظ منذ أكثر من 30 ثانية"
-      : progress.phase === "PROVIDER_RETRY"
-        ? currentLabel + " (" + progress.providerRetryCount + "/3)"
-        : currentLabel;
+    const statusText = progress.status === "FAILED"
+      ? currentLabel + (progress.failureCode ? " — " + progress.failureCode : "")
+      : stale
+        ? currentLabel + " — آخر تحديث محفوظ منذ أكثر من 30 ثانية"
+        : progress.phase === "PROVIDER_RETRY"
+          ? currentLabel + " (" + progress.providerRetryCount + "/3)"
+          : currentLabel;
     const progressSteps = progress.steps.map((step) => ({
       label: capabilityLabels[step.capability] || "خطوة تنفيذ",
       status: step.status,
     }));
+    const messageStatus = progress.status === "FAILED"
+      ? "failed"
+      : progress.status === "WAITING_CONFIRMATION"
+        ? "waiting_confirmation"
+        : "running";
     setBusyStatus(statusText);
     setMessages((previous) => previous.map((item) => item.queueId === queueId
-      ? { ...item, status: "running", statusText, progressSteps }
+      ? { ...item, status: messageStatus, statusText, progressSteps }
       : item));
   };
 
@@ -855,9 +862,12 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         undefined,
         record.pendingBinAction,
         record.state !== "QUEUED_OFFLINE" && !record.pendingBinAction,
-        () => setMessages((prev) => prev.map((item) => item.queueId === record.id
-          ? { ...item, status: "sent", statusText: "تم الإرسال" }
-          : item)),
+        () => {
+          setBusyStatus("تم استلام طلبك من الخادم؛ سارة تتابع العمل عليه");
+          setMessages((prev) => prev.map((item) => item.queueId === record.id
+            ? { ...item, status: "sent", statusText: "تم استلام الطلب من الخادم" }
+            : item));
+        },
         async () => { await sarahInputQueue.renewUploadLease(accountId, record.id); },
         (progress) => applyTaskProgress(record.id, progress),
       );
@@ -889,7 +899,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         ? baseMessages
         : [...baseMessages, { role: "user" as const, text: record.text, createdAt: record.createdAt, queueId: record.id }])
         .map((item) => item.queueId === record.id
-          ? { ...item, status: undefined, statusText: undefined }
+          ? { ...item, status: undefined, statusText: undefined, progressSteps: undefined }
           : item);
       const completedMessages = [...retryMessages.filter((item) => !(item.role === "assistant" && item.queueId === record.id)), { role: "assistant" as const, text: response.answer, createdAt: new Date().toISOString(), queueId: record.id }];
       await sarahConversationStore.saveDaily(accountId, selectedDate, completedMessages, conversationGenerationRef.current, dailyConversationTitle(selectedDate));
@@ -915,7 +925,11 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         setError("");
       }
     } finally {
-      if (isCurrent(accountId, operation)) { setBusy(false); await refreshQueue(accountId, operation); }
+      if (isCurrent(accountId, operation)) {
+        setBusy(false);
+        setBusyStatus("سارة جاهزة لمساعدتك");
+        await refreshQueue(accountId, operation);
+      }
     }
   };
 
@@ -1073,6 +1087,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     const operation = accountScopeRef.current.generation;
     let protectedActionConfirmed = false;
     setBusy(true);
+    setBusyStatus("سارة تتحقق من التأكيد الأمني وتستكمل المهمة...");
     setError("");
     setBinError("");
     try {
@@ -1180,7 +1195,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         ...transcriptBeforeAnswer
           .filter((item) => !(item.role === "assistant" && item.queueId === pendingAction.id))
           .map((item) => item.queueId === pendingAction.id
-            ? { ...item, status: undefined, statusText: undefined }
+            ? { ...item, status: undefined, statusText: undefined, progressSteps: undefined }
             : item),
         { role: "assistant" as const, text: continuationResponse.answer, createdAt: new Date().toISOString(), queueId: pendingAction.id },
       ];
@@ -1250,6 +1265,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
       setBinValue("");
       if (isCurrent(accountId, operation)) {
         setBusy(false);
+        setBusyStatus("سارة جاهزة لمساعدتك");
         await refreshQueue(accountId, operation);
       }
     }
