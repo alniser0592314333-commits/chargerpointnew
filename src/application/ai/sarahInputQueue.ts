@@ -9,6 +9,9 @@ export type SarahInputState =
   | "WAITING_FOR_TOOL_EXECUTION" | "WAITING_FOR_CONFIRMATION"
   | "WAITING_FOR_CLARIFICATION" | "COMPLETED" | "NEEDS_ATTENTION";
 
+export const canResumeBinConfirmationState = (state: SarahInputState): boolean =>
+  state === "WAITING_FOR_CONFIRMATION" || state === "NEEDS_ATTENTION";
+
 export interface SarahInputRecord {
   id: string;
   actorAccountId: string;
@@ -33,6 +36,17 @@ export interface SarahInputRecord {
   /** Lease expiry prevents other tabs from treating an active provider call as interrupted. */
   uploadLeaseUntil?: string;
 }
+
+export const isPendingBinConfirmationRecord = (
+  row: SarahInputRecord | undefined,
+  accountId: string,
+): row is SarahInputRecord => Boolean(
+  row
+  && row.actorAccountId === accountId
+  && row.state === "WAITING_FOR_CONFIRMATION"
+  && Boolean(row.pendingBinAction)
+  && Boolean(row.text)
+);
 
 const DB_NAME = "SarahDurableInputQueue";
 const DB_VERSION = 2;

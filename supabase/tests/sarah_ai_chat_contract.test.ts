@@ -915,6 +915,15 @@ describe("Sarah durable orchestration checkpoint contract", () => {
     expect(source).toContain("executedCapabilityNames: [...executedCapabilityNames]");
   });
 
+  it("checkpoints transient Gemini HTTP failures and retries without leaving tasks in INITIAL/RUNNING", () => {
+    expect(source).toContain("handleGeminiResponseFailure");
+    expect(source).toContain('phase: "PROVIDER_RETRY"');
+    expect(source).toContain("providerRetryDelayMs(retries)");
+    expect(source).toContain('checkpointTask("FAILED"');
+    expect(source).toContain("return await handleGeminiResponseFailure(firstResponse.status)");
+    expect(source).toContain("return await handleGeminiResponseFailure(followUpResponse.status)");
+  });
+
   it("does not restart a task that belongs to another or expired Auth session", () => {
     expect(durableTaskMigration).toContain("Sarah task belongs to another or expired session");
     expect(durableTaskMigration).toContain("auth_user_id = v_actor");
@@ -943,6 +952,22 @@ describe("Sarah durable orchestration checkpoint contract", () => {
   });
 });
 
+
+describe("Sarah colloquial previous-task outcome follow-ups", () => {
+  it("loads the sanitized task journal for short Arabic confirmation questions", () => {
+    expect(taskStateSource).toContain("export function asksAboutPreviousTaskStatus");
+    expect(source).toContain("const wantsHistoricalTaskStatus = asksAboutPreviousTaskStatus(text)");
+    expect(source).toContain("سجلت الدفعة أو لا");
+    expect(source).toContain("get_customer_financial_history");
+    expect(source).toContain("NEVER use list_pending_payments to decide whether a manual CASH payment");
+    expect(source).toContain("hasPriorFinancialMutationAttempt(historicalTaskRows)");
+    expect(source).toContain("const requiresFinancialOutcomeRead = asksAboutActionOutcome(text)");
+    expect(source).toContain("requestedCalls.some((call) => !readOnlyCapabilityNames.has(call.name))");
+    expect(source).toContain('successfulCapabilityNames.has("get_customer_financial_history")');
+    expect(source).toContain('error: "AI_FINANCIAL_STATUS_NOT_VERIFIED"');
+    expect(source).toContain('error: "AI_TASK_HISTORY_READ_ONLY"');
+  });
+});
 
 describe("Sarah historical task journal", () => {
   it("loads prior task outcomes only for explicit history/failure questions", () => {

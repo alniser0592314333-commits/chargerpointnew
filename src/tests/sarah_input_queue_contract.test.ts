@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
-import { uploadLeaseExpired, canRecoverObservedUpload, SarahInputRecord } from "../application/ai/sarahInputQueue";
+import { uploadLeaseExpired, canRecoverObservedUpload, canResumeBinConfirmationState, isPendingBinConfirmationRecord, SarahInputRecord } from "../application/ai/sarahInputQueue";
 
 describe("Sarah durable input queue architecture contract", () => {
   const source = readFileSync("src/application/ai/sarahInputQueue.ts", "utf8");
@@ -48,6 +48,24 @@ describe("Sarah durable input queue architecture contract", () => {
     expect(canRecoverObservedUpload(base, { ...base, actorAccountId: "b" }, "a")).toBe(false);
     expect(canRecoverObservedUpload(base, undefined, "a")).toBe(false);
   });
+  it("only restores and resumes BIN confirmation for a live waiting queue record", () => {
+    const base = {
+      id: "q", actorAccountId: "a", deviceId: "d", sequence: 1,
+      createdAt: new Date().toISOString(), kind: "text" as const,
+      state: "WAITING_FOR_CONFIRMATION" as const, text: "سجل دفعة",
+      correlationId: "c", attempts: 1,
+      pendingBinAction: { token: "opaque", name: "record_and_approve_customer_payment", args: {}, actionRequestId: "r" },
+    };
+    expect(isPendingBinConfirmationRecord(base, "a")).toBe(true);
+    expect(isPendingBinConfirmationRecord({ ...base, state: "COMPLETED" }, "a")).toBe(false);
+    expect(isPendingBinConfirmationRecord({ ...base, actorAccountId: "b" }, "a")).toBe(false);
+    expect(isPendingBinConfirmationRecord({ ...base, pendingBinAction: undefined }, "a")).toBe(false);
+    expect(canResumeBinConfirmationState("WAITING_FOR_CONFIRMATION")).toBe(true);
+    expect(canResumeBinConfirmationState("NEEDS_ATTENTION")).toBe(true);
+    expect(canResumeBinConfirmationState("COMPLETED")).toBe(false);
+    expect(canResumeBinConfirmationState("UPLOADING")).toBe(false);
+  });
+
   it("caps offline pending work and erases completed payload only after transcript persistence", () => {
     expect(source).toContain("MAX_PENDING_RECORDS = 25");
     expect(source).toContain("MAX_PENDING_AUDIO_BYTES = 100 * 1024 * 1024");

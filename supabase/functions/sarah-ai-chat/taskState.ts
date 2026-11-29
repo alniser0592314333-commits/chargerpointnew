@@ -18,6 +18,51 @@ export type SarahTaskOutcome =
 
 export type SarahSuccessMode = "exists_true";
 
+/** Exponential backoff for retryable provider responses, bounded to five seconds. */
+export function providerRetryDelayMs(retryCount: number): number {
+  const count = Number.isFinite(retryCount) ? Math.max(1, Math.min(4, Math.trunc(retryCount))) : 1;
+  return Math.min(5000, 900 * (2 ** (count - 1)));
+}
+/**
+ * Recognize short Arabic/English follow-ups that ask whether a recent task
+ * actually happened. These are history lookups, never permission to replay it.
+ */
+export function asksAboutActionOutcome(text: string): boolean {
+  const value = text.normalize("NFKC").trim();
+  if (!value) return false;
+  const asksForOutcome = /(?:هل|أو\s*لا|او\s*لا|ولا|تأكد|تاكد|تأكدي|تاكدي|تأكدلي|تاكدلي|confirm\s+again|check\s+again|did\s+(?:it|you)|was\s+it|[?؟])/iu.test(value);
+  const explicitFinancialReference = /(?:الدفعة|دفعة|الدفع|الرصيد|المبلغ|شيكل|فلوس|مستحق|payment|balance|credit|refund|money)/iu.test(value);
+  const amountDeliveryQuestion = /(?:وصل|وصلو|وصلت|انضاف|انحط|نزل).*\d+/iu.test(value);
+  const genericRecheck = /(?:تأكد|تاكد|تأكدي|تاكدي).*(?:مرة\s+ثانية|مره\s+ثانيه|again)|(?:مرة\s+ثانية|مره\s+ثانيه|again)/iu.test(value);
+  return asksForOutcome && (explicitFinancialReference || amountDeliveryQuestion || genericRecheck);
+}
+
+export function asksAboutPreviousTaskStatus(text: string): boolean {
+  const value = text.normalize("NFKC").trim();
+  return asksAboutActionOutcome(value)
+    || /(?:سابق(?:ة|ات|ا)?|الماضي|الأيام الماضية|من قبل|تاريخ المهام|سجل المهام|فشل|فشلت|فاشل(?:ة|ون)?|إخفاق|تعثر|غير مكتمل|previous|prior|earlier|history|failed|failure|incomplete|retry|أعد\s+المحاولة|اعد\s+المحاولة|إعادة\s+المحاولة|اعادة\s+المحاولة|حاول\s+مرة\s+أخرى|استكمل|استكملي|تابع|تابعي|كمل)/iu.test(value);
+}
+
+const financialMutationCapabilities = new Set([
+  "record_and_approve_customer_payment",
+  "approve_payment_submission",
+  "adjust_customer_finances",
+  "repair_customer_payment_allocations",
+]);
+
+/** The task journal stores capability/status labels only, never financial values. */
+export function hasPriorFinancialMutationAttempt(
+  rows: readonly Record<string, unknown>[],
+): boolean {
+  return rows.some((row) => Array.isArray(row.steps)
+    && (row.steps as unknown[]).some((item) => {
+      if (!item || typeof item !== "object" || Array.isArray(item)) return false;
+      const step = item as Record<string, unknown>;
+      return typeof step.capability === "string"
+        && financialMutationCapabilities.has(step.capability);
+    }));
+}
+
 type ClassifyOptions = {
   readOnly: boolean;
   successMode?: SarahSuccessMode;

@@ -1,5 +1,55 @@
 import { describe, expect, it } from "vitest";
-import { buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord } from "./taskState";
+import { buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, asksAboutActionOutcome, asksAboutPreviousTaskStatus, hasPriorFinancialMutationAttempt, providerRetryDelayMs } from "./taskState";
+
+
+describe("Sarah colloquial previous-task status detection", () => {
+  it("recognizes short Arabic follow-ups asking whether a protected payment was recorded", () => {
+    expect(asksAboutPreviousTaskStatus("سجلت الدفعة او لا")).toBe(true);
+    expect(asksAboutPreviousTaskStatus("تاكدي مرة ثانية")).toBe(true);
+    expect(asksAboutPreviousTaskStatus("قصدي تسجل بحساب العميل تجريب دفعة او لا")).toBe(true);
+    expect(asksAboutPreviousTaskStatus("1 تاكد منو وصلو 10 او لا")).toBe(true);
+  });
+
+  it("separates outcome questions from generic retry/history requests", () => {
+    expect(asksAboutActionOutcome("هل انضاف الرصيد؟")).toBe(true);
+    expect(asksAboutActionOutcome("فشلت الدفعة؟")).toBe(true);
+    expect(asksAboutActionOutcome("هل سجلت الطلب؟")).toBe(false);
+    expect(asksAboutActionOutcome("ابعتلي الرسالة مرة ثانية")).toBe(false);
+    expect(asksAboutActionOutcome("1 تاكد منو وصلو 10 او لا")).toBe(true);
+    expect(asksAboutActionOutcome("أعد المحاولة")).toBe(false);
+    expect(asksAboutPreviousTaskStatus("أعد المحاولة")).toBe(true);
+  });
+
+  it("requires a prior financial mutation attempt before enabling the outcome-read guard", () => {
+    expect(hasPriorFinancialMutationAttempt([{
+      steps: [{ capability: "record_and_approve_customer_payment", status: "succeeded" }],
+    }])).toBe(true);
+    expect(hasPriorFinancialMutationAttempt([{
+      steps: [{ capability: "record_and_approve_customer_payment", status: "failed" }],
+    }])).toBe(true);
+    expect(hasPriorFinancialMutationAttempt([{
+      steps: [{ capability: "record_and_approve_customer_payment", status: "not_executed" }],
+    }])).toBe(true);
+    expect(hasPriorFinancialMutationAttempt([{
+      steps: [{ capability: "list_pending_payments", status: "succeeded" }],
+    }])).toBe(false);
+  });
+
+  it("does not classify a new payment request as a historical status question", () => {
+    expect(asksAboutPreviousTaskStatus("سجلي دفعة جديدة لتجريب 10 شيكل")).toBe(false);
+    expect(asksAboutPreviousTaskStatus("اعرضلي المدفوعات المعلقة")).toBe(false);
+  });
+});
+
+describe("Sarah provider retry backoff", () => {
+  it("uses bounded exponential delays for retryable provider failures", () => {
+    expect(providerRetryDelayMs(1)).toBe(900);
+    expect(providerRetryDelayMs(2)).toBe(1800);
+    expect(providerRetryDelayMs(3)).toBe(3600);
+    expect(providerRetryDelayMs(4)).toBe(5000);
+    expect(providerRetryDelayMs(0)).toBe(900);
+  });
+});
 
 describe("Sarah step outcome classifier", () => {
   it("accepts empty arrays as successful read results", () => {

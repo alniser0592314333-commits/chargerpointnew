@@ -22,6 +22,17 @@ describe("Sarah error contract", () => {
     expect(result.message).toContain("قراءة البيانات");
   });
 
+  it("classifies prior financial outcome verification as read-only and fail-closed", () => {
+    const readOnly = resolveSarahError("AI_TASK_HISTORY_READ_ONLY");
+    expect(readOnly.executionOutcome).toBe("NOT_EXECUTED");
+    expect(readOnly.category).toBe("DATA_INTEGRITY");
+    expect(readOnly.message).toContain("لم تُنفذ أي عملية جديدة");
+    const unverified = resolveSarahError("AI_FINANCIAL_STATUS_NOT_VERIFIED");
+    expect(unverified.executionOutcome).toBe("UNKNOWN");
+    expect(unverified.retryable).toBe(false);
+    expect(unverified.message).toContain("السجل المالي الحالي");
+  });
+
   it("treats BIN preflight outages as safely unexecuted and retryable", () => {
     const result = resolveSarahError("BIN_VERIFICATION_UNAVAILABLE");
     expect(result.category).toBe("SECURITY_CONFIRMATION");
