@@ -123,12 +123,12 @@ BEGIN
 
   FOR v_query_token IN
     SELECT token
-    FROM pg_catalog.regexp_split_to_table(v_query, '\s+') AS token
+    FROM pg_catalog.regexp_split_to_table(v_query, '\s+') AS split(token)
   LOOP
     v_best_distance := 1000;
     FOR v_name_token IN
       SELECT token
-      FROM pg_catalog.regexp_split_to_table(v_name, '\s+') AS token
+      FROM pg_catalog.regexp_split_to_table(v_name, '\s+') AS split(token)
     LOOP
       IF v_query_token = v_name_token THEN
         v_best_distance := 0;
