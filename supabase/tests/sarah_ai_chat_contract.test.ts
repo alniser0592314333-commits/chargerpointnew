@@ -117,7 +117,7 @@ describe("Sarah chat gateway security contract", () => {
     expect(source).not.toContain("firstResponse.json()");
     expect(source).not.toContain("secondResponse.json()");
     expect(source).toContain("safeText(body.text, 20000)");
-    expect(source).toContain('typeof (item as Record<string, unknown>).text === "string"');
+    expect(source).toContain('typeof (item as Record<string, unknown>).text !== "string"');
     expect(source).toContain('((item as Record<string, unknown>).text as string).length > 6000');
     expect(source).toContain(".text as string).length > 6000");
     expect(source).toContain("AbortController");
@@ -282,15 +282,17 @@ describe("Sarah chat gateway security contract", () => {
     expect(source).toContain("buildSarahConversationContext(");
     expect(conversationContextSource).toContain("Current user request (the only task to execute in this turn)");
     expect(source).not.toContain("role: entry.role === \"assistant\" ? \"model\" : \"user\"");
-    expect(source).toContain('mode: requiredFreshReadGroups.length > 0 ? "ANY" : "AUTO"');
-    expect(source).toContain("hasSuccessfulFreshReads(requiredFreshReadGroups, successfulCapabilityNames)");
-    expect(source).toContain("FRESH_DATABASE_READ_NOT_VERIFIED");
-    expect(source).toContain("FRESH_DATABASE_READ_PERMISSION_REQUIRED");
+    // The model chooses fresh-read tools through AUTO; conversation history
+    // is explicitly untrusted context and never current application evidence.
+    expect(source).toContain('toolConfig: { functionCallingConfig: { mode: "AUTO" } }');
+    expect(source).toContain("Conversation history is NEVER current database evidence");
+    expect(source).toContain("For current application facts, obtain fresh database evidence with the appropriate read capabilities");
+    expect(source).toContain("AUTONOMOUS REASONING CONTRACT");
     expect(source).toContain("successfulCapabilityNames: [...successfulCapabilityNames]");
     expect(source).toContain("JSON.stringify({ text, history })");
-    expect(source).toContain("const latestPriorUserMessage");
-    expect(source).toContain("const referentialFollowUp");
-    expect(source).toContain("freshReadRequirementGroups(policyInput)");
+    expect(source).toContain("buildSarahConversationContext(");
+    expect(conversationContextSource).toContain("Recent conversation context");
+    expect(conversationContextSource).toContain("Current user request (the only task to execute in this turn)");
     expect(chatPage).toContain("const correlationId = crypto.randomUUID();");
     expect(freshReadPolicy).toContain("const pendingListIntent");
     expect(freshReadPolicy).toContain("customerScopedFinance");
