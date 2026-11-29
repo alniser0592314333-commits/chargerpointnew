@@ -240,7 +240,6 @@ BEGIN
 END;
 $function$;
 REVOKE ALL ON FUNCTION public.verify_admin_bin(text) FROM PUBLIC, anon, service_role;
-GRANT EXECUTE ON FUNCTION public.verify_admin_bin(text) TO authenticated;
 
 -- Test double for the canonical sync-command boundary. Production Sarah code
 -- calls the real execute_sync_command RPC; this fixture only records the same
