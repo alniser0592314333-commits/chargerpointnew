@@ -199,9 +199,14 @@ BEGIN
       'target_quantity',g.target_quantity,'current_progress',g.current_progress,
       'removed_progress',x.removed_progress,'remaining_progress',x.remaining_progress,
       'bonus_ledger_id',g.bonus_ledger_id,'bonus_amount_minor',g.bonus_amount_minor,
+      'existing_bonus_reversal_minor',coalesce(br.reversed_minor,0),
+      'remaining_bonus_reversal_minor',greatest(
+        g.bonus_amount_minor + coalesce(br.reversed_minor,0),0
+      ),
       'requires_bonus_reversal',(
         g.status='COMPLETED' AND g.bonus_ledger_id IS NOT NULL
         AND x.remaining_progress < g.target_quantity
+        AND g.bonus_amount_minor + coalesce(br.reversed_minor,0)>0
         AND NOT EXISTS (
           SELECT 1 FROM public.order_cleanup_goal_adjustments ga
           WHERE ga.goal_id=g.id AND ga.original_bonus_ledger_id=g.bonus_ledger_id
@@ -223,6 +228,11 @@ BEGIN
       AND i.delivered_at>=g.started_at AND i.delivered_at<=g.expires_at
       AND i.deleted_at IS NULL
   ) x ON x.removed_progress>0
+  LEFT JOIN LATERAL (
+    SELECT coalesce(sum(r.amount_minor),0)::bigint AS reversed_minor
+    FROM public.financial_ledger r
+    WHERE r.event_type='REVERSAL' AND r.linked_ledger_id=g.bonus_ledger_id
+  ) br ON true
   WHERE g.status IN ('ACTIVE','COMPLETED');
 
   v_payload := jsonb_build_object(
@@ -234,6 +244,29 @@ BEGIN
     'allocation_amount_minor',v_allocation_minor,'payments_preserved',true,
     'goal_effects',v_goal_rows,'blockers',v_blockers
   );
+  IF EXISTS (
+    SELECT 1
+    FROM public.financial_ledger fl
+    WHERE fl.event_type='ORDER_ITEM_CHARGE' AND fl.amount_minor<0
+      AND fl.order_item_id=ANY(v_items)
+      AND coalesce((
+        SELECT sum(r.amount_minor) FROM public.financial_ledger r
+        WHERE r.event_type='REVERSAL' AND r.linked_ledger_id=fl.id
+      ),0) > -fl.amount_minor
+  ) THEN
+    v_blockers := v_blockers || jsonb_build_array('يوجد قيد عكس مالي يتجاوز قيمة رسم الطلب الأصلي؛ يلزم تدقيق محاسبي قبل الحذف');
+    v_payload := v_payload || jsonb_build_object('blockers',v_blockers);
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM jsonb_array_elements(v_goal_rows) g
+    WHERE (g->>'bonus_amount_minor')::bigint
+        + (g->>'existing_bonus_reversal_minor')::bigint < 0
+  ) THEN
+    v_blockers := v_blockers || jsonb_build_array('يوجد عكس سابق لمكافأة هدف يتجاوز قيمتها الأصلية؛ يلزم تدقيق محاسبي');
+    v_payload := v_payload || jsonb_build_object('blockers',v_blockers);
+  END IF;
+
   v_hash := md5(v_payload::text);
   RETURN v_payload || jsonb_build_object('preview_hash',v_hash);
 END;
@@ -330,6 +363,22 @@ BEGIN
   PERFORM 1 FROM public.payment_allocations
     WHERE order_item_id=ANY(v_item_ids) OR order_id=ANY(v_order_ids)
     ORDER BY id FOR UPDATE;
+  PERFORM 1 FROM public.goals
+    WHERE id IN (
+      SELECT (value->>'goal_id')::uuid
+      FROM jsonb_array_elements(v_preview->'goal_effects')
+    )
+    ORDER BY id FOR UPDATE;
+
+  -- Recompute after acquiring locks. Any concurrent order, allocation, charge,
+  -- or goal change invalidates the user's preview rather than being overwritten.
+  v_preview := public.admin_preview_order_cleanup(p_business_date,p_order_ids,p_item_ids);
+  IF v_preview->>'preview_hash' IS DISTINCT FROM p_preview_hash THEN
+    RAISE EXCEPTION 'Cleanup data changed while locking; refresh the preview' USING ERRCODE='P0409';
+  END IF;
+  IF jsonb_array_length(coalesce(v_preview->'blockers','[]'::jsonb))>0 THEN
+    RAISE EXCEPTION 'Cleanup is blocked: %', v_preview->'blockers' USING ERRCODE='P0001';
+  END IF;
 
   INSERT INTO public.order_cleanup_operations(
     id,business_date,actor_admin_id,auth_user_id,reason,preview_hash,
@@ -392,7 +441,7 @@ BEGIN
           event_type,amount_minor,customer_id,actor_admin_id,reference_id,
           linked_ledger_id,metadata
         ) VALUES (
-          'REVERSAL',-abs((v_goal->>'bonus_amount_minor')::bigint),
+          'REVERSAL',-((v_goal->>'remaining_bonus_reversal_minor')::bigint),
           (v_goal->>'customer_id')::uuid,v_admin_id,(v_goal->>'goal_id')::uuid,
           (v_goal->>'bonus_ledger_id')::uuid,
           jsonb_build_object('reason','GOAL_BONUS_REVERSED_BY_ORDER_CLEANUP',
@@ -455,9 +504,10 @@ BEGIN
         AND (a.original_payload->>'delivered_at') IS NOT NULL
     )
     AND g.customer_id IN (
-      SELECT DISTINCT (a.original_payload->>'customer_id')::uuid
+      SELECT DISTINCT a.customer_id
       FROM public.order_cleanup_archive a
-      WHERE a.operation_id=p_operation_id AND a.entity_type='orders'
+      WHERE a.operation_id=p_operation_id AND a.entity_type='order_items'
+        AND a.original_payload->>'delivered_at' IS NOT NULL
     );
 
   v_result := jsonb_build_object(
