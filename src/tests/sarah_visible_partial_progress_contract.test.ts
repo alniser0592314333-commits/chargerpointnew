@@ -9,9 +9,9 @@ describe("Sarah visible partial execution reports", () => {
   it("derives a minimal progress report from durable call results without exposing tool arguments", () => {
     expect(gateway).toContain("const buildPartialProgress = () =>");
     expect(gateway).toContain("const results = taskState.resultsByIndex");
-    expect(gateway).toContain('status: "succeeded" as const');
-    expect(gateway).toContain('status: "failed" as const');
-    expect(gateway).toContain('status: "not_executed" as const');
+    expect(gateway).toContain("classifySarahStepResult");
+    expect(gateway).toContain("stepLedger: readStepLedger()");
+    expect(gateway).toContain("appendStepOutcome");
     expect(gateway).toContain("partialProgress: buildPartialProgress()");
     expect(gateway).not.toContain("partialProgress: { requestedCalls");
   });
@@ -29,7 +29,9 @@ describe("Sarah visible partial execution reports", () => {
     expect(service).toContain("const formatPartialProgress = (value: unknown)");
     expect(service).toContain("نجح:");
     expect(service).toContain("فشل:");
-    expect(service).toContain("لم يُنفّذ بعد:");
+    expect(service).toContain("لم يُنفّذ:");
+    expect(service).toContain("النتيجة غير محسومة:");
+    expect(service).toContain("لا تعِد أي تعديل الآن");
     expect(service).toContain("حُفظ تقدم المهمة");
     expect(service).toContain("class SarahPartialTaskError");
     expect(service).not.toContain("step.args");
