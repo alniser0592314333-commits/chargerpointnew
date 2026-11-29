@@ -14,6 +14,7 @@ DECLARE
   v_token_id uuid := '18000000-0000-4000-8000-000000000001';
   v_payment_id uuid := '19000000-0000-4000-8000-000000000001';
   v_goal_id uuid := '1a000000-0000-4000-8000-000000000001';
+  v_active_goal_id uuid := '1a000000-0000-4000-8000-000000000002';
   v_charge_id uuid := '1b000000-0000-4000-8000-000000000001';
   v_remaining_charge_id uuid := '1b000000-0000-4000-8000-000000000002';
   v_payment_ledger_id uuid := '1b000000-0000-4000-8000-000000000003';
@@ -75,6 +76,14 @@ BEGIN
   ) VALUES (
     v_goal_id,v_customer_id,2,2,100,7,'COMPLETED',
     now()-interval '2 days',now()+interval '5 days',now(),v_bonus_ledger_id
+  );
+
+  INSERT INTO public.goals(
+    id,customer_id,target_quantity,current_progress,bonus_amount_minor,duration_days,
+    status,started_at,expires_at
+  ) VALUES (
+    v_active_goal_id,v_customer_id,3,2,50,7,'ACTIVE',
+    now()-interval '2 days',now()+interval '5 days'
   );
 
   INSERT INTO public.payment_allocations(payment_id,order_id,order_item_id,allocated_amount_minor)
@@ -174,6 +183,12 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.qr_payment_submissions WHERE order_id=v_order_id)
      OR NOT EXISTS (SELECT 1 FROM public.customer_delivery_push_logs WHERE order_item_id=v_item_id) THEN
     RAISE EXCEPTION 'Historical QR or delivery references were not preserved';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.goals
+    WHERE id=v_active_goal_id AND status='ACTIVE' AND current_progress=1
+  ) THEN
+    RAISE EXCEPTION 'Active goal progress was not recalculated after deleting a delivered item';
   END IF;
   IF (SELECT count(*) FROM public.order_cleanup_archive WHERE operation_id=v_operation_id) <> 2
      OR NOT EXISTS (SELECT 1 FROM public.order_cleanup_goal_adjustments WHERE operation_id=v_operation_id)
