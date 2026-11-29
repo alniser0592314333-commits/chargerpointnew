@@ -14,7 +14,7 @@ BEGIN
   END IF;
   SELECT failed_attempts INTO v_attempts
   FROM public.sarah_ai_test_bin_attempts
-  WHERE auth_user_id=auth.uid();
+  WHERE auth_user_id='10000000-0000-4000-8000-000000000001';
   IF v_attempts IS DISTINCT FROM 1 THEN
     RAISE EXCEPTION 'Failed BIN attempt was not committed by the standalone verifier';
   END IF;
