@@ -402,6 +402,10 @@ describe("Sarah chat gateway security contract", () => {
     expect(customerAccountStatusBinMigration).toContain("REVOKE ALL ON FUNCTION public.sarah_ai_set_customer_active_status(uuid,text,text,boolean,text)");
     expect(customerAccountStatusBinMigration).toContain("$function$;");
     expect(customerAccountStatusBinMigration).toContain("TO authenticated");
+    expect(customerAccountStatusBinMigration).toContain("GRANT EXECUTE ON FUNCTION public.verify_admin_bin(text) TO authenticated");
+    expect(source).toContain('caller.rpc("verify_admin_bin", { p_bin: actionBin })');
+    expect(source).toContain("requiresBinPreflight(toolName, args)");
+    expect(source).toContain('action === "ADD_CREDIT" || action === "REFUND"');
     expect(customerAccountStatusBinMigration).not.toContain("'is_active',p_is_active,'bin',p_bin");
   });
 
