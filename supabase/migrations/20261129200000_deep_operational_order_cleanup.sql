@@ -160,6 +160,7 @@ DECLARE
   v_charge_rows jsonb := '[]'::jsonb;
   v_allocation_rows jsonb := '[]'::jsonb;
   v_goal_rows jsonb := '[]'::jsonb;
+  v_replacement_rows jsonb := '[]'::jsonb;
   v_charge_reversal_minor bigint := 0;
   v_allocation_minor bigint := 0;
   v_allocation_count integer := 0;
@@ -228,6 +229,11 @@ BEGIN
     INTO v_item_snapshots
   FROM public.order_items i WHERE i.id=ANY(v_items);
 
+  SELECT coalesce(jsonb_agg(to_jsonb(i) ORDER BY i.id),'[]'::jsonb)
+    INTO v_replacement_rows
+  FROM public.order_items i
+  WHERE i.replacement_of_item_id=ANY(v_items) AND NOT (i.id=ANY(v_items));
+
   SELECT coalesce(jsonb_agg(jsonb_build_object(
       'ledger_id',fl.id,'customer_id',fl.customer_id,'order_id',fl.order_id,
       'order_item_id',fl.order_item_id,'amount_minor',fl.amount_minor,
@@ -266,6 +272,27 @@ BEGIN
   ) THEN
     v_blockers := v_blockers || jsonb_build_array(
       'يوجد توزيع دفعة على مستوى الطلب بالكامل بينما التحديد يشمل عناصر جزئية؛ يلزم تحديد التوزيع بدقة أولاً'
+    );
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM public.payment_allocations pa
+    JOIN public.payments p ON p.id=pa.payment_id
+    LEFT JOIN public.order_items i ON i.id=pa.order_item_id
+    LEFT JOIN public.orders item_order ON item_order.id=i.order_id
+    LEFT JOIN public.orders direct_order ON direct_order.id=pa.order_id
+    WHERE (pa.order_item_id=ANY(v_items) OR pa.order_id=ANY(v_orders))
+      AND (
+        p.customer_id IS DISTINCT FROM coalesce(direct_order.customer_id,item_order.customer_id)
+        OR (pa.order_id IS NOT NULL AND item_order.id IS NOT NULL
+            AND pa.order_id IS DISTINCT FROM item_order.order_id)
+        OR (pa.order_id=ANY(v_orders) AND pa.order_item_id IS NOT NULL
+            AND NOT (pa.order_item_id=ANY(v_items)))
+      )
+  ) THEN
+    v_blockers := v_blockers || jsonb_build_array(
+      'يوجد توزيع دفعة غير متطابق مع العميل أو الطلب المرتبط؛ يلزم إصلاح التوزيع قبل الحذف'
     );
   END IF;
 
@@ -314,6 +341,7 @@ BEGIN
     'business_date',p_business_date,'day_id',v_day_id,
     'order_ids',to_jsonb(v_orders),'item_ids',to_jsonb(v_items),
     'orders',v_order_snapshots,'items',v_item_snapshots,
+    'dependent_replacement_items',v_replacement_rows,
     'charge_reversals',v_charge_rows,'charge_reversal_minor',v_charge_reversal_minor,
     'payment_allocations',v_allocation_rows,'allocation_count',v_allocation_count,
     'allocation_amount_minor',v_allocation_minor,'payments_preserved',true,
@@ -437,6 +465,9 @@ BEGIN
   -- Lock all affected rows after revalidating the preview to prevent concurrent edits.
   PERFORM 1 FROM public.orders WHERE id=ANY(v_order_ids) ORDER BY id FOR UPDATE;
   PERFORM 1 FROM public.order_items WHERE id=ANY(v_item_ids) ORDER BY id FOR UPDATE;
+  PERFORM 1 FROM public.order_items
+    WHERE replacement_of_item_id=ANY(v_item_ids) AND NOT (id=ANY(v_item_ids))
+    ORDER BY id FOR UPDATE;
   PERFORM 1 FROM public.financial_ledger WHERE order_item_id=ANY(v_item_ids) ORDER BY id FOR UPDATE;
   PERFORM 1 FROM public.payment_allocations
     WHERE order_item_id=ANY(v_item_ids) OR order_id=ANY(v_order_ids)
