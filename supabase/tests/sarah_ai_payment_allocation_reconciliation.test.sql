@@ -74,6 +74,16 @@ ON CONFLICT(admin_id,permission) DO UPDATE SET is_grant=EXCLUDED.is_grant;
 DELETE FROM public.sarah_ai_usage_windows
 WHERE actor_auth_user_id='10000000-0000-4000-8000-000000000001';
 
+INSERT INTO public.qr_payment_submissions(
+  id,customer_id,amount_minor,status,payment_method,submission_source
+)
+VALUES(
+  '99000000-0000-4000-8000-000000000098',
+  '99000000-0000-4000-8000-000000000001',
+  100,'PENDING','CASH','SARAH_BIN_TEST'
+)
+ON CONFLICT(id) DO UPDATE SET status='PENDING';
+
 SET ROLE authenticated;
 SELECT pg_catalog.set_config('request.jwt.claim.role','authenticated',false);
 SELECT pg_catalog.set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000001',false);
@@ -83,17 +93,56 @@ SELECT pg_catalog.set_config('request.jwt.claim.session_id','20000000-0000-4000-
 DO $payment_bin_direct_rpc$
 DECLARE
   v_result jsonb;
+  v_lookup jsonb;
+  v_customer_code text;
+  v_payment_count integer;
 BEGIN
+  v_lookup:=public.sarah_ai_lookup_customers('عميل توزيع سارة');
+  v_customer_code:=v_lookup->'matches'->0->>'customer_code';
+  IF v_customer_code IS NULL THEN
+    RAISE EXCEPTION 'Could not establish the customer lookup proof for BIN test: %',v_lookup;
+  END IF;
+
   v_result:=public.review_qr_payment_submission(
-    '99000000-0000-4000-8000-000000000099',
-    'APPROVE',
-    '9999',
-    NULL,
-    100
+    '99000000-0000-4000-8000-000000000098',
+    'APPROVE','9999',NULL,100
   );
   IF v_result->>'error' IS DISTINCT FROM 'BIN_INVALID'
      OR COALESCE((v_result->>'success')::boolean,true) IS NOT FALSE THEN
-    RAISE EXCEPTION 'Direct payment review RPC did not reject an invalid BIN before lookup/mutation: %',v_result;
+    RAISE EXCEPTION 'Direct payment review RPC did not reject an invalid BIN: %',v_result;
+  END IF;
+
+  v_result:=public.sarah_ai_review_payment_submission(
+    '99000000-0000-4000-8000-000000000097',
+    '99000000-0000-4000-8000-000000000098',
+    'APPROVE',100,NULL,'9999'
+  );
+  IF v_result->>'error' IS DISTINCT FROM 'BIN_INVALID'
+     OR COALESCE((v_result->>'ok')::boolean,true) IS NOT FALSE THEN
+    RAISE EXCEPTION 'Sarah payment review wrapper did not commit invalid-BIN failure: %',v_result;
+  END IF;
+
+  v_result:=public.sarah_ai_record_and_approve_payment(
+    '99000000-0000-4000-8000-000000000096',
+    v_customer_code,'عميل توزيع سارة',100,'BIN verification test','9999'
+  );
+  IF v_result->>'error' IS DISTINCT FROM 'BIN_INVALID'
+     OR COALESCE((v_result->>'ok')::boolean,true) IS NOT FALSE THEN
+    RAISE EXCEPTION 'Sarah record-and-approve wrapper did not reject invalid BIN: %',v_result;
+  END IF;
+
+  SELECT count(*)::integer INTO v_payment_count
+  FROM public.payments
+  WHERE customer_id='99000000-0000-4000-8000-000000000001';
+  IF v_payment_count<>0 THEN
+    RAISE EXCEPTION 'Invalid BIN created a payment row unexpectedly';
+  END IF;
+
+  IF NOT EXISTS(
+    SELECT 1 FROM public.qr_payment_submissions
+    WHERE id='99000000-0000-4000-8000-000000000098' AND status='PENDING'
+  ) THEN
+    RAISE EXCEPTION 'Invalid BIN changed the pending payment submission status';
   END IF;
 END;
 $payment_bin_direct_rpc$;
