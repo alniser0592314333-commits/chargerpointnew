@@ -49,6 +49,6 @@ describe("Sarah visible partial execution reports", () => {
   it("keeps a partial report when retrying and replaces the previous report for that task", () => {
     expect(page).toContain('item.role === "assistant" && item.queueId === record.id');
     expect(page).toContain("text: failureExplanation, createdAt: new Date().toISOString(), queueId: record.id");
-    expect(page).toContain("سأستكمل الخطوات غير المكتملة فقط");
+    expect(service).toContain("سأستكمل الخطوات غير المكتملة فقط");
   });
 });
