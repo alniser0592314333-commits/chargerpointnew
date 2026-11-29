@@ -125,6 +125,16 @@ BEGIN
   END;
 
   BEGIN
+    PERFORM public.sarah_ai_task_gateway_read_progress(
+      '10000000-0000-4000-8000-000000000099',
+      '20000000-0000-4000-8000-000000000099',
+      v_request
+    );
+    RAISE EXCEPTION 'Progress gateway accepted a different admin without ai:use';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+
+  BEGIN
     PERFORM public.sarah_ai_task_gateway_resume(
       '10000000-0000-4000-8000-000000000006',
       '20000000-0000-4000-8000-000000000006',
