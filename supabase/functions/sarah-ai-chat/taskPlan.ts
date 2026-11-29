@@ -160,6 +160,49 @@ export function buildSarahExecutionPlan(
     }
   }
 
+  const stepIndexById = new Map(steps.map((step) => [step.stepId, step.index]));
+  for (const step of steps) {
+    if (step.dependsOnStepIds.some((dependencyId) => !stepIndexById.has(dependencyId))) {
+      return { ok: false, reasonCode: "CAPABILITY_PREREQUISITE_REGISTRY_INVALID" };
+    }
+  }
+  const visiting = new Set<number>();
+  const visited = new Set<number>();
+  const hasCycle = (index: number): boolean => {
+    if (visiting.has(index)) return true;
+    if (visited.has(index)) return false;
+    visiting.add(index);
+    for (const dependencyId of steps[index].dependsOnStepIds) {
+      const dependencyIndex = stepIndexById.get(dependencyId);
+      if (dependencyIndex !== undefined && hasCycle(dependencyIndex)) return true;
+    }
+    visiting.delete(index);
+    visited.add(index);
+    return false;
+  };
+  if (steps.some((step) => hasCycle(step.index))) {
+    return { ok: false, reasonCode: "CAPABILITY_PREREQUISITE_REGISTRY_INVALID" };
+  }
+
+  const effectiveMissing = (index: number, memo = new Map<number, string[]>()): string[] => {
+    const cached = memo.get(index);
+    if (cached) return cached;
+    const missing = new Set(steps[index].missingPrerequisites);
+    for (const dependencyId of steps[index].dependsOnStepIds) {
+      const dependencyIndex = stepIndexById.get(dependencyId);
+      if (dependencyIndex === undefined) continue;
+      if (effectiveMissing(dependencyIndex, memo).length > 0) {
+        missing.add(steps[dependencyIndex].capability);
+      }
+    }
+    const result = [...missing];
+    memo.set(index, result);
+    return result;
+  };
+  for (const step of steps) {
+    step.missingPrerequisites = effectiveMissing(step.index);
+  }
+
   const missingPrerequisites = steps.map((step) => step.missingPrerequisites);
   const shouldDeferMutations = mutationCalls.length > 0
     && (readCalls.length > 0 || mutationCalls.some((call) => {
@@ -169,11 +212,39 @@ export function buildSarahExecutionPlan(
     }));
 
   const priority = new Map(policy.readExecutionOrder.map((name, index) => [name, index]));
-  const sortReads = (indices: number[]) => indices.sort((a, b) => {
+  const comparePriority = (a: number, b: number) => {
     const aPriority = priority.get(calls[a].name) ?? Number.MAX_SAFE_INTEGER;
     const bPriority = priority.get(calls[b].name) ?? Number.MAX_SAFE_INTEGER;
     return aPriority - bPriority || a - b;
-  });
+  };
+  const sortReads = (indices: number[]) => {
+    const selected = new Set(indices);
+    const indegree = new Map(indices.map((index) => [index, 0]));
+    const dependents = new Map<number, number[]>();
+    for (const index of indices) {
+      for (const dependencyId of steps[index].dependsOnStepIds) {
+        const dependencyIndex = stepIndexById.get(dependencyId);
+        if (dependencyIndex === undefined || !selected.has(dependencyIndex)) continue;
+        indegree.set(index, (indegree.get(index) || 0) + 1);
+        dependents.set(dependencyIndex, [...(dependents.get(dependencyIndex) || []), index]);
+      }
+    }
+    const ready = indices.filter((index) => indegree.get(index) === 0).sort(comparePriority);
+    const ordered: number[] = [];
+    while (ready.length > 0) {
+      const nextIndex = ready.shift()!;
+      ordered.push(nextIndex);
+      for (const dependent of dependents.get(nextIndex) || []) {
+        const remaining = (indegree.get(dependent) || 0) - 1;
+        indegree.set(dependent, remaining);
+        if (remaining === 0) {
+          ready.push(dependent);
+          ready.sort(comparePriority);
+        }
+      }
+    }
+    return ordered;
+  };
 
   let executionOrder: number[];
   if (mutationCalls.length > 0 && !shouldDeferMutations) {
