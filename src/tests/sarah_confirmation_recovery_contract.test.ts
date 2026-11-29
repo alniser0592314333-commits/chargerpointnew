@@ -7,6 +7,7 @@ const read = (path: string) => readFileSync(resolve(process.cwd(), path), "utf8"
 describe("Sarah UI, secure confirmation, and actionable failure contract", () => {
   const page = read("src/components/pages/SarahChatPage.tsx");
   const service = read("src/services/ai/sarahChatService.ts");
+  const errorCatalog = read("src/services/ai/sarahErrorCatalog.ts");
   const edge = read("supabase/functions/sarah-ai-chat/index.ts");
 
   it("uses the Sarah brand as the only drawer trigger and centers the short exit action", () => {
@@ -57,8 +58,8 @@ describe("Sarah UI, secure confirmation, and actionable failure contract", () =>
     expect(edge).toContain("answer = sanitizeAssistantAnswer(answer)");
     expect(edge).toContain("Never expose UUIDs, internal database IDs");
     expect(edge).toContain("explicitly say what failed, why it failed");
-    expect(service).toContain("AI_CAPABILITY_PERMISSION_REVOKED");
-    expect(service).toContain("AI_CAPABILITY_TARGET_NOT_FOUND");
-    expect(service).toContain("AI_CAPABILITY_STALE_DATA");
+    expect(errorCatalog).toContain("AI_CAPABILITY_PERMISSION_REVOKED");
+    expect(errorCatalog).toContain("AI_CAPABILITY_TARGET_NOT_FOUND");
+    expect(errorCatalog).toContain("AI_CAPABILITY_STALE_DATA");
   });
 });
