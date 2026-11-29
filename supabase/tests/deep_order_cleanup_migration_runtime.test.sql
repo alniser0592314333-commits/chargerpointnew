@@ -7,6 +7,7 @@ DECLARE
   v_day_id uuid := '14000000-0000-4000-8000-000000000001';
   v_order_id uuid := '15000000-0000-4000-8000-000000000001';
   v_remaining_order_id uuid := '15000000-0000-4000-8000-000000000002';
+  v_soft_deleted_order_id uuid := '15000000-0000-4000-8000-000000000003';
   v_item_id uuid := '16000000-0000-4000-8000-000000000001';
   v_remaining_item_id uuid := '16000000-0000-4000-8000-000000000002';
   v_replacement_item_id uuid := '16000000-0000-4000-8000-000000000003';
@@ -21,6 +22,7 @@ DECLARE
   v_bonus_ledger_id uuid := '1b000000-0000-4000-8000-000000000004';
   v_operation_id uuid := '1c000000-0000-4000-8000-000000000001';
   v_operation2_id uuid := '1c000000-0000-4000-8000-000000000002';
+  v_operation3_id uuid := '1c000000-0000-4000-8000-000000000003';
   v_preview jsonb;
   v_result jsonb;
   v_reversal_minor bigint;
@@ -42,6 +44,13 @@ BEGIN
   VALUES
     (v_order_id,v_day_id,v_customer_id,1,1,'delivered','before-preview',v_token_id,now()-interval '1 day'),
     (v_remaining_order_id,v_day_id,v_customer_id,2,2,'delivered','remaining order',NULL,now()-interval '1 day');
+
+  INSERT INTO public.orders(
+    id,day_id,customer_id,display_number,internal_sequence,status,notes,deleted_at
+  ) VALUES (
+    v_soft_deleted_order_id,v_day_id,v_customer_id,3,3,'cancelled',
+    'soft-deleted record to purge',now()-interval '1 day'
+  );
 
   INSERT INTO public.order_items(
     id,order_id,device_type_id,item_sequence,status,operational_status,financial_status,
@@ -206,8 +215,16 @@ BEGIN
     RAISE EXCEPTION 'Canonical offline sync DELETE tombstones were not emitted';
   END IF;
 
-  IF (public.admin_get_day_orders_for_cleanup(DATE '2026-11-29')->>'order_count')::integer <> 1 THEN
-    RAISE EXCEPTION 'Deleted order still appears in authoritative day listing';
+  IF (public.admin_get_day_orders_for_cleanup(DATE '2026-11-29')->>'order_count')::integer <> 2 THEN
+    RAISE EXCEPTION 'Deleted order still appears or soft-deleted records are missing from authoritative day listing';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1
+    FROM jsonb_array_elements(public.admin_get_day_orders_for_cleanup(DATE '2026-11-29')->'orders') AS listed(value)
+    WHERE value->>'id'=v_soft_deleted_order_id::text
+      AND value->>'deleted_at' IS NOT NULL
+  ) THEN
+    RAISE EXCEPTION 'Soft-deleted order was not exposed for physical cleanup';
   END IF;
 
   -- Simulate a client retry after losing the original HTTP response.
@@ -264,6 +281,29 @@ BEGIN
   END IF;
   IF (SELECT count(*) FROM public.order_cleanup_archive WHERE operation_id=v_operation2_id) <> 1 THEN
     RAISE EXCEPTION 'Partial item cleanup archive must contain only the selected item';
+  END IF;
+
+  -- Soft-deleted orders are still visible in the cleanup list and can be
+  -- physically purged even when they contain no items.
+  UPDATE public.admin_bin_session_proofs
+  SET verified_at=now(),expires_at=now()+interval '5 minutes',consumed_at=NULL
+  WHERE auth_session_id=v_session_id;
+  v_preview := public.admin_preview_order_cleanup(
+    DATE '2026-11-29',ARRAY[v_soft_deleted_order_id]::uuid[],'{}'::uuid[]
+  );
+  IF jsonb_array_length(v_preview->'order_ids') <> 1
+     OR jsonb_array_length(v_preview->'item_ids') <> 0 THEN
+    RAISE EXCEPTION 'Soft-deleted empty order was not selectable for physical cleanup: %',v_preview;
+  END IF;
+  v_result := public.admin_execute_order_cleanup(
+    DATE '2026-11-29',ARRAY[v_soft_deleted_order_id]::uuid[],'{}'::uuid[],
+    'Purge old soft-deleted order',v_preview->>'preview_hash',v_operation3_id
+  );
+  IF coalesce((v_result->>'ok')::boolean,false) IS NOT TRUE
+     OR (v_result->>'deleted_orders')::integer <> 1
+     OR (v_result->>'deleted_items')::integer <> 0
+     OR EXISTS (SELECT 1 FROM public.orders WHERE id=v_soft_deleted_order_id) THEN
+    RAISE EXCEPTION 'Soft-deleted empty order was not physically purged: %',v_result;
   END IF;
 END;
 $deep_cleanup_runtime$;
