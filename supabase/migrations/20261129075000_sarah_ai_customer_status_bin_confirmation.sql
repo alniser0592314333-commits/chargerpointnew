@@ -113,7 +113,7 @@ BEGIN
   IF v_current_active IS DISTINCT FROM p_is_active THEN
     v_command_result:=public.sarah_ai_execute_sync_command(
       p_request_id,'UPDATE_CUSTOMER','customers',v_customer_id,
-      jsonb_build_object('id',v_customer_id,'isActive',p_is_active,'expectedVersion',v_current_version,'bin',NULL),
+      jsonb_build_object('id',v_customer_id,'isActive',p_is_active,'expectedVersion',v_current_version),
       v_current_version
     );
     IF COALESCE((v_command_result->>'success')::boolean,false) IS NOT TRUE THEN
