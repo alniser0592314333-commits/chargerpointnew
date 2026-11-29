@@ -299,7 +299,7 @@ BEGIN
   END IF;
 
   SELECT coalesce(jsonb_agg(jsonb_build_object(
-      'goal_id',g.id,'customer_id',g.customer_id,'status',g.status,
+      'goal_id',g.id,'customer_id',g.customer_id,'customer_name',gc.name,'status',g.status,
       'target_quantity',g.target_quantity,'current_progress',g.current_progress,
       'removed_progress',x.removed_progress,'remaining_progress',x.remaining_progress,
       'bonus_ledger_id',g.bonus_ledger_id,'bonus_amount_minor',g.bonus_amount_minor,
@@ -332,6 +332,7 @@ BEGIN
       AND i.delivered_at>=g.started_at AND i.delivered_at<=g.expires_at
       AND i.deleted_at IS NULL
   ) x ON x.removed_progress>0
+  LEFT JOIN public.customers gc ON gc.id=g.customer_id
   LEFT JOIN LATERAL (
     SELECT coalesce(sum(r.amount_minor),0)::bigint AS reversed_minor
     FROM public.financial_ledger r
