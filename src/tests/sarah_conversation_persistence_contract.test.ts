@@ -98,6 +98,16 @@ describe("Sarah daily conversation persistence", () => {
     expect(page).toContain('filter((item) => !(item.role === "assistant" && item.queueId === pendingAction.id))');
   });
 
+  it("restores secure BIN prompts only from the latest durable queue state and refreshes after confirmation", () => {
+    expect(page).toContain("const rows = await sarahInputQueue.list(activeAccountId)");
+    expect(page).toContain("isPendingBinConfirmationRecord(item, activeAccountId)");
+    expect(page).toContain("await refreshQueue(accountId, operation)");
+    expect(page).toContain('if (current.state === "COMPLETED")');
+    expect(page).toContain("canResumeBinConfirmationState(current.state)");
+    expect(page).toContain("لم أرسل BIN مرة أخرى ولم أكرر العملية");
+    expect(page).not.toContain("const record = pending.find((item) =>");
+  });
+
   it("stores send and reply timestamps and displays them persistently", () => {
     expect(page).toContain("createdAt?: string");
     expect(page).toContain("createdAt: new Date().toISOString()");
