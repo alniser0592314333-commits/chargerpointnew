@@ -394,7 +394,8 @@ describe("Sarah chat gateway security contract", () => {
     expect(customerAccountStatusBinMigration).toContain("p_bin text DEFAULT NULL::text");
     expect(customerAccountStatusBinMigration).toContain("IF p_bin IS NULL THEN");
     expect(customerAccountStatusBinMigration).toContain("USING ERRCODE='P4004'");
-    expect(customerAccountStatusBinMigration).toContain("'bin',p_bin");
+    expect(customerAccountStatusBinMigration).toContain("public.verify_admin_bin(p_bin) IS NOT TRUE");
+    expect(customerAccountStatusBinMigration).not.toContain("'bin',p_bin");
     expect(customerAccountStatusBinMigration).toContain("public.sarah_ai_execute_sync_command(");
     expect(customerAccountStatusBinMigration).toContain("RETURN v_saved_result || jsonb_build_object('idempotent_replay',true)");
     expect(customerAccountStatusBinMigration).toContain("REVOKE ALL ON FUNCTION public.sarah_ai_set_customer_active_status(uuid,text,text,boolean,text)");
