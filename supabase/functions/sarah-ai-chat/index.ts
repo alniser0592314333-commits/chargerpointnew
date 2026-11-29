@@ -2,7 +2,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { readBoundedRequestBody, readBoundedResponseBody } from "../_shared/http/requestBodyLimit.ts";
 import { freshReadRequirementGroups, hasSuccessfulFreshReads } from "./freshReadPolicy.ts";
 import { capabilityRegistry, readOnlyCapabilityNames, readPrerequisites, deferredMutationPrerequisites, binProtectedCapabilityNames, capabilitySuccessModes } from "./capabilityRegistry.ts";
-import { classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, type SarahStepRecord } from "./taskState.ts";
+import { classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, type SarahStepRecord, type SarahStepStatus } from "./taskState.ts";
 
 const MAX_BODY_BYTES = 160 * 1024;
 const MAX_PROVIDER_RESPONSE_BYTES = 128 * 1024;
@@ -2771,11 +2771,13 @@ Deno.serve(async (req) => {
         failedAt: new Date().toISOString(),
         successfulCapabilityNames: [...successfulCapabilityNames],
         executedCapabilityNames: [...executedCapabilityNames],
+        stepLedger: readStepLedger(),
       });
       return respond(503, {
         ok: false,
         error: "FRESH_DATABASE_READ_NOT_VERIFIED",
         message: "لم أعرض بيانات حالية لأن القراءة المطلوبة من قاعدة البيانات لم تنجح في هذا الطلب.",
+        partialProgress: buildPartialProgress(),
       });
     }
     answer = sanitizeAssistantAnswer(answer);
@@ -2786,6 +2788,19 @@ Deno.serve(async (req) => {
         answer = "تعذر الحصول على نتيجة تدقيق مالية موثوقة من قاعدة البيانات (" + (paymentAuditFailure || "FINANCIAL_AUDIT_UNAVAILABLE") + "). لم أستنتج أسماء أو معرفات أو مبالغ، ولم أجرِ أي تعديل مالي.";
       }
     }
+    const finalProgress = buildPartialProgress();
+    const executionOutcome = deriveSarahTaskOutcome(
+      finalProgress.steps.map((step) => step.status as SarahStepStatus),
+    );
+    const outcomeWarnings: Record<string, string> = {
+      partially_completed: "تنبيه: بعض الخطوات نُفذت، لكن خطوات أخرى لم تكتمل. لا تعِد الخطوات الناجحة.",
+      failed: "تنبيه: لم تتأكد سارة من نجاح العمليات المطلوبة. افحص حالة السجل قبل أي إعادة.",
+      not_executed: "تنبيه: لم تُنفذ بعض الخطوات بسبب متطلبات سابقة غير مكتملة.",
+      outcome_unknown: "تنبيه: نتيجة خطوة أو أكثر غير محسومة. لا تعِد أي تعديل قبل فحص السجل.",
+      in_progress: "تنبيه: توجد خطوات لم يكتمل تنفيذها بعد.",
+      waiting: "تنبيه: توجد خطوة تنتظر التأكيد الأمني.",
+    };
+    if (outcomeWarnings[executionOutcome]) answer += "\n\n" + outcomeWarnings[executionOutcome];
     await checkpointTask("COMPLETED", {
       phase: "COMPLETED",
       answer,
@@ -2793,8 +2808,10 @@ Deno.serve(async (req) => {
       completedAt: new Date().toISOString(),
       confirmedActions: Array.isArray(taskState.confirmedActions) ? taskState.confirmedActions : [],
       executedCapabilityNames: [...executedCapabilityNames],
+      stepLedger: readStepLedger(),
+      executionOutcome,
     });
-    return respond(200, { ok: true, answer, modelId });
+    return respond(200, { ok: true, answer, modelId, executionOutcome });
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") {
       const retries = Number(taskState.providerRetryCount || 0) + 1;
