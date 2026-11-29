@@ -56,3 +56,13 @@ INSERT INTO public.system_settings(key, value_number)
 VALUES ('server_reset_generation', 1)
 ON CONFLICT (key) DO UPDATE
 SET value_number = EXCLUDED.value_number;
+
+-- Match Supabase's auth.role() helper in this disposable PostgreSQL harness.
+-- The dispatcher uses it to distinguish trusted service-role auto-delivery.
+CREATE OR REPLACE FUNCTION auth.role()
+RETURNS text
+LANGUAGE sql
+STABLE
+AS $function$
+  SELECT NULLIF(current_setting('request.jwt.claim.role', true), '');
+$function$;
