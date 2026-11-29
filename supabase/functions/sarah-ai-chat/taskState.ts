@@ -24,7 +24,7 @@ export type SarahSuccessMode = "exists_true";
 export function asksAboutActionOutcome(text: string): boolean {
   const value = text.normalize("NFKC").trim();
   if (!value) return false;
-  const asksForOutcome = /(?:هل|أو\s*لا|او\s*لا|ولا|مرة\s+ثانية|مره\s+ثانيه|تأكد|تاكد|تأكدي|تاكدي|تأكدلي|تاكدلي|confirm\s+again|check\s+again|did\s+(?:it|you)|was\s+it)/iu.test(value);
+  const asksForOutcome = /(?:هل|أو\s*لا|او\s*لا|ولا|مرة\s+ثانية|مره\s+ثانيه|تأكد|تاكد|تأكدي|تاكدي|تأكدلي|تاكدلي|confirm\s+again|check\s+again|did\s+(?:it|you)|was\s+it|[?؟])/iu.test(value);
   const explicitFinancialReference = /(?:الدفعة|دفعة|الدفع|الرصيد|المبلغ|شيكل|فلوس|مستحق|payment|balance|credit|refund|money)/iu.test(value);
   const amountDeliveryQuestion = /(?:وصل|وصلو|وصلت|انضاف|انحط|نزل).*\d+/iu.test(value);
   const genericRecheck = /(?:تأكد|تاكد|تأكدي|تاكدي).*(?:مرة\s+ثانية|مره\s+ثانيه|again)|(?:مرة\s+ثانية|مره\s+ثانيه|again)/iu.test(value);
