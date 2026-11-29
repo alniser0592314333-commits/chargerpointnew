@@ -161,7 +161,12 @@ export const sarahConversationStore = {
     const conversation = await this.ensureDaily(accountId, date, title);
     // Repair older daily rows that may already contain messages copied from the
     // legacy cross-day transcript. A daily chat must contain only that Gaza day.
-    const messages = conversation.messages.filter((message) => belongsToGazaDate(message, date));
+    const messages = conversation.messages.filter((message) =>
+      // Preserve older records with no usable timestamp rather than deleting
+      // data we cannot safely assign to a day; filter only proven cross-day rows.
+      typeof message.createdAt !== "string" || !Number.isFinite(Date.parse(message.createdAt))
+        || belongsToGazaDate(message, date)
+    );
     if (messages.length !== conversation.messages.length) {
       await this.saveDaily(accountId, date, messages, conversation.generation, title);
     }
