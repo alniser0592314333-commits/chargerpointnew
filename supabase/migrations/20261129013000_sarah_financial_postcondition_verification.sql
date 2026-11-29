@@ -1889,6 +1889,7 @@ DECLARE
   v_invalid_allocations integer := 0;
   v_overallocated_items integer := 0;
   v_status_mismatches integer := 0;
+  v_fifo_mismatches integer := 0;
   v_allocation_count integer := 0;
   v_action text := upper(trim(coalesce(p_action, '')));
 BEGIN
@@ -2096,8 +2097,63 @@ BEGIN
       WHERE all_pa.order_item_id = oi.id
     );
 
-  IF v_invalid_allocations > 0 OR v_overallocated_items > 0 OR v_status_mismatches > 0 THEN
-    RAISE EXCEPTION 'FINANCIAL_POSTCONDITION_FAILED: allocation integrity or item payment status mismatch' USING ERRCODE = 'P0001';
+  WITH eligible_items AS (
+    SELECT
+      oi.id,
+      oi.created_at,
+      GREATEST(
+        oi.final_charge_snapshot_minor - COALESCE(sum(pa.allocated_amount_minor), 0),
+        0
+      )::bigint AS due_minor
+    FROM public.orders o
+    JOIN public.order_items oi ON oi.order_id = o.id
+    LEFT JOIN public.payment_allocations pa
+      ON pa.order_item_id = oi.id
+     AND pa.payment_id <> v_payment_id
+    WHERE o.customer_id = v_submission.customer_id
+      AND o.deleted_at IS NULL
+      AND oi.deleted_at IS NULL
+      AND oi.financial_status = 'RECOGNIZED'
+      AND oi.operational_status <> 'CANCELLED'
+    GROUP BY oi.id, oi.created_at, oi.final_charge_snapshot_minor
+    HAVING GREATEST(
+      oi.final_charge_snapshot_minor - COALESCE(sum(pa.allocated_amount_minor), 0),
+      0
+    ) > 0
+  ),
+  expected_fifo AS (
+    SELECT
+      id,
+      LEAST(
+        due_minor,
+        GREATEST(
+          p_approved_amount_minor - COALESCE(
+            sum(due_minor) OVER (
+              ORDER BY created_at ASC, id ASC
+              ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+            ),
+            0
+          ),
+          0
+        )
+      )::bigint AS expected_allocated_minor
+    FROM eligible_items
+  ),
+  actual_fifo AS (
+    SELECT pa.order_item_id, sum(pa.allocated_amount_minor)::bigint AS actual_allocated_minor
+    FROM public.payment_allocations pa
+    WHERE pa.payment_id = v_payment_id
+    GROUP BY pa.order_item_id
+  )
+  SELECT count(*)::integer
+  INTO v_fifo_mismatches
+  FROM expected_fifo expected
+  LEFT JOIN actual_fifo actual ON actual.order_item_id = expected.id
+  WHERE COALESCE(actual.actual_allocated_minor, 0) IS DISTINCT FROM expected.expected_allocated_minor;
+
+  IF v_invalid_allocations > 0 OR v_overallocated_items > 0
+     OR v_status_mismatches > 0 OR v_fifo_mismatches > 0 THEN
+    RAISE EXCEPTION 'FINANCIAL_POSTCONDITION_FAILED: allocation integrity, FIFO distribution, or item payment status mismatch' USING ERRCODE = 'P0001';
   END IF;
 
   SELECT coalesce(sum(fl.amount_minor), 0)::bigint
