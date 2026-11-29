@@ -77,3 +77,8 @@ CREATE TABLE IF NOT EXISTS public.processed_commands (
   result_payload jsonb,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- The canonical financial dispatcher records the administrator responsible
+-- for credit adjustments; mirror that production ledger column in this harness.
+ALTER TABLE public.financial_ledger
+  ADD COLUMN IF NOT EXISTS actor_admin_id uuid;
