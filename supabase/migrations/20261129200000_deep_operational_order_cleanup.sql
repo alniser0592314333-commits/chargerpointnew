@@ -53,6 +53,22 @@ ALTER TABLE public.qr_payment_submissions
 ALTER TABLE public.customer_delivery_push_logs
   DROP CONSTRAINT IF EXISTS customer_delivery_push_logs_order_item_id_fkey;
 
+DO $cleanup_sync_contract$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_trigger
+    WHERE tgrelid='public.orders'::regclass
+      AND tgname='trg_change_capture' AND NOT tgisinternal AND tgenabled <> 'D'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM pg_trigger
+    WHERE tgrelid='public.order_items'::regclass
+      AND tgname='trg_change_capture' AND NOT tgisinternal AND tgenabled <> 'D'
+  ) THEN
+    RAISE EXCEPTION 'Canonical DELETE change-capture triggers are required before deep cleanup can be enabled';
+  END IF;
+END;
+$cleanup_sync_contract$;
+
 ALTER TABLE public.goals
   ADD COLUMN IF NOT EXISTS administratively_adjusted_at timestamptz,
   ADD COLUMN IF NOT EXISTS administratively_adjusted_by uuid REFERENCES public.admins(id),
