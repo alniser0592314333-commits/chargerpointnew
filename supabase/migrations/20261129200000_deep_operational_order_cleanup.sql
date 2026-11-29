@@ -401,6 +401,7 @@ DECLARE
   v_deleted_items integer := 0;
   v_deleted_orders integer := 0;
   v_deleted_allocations integer := 0;
+  v_customer_id uuid;
   v_result jsonb;
 BEGIN
   v_admin_id := public._cp_assert_active_admin_permission(NULL);
@@ -605,20 +606,18 @@ BEGIN
   DELETE FROM public.orders WHERE id=ANY(v_order_ids);
   GET DIAGNOSTICS v_deleted_orders = ROW_COUNT;
 
-  -- Force active goal progress to be recomputed against the post-delete rows.
-  UPDATE public.goals g SET updated_at=now(),version=version+1
-  WHERE g.status='ACTIVE'
-    AND EXISTS (
-      SELECT 1 FROM public.order_cleanup_archive a
-      WHERE a.operation_id=p_operation_id AND a.entity_type='order_items'
-        AND (a.original_payload->>'delivered_at') IS NOT NULL
-    )
-    AND g.customer_id IN (
-      SELECT DISTINCT a.customer_id
-      FROM public.order_cleanup_archive a
-      WHERE a.operation_id=p_operation_id AND a.entity_type='order_items'
-        AND a.original_payload->>'delivered_at' IS NOT NULL
-    );
+  -- Re-run the authoritative goal evaluator for each affected customer.
+  -- It recalculates ACTIVE progress and also applies expiry/completion rules.
+  FOR v_customer_id IN
+    SELECT DISTINCT a.customer_id
+    FROM public.order_cleanup_archive a
+    WHERE a.operation_id=p_operation_id
+      AND a.entity_type='order_items'
+      AND a.original_payload->>'delivered_at' IS NOT NULL
+    ORDER BY a.customer_id
+  LOOP
+    PERFORM public.evaluate_customer_active_goal_internal(v_customer_id);
+  END LOOP;
 
   v_result := jsonb_build_object(
     'ok',true,'status','COMPLETED','operation_id',p_operation_id,
