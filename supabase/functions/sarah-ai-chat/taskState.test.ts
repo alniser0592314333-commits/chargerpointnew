@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, asksAboutActionOutcome, asksAboutPreviousTaskStatus, hasPriorFinancialMutationAttempt, providerRetryDelayMs } from "./taskState";
+import { buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, asksAboutActionOutcome, asksAboutPreviousTaskStatus, hasPriorFinancialMutationAttempt, providerRetryDelayMs, hasExplicitCustomerCreationIntent } from "./taskState";
 
 
 describe("Sarah colloquial previous-task status detection", () => {
@@ -223,7 +223,6 @@ describe("Sarah secure confirmation continuation", () => {
 });
 
 
-import { hasExplicitCustomerCreationIntent } from "./taskState";
 
 describe("Sarah explicit customer creation intent", () => {
   it("accepts clear Arabic requests to create a customer", () => {
