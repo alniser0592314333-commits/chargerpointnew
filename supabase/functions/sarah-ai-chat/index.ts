@@ -2945,8 +2945,13 @@ Deno.serve(async (req) => {
       completedAt: new Date().toISOString(),
       confirmedActions: Array.isArray(taskState.confirmedActions) ? taskState.confirmedActions : [],
       executedCapabilityNames: [...executedCapabilityNames],
+      successfulCapabilityNames: [...successfulCapabilityNames],
+      verifiedPrerequisiteNames: Array.isArray(taskState.verifiedPrerequisiteNames)
+        ? taskState.verifiedPrerequisiteNames.filter((name): name is string => typeof name === "string")
+        : [],
       executionPlan: taskState.executionPlan || null,
       stepLedger: readStepLedger(),
+      evidenceVersion: 1,
       executionOutcome: executionOutcomeCode,
     });
     return respond(200, { ok: true, answer, modelId, executionOutcome: executionOutcomeCode });
