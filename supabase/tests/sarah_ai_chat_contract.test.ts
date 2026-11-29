@@ -960,7 +960,7 @@ describe("Sarah colloquial previous-task outcome follow-ups", () => {
     expect(source).toContain("سجلت الدفعة أو لا");
     expect(source).toContain("get_customer_financial_history");
     expect(source).toContain("NEVER use list_pending_payments to decide whether a manual CASH payment");
-    expect(source).toContain("hasPriorSuccessfulFinancialMutation(historicalTaskRows)");
+    expect(source).toContain("hasPriorFinancialMutationAttempt(historicalTaskRows)");
     expect(source).toContain("const requiresFinancialOutcomeRead = asksAboutActionOutcome(text)");
     expect(source).toContain("requestedCalls.some((call) => !readOnlyCapabilityNames.has(call.name))");
     expect(source).toContain('successfulCapabilityNames.has("get_customer_financial_history")');
