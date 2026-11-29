@@ -493,7 +493,13 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
           // Progress-read failures never interrupt the durable task.
         }
         if (progressController.signal.aborted) break;
-        await new Promise((resolve) => setTimeout(resolve, 1200));
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, 1200);
+          progressController.signal.addEventListener("abort", () => {
+            clearTimeout(timer);
+            resolve();
+          }, { once: true });
+        });
       }
     })();
     try {
