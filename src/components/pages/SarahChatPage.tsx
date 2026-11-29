@@ -207,7 +207,9 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     if (!accountId) return;
     const operation = accountScopeRef.current.generation;
     let cancelled = false;
+    const hydrationStartedAt = performance.now();
     void sarahConversationStore.loadDaily(accountId, selectedDate, dailyConversationTitle(selectedDate)).then((snapshot) => {
+      console.info("[SarahClientTiming]", { stage: "conversation_hydration", durationMs: Math.round(performance.now() - hydrationStartedAt), messageCount: snapshot.messages.length });
       if (!cancelled && isCurrent(accountId, operation)) {
         conversationGenerationRef.current = snapshot.generation;
         setMessages(snapshot.messages);
@@ -495,7 +497,9 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
       }
     })();
     try {
+    const localSyncStartedAt = performance.now();
     const localSyncContext = await collectLocalSyncContext();
+    console.info("[SarahClientTiming]", { requestId: correlationId, stage: "local_sync_context", durationMs: Math.round(performance.now() - localSyncStartedAt), included: Boolean(localSyncContext) });
     let continuationContext: { localSyncContext?: SarahLocalSyncContext; localSyncActionResult?: SarahLocalSyncActionResult; localSmsActionResult?: { actionRequestId: string; submitted: boolean; parts?: number; subscriptionId?: number; errorCode?: string } } =
       localSyncContext ? { localSyncContext } : {};
     let response = await sarahChatService.send(
@@ -685,6 +689,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     const id = crypto.randomUUID();
     const correlationId = crypto.randomUUID();
     const messageCreatedAt = new Date().toISOString();
+    const localQueueStartedAt = performance.now();
     try {
       await sarahInputQueue.enqueue({
         id, actorAccountId: accountId, deviceId: "web-client", kind: "text",
@@ -724,6 +729,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         return;
       }
       await sarahInputQueue.transition(accountId, id, "UPLOADING");
+      console.info("[SarahClientTiming]", { requestId: correlationId, stage: "local_queue_preflight", durationMs: Math.round(performance.now() - localQueueStartedAt) });
       if (!isCurrent(accountId, operation)) return;
       try {
         const response = await sendWithLocalActions(
