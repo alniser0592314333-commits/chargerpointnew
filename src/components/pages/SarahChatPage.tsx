@@ -89,16 +89,12 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   const [dailyConversations, setDailyConversations] = useState<import("../../application/ai/sarahConversationStore").SarahDailyConversation[]>([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [showAllConversations, setShowAllConversations] = useState(false);
-  const [revealedMessageId, setRevealedMessageId] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResultIndex, setSearchResultIndex] = useState(-1);
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
   const [copyNotice, setCopyNotice] = useState("");
   const messageElementRefs = useRef<Record<string, HTMLDivElement | null>>({});
-  const [swipeOffset, setSwipeOffset] = useState<{ id: string; value: number } | null>(null);
-  const swipeStartRef = useRef<{ id: string; x: number; y: number; axis: "pending" | "horizontal" | "vertical" } | null>(null);
-  const swipeOffsetRef = useRef<{ id: string; value: number } | null>(null);
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
   const lastObservedTodayRef = useRef(gazaDateKey());
 
@@ -835,9 +831,6 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     if (busy || pendingBinAction) return;
     setDrawerOpen(false);
     if (date === selectedDate) return;
-    setRevealedMessageId(null);
-    setSwipeOffset(null);
-    swipeOffsetRef.current = null;
     setMessages([]);
     setHydratedDate(null);
     setSelectedDate(date);
@@ -1109,7 +1102,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
       </header>
       {searchOpen && <div className="flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2 dark:border-[#123832] dark:bg-[#061f1c]">
         <Search className="h-4 w-4 shrink-0 text-gray-400" />
-        <input autoFocus value={searchQuery} onChange={(event) => { setSearchQuery(event.target.value); setSearchResultIndex(0); }} placeholder="ابحث في رسائل هذا اليوم..." className="min-w-0 flex-1 bg-transparent text-sm outline-none" />
+        <input autoFocus value={searchQuery} onChange={(event) => { setSearchQuery(event.target.value); setSearchResultIndex(-1); }} placeholder="ابحث في رسائل هذا اليوم..." className="min-w-0 flex-1 bg-transparent text-sm outline-none" />
         {searchQuery.trim() && <span className="shrink-0 text-[11px] tabular-nums text-gray-500">{searchMatches.length ? `${searchResultIndex < 0 ? 0 : searchResultIndex + 1} / ${searchMatches.length}` : "لا توجد نتائج"}</span>}
         <button type="button" disabled={!searchMatches.length} onClick={() => jumpToSearchResult(-1)} aria-label="النتيجة السابقة" className="rounded-lg p-1.5 hover:bg-gray-100 disabled:opacity-30 dark:hover:bg-[#0c312b]"><ChevronUp className="h-4 w-4" /></button>
         <button type="button" disabled={!searchMatches.length} onClick={() => jumpToSearchResult(1)} aria-label="النتيجة التالية" className="rounded-lg p-1.5 hover:bg-gray-100 disabled:opacity-30 dark:hover:bg-[#0c312b]"><ChevronDown className="h-4 w-4" /></button>
@@ -1147,46 +1140,8 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         {error && <div className="flex items-start gap-2 rounded-xl bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950/30 dark:text-red-300"><AlertCircle className="h-4 w-4 shrink-0" /><span>{error}</span></div>}
         {messages.map((message, index) => {
           const identity = messageIdentity(message, index);
-          const revealed = revealedMessageId === identity;
-          const offset = swipeOffset?.id === identity ? swipeOffset.value : 0;
           const time = messageTime(message.createdAt);
           const bubble = <div
-            onTouchStart={(event) => {
-              const touch = event.touches[0];
-              if (!touch) return;
-              swipeStartRef.current = { id: identity, x: touch.clientX, y: touch.clientY, axis: "pending" };
-              swipeOffsetRef.current = null;
-            }}
-            onTouchMove={(event) => {
-              const start = swipeStartRef.current;
-              const touch = event.touches[0];
-              if (!start || start.id !== identity || !touch) return;
-              const deltaX = touch.clientX - start.x;
-              const deltaY = touch.clientY - start.y;
-              if (start.axis === "pending" && (Math.abs(deltaX) > 10 || Math.abs(deltaY) > 10)) {
-                start.axis = Math.abs(deltaX) > Math.abs(deltaY) * 1.2 ? "horizontal" : "vertical";
-              }
-              if (start.axis !== "horizontal") return;
-              const delta = Math.max(-72, Math.min(72, deltaX));
-              swipeOffsetRef.current = { id: identity, value: delta };
-              setSwipeOffset({ id: identity, value: delta });
-            }}
-            onTouchEnd={() => {
-              const start = swipeStartRef.current;
-              const moved = swipeOffsetRef.current?.id === identity ? swipeOffsetRef.current.value : 0;
-              if (start?.id === identity && start.axis === "horizontal" && Math.abs(moved) >= 24) setRevealedMessageId(identity);
-              else if (start?.id === identity) setRevealedMessageId(null);
-              swipeStartRef.current = null;
-              swipeOffsetRef.current = null;
-              setSwipeOffset(null);
-            }}
-            onTouchCancel={() => {
-              if (swipeStartRef.current?.id !== identity) return;
-              swipeStartRef.current = null;
-              swipeOffsetRef.current = null;
-              setSwipeOffset(null);
-            }}
-            style={{ transform: `translateX(${offset}px)`, transition: offset === 0 ? "transform 180ms ease" : "none", touchAction: "pan-y", willChange: offset !== 0 ? "transform" : undefined }}
             className={`max-w-[90%] whitespace-pre-wrap rounded-2xl px-4 py-3 text-sm leading-7 ${message.role === "user" ? "ms-auto bg-emerald-600 text-white" : "me-auto bg-gray-100 text-gray-900 dark:bg-[#0c312b] dark:text-[#daf1de]"}`}>
             <SarahMessageContent text={message.text} />
             {message.statusText && <div className="mt-2 border-t border-current/10 pt-2 text-[11px] opacity-80">{message.statusText}</div>}
