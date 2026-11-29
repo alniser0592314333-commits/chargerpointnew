@@ -292,22 +292,24 @@ export const sarahChatService = {
     if (clean.length > 20000) throw new Error("TEXT_TOO_LARGE");
     if (!expectedAuthUserId) throw new Error("AUTH_IDENTITY_REQUIRED");
 
+    const stableRequestId = requestId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId)
+      ? requestId
+      : crypto.randomUUID();
+
     // Capture and re-check the selected Auth identity around token refresh.
     // Account switches can occur while getFreshSupabaseAuthToken awaits a refresh.
     const before = getStoredSupabaseAuthSession();
     if (before?.user?.id !== expectedAuthUserId) throw new Error("ACCOUNT_CHANGED");
 
+    const tokenStartedAt = performance.now();
     const session = await getFreshSupabaseAuthToken();
+    console.info("[SarahClientTiming]", { requestId: stableRequestId, stage: "auth_token", durationMs: Math.round(performance.now() - tokenStartedAt), available: Boolean(session.token) });
     if (!session.token) throw new Error(session.reason || "AUTH_SESSION_REQUIRED");
 
     const after = getStoredSupabaseAuthSession();
     if (tokenSubject(session.token) !== expectedAuthUserId || after?.user?.id !== expectedAuthUserId) {
       throw new Error("ACCOUNT_CHANGED");
     }
-
-    const stableRequestId = requestId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId)
-      ? requestId
-      : crypto.randomUUID();
 
     if (bin !== undefined && (!/^\d{4,}$/.test(bin) || bin.length > 32)) throw new Error("BIN_FORMAT_INVALID");
 
@@ -324,6 +326,8 @@ export const sarahChatService = {
     if (confirmationAction) requestBody.confirmationAction = { token: confirmationAction.token };
     if (resumeTask) requestBody.resumeTask = true;
 
+    const serializedRequestBody = JSON.stringify(requestBody);
+    const networkStartedAt = performance.now();
     let response: Response;
     try {
       response = await fetch(endpoint(), {
@@ -335,10 +339,12 @@ export const sarahChatService = {
         },
         // Stable across retries of the same queued message; used only for server-side
         // action idempotency and never included in the Gemini prompt/history.
-        body: JSON.stringify(requestBody),
+        body: serializedRequestBody,
         cache: "no-store",
       });
-    } catch {
+      console.info("[SarahClientTiming]", { requestId: stableRequestId, stage: "chat_http_response", status: response.status, durationMs: Math.round(performance.now() - networkStartedAt), requestBytes: new TextEncoder().encode(serializedRequestBody).length });
+    } catch (error) {
+      console.warn("[SarahClientTiming]", { requestId: stableRequestId, stage: "chat_network_failure", durationMs: Math.round(performance.now() - networkStartedAt), errorName: error instanceof Error ? error.name : "UNKNOWN" });
       throw new Error("AI_SETTINGS_NETWORK_ERROR");
     }
 
