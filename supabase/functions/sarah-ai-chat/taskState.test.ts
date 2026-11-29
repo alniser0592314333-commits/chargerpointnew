@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifySarahStepResult, deriveSarahTaskOutcome } from "./taskState";
+import { classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord } from "./taskState";
 
 describe("Sarah step outcome classifier", () => {
   it("accepts empty arrays as successful read results", () => {
@@ -49,5 +49,56 @@ describe("Sarah task outcome aggregation", () => {
   it("distinguishes read-only conversation from a successful action plan", () => {
     expect(deriveSarahTaskOutcome([])).toBe("no_action_required");
     expect(deriveSarahTaskOutcome(["succeeded", "succeeded"])).toBe("succeeded");
+  });
+});
+
+describe("Sarah durable step ledger", () => {
+  it("upserts by stable step ID without retaining tool arguments or results", () => {
+    const first = upsertSarahStepRecord([], {
+      stepId: "71000000-0000-4000-8000-000000000001",
+      capability: "record_and_approve_customer_payment",
+      status: "pending",
+      updatedAt: "2026-11-29T00:00:00.000Z",
+    });
+    const second = upsertSarahStepRecord(first, {
+      stepId: "71000000-0000-4000-8000-000000000001",
+      capability: "record_and_approve_customer_payment",
+      status: "succeeded",
+      updatedAt: "2026-11-29T00:00:01.000Z",
+    });
+
+    expect(second).toHaveLength(1);
+    expect(second[0].status).toBe("succeeded");
+    expect(JSON.stringify(second)).not.toContain("amount");
+    expect(JSON.stringify(second)).not.toContain("customer_name");
+  });
+
+  it("rejects malformed step identifiers, capability names, and reason codes", () => {
+    const result = upsertSarahStepRecord([], {
+      stepId: "not-a-uuid",
+      capability: "SELECT * FROM customers",
+      status: "unknown",
+      reasonCode: "raw database exception",
+      updatedAt: "2026-11-29T00:00:00.000Z",
+    });
+
+    expect(result).toEqual([]);
+  });
+
+  it("caps the durable ledger to the most recent 100 steps", () => {
+    const entries = Array.from({ length: 105 }, (_, index) => ({
+      stepId: `71000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+      capability: "lookup_customers",
+      status: "succeeded" as const,
+      updatedAt: "2026-11-29T00:00:00.000Z",
+    }));
+    const result = upsertSarahStepRecord(entries, {
+      stepId: "71000000-0000-4000-8000-000000000999",
+      capability: "lookup_customers",
+      status: "succeeded",
+      updatedAt: "2026-11-29T00:00:01.000Z",
+    });
+
+    expect(result).toHaveLength(100);
   });
 });
