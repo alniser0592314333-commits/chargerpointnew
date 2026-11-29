@@ -56,7 +56,7 @@ BEGIN
 
   v_previous := ARRAY(
     SELECT value
-    FROM pg_catalog.generate_series(0, v_right_length) AS value
+    FROM pg_catalog.generate_series(0, v_right_length) AS series(value)
   );
 
   FOR v_i IN 1..v_left_length LOOP
@@ -354,18 +354,21 @@ BEGIN
   )
   INTO v_possible_matches
   FROM (
-    SELECT
-      pg_catalog.left(pg_catalog.regexp_replace(pg_catalog.btrim(c.name), '[[:cntrl:]]', ' ', 'g'), 80) AS customer_name,
-      pg_catalog.upper(pg_catalog.left(pg_catalog.replace(c.id::text, '-', ''), 4)) AS customer_code,
-      public.sarah_ai_customer_name_match_score(v_name, c.name) AS match_score
-    FROM public.customers c
-    WHERE c.is_active IS TRUE
-      AND c.deleted_at IS NULL
-      AND COALESCE(c.status, '') <> 'DELETED'
-  ) candidate
-  WHERE candidate.match_score < 1000
-  ORDER BY candidate.match_score, candidate.customer_name
-  LIMIT 5;
+    SELECT scored.*
+    FROM (
+      SELECT
+        pg_catalog.left(pg_catalog.regexp_replace(pg_catalog.btrim(c.name), '[[:cntrl:]]', ' ', 'g'), 80) AS customer_name,
+        pg_catalog.upper(pg_catalog.left(pg_catalog.replace(c.id::text, '-', ''), 4)) AS customer_code,
+        public.sarah_ai_customer_name_match_score(v_name, c.name) AS match_score
+      FROM public.customers c
+      WHERE c.is_active IS TRUE
+        AND c.deleted_at IS NULL
+        AND COALESCE(c.status, '') <> 'DELETED'
+    ) scored
+    WHERE scored.match_score < 1000
+    ORDER BY scored.match_score, scored.customer_name
+    LIMIT 5
+  ) candidate;
 
   IF pg_catalog.jsonb_array_length(v_possible_matches) > 0 THEN
     RETURN pg_catalog.jsonb_build_object(
