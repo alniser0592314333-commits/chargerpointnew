@@ -37,6 +37,7 @@ export const SARAH_ERROR_MESSAGES: Readonly<Record<string, string>> = {
         AI_PROVIDER_CONFIGURATION_INVALID: "إعدادات النموذج تحتوي قيمة غير صالحة.",
         AI_REQUEST_TIMEOUT: "انتهت مهلة استجابة مزود الذكاء الاصطناعي. تم حفظ التقدم المؤكد.",
         AI_TASK_INTERRUPTED: "انقطع تنفيذ المهمة. تحقّق التقدم المحفوظ قبل استكمال الخطوات غير المنفذة.",
+        AI_TASK_PLAN_INVALID: "تعذر اعتماد خطة التنفيذ الآمنة؛ لم تبدأ الخطوات. أعد صياغة الطلب أو اطلب توضيحًا.",
         AI_TASK_HISTORY_UNAVAILABLE: "تعذر قراءة سجل المهام السابقة؛ لم يتم تنفيذ أي إجراء بناءً على سجل غير متاح.",
         AI_CAPABILITY_INPUT_INVALID: "بيانات العملية غير مكتملة أو بصيغة غير صحيحة. راجع الحقول المطلوبة والقيمة المدخلة.",
         INVALID_REQUEST_BODY: "تعذر قراءة محتوى الطلب؛ أعد إرسال الرسالة دون مرفقات أو بيانات غير مدعومة.",
@@ -200,6 +201,10 @@ const metadata: Readonly<Record<string, Omit<SarahErrorDefinition, "code" | "mes
   AI_TASK_INTERRUPTED: {
     category: "TRANSPORT", retryable: true, executionOutcome: "UNKNOWN",
     nextAction: "استكمل المهمة نفسها من آخر نقطة محفوظة بعد فحص نتائج الخطوات السابقة.",
+  },
+  AI_TASK_PLAN_INVALID: {
+    category: "INPUT", retryable: false, executionOutcome: "NOT_EXECUTED",
+    nextAction: "أعد صياغة الطلب أو وضّح الهدف؛ لم تبدأ أي خطوة من الخطة غير المعتمدة.",
   },
   AI_TASK_INTERRUPTED_AFTER_CONFIRMED_ACTION: {
     category: "TRANSPORT", retryable: true, executionOutcome: "CONFIRMED_SUCCEEDED",
