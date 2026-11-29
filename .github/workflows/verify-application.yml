@@ -162,7 +162,7 @@ jobs:
         env:
           VITE_SUPABASE_URL: ''
           VITE_SUPABASE_ANON_KEY: ''
-        run: npx vitest run supabase/tests/sarah_ai_chat_contract.test.ts src/tests/sarah_order_defaults_bin_contract.test.ts src/tests/sarah_account_operation_scope.test.ts src/tests/sarah_account_switch_isolation_contract.test.ts src/tests/sarah_conversation_persistence_contract.test.ts src/tests/sarah_history_bounds.test.ts src/tests/sarah_input_queue_contract.test.ts src/tests/sarah_input_queue_multitab.test.ts src/tests/sarah_confirmation_recovery_contract.test.ts
+        run: npx vitest run supabase/tests/sarah_ai_chat_contract.test.ts supabase/functions/sarah-ai-chat/taskState.test.ts src/services/ai/sarahErrorCatalog.test.ts src/tests/sarah_order_defaults_bin_contract.test.ts src/tests/sarah_account_operation_scope.test.ts src/tests/sarah_account_switch_isolation_contract.test.ts src/tests/sarah_conversation_persistence.test.ts src/tests/sarah_history_bounds.test.ts src/tests/sarah_input_queue_contract.test.ts src/tests/sarah_input_queue_multitab.test.ts src/tests/sarah_confirmation_recovery_contract.test.ts
 
       - name: Run Sarah permission epoch invalidation contracts
         env:
@@ -1536,6 +1536,10 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261128082947_sarah_ai_task_history_backfill.sql
+      - name: Apply Sarah durable step ledger outcome migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261129010000_sarah_ai_step_ledger_outcomes.sql
       - name: Verify Sarah historical task journal isolation and redaction
         env:
           PGPASSWORD: postgres
