@@ -890,7 +890,7 @@ export const capabilityRegistry = [
     },
   ] as const;
 
-export const readOnlyCapabilityNames = new Set<string>([
+export export const readOnlyCapabilityNames = new Set<string>([
     "lookup_customers", "get_customer_profile", "lookup_customer_accounts",
     "list_customers_above_debt_threshold",
     "get_device_catalog", "get_financial_summary", "list_pending_payments",
@@ -901,14 +901,14 @@ export const readOnlyCapabilityNames = new Set<string>([
     "get_jawwal_pay_recipient", "get_local_sync_status", "get_sarah_ai_provider_settings",
     "test_sarah_ai_provider_connection",
   ]);
-  const readPrerequisites: Record<string, string[]> = {
+  export const readPrerequisites: Record<string, string[]> = {
     get_customer_profile: ["lookup_customers"],
     get_customer_financial_summary: ["lookup_customers"],
     get_customer_financial_history: ["lookup_customers"],
     get_customer_orders: ["lookup_customers"],
     audit_customer_payment_allocations: [],
   };
-  const deferredMutationPrerequisites: Record<string, string[]> = {
+  export const deferredMutationPrerequisites: Record<string, string[]> = {
     create_order_with_items: ["lookup_customers", "get_device_catalog"],
     add_item_to_existing_order: ["lookup_customers", "get_customer_orders", "get_device_catalog"],
     record_and_approve_customer_payment: ["lookup_customers"],
@@ -944,7 +944,7 @@ export const readOnlyCapabilityNames = new Set<string>([
     send_sms: [],
     request_manual_sync: [],
   };
-  const binProtectedCapabilityNames = new Set<string>([
+  export const binProtectedCapabilityNames = new Set<string>([
     "record_and_approve_customer_payment","approve_payment_submission","adjust_customer_finances",
     "update_customer_protected_settings","deliver_order_item","cancel_order_item","cancel_order",
     "set_customer_active_status","set_admin_permission","suspend_admin","activate_admin",
