@@ -2470,14 +2470,22 @@ Deno.serve(async (req) => {
           completed = true;
           break;
         }
-        const requestedCalls = calls.map((part) => {
+        const priorRequestedCalls = Array.isArray(taskState.requestedCalls)
+          ? taskState.requestedCalls as Array<Record<string, unknown>>
+          : [];
+        const requestedCalls = calls.map((part, index) => {
           const call = part.functionCall as Record<string, unknown>;
+          const name = typeof call.name === "string" ? call.name : "";
+          const args = call.args && typeof call.args === "object" && !Array.isArray(call.args)
+            ? call.args as Record<string, unknown>
+            : {};
+          const prior = priorRequestedCalls[index];
+          const samePriorCall = prior?.name === name
+            && JSON.stringify(prior.args || {}) === JSON.stringify(args);
           return {
-            name: typeof call.name === "string" ? call.name : "",
-            args: call.args && typeof call.args === "object" && !Array.isArray(call.args)
-              ? call.args as Record<string, unknown>
-              : {},
-            stepId: "",
+            name,
+            args,
+            stepId: samePriorCall ? safeText(prior.stepId, 80) : "",
           };
         });
         if (requestedCalls.some((call) => !registeredCapabilityNames.has(call.name))) {
