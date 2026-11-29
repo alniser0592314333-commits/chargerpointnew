@@ -117,8 +117,10 @@ DECLARE
   v_code text;
   v_first jsonb;
   v_second jsonb;
+  v_manual jsonb;
   v_first_payment uuid;
   v_second_payment uuid;
+  v_manual_payment uuid;
   v_balance bigint;
 BEGIN
   v_lookup:=public.sarah_ai_lookup_customers('عميل اختبار تحقق الدفعات');
@@ -157,6 +159,18 @@ BEGIN
   END IF;
   v_second_payment:=(v_second->>'payment_id')::uuid;
 
+  v_manual:=public.sarah_ai_record_and_approve_payment(
+    '99200000-0000-4000-8000-000000000016',v_code,'عميل اختبار تحقق الدفعات',50,'دفعة نقدية اختبار','1234'
+  );
+  IF v_manual->>'ok'<>'true'
+     OR v_manual->>'allocation_verified'<>'true'
+     OR v_manual->>'postcondition_verified'<>'true'
+     OR (v_manual->>'allocated_minor')::bigint<>0
+     OR (v_manual->>'unallocated_minor')::bigint<>50 THEN
+    RAISE EXCEPTION 'Manual cash payment postcondition failed: %',v_manual;
+  END IF;
+  v_manual_payment:=(v_manual->>'payment_id')::uuid;
+
   IF (SELECT COALESCE(sum(pa.allocated_amount_minor),0) FROM public.payment_allocations pa
       WHERE pa.payment_id=v_first_payment AND pa.order_item_id='99200000-0000-4000-8000-000000000004')<>400
      OR (SELECT COALESCE(sum(pa.allocated_amount_minor),0) FROM public.payment_allocations pa
@@ -164,7 +178,8 @@ BEGIN
      OR (SELECT COALESCE(sum(pa.allocated_amount_minor),0) FROM public.payment_allocations pa
          WHERE pa.payment_id=v_second_payment AND pa.order_item_id='99200000-0000-4000-8000-000000000005')<>300
      OR EXISTS(SELECT 1 FROM public.payment_allocations pa WHERE pa.payment_id IN (v_first_payment,v_second_payment)
-       AND pa.order_item_id IN ('99200000-0000-4000-8000-000000000006','99200000-0000-4000-8000-000000000007')) THEN
+       AND pa.order_item_id IN ('99200000-0000-4000-8000-000000000006','99200000-0000-4000-8000-000000000007'))
+     OR EXISTS(SELECT 1 FROM public.payment_allocations pa WHERE pa.payment_id=v_manual_payment) THEN
     RAISE EXCEPTION 'FIFO allocation did not follow the expected order-item sequence';
   END IF;
 
@@ -177,7 +192,7 @@ BEGIN
 
   SELECT public.calculate_customer_authoritative_balance('99200000-0000-4000-8000-000000000001')
   INTO v_balance;
-  IF v_balance<>200 THEN RAISE EXCEPTION 'Unexpected final authoritative balance: %',v_balance; END IF;
+  IF v_balance<>250 THEN RAISE EXCEPTION 'Unexpected final authoritative balance: %',v_balance; END IF;
 END;
 $payment_postconditions$;
 RESET ROLE;
