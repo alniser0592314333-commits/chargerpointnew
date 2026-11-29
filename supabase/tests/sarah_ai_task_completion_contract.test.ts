@@ -42,6 +42,16 @@ describe("Sarah durable task completion contract", () => {
     expect(source).toContain('appendStepOutcome(pendingStepId, pendingCall.name, "pending")');
   });
 
+  it("uses a resumable local-sync handoff and never re-executes the saved request call", () => {
+    expect(source).toContain('requestedCall.name === "request_manual_sync"');
+    expect(source).toContain('phase: "LOCAL_SYNC_HANDOFF"');
+    expect(source).toContain('error: "LOCAL_SYNC_REQUIRED"');
+    expect(source).toContain('localSyncActionResult?.action === "manual_sync"');
+    expect(source).toContain('existingResults[String(syncCallIndex)]');
+    expect(source).toContain('syncSucceeded ? "unknown" : "failed"');
+    expect(source).toContain('step.reasonCode === "CLIENT_REPORTED_SYNC_RESULT"');
+  });
+
   it("uses one deterministic classifier for execution success and partial progress", () => {
     expect(source).toContain("const status = classifySarahStepResult(value");
     expect(source).toContain("const stepStatus = classifySarahStepResult(execution.result");
