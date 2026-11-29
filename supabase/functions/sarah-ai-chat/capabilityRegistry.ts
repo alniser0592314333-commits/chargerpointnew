@@ -8,7 +8,7 @@ export const capabilityRegistry = [
       requiredPermissionGroups: [["customers:view", "customers:read"]],
       declaration: {
         name: "lookup_customers",
-        description: "Find active ChargerPoint customers by part of their name or exact four-character customer code. Returns at most five names and codes only.",
+        description: "Find active ChargerPoint customers using ONLY a customer-name fragment or exact four-character customer code. Extract the customer name from the user sentence first; never include action words, payment verbs, amounts, dates, filler words, or the rest of the sentence in query. Example: for «الزبون تجريب دفع عشرة» search query «تجريب» only. Returns up to five candidate names and codes; compare returned names with the intended full name and ask the administrator to confirm any non-exact or multiple match before mutation.",
         parameters: {
           type: "OBJECT",
           properties: {
@@ -950,6 +950,17 @@ export const readOnlyCapabilityNames = new Set<string>([
     "set_customer_active_status","set_admin_permission","suspend_admin","activate_admin",
     "repair_customer_payment_allocations",
   ]);
+
+/** Payment wrappers verify BIN inside their own transaction AFTER idempotency lookup. Skipping the separate preflight lets a completed request replay its saved result without asking for BIN again; invalid attempts are still committed by the wrapper. */
+export function shouldPreflightBin(toolName: string, args: Record<string, unknown>): boolean {
+  if (!binProtectedCapabilityNames.has(toolName)) return false;
+  if (toolName === "record_and_approve_customer_payment" || toolName === "approve_payment_submission") return false;
+  if (toolName === "adjust_customer_finances") {
+    const action = typeof args.action === "string" ? args.action.trim().toUpperCase() : "";
+    return action === "ADD_CREDIT" || action === "REFUND";
+  }
+  return true;
+}
 
 export const capabilitySuccessModes: Record<string, "exists_true"> = {
   // business-hours returns { config, exists: true } rather than { ok: true }.

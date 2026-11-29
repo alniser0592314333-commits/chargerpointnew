@@ -19,7 +19,9 @@ describe("Sarah daily conversation persistence", () => {
 
   it("migrates the existing single transcript into today's daily conversation", () => {
     expect(store).toContain('tx.objectStore(STORE).get(accountId)');
-    expect(store).toContain("Array.isArray(legacy?.messages) ? legacy.messages : []");
+    expect(store).toContain("Array.isArray(legacy?.messages)");
+    expect(store).toContain("legacy.messages.filter((message: SarahConversationMessage) => belongsToGazaDate(message, date))");
+    expect(store).toContain('timeZone: "Asia/Gaza"');
     expect(store).toContain("daily.add(result)");
   });
 
@@ -89,6 +91,13 @@ describe("Sarah daily conversation persistence", () => {
     expect(page).toContain("startTodayConversation");
   });
 
+  it("keeps user and assistant messages with the same task ID uniquely keyed and deduplicates resumed replies", () => {
+    expect(page).toContain('`${message.role}-${message.queueId}`');
+    expect(page).toContain('queueId: id');
+    expect(page).toContain('queueId: pendingAction.id');
+    expect(page).toContain('filter((item) => !(item.role === "assistant" && item.queueId === pendingAction.id))');
+  });
+
   it("stores send and reply timestamps and reveals them on swipe", () => {
     expect(page).toContain("createdAt?: string");
     expect(page).toContain("createdAt: new Date().toISOString()");
@@ -99,10 +108,12 @@ describe("Sarah daily conversation persistence", () => {
   });
 
   it("opens conversations at the latest message and scrolls upward for older history", () => {
-    expect(page).toContain("flex flex-col-reverse gap-3 overflow-y-auto");
-    expect(page).toContain("messages.slice().reverse().map");
+    expect(page).toContain("flex flex-col gap-3 overflow-y-auto");
+    expect(page).toContain("{messages.map((message, index) =>");
+    expect(page).toContain("container.scrollTop = container.scrollHeight");
+    expect(page).not.toContain("flex-col-reverse");
+    expect(page).not.toContain("messages.slice().reverse().map");
     expect(page).not.toContain("scroll-smooth");
-    expect(page).not.toContain("container.scrollTop = container.scrollHeight");
   });
 
   it("locks timestamp reveal to horizontal swipes and always resets interrupted gestures", () => {
