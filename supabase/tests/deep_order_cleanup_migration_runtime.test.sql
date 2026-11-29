@@ -105,6 +105,9 @@ BEGIN
     DATE '2026-11-29',ARRAY[v_order_id]::uuid[],'{}'::uuid[]
   );
   IF (v_preview->>'charge_reversal_minor')::bigint <> 500
+     OR (v_preview->>'goal_bonus_reversal_minor')::bigint <> 100
+     OR (v_preview->>'goal_bonus_award_minor')::bigint <> 0
+     OR (v_preview->>'net_balance_adjustment_minor')::bigint <> 400
      OR jsonb_array_length(v_preview->'item_ids') <> 1
      OR jsonb_array_length(v_preview->'order_ids') <> 1
      OR jsonb_array_length(v_preview->'blockers') <> 0
