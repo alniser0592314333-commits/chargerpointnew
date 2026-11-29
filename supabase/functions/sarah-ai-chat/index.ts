@@ -208,11 +208,11 @@ Deno.serve(async (req) => {
     const message = item as Record<string, unknown>;
     const role = message.role === "assistant" ? "Sarah" : "User";
     return `${role}: ${String(message.text || "")}`;
-  }).join("\\n").slice(-18000);
+  }).join("\n").slice(-18000);
   const providerUserText = conversationContext
-    ? "Recent conversation context (for reference only; may be stale or incomplete):\\n"
+    ? "Recent conversation context (for reference only; may be stale or incomplete):\n"
       + conversationContext
-      + "\\n\\nCurrent user request (the only task to execute in this turn):\\n"
+      + "\n\nCurrent user request (the only task to execute in this turn):\n"
       + text
     : text;
   const contents: Array<Record<string, unknown>> = [
