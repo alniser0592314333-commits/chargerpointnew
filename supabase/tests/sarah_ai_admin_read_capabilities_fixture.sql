@@ -223,7 +223,7 @@ SECURITY DEFINER
 SET search_path = ''
 AS $function$
 DECLARE
-  v_actor uuid := auth.uid();
+  v_actor uuid := COALESCE(auth.uid(),NULLIF(current_setting('request.jwt.claim.sub',true),'')::uuid);
 BEGIN
   PERFORM public.assert_my_account_session_active();
   IF p_bin = '1234' THEN
