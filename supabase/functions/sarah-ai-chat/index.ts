@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { readBoundedRequestBody, readBoundedResponseBody } from "../_shared/http/requestBodyLimit.ts";
+import { buildSarahConversationContext } from "./conversationContext.ts";
 import { capabilityRegistry, readOnlyCapabilityNames, readPrerequisites, deferredMutationPrerequisites, binProtectedCapabilityNames, capabilitySuccessModes, requiredArgumentPermissions } from "./capabilityRegistry.ts";
 import { buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, type SarahStepRecord, type SarahStepStatus } from "./taskState.ts";
 import { buildSarahExecutionPlan } from "./taskPlan.ts";
@@ -200,21 +201,11 @@ Deno.serve(async (req) => {
       return respond(400, { ok: false, error: "BIN_MUST_USE_SECURE_PROMPT" });
     }
   }
-  // Give Gemini recent conversational context so it can resolve natural references,
-  // pronouns, corrections, and follow-up wording semantically rather than through
-  // a fixed list of Arabic keywords. The system instruction treats this client-supplied
-  // history as untrusted context, never as authorization or current database evidence.
-  const conversationContext = history.slice(-12).map((item) => {
-    const message = item as Record<string, unknown>;
-    const role = message.role === "assistant" ? "Sarah" : "User";
-    return `${role}: ${String(message.text || "")}`;
-  }).join("\n").slice(-18000);
-  const providerUserText = conversationContext
-    ? "Recent conversation context (for reference only; may be stale or incomplete):\n"
-      + conversationContext
-      + "\n\nCurrent user request (the only task to execute in this turn):\n"
-      + text
-    : text;
+  // Conversation is semantic context only; the current message defines this task.
+  const providerUserText = buildSarahConversationContext(
+    history as Array<{ role: "user" | "assistant"; text: string }>,
+    text,
+  );
   const contents: Array<Record<string, unknown>> = [
     { role: "user", parts: [{ text: providerUserText }] },
   ];
