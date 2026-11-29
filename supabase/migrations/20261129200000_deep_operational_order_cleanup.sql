@@ -65,6 +65,58 @@ REVOKE ALL ON public.order_cleanup_operations FROM anon, authenticated;
 REVOKE ALL ON public.order_cleanup_archive FROM anon, authenticated;
 REVOKE ALL ON public.order_cleanup_goal_adjustments FROM anon, authenticated;
 
+CREATE OR REPLACE FUNCTION public.admin_get_day_orders_for_cleanup(
+  p_business_date date
+) RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public','pg_temp'
+AS $function$
+DECLARE
+  v_admin_id uuid;
+  v_role text;
+  v_day_id uuid;
+  v_orders jsonb;
+BEGIN
+  v_admin_id := public._cp_assert_active_admin_permission(NULL);
+  SELECT a.role INTO v_role FROM public.admins a
+   WHERE a.id=v_admin_id AND a.is_active IS TRUE AND a.disabled_at IS NULL;
+  IF upper(replace(trim(coalesce(v_role,'')), ' ', '_')) <> 'SUPER_ADMIN' THEN
+    RAISE EXCEPTION 'Super Admin only' USING ERRCODE='42501';
+  END IF;
+  SELECT id INTO v_day_id FROM public.business_days WHERE business_date=p_business_date;
+  IF v_day_id IS NULL THEN
+    RETURN jsonb_build_object('found',false,'business_date',p_business_date,'orders','[]'::jsonb);
+  END IF;
+
+  SELECT coalesce(jsonb_agg(jsonb_build_object(
+    'id',o.id,'display_number',o.display_number,'status',o.status,
+    'customer_id',o.customer_id,'customer_name',c.name,
+    'created_at',o.created_at,'delivered_at',o.delivered_at,
+    'items',coalesce((
+      SELECT jsonb_agg(jsonb_build_object(
+        'id',i.id,'item_sequence',i.item_sequence,
+        'device_name',i.device_name_snapshot,'status',i.status,
+        'operational_status',i.operational_status,
+        'financial_status',i.financial_status,
+        'final_charge_minor',i.final_charge_snapshot_minor,
+        'delivered_at',i.delivered_at,'has_charger',i.has_charger
+      ) ORDER BY i.item_sequence,i.created_at,i.id)
+      FROM public.order_items i WHERE i.order_id=o.id
+    ),'[]'::jsonb)
+  ) ORDER BY o.display_number,o.internal_sequence,o.id),'[]'::jsonb)
+  INTO v_orders
+  FROM public.orders o
+  JOIN public.customers c ON c.id=o.customer_id
+  WHERE o.day_id=v_day_id AND o.deleted_at IS NULL;
+
+  RETURN jsonb_build_object(
+    'found',true,'business_date',p_business_date,'day_id',v_day_id,
+    'order_count',jsonb_array_length(v_orders),'orders',v_orders
+  );
+END;
+$function$;
+
 CREATE OR REPLACE FUNCTION public.admin_preview_order_cleanup(
   p_business_date date,
   p_order_ids uuid[] DEFAULT '{}'::uuid[],
@@ -544,7 +596,9 @@ BEGIN
 END;
 $function$;
 
+REVOKE ALL ON FUNCTION public.admin_get_day_orders_for_cleanup(date) FROM PUBLIC,anon;
 REVOKE ALL ON FUNCTION public.admin_preview_order_cleanup(date,uuid[],uuid[]) FROM PUBLIC,anon;
 REVOKE ALL ON FUNCTION public.admin_execute_order_cleanup(date,uuid[],uuid[],text,text,uuid) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.admin_get_day_orders_for_cleanup(date) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_preview_order_cleanup(date,uuid[],uuid[]) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_execute_order_cleanup(date,uuid[],uuid[],text,text,uuid) TO authenticated;
