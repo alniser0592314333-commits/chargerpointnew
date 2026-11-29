@@ -7,15 +7,16 @@ DO $bin_preflight_attempt_tracking$
 DECLARE
   v_valid boolean;
   v_attempts integer;
+  v_actor_rows integer;
 BEGIN
   v_valid:=public.verify_admin_bin('9999');
   IF v_valid IS TRUE THEN
     RAISE EXCEPTION 'Invalid BIN was accepted by the session-bound preflight';
   END IF;
-  SELECT failed_attempts INTO v_attempts
-  FROM public.sarah_ai_test_bin_attempts
-  WHERE auth_user_id='10000000-0000-4000-8000-000000000001';
-  IF v_attempts IS DISTINCT FROM 1 THEN
+  SELECT count(*)::integer,max(failed_attempts)
+    INTO v_actor_rows,v_attempts
+  FROM public.sarah_ai_test_bin_attempts;
+  IF v_actor_rows IS DISTINCT FROM 1 OR v_attempts IS DISTINCT FROM 1 THEN
     RAISE EXCEPTION 'Failed BIN attempt was not committed by the standalone verifier';
   END IF;
 END;
