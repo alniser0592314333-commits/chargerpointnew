@@ -228,8 +228,10 @@ Keep the existing Gemini provider configuration and Supabase Edge Functions/Post
 - Preserve existing database permission checks and task idempotency.
 - Add regression tests for Arabic negation, mixed intent, ambiguous customers, and tool/result contract mismatches.
 
-### Phase B — Structured plans and evidence
-- Replace text-regex fresh-read gating with a structured plan and capability dependency validation.
+### Phase B — Structured plans and evidence (in progress)
+- Build a server-validated execution-plan object from every Gemini capability-call batch before any tool executes. The plan records stable step IDs, read/write/external operation class, secure risk tier, prerequisite dependencies, missing prerequisites, and deterministic execution order; it contains no raw arguments or tool results.
+- Require complete prerequisite-policy coverage for every registered mutation capability and reject unknown, disabled, duplicate-step, or invalid-dependency plans before execution.
+- Keep the existing text-derived fresh-read guard only as a temporary compatibility safety net in this subphase. Remove it only after the structured intent contract and evidence-backed response gate are in place and regression-tested.
 - Add evidence records for reads and writes.
 - Reject final data claims without current evidence.
 - Keep model-generated plans untrusted until validated.

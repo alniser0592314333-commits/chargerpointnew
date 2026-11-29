@@ -3,6 +3,7 @@ import { readBoundedRequestBody, readBoundedResponseBody } from "../_shared/http
 import { freshReadRequirementGroups, hasSuccessfulFreshReads } from "./freshReadPolicy.ts";
 import { capabilityRegistry, readOnlyCapabilityNames, readPrerequisites, deferredMutationPrerequisites, binProtectedCapabilityNames, capabilitySuccessModes, requiredArgumentPermissions } from "./capabilityRegistry.ts";
 import { classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, type SarahStepRecord, type SarahStepStatus } from "./taskState.ts";
+import { buildSarahExecutionPlan } from "./taskPlan.ts";
 
 const MAX_BODY_BYTES = 160 * 1024;
 const MAX_PROVIDER_RESPONSE_BYTES = 128 * 1024;
@@ -2245,6 +2246,7 @@ Deno.serve(async (req) => {
       completedAt: new Date().toISOString(),
       confirmedActions: Array.isArray(taskState.confirmedActions) ? taskState.confirmedActions : [],
       executedCapabilityNames: [...executedCapabilityNames],
+      executionPlan: taskState.executionPlan || null,
       stepLedger: readStepLedger(),
       executionOutcome: "EXECUTION_RESULTS_CONFIRMED",
     });
@@ -2525,41 +2527,9 @@ Deno.serve(async (req) => {
           console.warn("Sarah rejected a permission-filtered tool call", { reason: "capability_not_enabled" });
           return respond(403, { ok: false, error: "AI_CAPABILITY_PERMISSION_REQUIRED" });
         }
-        const readCalls = requestedCalls.filter((call) => readOnlyCapabilityNames.has(call.name));
-        const mutationCalls = requestedCalls.filter((call) => !readOnlyCapabilityNames.has(call.name));
-        const requiredForMutation = (call: { name: string; args: Record<string, unknown> }) => {
-          if (call.name === "repair_customer_payment_allocations") {
-            return call.args.customer_code
-              ? ["lookup_customers", "audit_customer_payment_allocations"]
-              : ["audit_customer_payment_allocations"];
-          }
-          const required = deferredMutationPrerequisites[call.name];
-          if (!required) return null;
-          if (call.name === "adjust_customer_finances" && String(call.args.action || "").toUpperCase() === "REFUND") {
-            return [...required, "get_customer_financial_history"];
-          }
-          return required;
-        };
-        const requiredForRead = (call: { name: string; args: Record<string, unknown> }) => {
-          if (call.name === "audit_customer_payment_allocations" && call.args.customer_code) return ["lookup_customers"];
-          return readPrerequisites[call.name] || [];
-        };
-        const missingForMutation = (call: { name: string; args: Record<string, unknown> }) => {
-          const required = requiredForMutation(call);
-          return required
-            ? required.filter((name) => !verifiedPrerequisiteNames.has(name) && !readCalls.some((read) => read.name === name))
-            : ["CAPABILITY_PREREQUISITE_REGISTRY_MISSING"];
-        };
-        const missingForRead = (call: { name: string; args: Record<string, unknown> }) =>
-          requiredForRead(call).filter((name) => !verifiedPrerequisiteNames.has(name) && !readCalls.some((read) => read.name === name));
-        const missingPrerequisites = requestedCalls.map((call) =>
-          readOnlyCapabilityNames.has(call.name) ? missingForRead(call) : missingForMutation(call)
-        );
-        const shouldDeferMutations = mutationCalls.length > 0
-          && (readCalls.length > 0 || mutationCalls.some((call) => {
-            const required = requiredForMutation(call);
-            return !required || required.some((name) => !verifiedPrerequisiteNames.has(name));
-          }));
+        for (const call of requestedCalls) {
+          if (!call.stepId) call.stepId = await deriveActionRequestId(call.name, call.args);
+        }
         const readExecutionOrder = [
           "lookup_customers", "lookup_customer_accounts", "get_customer_orders",
           "get_device_catalog", "list_pending_payments", "get_customer_financial_history",
@@ -2567,21 +2537,43 @@ Deno.serve(async (req) => {
           "list_subordinate_admins", "get_admin_custom_permissions", "get_business_hours_settings",
           "get_jawwal_pay_recipient", "get_sarah_ai_provider_settings",
         ];
-        const indexedCalls = requestedCalls.map((call, index) => ({ ...call, index }));
-        let executionCalls = indexedCalls.filter((call) =>
-          readOnlyCapabilityNames.has(call.name) && missingPrerequisites[call.index].length === 0
-        );
-        if (mutationCalls.length > 0 && !shouldDeferMutations) {
-          executionCalls = indexedCalls.filter((call) => !readOnlyCapabilityNames.has(call.name));
-        } else if (mutationCalls.length === 0) {
-          executionCalls = indexedCalls.filter((call) => readOnlyCapabilityNames.has(call.name));
-        }
-        executionCalls.sort((a, b) => {
-          const aRead = readOnlyCapabilityNames.has(a.name);
-          const bRead = readOnlyCapabilityNames.has(b.name);
-          if (aRead && bRead) return readExecutionOrder.indexOf(a.name) - readExecutionOrder.indexOf(b.name);
-          return a.index - b.index;
+        const planResult = buildSarahExecutionPlan(requestedCalls, {
+          registeredCapabilityNames,
+          enabledCapabilityNames,
+          readOnlyCapabilityNames,
+          readPrerequisites,
+          mutationPrerequisites: deferredMutationPrerequisites,
+          secureCapabilityNames: binProtectedCapabilityNames,
+          readExecutionOrder,
+          verifiedPrerequisiteNames,
         });
+        if (!planResult.ok) {
+          console.warn("Sarah rejected an invalid structured task plan", { reason: planResult.reasonCode });
+          const permissionFailure = planResult.reasonCode === "AI_CAPABILITY_PERMISSION_REQUIRED";
+          return respond(permissionFailure ? 403 : 502, {
+            ok: false,
+            error: permissionFailure ? "AI_CAPABILITY_PERMISSION_REQUIRED" : "AI_TASK_PLAN_INVALID",
+          });
+        }
+        const executionPlan = planResult.plan;
+        const missingPrerequisites = executionPlan.steps.map((step) => step.missingPrerequisites);
+        const shouldDeferMutations = executionPlan.shouldDeferMutations;
+        const indexedCalls = requestedCalls.map((call, index) => ({ ...call, index }));
+        let executionCalls = executionPlan.executionOrder.flatMap((index) => indexedCalls[index] ? [indexedCalls[index]] : []);
+        taskState.executionPlan = {
+          schemaVersion: executionPlan.schemaVersion,
+          intent: executionPlan.intent,
+          steps: executionPlan.steps.map((step) => ({
+            stepId: step.stepId,
+            capability: step.capability,
+            operation: step.operation,
+            risk: step.risk,
+            dependsOnStepIds: step.dependsOnStepIds,
+            missingPrerequisites: step.missingPrerequisites,
+          })),
+          executionOrder: executionPlan.executionOrder,
+          deferredMutationIndices: executionPlan.deferredMutationIndices,
+        };
 
         const savedResults = taskState.resultsByIndex && typeof taskState.resultsByIndex === "object"
           && !Array.isArray(taskState.resultsByIndex)
@@ -2810,10 +2802,7 @@ Deno.serve(async (req) => {
         for (let index = 0; index < requestedCalls.length; index++) {
           if (resultsByIndex.has(index)) continue;
           const call = requestedCalls[index];
-          const missing = readOnlyCapabilityNames.has(call.name)
-            ? requiredForRead(call).filter((name) => !verifiedPrerequisiteNames.has(name))
-            : (requiredForMutation(call) || ["CAPABILITY_PREREQUISITE_REGISTRY_MISSING"])
-                .filter((name) => !verifiedPrerequisiteNames.has(name));
+          const missing = missingPrerequisites[index] || [];
           const stepId = safeText(call.stepId, 80) || await deriveActionRequestId(call.name, call.args);
           call.stepId = stepId;
           if (readOnlyCapabilityNames.has(call.name)) {
@@ -2958,6 +2947,7 @@ Deno.serve(async (req) => {
       completedAt: new Date().toISOString(),
       confirmedActions: Array.isArray(taskState.confirmedActions) ? taskState.confirmedActions : [],
       executedCapabilityNames: [...executedCapabilityNames],
+      executionPlan: taskState.executionPlan || null,
       stepLedger: readStepLedger(),
       executionOutcome: executionOutcomeCode,
     });

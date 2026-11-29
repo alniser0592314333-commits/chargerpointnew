@@ -6,6 +6,7 @@ const read = (path: string) => readFileSync(path, "utf8");
 const source = read("supabase/functions/sarah-ai-chat/index.ts");
 const capabilityRegistrySource = read("supabase/functions/sarah-ai-chat/capabilityRegistry.ts");
 const freshReadPolicy = read("supabase/functions/sarah-ai-chat/freshReadPolicy.ts");
+const taskPlan = read("supabase/functions/sarah-ai-chat/taskPlan.ts");
 const chatService = read("src/services/ai/sarahChatService.ts");
 const errorCatalog = read("src/services/ai/sarahErrorCatalog.ts");
 const chatPage = read("src/components/pages/SarahChatPage.tsx");
@@ -80,6 +81,16 @@ describe("Sarah chat gateway security contract", () => {
     expect(unlimitedManageQuotaMigration).not.toContain("sarah_ai_consume_quota_internal");
   });
 
+  it("validates a structured capability plan before executing any Sarah tool call", () => {
+    expect(source).toContain('buildSarahExecutionPlan(requestedCalls, {');
+    expect(source).toContain('taskState.executionPlan = {');
+    expect(source).toContain('executionPlan.executionOrder.flatMap');
+    expect(source).toContain('executionPlan: taskState.executionPlan || null');
+    expect(taskPlan).toContain('reasonCode: "CAPABILITY_PREREQUISITE_REGISTRY_INVALID"');
+    expect(taskPlan).toContain('? "secure_write"');
+    expect(taskPlan).toContain('dependsOnStepIds');
+  });
+
   it("enforces the request byte cap while streaming, before buffering the body", () => {
     expect(source).toContain('readBoundedRequestBody(req, MAX_BODY_BYTES)');
     expect(source).toContain("rawBytes === null");
@@ -126,7 +137,7 @@ describe("Sarah chat gateway security contract", () => {
     expect(source).not.toContain("AI_TOOL_CALL_BATCH_NOT_SAFE");
     expect(capabilityRegistrySource).toContain("deferredMutationPrerequisites");
     expect(source).toContain("shouldDeferMutations");
-    expect(source).toContain("mutationCalls.length > 0");
+    expect(source).toContain("executionPlan.shouldDeferMutations");
     expect(source).toContain("verifiedPrerequisiteNames");
     expect(source).toContain("resultsByIndex");
     expect(source).toContain("while (!completed)");
