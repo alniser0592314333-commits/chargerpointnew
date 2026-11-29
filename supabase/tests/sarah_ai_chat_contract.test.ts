@@ -87,7 +87,7 @@ describe("Sarah chat gateway security contract", () => {
     expect(source).toContain('executionPlan.executionOrder.flatMap');
     expect(source).toContain('executionPlan: taskState.executionPlan || null');
     expect(taskPlan).toContain('reasonCode: "CAPABILITY_PREREQUISITE_REGISTRY_INVALID"');
-    expect(taskPlan).toContain('risk: "secure_write"');
+    expect(taskPlan).toContain('? "secure_write"');
     expect(taskPlan).toContain('dependsOnStepIds');
   });
 
@@ -137,7 +137,7 @@ describe("Sarah chat gateway security contract", () => {
     expect(source).not.toContain("AI_TOOL_CALL_BATCH_NOT_SAFE");
     expect(capabilityRegistrySource).toContain("deferredMutationPrerequisites");
     expect(source).toContain("shouldDeferMutations");
-    expect(source).toContain("mutationCalls.length > 0");
+    expect(source).toContain("executionPlan.shouldDeferMutations");
     expect(source).toContain("verifiedPrerequisiteNames");
     expect(source).toContain("resultsByIndex");
     expect(source).toContain("while (!completed)");
