@@ -601,7 +601,7 @@ Deno.serve(async (req) => {
   const wantsHistoricalTaskStatus = asksAboutPreviousTaskStatus(text);
   let historicalTaskRows: Array<Record<string, unknown>> = [];
   if (wantsHistoricalTaskStatus) {
-    const failedOnly = /(?:فشل|فشلت|فاشل(?:ة|ون)?|إخفاق|تعثر|غير مكتمل|failed|failure|incomplete)/i.test(text);
+    const failedOnly = /(?:(?:اعرض|أظهر|اظهر|هات|قائمة|سجل)\\s+(?:كل\\s+)?(?:المهام|العمليات)\\s+(?:الفاشلة|التي\\s+فشلت)|(?:failed tasks|list failures|show failures))/i.test(text);
     const historical = await admin.rpc("sarah_ai_task_history_list", {
       p_actor_id: taskActor,
       p_session_id: taskSession,
