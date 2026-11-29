@@ -35,6 +35,15 @@ describe("Sarah financial postcondition migration", () => {
     expect(review).toContain("'postcondition_verified', true");
   });
 
+  it("routes financial mutations through the private canonical dispatcher", () => {
+    const adjustment = functionBody("sarah_ai_adjust_customer_finances");
+    expect(adjustment).toContain("execute_canonical_sync_command_unlocked_internal");
+    expect(adjustment).not.toContain("public.execute_sync_command(");
+    expect(migration).toContain(
+      "REVOKE ALL ON FUNCTION public.execute_canonical_sync_command_unlocked_internal(uuid,text,jsonb,text,text,uuid)",
+    );
+  });
+
   it("verifies ledger identity and authoritative balance for add, use, and refund", () => {
     const adjustment = functionBody("sarah_ai_adjust_customer_finances");
     expect(adjustment).toContain("INSUFFICIENT_CUSTOMER_CREDIT");
