@@ -26,7 +26,7 @@ describe("Sarah account-switch asynchronous isolation", () => {
     expect(page).toContain("if (!isCurrent(accountId, operation)) return");
     expect(page).toContain("if (isCurrent(accountId)) onAccepted?.()");
     expect(page).toContain("if (!isCurrent(accountId, operation)) return");
-    expect(page).toContain("if (isCurrent(accountId, operation)) setBusy(false)");
+    expect(page).toMatch(/if \(isCurrent\(accountId, operation\)\) \{\s*setBusy\(false\);/);
   });
   it("does not retry another account's queued record", () => {
     expect(page).toContain("record.actorAccountId !== accountId");
