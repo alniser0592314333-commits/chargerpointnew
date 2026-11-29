@@ -129,8 +129,7 @@ BEGIN
   WHERE auth_user_id=auth.uid() AND request_id=p_request_id;
   RETURN v_result;
 END;
-$function$
-
+$function$;
 
 REVOKE ALL ON FUNCTION public.sarah_ai_set_customer_active_status(uuid,text,text,boolean,text)
   FROM PUBLIC, anon, service_role;
