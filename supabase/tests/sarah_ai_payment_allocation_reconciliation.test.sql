@@ -295,3 +295,35 @@ BEGIN
 END;
 $credit_postcondition$;
 RESET ROLE;
+
+-- FIFO payment verification fixture: active items A/B, cancelled C, deleted D.
+INSERT INTO public.customers(id,name,phone,balance,is_active,deleted_at,status,charger_fee_exempt,debt_limit_minor,updated_at,version,notes)
+VALUES('99200000-0000-4000-8000-000000000001','عميل اختبار تحقق الدفعات','0590000003',0,true,NULL,'ACTIVE',false,0,now(),1,'')
+ON CONFLICT(id) DO NOTHING;
+INSERT INTO public.business_days(id,business_date,display_number,status,is_closed,opened_at,created_at,updated_at,version)
+VALUES('99200000-0000-4000-8000-000000000002','2099-01-02',992,'OPEN',false,now(),now(),now(),1)
+ON CONFLICT(id) DO NOTHING;
+INSERT INTO public.orders(id,day_id,customer_id,display_number,status,notes,created_at,updated_at,version)
+VALUES('99200000-0000-4000-8000-000000000003','99200000-0000-4000-8000-000000000002','99200000-0000-4000-8000-000000000001',992,'delivered','postcondition test',now(),now(),1)
+ON CONFLICT(id) DO NOTHING;
+INSERT INTO public.order_items(
+ id,order_id,device_type_id,item_sequence,operational_status,financial_status,status,
+ final_charge_snapshot_minor,charger_fee_snapshot_minor,discount_snapshot_minor,
+ device_name_snapshot,delivered_at,financially_recognized_at,created_at,payment_status,version
+)
+VALUES
+ ('99200000-0000-4000-8000-000000000004','99200000-0000-4000-8000-000000000003','30000000-0000-4000-8000-000000000001',1,'DELIVERED','RECOGNIZED','delivered',400,0,0,'عنصر أ',now(),now(),'2099-01-01T10:00:00Z','PAID',1),
+ ('99200000-0000-4000-8000-000000000005','99200000-0000-4000-8000-000000000003','30000000-0000-4000-8000-000000000001',2,'DELIVERED','RECOGNIZED','delivered',600,0,0,'عنصر ب',now(),now(),'2099-01-01T10:00:00Z','UNPAID',1),
+ ('99200000-0000-4000-8000-000000000006','99200000-0000-4000-8000-000000000003','30000000-0000-4000-8000-000000000001',3,'CANCELLED','RECOGNIZED','cancelled',500,0,0,'عنصر ملغى',NULL,NULL,'2099-01-01T09:00:00Z','UNPAID',1),
+ ('99200000-0000-4000-8000-000000000007','99200000-0000-4000-8000-000000000003','30000000-0000-4000-8000-000000000001',4,'DELIVERED','RECOGNIZED','delivered',700,0,0,'عنصر محذوف',now(),now(),'2099-01-01T08:00:00Z','UNPAID',1)
+ON CONFLICT(id) DO NOTHING;
+UPDATE public.order_items SET deleted_at=now() WHERE id='99200000-0000-4000-8000-000000000007';
+INSERT INTO public.financial_ledger(event_type,amount_minor,customer_id,order_id,order_item_id,created_at)
+VALUES
+ ('ORDER_ITEM_CHARGE',-400,'99200000-0000-4000-8000-000000000001','99200000-0000-4000-8000-000000000003','99200000-0000-4000-8000-000000000004',now()),
+ ('ORDER_ITEM_CHARGE',-600,'99200000-0000-4000-8000-000000000001','99200000-0000-4000-8000-000000000003','99200000-0000-4000-8000-000000000005',now());
+INSERT INTO public.qr_payment_submissions(id,customer_id,amount_minor,payment_method,status,created_at,updated_at,version)
+VALUES
+ ('99200000-0000-4000-8000-000000000008','99200000-0000-4000-8000-000000000001',700,'CASH','PENDING',now(),now(),1),
+ ('99200000-0000-4000-8000-000000000009','99200000-0000-4000-8000-000000000001',500,'CASH','PENDING',now(),now(),1)
+ON CONFLICT(id) DO NOTHING;
