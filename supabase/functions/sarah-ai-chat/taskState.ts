@@ -101,3 +101,45 @@ export function upsertSarahStepRecord(
   };
   return [...existing.filter((item) => item.stepId !== record.stepId), record].slice(-100);
 }
+
+
+/**
+ * Persist a confirmed protected action into its original task without
+ * completing the task. The executor resumes from the saved Gemini candidate
+ * and skips this indexed result, so subsequent steps continue exactly once.
+ */
+export function buildSarahConfirmedContinuationState(
+  currentState: Record<string, unknown>,
+  pendingCallIndex: number,
+  result: unknown,
+  capabilityName: string,
+  actionRequestId: string,
+  confirmedAt: string,
+  executedCapabilityNames: readonly string[],
+  stepLedger: readonly SarahStepRecord[],
+): Record<string, unknown> {
+  const savedResults = asRecord(currentState.resultsByIndex) || {};
+  const confirmedResults = Number.isInteger(pendingCallIndex) && pendingCallIndex >= 0
+    ? { ...savedResults, [String(pendingCallIndex)]: result }
+    : { ...savedResults };
+  const existingActions = Array.isArray(currentState.confirmedActions)
+    ? currentState.confirmedActions.filter((item) => item && typeof item === "object" && !Array.isArray(item))
+    : [];
+  const nextState = { ...currentState };
+  delete nextState.pendingAction;
+  delete nextState.pendingCallIndex;
+
+  return {
+    ...nextState,
+    phase: "CONFIRMED_ACTION",
+    resultsByIndex: confirmedResults,
+    executedCapabilityNames: [...new Set(executedCapabilityNames)],
+    confirmedActions: [...existingActions, {
+      name: capabilityName,
+      actionRequestId,
+      outcome: capabilityName === "send_sms" ? "client_reported" : "rpc_confirmed",
+      confirmedAt,
+    }].slice(-100),
+    stepLedger: [...stepLedger].slice(-100),
+  };
+}
