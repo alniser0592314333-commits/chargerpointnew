@@ -1897,7 +1897,7 @@ Deno.serve(async (req) => {
         if (!result.error) toolResult = result.data;
       } else if (toolName === "update_sarah_ai_provider_settings") {
         const modelId = safeText(args.model_id,128).replace(/^models\//,"");
-        const generationConfig: Record<string, number> = {};
+        const generationConfig: Record<string, unknown> = {};
         if (args.temperature !== undefined) {
           if (typeof args.temperature !== "number" || !Number.isFinite(args.temperature) || args.temperature < 0 || args.temperature > 2) {
             return { response: respond(400, { ok: false, error: "AI_PROVIDER_TEMPERATURE_INVALID" }) };
@@ -1905,7 +1905,7 @@ Deno.serve(async (req) => {
           generationConfig.temperature = args.temperature;
         }
         if (args.max_output_tokens !== undefined) {
-          if (typeof args.max_output_tokens !== "number" || !Number.isSafeInteger(args.max_output_tokens) || args.max_output_tokens < 1 || args.max_output_tokens > 4096) {
+          if (typeof args.max_output_tokens !== "number" || !Number.isSafeInteger(args.max_output_tokens) || args.max_output_tokens < 1 || args.max_output_tokens > 8192) {
             return { response: respond(400, { ok: false, error: "AI_PROVIDER_TOKEN_LIMIT_INVALID" }) };
           }
           generationConfig.maxOutputTokens = args.max_output_tokens;
@@ -1916,8 +1916,15 @@ Deno.serve(async (req) => {
           }
           generationConfig.timeoutMs = args.timeout_ms;
         }
+        if (args.thinking_level !== undefined) {
+          const level = typeof args.thinking_level === "string" ? args.thinking_level.toLowerCase() : "";
+          if (!["minimal", "low", "medium", "high"].includes(level)) {
+            return { response: respond(400, { ok: false, error: "AI_PROVIDER_THINKING_LEVEL_INVALID" }) };
+          }
+          generationConfig.thinkingLevel = level;
+        }
         if (!/^[A-Za-z0-9._:-]{1,128}$/.test(modelId)
-          || Object.keys(args).some((key) => !["model_id","temperature","max_output_tokens","timeout_ms"].includes(key))) {
+          || Object.keys(args).some((key) => !["model_id","temperature","max_output_tokens","timeout_ms","thinking_level"].includes(key))) {
           return { response: respond(400, { ok: false, error: "AI_PROVIDER_SETTINGS_INPUT_INVALID" }) };
         }
         const current = await invokeSettings("read");
