@@ -3,7 +3,7 @@ import { readBoundedRequestBody, readBoundedResponseBody } from "../_shared/http
 import { buildSarahConversationContext } from "./conversationContext.ts";
 import { buildSarahGeminiGenerationConfig } from "./generationConfig.ts";
 import { capabilityRegistry, readOnlyCapabilityNames, readPrerequisites, deferredMutationPrerequisites, binProtectedCapabilityNames, capabilitySuccessModes, requiredArgumentPermissions, shouldPreflightBin } from "./capabilityRegistry.ts";
-import { asksAboutActionOutcome, asksAboutPreviousTaskStatus, hasPriorSuccessfulFinancialMutation, buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, type SarahStepRecord, type SarahStepStatus } from "./taskState.ts";
+import { asksAboutActionOutcome, asksAboutPreviousTaskStatus, hasPriorSuccessfulFinancialMutation, providerRetryDelayMs, buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, type SarahStepRecord, type SarahStepStatus } from "./taskState.ts";
 import { buildSarahExecutionPlan } from "./taskPlan.ts";
 
 const MAX_BODY_BYTES = 160 * 1024;
@@ -2076,11 +2076,11 @@ Deno.serve(async (req) => {
     return { result: toolResult };
   };
 
-  const pendingTaskResponse = () => respond(202, {
+  const pendingTaskResponse = (retryAfterMs = 900) => respond(202, {
     ok: true,
     pending: true,
     requestId,
-    retryAfterMs: 900,
+    retryAfterMs,
   });
 
   const confirmationInput = body.confirmationAction && typeof body.confirmationAction === "object" && !Array.isArray(body.confirmationAction)
@@ -2345,6 +2345,44 @@ Deno.serve(async (req) => {
       clearTimeout(timer);
     }
   };
+  const handleGeminiResponseFailure = async (status: number): Promise<Response> => {
+    const errorCode = mapGeminiError(status);
+    if (status === 429 || status >= 500) {
+      const retries = Number(taskState.providerRetryCount || 0) + 1;
+      if (retries <= 3) {
+        await checkpointTask("RUNNING", {
+          ...taskState,
+          phase: "PROVIDER_RETRY",
+          providerRetryCount: retries,
+          lastProviderError: errorCode,
+          lastProviderErrorAt: new Date().toISOString(),
+        });
+        return pendingTaskResponse(providerRetryDelayMs(retries));
+      }
+    }
+    await checkpointTask("FAILED", {
+      ...taskState,
+      phase: "FAILED",
+      failureCode: errorCode,
+      failedAt: new Date().toISOString(),
+    });
+    return respond(status === 429 ? 429 : status >= 500 ? 503 : 400, {
+      ok: false,
+      error: errorCode,
+      partialProgress: buildPartialProgress(),
+    });
+  };
+
+  const failProviderPayload = async (errorCode: string): Promise<Response> => {
+    await checkpointTask("FAILED", {
+      ...taskState,
+      phase: "FAILED",
+      failureCode: errorCode,
+      failedAt: new Date().toISOString(),
+    });
+    return respond(502, { ok: false, error: errorCode, partialProgress: buildPartialProgress() });
+  };
+
   const extractAnswer = (candidate: Record<string, unknown> | null) => {
     const candidateContent = candidate?.content as Record<string, unknown> | undefined;
     const parts = Array.isArray(candidateContent?.parts)
@@ -2461,18 +2499,15 @@ Deno.serve(async (req) => {
       const firstResponse = await callGemini(firstPayload);
       if (!firstResponse.ok) {
         await firstResponse.body?.cancel().catch(() => undefined);
-        return respond(firstResponse.status === 429 ? 429 : firstResponse.status >= 500 ? 503 : 400, {
-          ok: false,
-          error: mapGeminiError(firstResponse.status),
-        });
+        return await handleGeminiResponseFailure(firstResponse.status);
       }
       const firstBytes = await readBoundedResponseBody(firstResponse, MAX_PROVIDER_RESPONSE_BYTES);
-      if (firstBytes === null) return respond(502, { ok: false, error: "AI_PROVIDER_RESPONSE_TOO_LARGE" });
+      if (firstBytes === null) return await failProviderPayload("AI_PROVIDER_RESPONSE_TOO_LARGE");
       let firstResult: Record<string, unknown>;
       try {
         firstResult = JSON.parse(new TextDecoder().decode(firstBytes)) as Record<string, unknown>;
       } catch {
-        return respond(502, { ok: false, error: "AI_INVALID_PROVIDER_RESPONSE" });
+        return await failProviderPayload("AI_INVALID_PROVIDER_RESPONSE");
       }
       firstCandidate = Array.isArray(firstResult.candidates)
         ? firstResult.candidates[0] as Record<string, unknown> | undefined
@@ -2628,7 +2663,7 @@ Deno.serve(async (req) => {
               executedCapabilityNames: [...executedCapabilityNames],
               stepLedger: readStepLedger(),
             });
-            return pendingTaskResponse();
+            return pendingTaskResponse(providerRetryDelayMs(retries));
           }
           toolExecutionsThisRequest += 1;
           executedCapabilityNames.add(requestedCall.name);
@@ -2880,24 +2915,20 @@ Deno.serve(async (req) => {
         });
         if (!followUpResponse.ok) {
           await followUpResponse.body?.cancel().catch(() => undefined);
-          return respond(followUpResponse.status === 429 ? 429 : followUpResponse.status >= 500 ? 503 : 400, {
-            ok: false,
-            error: mapGeminiError(followUpResponse.status),
-            partialProgress: buildPartialProgress(),
-          });
+          return await handleGeminiResponseFailure(followUpResponse.status);
         }
         const followUpBytes = await readBoundedResponseBody(followUpResponse, MAX_PROVIDER_RESPONSE_BYTES);
-        if (followUpBytes === null) return respond(502, { ok: false, error: "AI_PROVIDER_RESPONSE_TOO_LARGE" });
+        if (followUpBytes === null) return await failProviderPayload("AI_PROVIDER_RESPONSE_TOO_LARGE");
         let followUpResult: Record<string, unknown>;
         try {
           followUpResult = JSON.parse(new TextDecoder().decode(followUpBytes)) as Record<string, unknown>;
         } catch {
-          return respond(502, { ok: false, error: "AI_INVALID_PROVIDER_RESPONSE" });
+          return await failProviderPayload("AI_INVALID_PROVIDER_RESPONSE");
         }
         currentCandidate = Array.isArray(followUpResult.candidates)
           ? followUpResult.candidates[0] as Record<string, unknown> | undefined || null
           : null;
-        if (!currentCandidate) return respond(502, { ok: false, error: "AI_EMPTY_RESPONSE" });
+        if (!currentCandidate) return await failProviderPayload("AI_EMPTY_RESPONSE");
         await checkpointTask("RUNNING", {
           ...taskState,
           phase: "MODEL_RESPONSE",
@@ -2928,7 +2959,7 @@ Deno.serve(async (req) => {
         partialProgress: buildPartialProgress(),
       });
     }
-    if (!answer) return respond(502, { ok: false, error: "AI_EMPTY_RESPONSE" });
+    if (!answer) return await failProviderPayload("AI_EMPTY_RESPONSE");
     answer = sanitizeAssistantAnswer(answer);
     if (!executedCapabilityNames.has("repair_customer_payment_allocations")) {
       if (paymentAuditEvidence.length > 0) {
