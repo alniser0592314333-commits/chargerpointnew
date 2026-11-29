@@ -22,6 +22,14 @@ describe("Sarah error contract", () => {
     expect(result.message).toContain("قراءة البيانات");
   });
 
+  it("treats BIN preflight outages as safely unexecuted and retryable", () => {
+    const result = resolveSarahError("BIN_VERIFICATION_UNAVAILABLE");
+    expect(result.category).toBe("SECURITY_CONFIRMATION");
+    expect(result.executionOutcome).toBe("NOT_EXECUTED");
+    expect(result.retryable).toBe(true);
+    expect(result.message).toContain("لم تُنفذ العملية");
+  });
+
   it("distinguishes a confirmed mutation from an interrupted final response", () => {
     const result = resolveSarahError("AI_TASK_INTERRUPTED_AFTER_CONFIRMED_ACTION");
     expect(result.executionOutcome).toBe("CONFIRMED_SUCCEEDED");
