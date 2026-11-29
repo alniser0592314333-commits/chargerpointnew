@@ -967,7 +967,7 @@ export function requiredArgumentPermissions(
   args: Record<string, unknown>,
 ): string[] {
   if (capabilityName === "adjust_customer_finances") {
-    const action = typeof args.action === "string" ? args.action.toUpperCase() : "";
+    const action = typeof args.action === "string" ? args.action.trim().toUpperCase() : "";
     if (action === "REFUND") return ["finance:refund"];
     if (action === "ADD_CREDIT" || action === "USE_CREDIT") return ["finance:credit-adjustment"];
   }
