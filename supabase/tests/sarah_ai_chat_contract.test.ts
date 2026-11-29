@@ -297,7 +297,8 @@ describe("Sarah chat gateway security contract", () => {
   it("exposes one device catalog read and requires it before order creation", () => {
     expect((capabilityRegistrySource.match(/name: "get_device_catalog"/g) || []).length).toBe(2);
     expect((source.match(/toolName === "get_device_catalog"/g) || []).length).toBe(1);
-    expect(source).toContain("call get_device_catalog and resolve each non-phone device");
+    expect(capabilityRegistrySource).toContain("First use lookup_customers and pass its exact customer_code");
+    expect(capabilityRegistrySource).toContain("For non-phone devices, choose the exact catalog type.");
     expect(capabilityRegistrySource).toContain('requiredPermissionGroups: [["devices:view"]]');
   });
 
@@ -386,6 +387,7 @@ describe("Sarah chat gateway security contract", () => {
     expect(source).toContain("p_bin: actionBin");
     expect(protectedCustomerSettingsMigration).toContain("public._cp_assert_active_admin_permission('customers:debt-limit')");
     expect(capabilityRegistrySource).toContain("Optional positive ILS minor units, only for the catalog's Other device type.");
+    expect(capabilityRegistrySource).toContain("manual_price_minor is allowed only for the catalog's Other device type.");
     expect(protectedCustomerSettingsMigration).toContain("public._cp_assert_active_admin_permission('customers:charger-exemption')");
     expect(protectedCustomerSettingsMigration).toContain("proof.auth_session_id=v_session_id");
     expect(protectedCustomerSettingsMigration).toContain("Never persist the raw BIN in Sarah idempotency data");
