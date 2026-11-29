@@ -52,6 +52,12 @@ describe("Sarah durable task completion contract", () => {
     expect(source).toContain('step.reasonCode === "CLIENT_REPORTED_SYNC_RESULT"');
   });
 
+  it("never equates local SMS submission with recipient delivery", () => {
+    expect(source).toContain('deliveryVerified: false');
+    expect(source).toContain('"CLIENT_REPORTED_SMS_RESULT"');
+    expect(source).toContain("لا يثبت وصولها إلى هاتف المستلم");
+  });
+
   it("uses one deterministic classifier for execution success and partial progress", () => {
     expect(source).toContain("const status = classifySarahStepResult(value");
     expect(source).toContain("const stepStatus = classifySarahStepResult(execution.result");
