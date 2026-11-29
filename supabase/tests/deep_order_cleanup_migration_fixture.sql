@@ -209,7 +209,7 @@ END;
 $$;
 
 CREATE OR REPLACE FUNCTION public.evaluate_customer_active_goal_internal(p_customer_id uuid)
-RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER AS $
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER AS $$
 DECLARE
   v_goal public.goals%ROWTYPE;
   v_progress integer;
@@ -245,10 +245,10 @@ BEGIN
   WHERE id=v_goal.id AND current_progress IS DISTINCT FROM v_progress;
   RETURN jsonb_build_object('hasActiveGoal',true,'status','ACTIVE','progress',v_progress);
 END;
-$;
+$$;
 
 CREATE OR REPLACE FUNCTION public.trg_change_capture()
-RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$
 BEGIN
   IF TG_OP='DELETE' THEN
     INSERT INTO public.change_log(entity_type,entity_id,action,payload,version,changed_at)
