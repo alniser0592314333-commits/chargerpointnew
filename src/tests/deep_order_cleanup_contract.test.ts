@@ -35,6 +35,8 @@ describe("Deep operational order cleanup security and accounting contract", () =
     expect(migration).toContain("v_charge.id");
     expect(migration).toContain("'GOAL_BONUS_REVERSED_BY_ORDER_CLEANUP'");
     expect(migration).toContain("evaluate_customer_active_goal_internal");
+    expect(migration).toContain("'bonus_to_be_awarded_minor'");
+    expect(migration).toContain("'net_balance_adjustment_minor'");
     expect(migration).toContain("DELETE FROM public.payment_allocations");
     expect(migration).not.toMatch(/DELETE\s+FROM\s+public\.payments/i);
     expect(migration).toContain("'payments_preserved',true");
