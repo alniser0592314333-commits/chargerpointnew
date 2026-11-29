@@ -25,8 +25,10 @@ export function asksAboutActionOutcome(text: string): boolean {
   const value = text.normalize("NFKC").trim();
   if (!value) return false;
   const asksForOutcome = /(?:هل|أو\s*لا|او\s*لا|ولا|مرة\s+ثانية|مره\s+ثانيه|تأكد|تاكد|تأكدي|تاكدي|تأكدلي|تاكدلي|confirm\s+again|check\s+again|did\s+(?:it|you)|was\s+it)/iu.test(value);
-  const mentionsAction = /(?:الدفعة|دفعة|الدفع|الرصيد|المبلغ|العملية|الطلب|سجل|تسجل|انضاف|انحط|وصل|نزل|نفذ|تم|payment|balance|operation|recorded|added|sent|done)/iu.test(value);
-  return asksForOutcome && (mentionsAction || /(?:مرة\s+ثانية|مره\s+ثانيه|again)/iu.test(value));
+  const explicitFinancialReference = /(?:الدفعة|دفعة|الدفع|الرصيد|المبلغ|شيكل|فلوس|مستحق|payment|balance|credit|refund|money)/iu.test(value);
+  const amountDeliveryQuestion = /(?:وصل|وصلو|وصلت|انضاف|انحط|نزل).*\d+/iu.test(value);
+  const genericRecheck = /(?:تأكد|تاكد|تأكدي|تاكدي).*(?:مرة\s+ثانية|مره\s+ثانيه|again)|(?:مرة\s+ثانية|مره\s+ثانيه|again)/iu.test(value);
+  return asksForOutcome && (explicitFinancialReference || amountDeliveryQuestion || genericRecheck);
 }
 
 export function asksAboutPreviousTaskStatus(text: string): boolean {
