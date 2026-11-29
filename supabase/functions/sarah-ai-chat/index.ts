@@ -2246,6 +2246,7 @@ Deno.serve(async (req) => {
       completedAt: new Date().toISOString(),
       confirmedActions: Array.isArray(taskState.confirmedActions) ? taskState.confirmedActions : [],
       executedCapabilityNames: [...executedCapabilityNames],
+      executionPlan: taskState.executionPlan || null,
       stepLedger: readStepLedger(),
       executionOutcome: "EXECUTION_RESULTS_CONFIRMED",
     });
@@ -2558,7 +2559,7 @@ Deno.serve(async (req) => {
         const missingPrerequisites = executionPlan.steps.map((step) => step.missingPrerequisites);
         const shouldDeferMutations = executionPlan.shouldDeferMutations;
         const indexedCalls = requestedCalls.map((call, index) => ({ ...call, index }));
-        let executionCalls = executionPlan.executionOrder.map((index) => indexedCalls[index]);
+        let executionCalls = executionPlan.executionOrder.flatMap((index) => indexedCalls[index] ? [indexedCalls[index]] : []);
         taskState.executionPlan = {
           schemaVersion: executionPlan.schemaVersion,
           intent: executionPlan.intent,
