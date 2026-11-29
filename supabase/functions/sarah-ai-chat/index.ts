@@ -2332,6 +2332,70 @@ Deno.serve(async (req) => {
       && !Array.isArray(taskState.currentCandidate)
       ? taskState.currentCandidate as Record<string, unknown>
       : null;
+    if (localSyncActionResult?.action === "manual_sync" && savedCandidate) {
+      const savedContent = savedCandidate.content && typeof savedCandidate.content === "object"
+        ? savedCandidate.content as Record<string, unknown>
+        : {};
+      const savedParts = Array.isArray(savedContent.parts) ? savedContent.parts as Array<Record<string, unknown>> : [];
+      const savedCalls = savedParts
+        .filter((part) => part.functionCall && typeof part.functionCall === "object")
+        .map((part) => part.functionCall as Record<string, unknown>);
+      const syncCallIndex = savedCalls.findIndex((call) => call.name === "request_manual_sync");
+      if (syncCallIndex >= 0) {
+        const syncCall = savedCalls[syncCallIndex];
+        const syncArgs = syncCall.args && typeof syncCall.args === "object" && !Array.isArray(syncCall.args)
+          ? syncCall.args as Record<string, unknown>
+          : {};
+        const syncStepId = await deriveActionRequestId("request_manual_sync", syncArgs);
+        const existingResults = taskState.resultsByIndex && typeof taskState.resultsByIndex === "object"
+          && !Array.isArray(taskState.resultsByIndex)
+          ? { ...taskState.resultsByIndex as Record<string, unknown> }
+          : {};
+        const syncSucceeded = localSyncActionResult.success === true;
+        const syncErrorCode = safeText(localSyncActionResult.errorCode, 80) || "LOCAL_SYNC_FAILED";
+        existingResults[String(syncCallIndex)] = syncSucceeded
+          ? {
+            ok: true,
+            success: true,
+            action: "manual_sync",
+            source: "client_reported",
+            verified: false,
+            pushed: localSyncActionResult.pushed,
+            pulled: localSyncActionResult.pulled,
+          }
+          : {
+            ok: false,
+            success: false,
+            executed: true,
+            action: "manual_sync",
+            source: "client_reported",
+            verified: false,
+            error: syncErrorCode,
+          };
+        const resumedCalls = savedCalls.map((call, index) => ({
+          name: typeof call.name === "string" ? call.name : "",
+          args: call.args && typeof call.args === "object" && !Array.isArray(call.args)
+            ? call.args as Record<string, unknown>
+            : {},
+          stepId: index === syncCallIndex ? syncStepId : "",
+        }));
+        taskState.requestedCalls = resumedCalls;
+        taskState.resultsByIndex = existingResults;
+        appendStepOutcome(
+          syncStepId,
+          "request_manual_sync",
+          syncSucceeded ? "unknown" : "failed",
+          syncSucceeded ? "CLIENT_REPORTED_SYNC_RESULT" : syncErrorCode,
+        );
+        await checkpointTask("RUNNING", {
+          ...taskState,
+          phase: "EXECUTING_TOOLS",
+          requestedCalls: resumedCalls,
+          resultsByIndex: existingResults,
+          stepLedger: readStepLedger(),
+        });
+      }
+    }
     let firstCandidate: Record<string, unknown> | undefined;
     if (savedCandidate) {
       firstCandidate = savedCandidate;
