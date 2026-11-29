@@ -551,3 +551,28 @@ $function$;
 
 GRANT EXECUTE ON FUNCTION public.test_sarah_customer_snapshot(text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.test_sarah_customer_change_payload(uuid) TO authenticated;
+
+
+-- Test-only trusted gateway wrapper used by the customer status RPC.
+-- The fixture's execute_sync_command above stands in for the canonical command boundary.
+CREATE OR REPLACE FUNCTION public.sarah_ai_execute_sync_command(
+  p_command_id uuid,
+  p_command_type text,
+  p_aggregate_type text,
+  p_aggregate_id uuid,
+  p_payload jsonb,
+  p_expected_version integer DEFAULT NULL
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+BEGIN
+  PERFORM public.sarah_ai_assert_use_permission();
+  PERFORM public.assert_my_account_session_active();
+  RETURN public.execute_sync_command(
+    p_command_id,p_command_type,p_aggregate_type,p_aggregate_id,p_payload,p_expected_version
+  );
+END;
+$function$;
