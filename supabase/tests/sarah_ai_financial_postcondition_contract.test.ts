@@ -39,6 +39,9 @@ describe("Sarah financial postcondition migration", () => {
     const adjustment = functionBody("sarah_ai_adjust_customer_finances");
     expect(adjustment).toContain("execute_canonical_sync_command_unlocked_internal");
     expect(adjustment).not.toContain("public.execute_sync_command(");
+    const review = functionBody("review_qr_payment_submission");
+    expect(review).toContain("execute_canonical_sync_command_unlocked_internal");
+    expect(review).not.toContain("public.execute_canonical_sync_command(");
     expect(migration).toContain(
       "REVOKE ALL ON FUNCTION public.execute_canonical_sync_command_unlocked_internal(uuid,text,jsonb,text,text,uuid)",
     );
