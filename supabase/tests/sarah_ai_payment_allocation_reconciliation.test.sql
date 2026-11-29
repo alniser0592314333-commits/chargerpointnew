@@ -251,3 +251,47 @@ BEGIN
 END;
 $payment_allocation_permission_gate$;
 RESET ROLE;
+
+-- Credit use is bounded by the authoritative balance and verified against the ledger.
+SET ROLE authenticated;
+SELECT pg_catalog.set_config('request.jwt.claim.role','authenticated',false);
+SELECT pg_catalog.set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000001',false);
+SELECT pg_catalog.set_config('request.jwt.claim.session_id','20000000-0000-4000-8000-000000000001',false);
+
+DO $credit_postcondition$
+DECLARE
+  v_lookup jsonb;
+  v_code text;
+  v_result jsonb;
+  v_failed boolean := false;
+  v_balance bigint;
+BEGIN
+  v_lookup:=public.sarah_ai_lookup_customers('عميل رصيد سارة');
+  IF v_lookup->>'match_count'<>'1' THEN RAISE EXCEPTION 'Credit customer lookup failed: %',v_lookup; END IF;
+  v_code:=v_lookup->'matches'->0->>'customer_code';
+
+  v_result:=public.sarah_ai_adjust_customer_finances(
+    '99300000-0000-4000-8000-000000000001','USE_CREDIT',v_code,'عميل رصيد سارة',100,NULL,'اختبار تحقق استخدام الرصيد',NULL
+  );
+  IF v_result->>'postcondition_verified'<>'true'
+     OR (v_result->>'balance_before_minor')::bigint<>250
+     OR (v_result->>'balance_after_minor')::bigint<>150 THEN
+    RAISE EXCEPTION 'Credit-use postcondition failed: %',v_result;
+  END IF;
+
+  BEGIN
+    PERFORM public.sarah_ai_adjust_customer_finances(
+      '99300000-0000-4000-8000-000000000002','USE_CREDIT',v_code,'عميل رصيد سارة',400,NULL,'اختبار منع تجاوز الرصيد',NULL
+    );
+  EXCEPTION WHEN SQLSTATE 'P0001' THEN
+    IF position('INSUFFICIENT_CUSTOMER_CREDIT' in SQLERRM)=0 THEN RAISE; END IF;
+    v_failed:=true;
+  END;
+  IF NOT v_failed THEN RAISE EXCEPTION 'Credit overdraw was unexpectedly accepted'; END IF;
+
+  SELECT public.calculate_customer_authoritative_balance('99100000-0000-4000-8000-000000000001')
+  INTO v_balance;
+  IF v_balance<>150 THEN RAISE EXCEPTION 'Rejected overdraw changed balance: %',v_balance; END IF;
+END;
+$credit_postcondition$;
+RESET ROLE;
