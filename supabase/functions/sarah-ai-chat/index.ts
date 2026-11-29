@@ -796,11 +796,16 @@ Deno.serve(async (req) => {
 
   const generation = (config.generation_config as Record<string, unknown>) || {};
   const timeoutMs = Math.min(Math.max(Number(generation.timeoutMs || 30000), 5000), 120000);
-  const configuredOutputTokens = Number(generation.maxOutputTokens ?? 2048);
+  const configuredOutputTokens = Number(generation.maxOutputTokens ?? 4096);
   const maxOutputTokens = Number.isInteger(configuredOutputTokens)
-    ? Math.min(Math.max(configuredOutputTokens, 1), 4096)
-    : 2048;
+    ? Math.min(Math.max(configuredOutputTokens, 1), 8192)
+    : 4096;
   const modelId = confirmationMode ? "secure-bin-confirmation" : safeText(config.model_id, 128);
+  const configuredThinkingLevel = safeText(generation.thinkingLevel, 16).toLowerCase();
+  const thinkingLevel = ["minimal", "low", "medium", "high"].includes(configuredThinkingLevel)
+    ? configuredThinkingLevel.toUpperCase()
+    : "HIGH";
+  const supportsThinkingConfig = /^gemini-(?:2\\.5|3|4)(?:[.-]|$)/i.test(modelId);
   if (!confirmationMode && !/^[A-Za-z0-9._:-]{1,128}$/.test(modelId)) {
     return respond(503, { ok: false, error: "AI_PROVIDER_CONFIGURATION_INVALID" });
   }
@@ -2315,6 +2320,7 @@ Deno.serve(async (req) => {
     generationConfig: {
       temperature: Math.min(Math.max(Number(generation.temperature ?? 0.2), 0), 2),
       maxOutputTokens,
+      ...(supportsThinkingConfig ? { thinkingConfig: { thinkingLevel } } : {}),
     },
   };
 
