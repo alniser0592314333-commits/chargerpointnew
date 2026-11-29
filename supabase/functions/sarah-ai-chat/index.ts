@@ -2556,6 +2556,22 @@ Deno.serve(async (req) => {
               });
               return respond(428, { ok: false, error: "LOCAL_SMS_REQUIRED", pendingAction });
             }
+            if (execution.response.status === 428 && requestedCall.name === "request_manual_sync") {
+              if (requestedCalls[requestedCall.index]) requestedCalls[requestedCall.index].stepId = stepId;
+              appendStepOutcome(stepId, requestedCall.name, "pending", "LOCAL_SYNC_REQUIRED");
+              await checkpointTask("WAITING_CONFIRMATION", {
+                ...taskState,
+                phase: "LOCAL_SYNC_HANDOFF",
+                currentCandidate,
+                currentContentsTail: currentContents.slice(baseContentsLength),
+                requestedCalls,
+                resultsByIndex: Object.fromEntries(resultsByIndex),
+                verifiedPrerequisiteNames: [...verifiedPrerequisiteNames],
+                executedCapabilityNames: [...executedCapabilityNames],
+                stepLedger: readStepLedger(),
+              });
+              return respond(428, { ok: false, error: "LOCAL_SYNC_REQUIRED", action: "manual_sync" });
+            }
             if (execution.response.status === 428 && binProtectedCapabilityNames.has(requestedCall.name)) {
               const actionRequestId = await deriveActionRequestId(requestedCall.name, requestedCall.args);
               if (requestedCalls[requestedCall.index]) requestedCalls[requestedCall.index].stepId = actionRequestId;
