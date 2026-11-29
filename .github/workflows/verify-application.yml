@@ -158,6 +158,7 @@ jobs:
           VITE_SUPABASE_URL: ''
           VITE_SUPABASE_ANON_KEY: ''
         run: npx vitest run src/tests/sarah_ai_settings_contract.test.ts
+      # Sarah engine foundation: registry, argument permissions, step outcomes, error catalog, and durable completion.
       - name: Run Sarah AI chat gateway and account-isolation tests
         env:
           VITE_SUPABASE_URL: ''
