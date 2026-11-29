@@ -369,6 +369,13 @@ BEGIN
       FROM jsonb_array_elements(v_preview->'goal_effects')
     )
     ORDER BY id FOR UPDATE;
+  PERFORM 1 FROM public.financial_ledger
+    WHERE id IN (
+      SELECT (value->>'bonus_ledger_id')::uuid
+      FROM jsonb_array_elements(v_preview->'goal_effects')
+      WHERE value->>'bonus_ledger_id' IS NOT NULL
+    )
+    ORDER BY id FOR UPDATE;
 
   -- Recompute after acquiring locks. Any concurrent order, allocation, charge,
   -- or goal change invalidates the user's preview rather than being overwritten.
