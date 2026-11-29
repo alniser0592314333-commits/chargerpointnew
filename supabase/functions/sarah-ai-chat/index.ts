@@ -3,7 +3,7 @@ import { readBoundedRequestBody, readBoundedResponseBody } from "../_shared/http
 import { buildSarahConversationContext } from "./conversationContext.ts";
 import { buildSarahGeminiGenerationConfig } from "./generationConfig.ts";
 import { capabilityRegistry, readOnlyCapabilityNames, readPrerequisites, deferredMutationPrerequisites, binProtectedCapabilityNames, capabilitySuccessModes, requiredArgumentPermissions, shouldPreflightBin } from "./capabilityRegistry.ts";
-import { asksAboutActionOutcome, asksAboutPreviousTaskStatus, hasPriorSuccessfulFinancialMutation, providerRetryDelayMs, buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, type SarahStepRecord, type SarahStepStatus } from "./taskState.ts";
+import { asksAboutActionOutcome, asksAboutPreviousTaskStatus, hasPriorFinancialMutationAttempt, providerRetryDelayMs, buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, type SarahStepRecord, type SarahStepStatus } from "./taskState.ts";
 import { buildSarahExecutionPlan } from "./taskPlan.ts";
 
 const MAX_BODY_BYTES = 160 * 1024;
@@ -630,7 +630,7 @@ Deno.serve(async (req) => {
   // A colloquial question about the result of a previous financial mutation is
   // read-only and must be verified against the customer's current ledger.
   const requiresFinancialOutcomeRead = asksAboutActionOutcome(text)
-    && hasPriorSuccessfulFinancialMutation(historicalTaskRows);
+    && hasPriorFinancialMutationAttempt(historicalTaskRows);
   if (requiresFinancialOutcomeRead) {
     const currentContent = contents[contents.length - 1] as Record<string, unknown> | undefined;
     const currentParts = Array.isArray(currentContent?.parts)
