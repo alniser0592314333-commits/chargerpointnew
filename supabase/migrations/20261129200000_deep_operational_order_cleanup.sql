@@ -476,6 +476,17 @@ BEGIN
   v_order_ids := ARRAY(SELECT jsonb_array_elements_text(v_preview->'order_ids')::uuid);
   v_item_ids := ARRAY(SELECT jsonb_array_elements_text(v_preview->'item_ids')::uuid);
 
+  -- Lock affected customers first. New orders, payments, or goals that reference
+  -- these customers must wait until this cleanup transaction commits.
+  PERFORM 1 FROM public.customers c
+  WHERE c.id IN (
+    SELECT o.customer_id FROM public.orders o WHERE o.id=ANY(v_order_ids)
+    UNION
+    SELECT o.customer_id FROM public.order_items i
+      JOIN public.orders o ON o.id=i.order_id WHERE i.id=ANY(v_item_ids)
+  )
+  ORDER BY c.id FOR UPDATE;
+
   -- Lock all affected rows after revalidating the preview to prevent concurrent edits.
   PERFORM 1 FROM public.orders WHERE id=ANY(v_order_ids) ORDER BY id FOR UPDATE;
   PERFORM 1 FROM public.order_items WHERE id=ANY(v_item_ids) ORDER BY id FOR UPDATE;
