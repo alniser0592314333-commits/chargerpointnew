@@ -97,9 +97,6 @@ BEGIN
   IF p_bin IS NULL THEN
     RAISE EXCEPTION 'BIN_REQUIRED' USING ERRCODE='P4004';
   END IF;
-  IF public.verify_admin_bin(p_bin) IS NOT TRUE THEN
-    RAISE EXCEPTION 'BIN_INVALID' USING ERRCODE='P0003';
-  END IF;
 
   v_quota:=public.sarah_ai_consume_my_quota('tool_hour');
   IF COALESCE((v_quota->>'allowed')::boolean,false) IS NOT TRUE THEN
