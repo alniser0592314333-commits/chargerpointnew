@@ -3,7 +3,7 @@ import { readBoundedRequestBody, readBoundedResponseBody } from "../_shared/http
 import { buildSarahConversationContext } from "./conversationContext.ts";
 import { buildSarahGeminiGenerationConfig } from "./generationConfig.ts";
 import { capabilityRegistry, readOnlyCapabilityNames, readPrerequisites, deferredMutationPrerequisites, binProtectedCapabilityNames, capabilitySuccessModes, requiredArgumentPermissions, shouldPreflightBin } from "./capabilityRegistry.ts";
-import { asksAboutActionOutcome, asksAboutPreviousTaskStatus, hasPriorFinancialMutationAttempt, providerRetryDelayMs, buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, type SarahStepRecord, type SarahStepStatus } from "./taskState.ts";
+import { asksAboutActionOutcome, asksAboutPreviousTaskStatus, hasPriorFinancialMutationAttempt, providerRetryDelayMs, hasExplicitCustomerCreationIntent, buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, type SarahStepRecord, type SarahStepStatus } from "./taskState.ts";
 import { buildSarahExecutionPlan } from "./taskPlan.ts";
 
 const MAX_BODY_BYTES = 160 * 1024;
@@ -164,9 +164,10 @@ Deno.serve(async (req) => {
     return respond(400, { ok: false, error: "INVALID_REQUEST" });
   }
 
+  const progressOnly = body.progressOnly === true;
   const text = safeText(body.text, 20000);
-  if (!text) return respond(400, { ok: false, error: "TEXT_REQUIRED" });
-  if (/\bBIN\b\s*[:：]?\s*\d{4,32}/i.test(text)) {
+  if (!text && !progressOnly) return respond(400, { ok: false, error: "TEXT_REQUIRED" });
+  if (text && /\bBIN\b\s*[:：]?\s*\d{4,32}/i.test(text)) {
     return respond(400, { ok: false, error: "BIN_MUST_USE_SECURE_PROMPT" });
   }
   const confirmationMode = body.confirmationAction !== undefined && body.confirmationAction !== null;
@@ -190,7 +191,7 @@ Deno.serve(async (req) => {
     && !Array.isArray(body.localSmsActionResult)
     ? body.localSmsActionResult as Record<string, unknown>
     : null;
-  const history = Array.isArray(body.history) ? body.history.slice(-20) : [];
+  const history = progressOnly ? [] : Array.isArray(body.history) ? body.history.slice(-20) : [];
   for (const item of history) {
     if (!item || typeof item !== "object"
       || !["user", "assistant"].includes((item as Record<string, unknown>).role as string)
@@ -327,6 +328,56 @@ Deno.serve(async (req) => {
   };
   const taskActor = userData.user.id;
   const taskSession = authSessionId;
+  if (progressOnly) {
+    const progressResult = await admin.rpc("sarah_ai_task_gateway_read_progress", {
+      p_actor_id: taskActor,
+      p_session_id: taskSession,
+      p_request_id: requestId,
+    });
+    if (progressResult.error || !progressResult.data || typeof progressResult.data !== "object") {
+      const code = progressResult.error?.code;
+      if (code === "P0002") return respond(404, { ok: false, error: "AI_TASK_PROGRESS_NOT_FOUND" });
+      if (code === "28000") return respond(401, { ok: false, error: "ADMIN_SESSION_UNAVAILABLE" });
+      if (code === "42501" || code === "P4003") return respond(403, { ok: false, error: "AI_USE_PERMISSION_REQUIRED" });
+      return respond(503, { ok: false, error: "AI_TASK_PROGRESS_UNAVAILABLE" });
+    }
+    const progressRow = progressResult.data as Record<string, unknown>;
+    const rawPlan = progressRow.execution_plan && typeof progressRow.execution_plan === "object"
+      ? progressRow.execution_plan as Record<string, unknown> : {};
+    const rawSteps = Array.isArray(rawPlan.steps) ? rawPlan.steps as Array<Record<string, unknown>> : [];
+    const rawLedger = Array.isArray(progressRow.step_ledger)
+      ? progressRow.step_ledger as Array<Record<string, unknown>> : [];
+    const ledgerByStep = new Map<string, string>();
+    for (const item of rawLedger) {
+      const stepId = safeText(item.stepId, 80);
+      const status = safeText(item.status, 32);
+      if (stepId && ["succeeded","failed","not_executed","waiting_confirmation","pending","unknown"].includes(status)) {
+        ledgerByStep.set(stepId, status);
+      }
+    }
+    const currentCapability = safeText(progressRow.current_capability, 80);
+    const steps = rawSteps.slice(0, 24).map((step) => {
+      const stepId = safeText(step.stepId, 80);
+      const capability = safeText(step.capability, 80);
+      const status = currentCapability && currentCapability === capability
+        ? "running"
+        : ledgerByStep.get(stepId) || "pending";
+      return { capability, status };
+    }).filter((step) => Boolean(step.capability));
+    return respond(200, {
+      ok: true,
+      progress: {
+        status: safeText(progressRow.status, 40),
+        phase: safeText(progressRow.phase, 40) || "INITIAL",
+        currentCapability,
+        steps,
+        failureCode: safeText(progressRow.failure_code, 80),
+        providerError: safeText(progressRow.last_provider_error, 80),
+        providerRetryCount: boundedCount(Number(progressRow.provider_retry_count || 0)),
+        updatedAt: typeof progressRow.updated_at === "string" ? progressRow.updated_at : null,
+      },
+    });
+  }
   let taskLoad = resumeTask
     ? await admin.rpc("sarah_ai_task_gateway_resume", {
         p_actor_id: taskActor,
@@ -776,35 +827,19 @@ Deno.serve(async (req) => {
   const hasEnabledCapabilities = enabledCapabilities.length > 0;
   let config: Record<string, unknown> = {};
   let apiKey = "";
-  if (!confirmationMode && !resumeTask) {
-    const { data: hourlyQuota, error: hourlyQuotaError } =
-      await caller.rpc("sarah_ai_consume_my_quota", { p_period: "hour" });
-    if (hourlyQuotaError || !hourlyQuota || hourlyQuota.allowed !== true) {
-      return respond(hourlyQuotaError ? 503 : 429, {
-        ok: false,
-        error: hourlyQuotaError ? "AI_QUOTA_SERVICE_UNAVAILABLE" : "AI_RATE_LIMITED",
-        retryAfterSeconds: 3600,
-      });
-    }
-  
-    const { data: dailyQuota, error: dailyQuotaError } =
-      await caller.rpc("sarah_ai_consume_my_quota", { p_period: "day" });
-    if (dailyQuotaError || !dailyQuota || dailyQuota.allowed !== true) {
-      return respond(dailyQuotaError ? 503 : 429, {
-        ok: false,
-        error: dailyQuotaError ? "AI_QUOTA_SERVICE_UNAVAILABLE" : "AI_DAILY_LIMIT_REACHED",
-        retryAfterSeconds: 86400,
-      });
-    }
-  
-  }
+  // Hour/day quota RPCs currently return unlimited=true and repeat the live
+  // ai:use assertion already performed above. Skip these two serial round trips.
   if (!confirmationMode) {
-    const { data: runtimeConfig, error: configError } = await admin.rpc("sarah_ai_get_runtime_config");
-    if (configError || !runtimeConfig || runtimeConfig.enabled !== true || runtimeConfig.provider_id !== "gemini") {
+    const [runtimeResult, secretResult] = await Promise.all([
+      admin.rpc("sarah_ai_get_runtime_config"),
+      admin.rpc("sarah_ai_get_provider_secret"),
+    ]);
+    const runtimeConfig = runtimeResult.data;
+    if (runtimeResult.error || !runtimeConfig || runtimeConfig.enabled !== true || runtimeConfig.provider_id !== "gemini") {
       return respond(503, { ok: false, error: "AI_PROVIDER_NOT_CONFIGURED" });
     }
-    const { data: providerSecret, error: keyError } = await admin.rpc("sarah_ai_get_provider_secret");
-    if (keyError || typeof providerSecret !== "string" || !providerSecret) {
+    const providerSecret = secretResult.data;
+    if (secretResult.error || typeof providerSecret !== "string" || !providerSecret) {
       return respond(503, { ok: false, error: "PROVIDER_CREDENTIAL_UNAVAILABLE" });
     }
     config = runtimeConfig as Record<string, unknown>;
@@ -1358,6 +1393,9 @@ Deno.serve(async (req) => {
       toolResult = result.data;
       toolError = result.error;
     } else if (toolName === "create_customer") {
+      if (!hasExplicitCustomerCreationIntent(text)) {
+        return { response: respond(409, { ok: false, error: "CUSTOMER_CREATE_INTENT_REQUIRED" }) };
+      }
       const name = safeText(args.name,80);
       const rawPhone = args.phone;
       const phone = typeof rawPhone === "string" ? safeText(rawPhone,32) : null;
@@ -2496,6 +2534,12 @@ Deno.serve(async (req) => {
         firstPayload.tools = tools;
         firstPayload.toolConfig = { functionCallingConfig: { mode: "AUTO" } };
       }
+      await checkpointTask("RUNNING", {
+        ...taskState,
+        phase: "MODEL_THINKING",
+        currentCapability: null,
+        modelRequestStartedAt: new Date().toISOString(),
+      });
       const firstResponse = await callGemini(firstPayload);
       if (!firstResponse.ok) {
         await firstResponse.body?.cancel().catch(() => undefined);
@@ -2607,6 +2651,14 @@ Deno.serve(async (req) => {
         if (!planResult.ok) {
           console.warn("Sarah rejected an invalid structured task plan", { reason: planResult.reasonCode });
           const permissionFailure = planResult.reasonCode === "AI_CAPABILITY_PERMISSION_REQUIRED";
+          await checkpointTask("FAILED", {
+            ...taskState,
+            phase: "FAILED",
+            failureCode: planResult.reasonCode,
+            failedAt: new Date().toISOString(),
+            currentCapability: null,
+            stepLedger: readStepLedger(),
+          }).catch(() => undefined);
           return respond(permissionFailure ? 403 : 502, {
             ok: false,
             error: permissionFailure ? "AI_CAPABILITY_PERMISSION_REQUIRED" : "AI_TASK_PLAN_INVALID",
@@ -2631,6 +2683,20 @@ Deno.serve(async (req) => {
           executionOrder: executionPlan.executionOrder,
           deferredMutationIndices: executionPlan.deferredMutationIndices,
         };
+
+        await checkpointTask("RUNNING", {
+          ...taskState,
+          phase: "PLAN_READY",
+          currentCapability: null,
+          currentCandidate,
+          currentContentsTail: currentContents.slice(baseContentsLength),
+          requestedCalls,
+          resultsByIndex: taskState.resultsByIndex && typeof taskState.resultsByIndex === "object"
+            ? taskState.resultsByIndex : {},
+          verifiedPrerequisiteNames: [...verifiedPrerequisiteNames],
+          executedCapabilityNames: [...executedCapabilityNames],
+          stepLedger: readStepLedger(),
+        });
 
         const savedResults = taskState.resultsByIndex && typeof taskState.resultsByIndex === "object"
           && !Array.isArray(taskState.resultsByIndex)
@@ -2669,6 +2735,18 @@ Deno.serve(async (req) => {
           executedCapabilityNames.add(requestedCall.name);
           const stepId = await deriveActionRequestId(requestedCall.name, requestedCall.args);
           if (requestedCalls[requestedCall.index]) requestedCalls[requestedCall.index].stepId = stepId;
+          await checkpointTask("RUNNING", {
+            ...taskState,
+            phase: "EXECUTING_TOOLS",
+            currentCapability: requestedCall.name,
+            currentCandidate,
+            currentContentsTail: currentContents.slice(baseContentsLength),
+            requestedCalls,
+            resultsByIndex: Object.fromEntries(resultsByIndex),
+            verifiedPrerequisiteNames: [...verifiedPrerequisiteNames],
+            executedCapabilityNames: [...executedCapabilityNames],
+            stepLedger: readStepLedger(),
+          });
           const execution = await executeCapability(requestedCall.name, requestedCall.args);
           if (execution.response) {
             if (requestedCall.name === "audit_customer_payment_allocations") {
@@ -3010,6 +3088,11 @@ Deno.serve(async (req) => {
     });
     return respond(200, { ok: true, answer, modelId, executionOutcome: executionOutcomeCode });
   } catch (error) {
+    console.error("Sarah task orchestration interrupted", {
+      requestId,
+      phase: safeText(taskState.phase, 40) || "UNKNOWN",
+      errorName: error instanceof Error ? error.name : "UNKNOWN",
+    });
     if (error instanceof DOMException && error.name === "AbortError") {
       const retries = Number(taskState.providerRetryCount || 0) + 1;
       if (retries <= 3) {
