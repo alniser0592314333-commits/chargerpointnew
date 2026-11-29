@@ -154,9 +154,15 @@ export function buildSarahExecutionPlan(
   );
   if (missingRegistry) return { ok: false, reasonCode: "CAPABILITY_PREREQUISITE_REGISTRY_MISSING" };
 
+  for (const step of steps) {
+    if (step.requiredCapabilities.some((name) => !policy.registeredCapabilityNames.has(name))) {
+      return { ok: false, reasonCode: "CAPABILITY_PREREQUISITE_REGISTRY_INVALID" };
+    }
+  }
+
   const missingPrerequisites = steps.map((step) => step.missingPrerequisites);
   const shouldDeferMutations = mutationCalls.length > 0
-    && (readCalls.length > 0 || mutationCalls.some((call, mutationIndex) => {
+    && (readCalls.length > 0 || mutationCalls.some((call) => {
       const index = calls.indexOf(call);
       const required = requiredForMutation(call, policy);
       return !required || missingPrerequisites[index].length > 0;
