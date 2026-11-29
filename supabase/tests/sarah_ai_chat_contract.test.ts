@@ -68,7 +68,7 @@ describe("Sarah chat gateway security contract", () => {
     expect(source).not.toContain('caller.rpc("sarah_ai_consume_my_quota", { p_period: "hour" })');
     expect(source).not.toContain('caller.rpc("sarah_ai_consume_my_quota", { p_period: "day" })');
     expect(source).toContain("permissions.includes(\"ai:use\")");
-    expect(source).toContain("skip these two serial round trips");
+    expect(source).toContain("Skip these two serial round trips");
     expect(quotaMigration).toContain("ON CONFLICT(actor_auth_user_id, quota_type, window_seconds, window_started_at)");
     expect(quotaMigration).toContain("DO UPDATE SET request_count = public.sarah_ai_usage_windows.request_count + 1");
     expect(quotaMigration).toContain("GRANT EXECUTE ON FUNCTION public.sarah_ai_consume_my_quota(text) TO authenticated");
@@ -1023,7 +1023,7 @@ describe("Sarah live progress visibility contract", () => {
   });
 
   it("does not keep a rejected structured plan stuck in RUNNING", () => {
-    expect(source).toContain('phase: "FAILED",\\n            failureCode: planResult.reasonCode');
+    expect(source).toContain('phase: "FAILED",\n            failureCode: planResult.reasonCode');
     expect(source).toContain("AI_TASK_PLAN_INVALID");
   });
 
