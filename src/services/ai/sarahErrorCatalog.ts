@@ -162,6 +162,8 @@ export const SARAH_ERROR_MESSAGES: Readonly<Record<string, string>> = {
         PAYMENT_ALLOCATION_AUDIT_INPUT_INVALID: "بيانات تدقيق توزيع الدفعات غير صالحة؛ لم يبدأ التدقيق.",
         PAYMENT_ALLOCATION_REPAIR_INPUT_INVALID: "بيانات إصلاح توزيع الدفعات غير صالحة؛ لم يتغير أي توزيع.",
         AI_DATABASE_ERROR: "تعذر إكمال خطوة في قاعدة البيانات. نتيجة هذه الخطوة غير مؤكدة؛ افحص سجل المهمة قبل إعادة المحاولة.",
+        AI_CAPABILITY_RESULT_UNVERIFIED: "لم يصل تأكيد صريح من قاعدة البيانات على نتيجة العملية؛ لم تعتبر سارة العملية ناجحة.",
+        AI_CAPABILITY_EXECUTION_FAILED: "تعذر تنفيذ العملية المطلوبة؛ افحص حالة المهمة والسجل قبل إعادة المحاولة.",
         SESSION_EXPIRED: "انتهت جلسة الأدمن أو لم تعد صالحة. سجّل الدخول مجددًا وافحص حالة المهمة قبل تكرار أي خطوة.",
         INVALID_OPERATION_INPUT: "بيانات العملية غير مكتملة أو غير صالحة؛ لم تعتمد سارة تنفيذها.",
       };;
@@ -182,6 +184,14 @@ const metadata: Readonly<Record<string, Omit<SarahErrorDefinition, "code" | "mes
   INVALID_OPERATION_INPUT: {
     category: "INPUT", retryable: false, executionOutcome: "NOT_EXECUTED",
     nextAction: "راجع بيانات العملية والحقول المطلوبة.",
+  },
+  AI_CAPABILITY_RESULT_UNVERIFIED: {
+    category: "DATA_INTEGRITY", retryable: false, executionOutcome: "UNKNOWN",
+    nextAction: "لا تعِد العملية. افحص السجل المستهدف وسجل المهمة أولًا.",
+  },
+  AI_CAPABILITY_EXECUTION_FAILED: {
+    category: "INTERNAL", retryable: false, executionOutcome: "UNKNOWN",
+    nextAction: "افحص نتيجة التنفيذ في قاعدة البيانات قبل أي محاولة جديدة.",
   },
   AI_DATABASE_ERROR: {
     category: "INTERNAL", retryable: false, executionOutcome: "UNKNOWN",
