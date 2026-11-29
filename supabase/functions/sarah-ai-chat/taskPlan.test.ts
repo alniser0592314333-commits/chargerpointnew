@@ -159,6 +159,36 @@ describe("Sarah structured execution plans", () => {
     ], policy())).toEqual({ ok: false, reasonCode: "AI_TASK_PLAN_DUPLICATE_STEP" });
   });
 
+  it("propagates blocked prerequisite reads to their dependent steps", () => {
+    const result = buildSarahExecutionPlan([
+      { name: "get_customer_orders", args: {}, stepId: id("21") },
+      { name: "lookup_customers", args: {}, stepId: id("22") },
+    ], policy({
+      readPrerequisites: {
+        get_customer_orders: ["lookup_customers"],
+        lookup_customers: ["lookup_customer_accounts"],
+      },
+    }));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.plan.executionOrder).toEqual([]);
+    expect(result.plan.steps[0].missingPrerequisites).toEqual(["lookup_customers"]);
+    expect(result.plan.steps[1].missingPrerequisites).toEqual(["lookup_customer_accounts"]);
+  });
+
+  it("rejects cyclic prerequisite graphs before execution", () => {
+    const result = buildSarahExecutionPlan([
+      { name: "lookup_customers", args: {}, stepId: id("23") },
+      { name: "get_customer_orders", args: {}, stepId: id("24") },
+    ], policy({
+      readPrerequisites: {
+        lookup_customers: ["get_customer_orders"],
+        get_customer_orders: ["lookup_customers"],
+      },
+    }));
+    expect(result).toEqual({ ok: false, reasonCode: "CAPABILITY_PREREQUISITE_REGISTRY_INVALID" });
+  });
+
   it("rejects a capability whose prerequisite registry points to an unknown tool", () => {
     const result = buildSarahExecutionPlan([
       { name: "create_order_with_items", args: {}, stepId: id("16") },
