@@ -165,6 +165,12 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     setHydratedDate(null);
     setDailyConversations([]);
     setDrawerOpen(false);
+    setSearchOpen(false);
+    setSearchQuery("");
+    setSearchResultIndex(-1);
+    setCopiedMessageId(null);
+    setCopyNotice("");
+    messageElementRefs.current = {};
   }, [session?.userId, session?.authUserId]);
 
   useEffect(() => {
@@ -834,6 +840,9 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     setMessages([]);
     setHydratedDate(null);
     setSelectedDate(date);
+    setSearchQuery("");
+    setSearchResultIndex(-1);
+    messageElementRefs.current = {};
   };
   const startTodayConversation = () => openDailyConversation(gazaDateKey());
   const visibleConversations = showAllConversations ? dailyConversations : dailyConversations.slice(0, 7);
