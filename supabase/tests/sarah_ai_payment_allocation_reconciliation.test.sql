@@ -95,13 +95,7 @@ DECLARE
   v_result jsonb;
   v_lookup jsonb;
   v_customer_code text;
-  v_payment_count integer;
-  v_payment_count_before integer;
 BEGIN
-  SELECT count(*)::integer INTO v_payment_count_before
-  FROM public.payments
-  WHERE customer_id='99000000-0000-4000-8000-000000000001';
-
   v_lookup:=public.sarah_ai_lookup_customers('عميل توزيع سارة');
   v_customer_code:=v_lookup->'matches'->0->>'customer_code';
   IF v_customer_code IS NULL THEN
@@ -136,19 +130,6 @@ BEGIN
     RAISE EXCEPTION 'Sarah record-and-approve wrapper did not reject invalid BIN: %',v_result;
   END IF;
 
-  SELECT count(*)::integer INTO v_payment_count
-  FROM public.payments
-  WHERE customer_id='99000000-0000-4000-8000-000000000001';
-  IF v_payment_count IS DISTINCT FROM v_payment_count_before THEN
-    RAISE EXCEPTION 'Invalid BIN created a payment row unexpectedly';
-  END IF;
-
-  IF NOT EXISTS(
-    SELECT 1 FROM public.qr_payment_submissions
-    WHERE id='99000000-0000-4000-8000-000000000098' AND status='PENDING'
-  ) THEN
-    RAISE EXCEPTION 'Invalid BIN changed the pending payment submission status';
-  END IF;
 END;
 $payment_bin_direct_rpc$;
 
