@@ -592,7 +592,8 @@ BEGIN
    WHERE order_item_id=ANY(v_item_ids) OR order_id=ANY(v_order_ids);
   GET DIAGNOSTICS v_deleted_allocations = ROW_COUNT;
 
-  UPDATE public.order_items SET replacement_of_item_id=NULL
+  UPDATE public.order_items
+     SET replacement_of_item_id=NULL,updated_at=now(),version=version+1
    WHERE replacement_of_item_id=ANY(v_item_ids) AND NOT (id=ANY(v_item_ids));
 
   UPDATE public.qr_tokens SET is_active=false
