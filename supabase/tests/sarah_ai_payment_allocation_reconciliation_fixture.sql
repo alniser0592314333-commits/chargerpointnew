@@ -66,3 +66,14 @@ STABLE
 AS $function$
   SELECT NULLIF(current_setting('request.jwt.claim.role', true), '');
 $function$;
+
+-- The canonical dispatcher requires a durable idempotency record for each command.
+-- Keep this table local to the disposable PostgreSQL harness.
+CREATE TABLE IF NOT EXISTS public.processed_commands (
+  command_id uuid PRIMARY KEY,
+  command_type text NOT NULL,
+  actor_admin_id uuid,
+  payload_hash text NOT NULL,
+  result_payload jsonb,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
