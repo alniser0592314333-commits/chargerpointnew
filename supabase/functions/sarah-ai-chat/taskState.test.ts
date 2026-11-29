@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, asksAboutActionOutcome, asksAboutPreviousTaskStatus, hasPriorSuccessfulFinancialMutation } from "./taskState";
+import { buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, asksAboutActionOutcome, asksAboutPreviousTaskStatus, hasPriorSuccessfulFinancialMutation, providerRetryDelayMs } from "./taskState";
 
 
 describe("Sarah colloquial previous-task status detection", () => {
@@ -34,6 +34,16 @@ describe("Sarah colloquial previous-task status detection", () => {
   it("does not classify a new payment request as a historical status question", () => {
     expect(asksAboutPreviousTaskStatus("سجلي دفعة جديدة لتجريب 10 شيكل")).toBe(false);
     expect(asksAboutPreviousTaskStatus("اعرضلي المدفوعات المعلقة")).toBe(false);
+  });
+});
+
+describe("Sarah provider retry backoff", () => {
+  it("uses bounded exponential delays for retryable provider failures", () => {
+    expect(providerRetryDelayMs(1)).toBe(900);
+    expect(providerRetryDelayMs(2)).toBe(1800);
+    expect(providerRetryDelayMs(3)).toBe(3600);
+    expect(providerRetryDelayMs(4)).toBe(5000);
+    expect(providerRetryDelayMs(0)).toBe(900);
   });
 });
 
