@@ -5,7 +5,7 @@ import { sendSmsUsingSystemDefaultSim } from "../../services/nativeSms";
 import { UserSession } from "../../services/auth/authService";
 import { Button } from "../ui/Button";
 import { SarahMessageContent } from "./SarahMessageContent";
-import { sarahInputQueue, SarahInputRecord } from "../../application/ai/sarahInputQueue";
+import { canResumeBinConfirmationState, isPendingBinConfirmationRecord, sarahInputQueue, SarahInputRecord } from "../../application/ai/sarahInputQueue";
 import { sarahConversationStore } from "../../application/ai/sarahConversationStore";
 import { SarahAccountOperationScope } from "../../application/ai/sarahAccountOperationScope";
 import { buildSarahHistorySnapshot } from "../../application/ai/sarahHistory";
@@ -299,29 +299,39 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
 
   useEffect(() => {
     if (!activeAccountId || hydratedAccount !== activeAccountId || pendingBinAction) return;
-    const record = pending.find((item) =>
-      item.actorAccountId === activeAccountId
-      && (item.conversationDate || gazaDateKey()) === selectedDate
-      && item.state === "WAITING_FOR_CONFIRMATION"
-      && Boolean(item.pendingBinAction)
-      && Boolean(item.text)
-    );
-    if (!record?.text || !record.pendingBinAction) return;
-    const baseMessages = messages;
-    const historySnapshot = record.historySnapshot?.slice(-20) || buildSarahHistorySnapshot(baseMessages);
-    if (!record.historySnapshot && historySnapshot.at(-1)?.role === "user" && historySnapshot.at(-1)?.text === record.text) historySnapshot.pop();
-    setPendingBinAction({
-      id: record.id,
-      correlationId: record.correlationId,
-      text: record.text,
-      createdAt: record.createdAt,
-      historySnapshot,
-      baseMessages,
-      pendingAction: record.pendingBinAction,
-    });
-    setBinValue("");
-    setBinError("");
-  }, [activeAccountId, hydratedAccount, pending, pendingBinAction, messages, selectedDate]);
+    let cancelled = false;
+    const restorePendingConfirmation = async () => {
+      try {
+        // Never resurrect a PIN prompt from a stale React snapshot. IndexedDB is
+        // the source of truth because the protected action may already be done.
+        const rows = await sarahInputQueue.list(activeAccountId);
+        if (cancelled || !isCurrent(activeAccountId) || pendingBinAction) return;
+        const record = rows.find((item) =>
+          isPendingBinConfirmationRecord(item, activeAccountId)
+          && (item.conversationDate || gazaDateKey()) === selectedDate
+        );
+        if (!record?.text || !record.pendingBinAction) return;
+        const baseMessages = messages;
+        const historySnapshot = record.historySnapshot?.slice(-20) || buildSarahHistorySnapshot(baseMessages);
+        if (!record.historySnapshot && historySnapshot.at(-1)?.role === "user" && historySnapshot.at(-1)?.text === record.text) historySnapshot.pop();
+        setPendingBinAction({
+          id: record.id,
+          correlationId: record.correlationId,
+          text: record.text,
+          createdAt: record.createdAt,
+          historySnapshot,
+          baseMessages,
+          pendingAction: record.pendingBinAction,
+        });
+        setBinValue("");
+        setBinError("");
+      } catch {
+        // Queue refresh reports storage failures; never synthesize a PIN prompt.
+      }
+    };
+    void restorePendingConfirmation();
+    return () => { cancelled = true; };
+  }, [activeAccountId, hydratedAccount, pendingBinAction, messages, selectedDate]);
 
   const canUse = Boolean(session && (session.role === "SUPER_ADMIN" || session.permissions.includes("ai:use")));
   const canManageSync = Boolean(session && (session.role === "SUPER_ADMIN" || session.permissions.includes("sync:manage")));
@@ -897,6 +907,25 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     const accountId = session?.authUserId || null;
     if (!current || !accountId || busy || !isCurrent(accountId)) return;
     try {
+      const rows = await sarahInputQueue.list(accountId);
+      const durable = rows.find((row) => row.id === current.id && row.actorAccountId === accountId);
+      if (!durable) throw new Error("PENDING_ACTION_NOT_FOUND");
+      if (durable.state === "COMPLETED") {
+        setPendingBinAction(null);
+        setBinValue("");
+        setBinError("");
+        setError("هذه المهمة مكتملة بالفعل؛ لا يوجد تأكيد أمني يحتاج إلى إلغاء.");
+        await refreshQueue(accountId, accountScopeRef.current.generation);
+        return;
+      }
+      if (durable.state !== "WAITING_FOR_CONFIRMATION" && durable.state !== "NEEDS_ATTENTION") {
+        setBinError("لم تعد المهمة تنتظر التأكيد الأمني. حدّثت حالة المهمة ولن أرسل رمز BIN.");
+        await refreshQueue(accountId, accountScopeRef.current.generation);
+        return;
+      }
+      if (durable.state === "NEEDS_ATTENTION") {
+        await sarahInputQueue.transition(accountId, current.id, "READY_TO_SEND");
+      }
       await sarahInputQueue.transition(accountId, current.id, "NEEDS_ATTENTION", {
         lastErrorCode: "BIN_CONFIRMATION_CANCELLED",
         pendingBinAction: undefined,
@@ -909,7 +938,8 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         : item));
       await refreshQueue(accountId, accountScopeRef.current.generation);
     } catch {
-      setBinError("تعذر إلغاء خطوة التأكيد. لم تُنفذ العملية.");
+      setBinError("تعذر تحديث حالة التأكيد الأمني. لم أُرسل رمز BIN ولم أكرر العملية.");
+      await refreshQueue(accountId, accountScopeRef.current.generation);
     }
   };
 
@@ -932,9 +962,20 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
       const rows = await sarahInputQueue.list(accountId);
       const current = rows.find((row) => row.id === pendingAction.id);
       if (!current || current.actorAccountId !== accountId) throw new Error("PENDING_ACTION_NOT_FOUND");
-      if (current.state === "WAITING_FOR_CONFIRMATION" || current.state === "NEEDS_ATTENTION") {
-        await sarahInputQueue.transition(accountId, pendingAction.id, "READY_TO_SEND");
+      if (current.state === "COMPLETED") {
+        setPendingBinAction(null);
+        setBinValue("");
+        setBinError("");
+        setError("هذه المهمة اكتملت بالفعل. لم أرسل BIN مرة أخرى ولم أكرر العملية.");
+        await refreshQueue(accountId, operation);
+        return;
       }
+      if (!canResumeBinConfirmationState(current.state)) {
+        setBinError("المهمة لم تعد بانتظار تأكيد BIN؛ لن أرسل الرمز مرة أخرى.");
+        await refreshQueue(accountId, operation);
+        return;
+      }
+      await sarahInputQueue.transition(accountId, pendingAction.id, "READY_TO_SEND");
       await sarahInputQueue.transition(accountId, pendingAction.id, "UPLOADING");
       if (!isCurrent(accountId, operation)) return;
 
@@ -967,14 +1008,14 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
       // The server has acknowledged the protected mutation. From this point on,
       // never show the same PIN prompt again: only the saved task continuation may run.
       protectedActionConfirmed = true;
-      setPendingBinAction(null);
-      setBinValue("");
-      setBinError("");
       await sarahInputQueue.transition(accountId, pendingAction.id, "READY_TO_SEND", {
         pendingBinAction: undefined,
         lastErrorCode: undefined,
       });
       await sarahInputQueue.transition(accountId, pendingAction.id, "UPLOADING");
+      // Refresh the durable queue before clearing modal state. Otherwise the
+      // WAITING snapshot can immediately reopen the already-confirmed PIN prompt.
+      await refreshQueue(accountId, operation);
       setPendingBinAction(null);
       setBinValue("");
       setBinError("");
@@ -1027,6 +1068,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
       ];
       await sarahConversationStore.saveDaily(accountId, selectedDate, completedMessages, conversationGenerationRef.current, dailyConversationTitle(selectedDate));
       await sarahInputQueue.transition(accountId, pendingAction.id, "COMPLETED");
+      await refreshQueue(accountId, operation);
       if (!isCurrent(accountId, operation)) return;
       setMessages(completedMessages);
       setPendingBinAction(null);
