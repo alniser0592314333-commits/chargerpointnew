@@ -890,7 +890,7 @@ export const capabilityRegistry = [
     },
   ] as const;
 
-export export const readOnlyCapabilityNames = new Set<string>([
+export const readOnlyCapabilityNames = new Set<string>([
     "lookup_customers", "get_customer_profile", "lookup_customer_accounts",
     "list_customers_above_debt_threshold",
     "get_device_catalog", "get_financial_summary", "list_pending_payments",
