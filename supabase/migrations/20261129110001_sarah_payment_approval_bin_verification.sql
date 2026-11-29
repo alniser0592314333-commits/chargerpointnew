@@ -63,10 +63,9 @@ BEGIN
     RAISE EXCEPTION 'Admin PIN/BIN is required to approve a payment notification' USING ERRCODE = '22023';
   END IF;
 
-  -- This function is callable by authenticated clients and intentionally uses
-  -- the unlocked canonical dispatcher, so it must verify BIN itself.
-  -- Return a failure value (rather than raising) to commit failed-attempt
-  -- counters from verify_admin_bin.
+  -- Authenticated callers can invoke this RPC directly. Verify here because
+  -- this path deliberately uses the unlocked canonical dispatcher.
+  -- Return (do not raise) so failed-attempt lockout updates commit.
   IF v_action = 'APPROVE' AND public.verify_admin_bin(p_bin) IS NOT TRUE THEN
     RETURN jsonb_build_object('success', false, 'status', 'BIN_INVALID', 'error', 'BIN_INVALID');
   END IF;
@@ -428,6 +427,10 @@ BEGIN
      AND (p_bin IS NULL OR pg_catalog.btrim(p_bin)='') THEN
     RETURN jsonb_build_object('requires_bin',true,'status','AWAITING_BIN');
   END IF;
+  IF pg_catalog.upper(pg_catalog.btrim(p_action))='APPROVE'
+     AND public.verify_admin_bin(p_bin) IS NOT TRUE THEN
+    RETURN jsonb_build_object('ok',false,'error','BIN_INVALID');
+  END IF;
 
   v_quota:=public.sarah_ai_consume_my_quota('tool_hour');
   IF COALESCE((v_quota->>'allowed')::boolean,false) IS NOT TRUE THEN
@@ -605,8 +608,8 @@ BEGIN
   IF p_bin IS NULL OR pg_catalog.btrim(p_bin)='' THEN
     RETURN jsonb_build_object('requires_bin',true,'status','AWAITING_BIN');
   END IF;
-  -- Verify before creating the pending submission. Returning the failure
-  -- commits the lockout counter instead of rolling it back with an exception.
+  -- Verify before creating a pending submission, and return to commit the
+  -- failed-attempt counter instead of rolling it back with an exception.
   IF public.verify_admin_bin(p_bin) IS NOT TRUE THEN
     RETURN jsonb_build_object('ok',false,'error','BIN_INVALID');
   END IF;
