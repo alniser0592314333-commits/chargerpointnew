@@ -653,7 +653,7 @@ describe("Sarah chat gateway security contract", () => {
     expect(source).toContain('caller.rpc("sarah_ai_audit_payment_allocations"');
     expect(source).toContain('caller.rpc("sarah_ai_repair_payment_allocations"');
     expect(source).toContain('"audit_customer_payment_allocations", "get_business_day_orders"');
-    expect(source).toContain('"repair_customer_payment_allocations",');
+    expect(capabilityRegistrySource).toContain('"repair_customer_payment_allocations",');
     expect(source).toContain("paymentReconciliationPolicy");
     expect(source).toContain("const paymentReconciliationPolicy =");
     expect(source).toContain("requires_bin");
@@ -694,7 +694,7 @@ describe("Sarah chat gateway security contract", () => {
     expect(capabilityRegistrySource).toContain('name: "get_customer_financial_summary"');
     expect(capabilityRegistrySource).toContain('requiredPermissionGroups: [');
     expect(capabilityRegistrySource).toContain('["customers:view"]');
-    expect(source).toContain('[\"customers:financial-view\", \"finance:view\", \"finances:read\"]');
+    expect(capabilityRegistrySource).toContain('[\"customers:financial-view\", \"finance:view\", \"finances:read\"]');
     expect(source).toContain('caller.rpc(rpcName, rpcArgs)');
     expect(capabilityRegistrySource).toContain('name: "get_customer_orders"');
     expect(capabilityRegistrySource).toContain('requiredPermissionGroups: [["customers:view", "customers:read"], ["orders:view", "orders:read"]]');
