@@ -1644,11 +1644,42 @@ jobs:
           run_unlimited_bucket sarah_ai_consume_my_manage_quota day
           count="$(psql -qAt -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM public.sarah_ai_usage_windows WHERE actor_auth_user_id='${actor}'")"
           test "$count" -eq 0
+
+  verify-deep-order-cleanup-migration:
+    name: Verify deep order cleanup migration and transaction
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Prepare isolated deep cleanup schema and auth fixture
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/deep_order_cleanup_migration_fixture.sql
       - name: Apply deep operational order cleanup migration
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261129200000_deep_operational_order_cleanup.sql
-      - name: Verify deep operational order cleanup security and sync contracts
+      - name: Verify deep cleanup grants, archive isolation, and DELETE trigger requirements
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/deep_operational_order_cleanup_contract.test.sql
+      - name: Exercise stale-preview rejection, hard deletion, linked reversals, payment preservation, goal adjustment, tombstones, and idempotent retry
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/deep_order_cleanup_migration_runtime.test.sql
