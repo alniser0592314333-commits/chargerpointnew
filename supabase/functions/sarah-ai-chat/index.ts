@@ -1,6 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { readBoundedRequestBody, readBoundedResponseBody } from "../_shared/http/requestBodyLimit.ts";
 import { buildSarahConversationContext } from "./conversationContext.ts";
+import { buildSarahGeminiGenerationConfig } from "./generationConfig.ts";
 import { capabilityRegistry, readOnlyCapabilityNames, readPrerequisites, deferredMutationPrerequisites, binProtectedCapabilityNames, capabilitySuccessModes, requiredArgumentPermissions } from "./capabilityRegistry.ts";
 import { buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, type SarahStepRecord, type SarahStepStatus } from "./taskState.ts";
 import { buildSarahExecutionPlan } from "./taskPlan.ts";
@@ -796,10 +797,6 @@ Deno.serve(async (req) => {
 
   const generation = (config.generation_config as Record<string, unknown>) || {};
   const timeoutMs = Math.min(Math.max(Number(generation.timeoutMs || 30000), 5000), 120000);
-  const configuredOutputTokens = Number(generation.maxOutputTokens ?? 2048);
-  const maxOutputTokens = Number.isInteger(configuredOutputTokens)
-    ? Math.min(Math.max(configuredOutputTokens, 1), 4096)
-    : 2048;
   const modelId = confirmationMode ? "secure-bin-confirmation" : safeText(config.model_id, 128);
   if (!confirmationMode && !/^[A-Za-z0-9._:-]{1,128}$/.test(modelId)) {
     return respond(503, { ok: false, error: "AI_PROVIDER_CONFIGURATION_INVALID" });
@@ -2312,11 +2309,7 @@ Deno.serve(async (req) => {
   let toolExecutionsThisRequest = 0;
   const basePayload: Record<string, unknown> = {
     systemInstruction: { parts: [{ text: systemPromptWithLocalContext }] },
-    generationConfig: {
-      temperature: Math.min(Math.max(Number(generation.temperature ?? 0.2), 0), 2),
-      maxOutputTokens,
-      ...( /^gemini-(?:2\.5|3|4)(?:[.-]|$)/i.test(modelId) ? { thinkingConfig: { thinkingLevel: "HIGH" } } : {}),
-    },
+    generationConfig: buildSarahGeminiGenerationConfig(modelId, generation),
   };
 
   const callGemini = async (payload: Record<string, unknown>) => {
