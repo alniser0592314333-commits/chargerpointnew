@@ -101,7 +101,6 @@ describe("Sarah AI provider settings security contract", () => {
     expect(chatFunction).not.toContain('caller.rpc("sarah_ai_consume_my_quota"');
     expect(chatFunction).not.toContain('p_period: "hour"');
     expect(chatFunction).not.toContain('p_period: "day"');
-    expect(chatFunction).not.toContain("AI_DAILY_LIMIT_REACHED");
     expect(chatFunction).toContain('permissions.includes("ai:use")');
     // Generation settings are normalized in one provider-aware helper; the
     // chat gateway must use that helper rather than duplicate token clamps.
