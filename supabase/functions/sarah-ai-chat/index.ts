@@ -2910,6 +2910,9 @@ Deno.serve(async (req) => {
       in_progress: "تنبيه: توجد خطوات لم يكتمل تنفيذها بعد.",
       waiting: "تنبيه: توجد خطوة تنتظر التأكيد الأمني.",
     };
+    if (finalProgress.steps.some((step) => step.reasonCode === "CLIENT_REPORTED_SYNC_RESULT")) {
+      outcomeWarnings.outcome_unknown = "أبلغ الجهاز عن نتيجة المزامنة، لكن لم يتم التحقق منها بشكل مستقل. راجع مركز المزامنة قبل إعادة الطلب.";
+    }
     if (outcomeWarnings[executionOutcome]) answer += "\n\n" + outcomeWarnings[executionOutcome];
     const executionOutcomeCode = executionOutcome === "succeeded"
       ? "EXECUTION_RESULTS_CONFIRMED"
