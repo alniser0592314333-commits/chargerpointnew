@@ -21,8 +21,8 @@ export const DeepOrderCleanupPage: React.FC<{onBack:()=>void}> = ({onBack}) => {
  const [error,setError]=useState(""); const [success,setSuccess]=useState<any>(null);
  const selectedCount=orderIds.length+itemIds.length;
 
- const loadDay=useCallback(async()=>{
-  setLoading(true);setError("");setSuccess(null);setPreview(null);
+ const loadDay=useCallback(async(preserveSuccess=false)=>{
+  setLoading(true);setError("");if(!preserveSuccess)setSuccess(null);setPreview(null);
   try {
    const r=await invokeSupabaseRpc<any>("admin_get_day_orders_for_cleanup",{p_business_date:date});
    if(r.error) throw new Error(r.error);
@@ -68,7 +68,7 @@ export const DeepOrderCleanupPage: React.FC<{onBack:()=>void}> = ({onBack}) => {
     p_preview_hash:preview.preview_hash,p_operation_id:operationId
    });
    if(result.error)throw new Error(result.error);if(!result.data?.ok)throw new Error(result.data?.message||"CLEANUP_NOT_CONFIRMED");
-   setSuccess(result.data);setPreview(null);setOrderIds([]);setItemIds([]);await loadDay();
+   setSuccess(result.data);setPreview(null);setOrderIds([]);setItemIds([]);await loadDay(true);
   }catch(e:any){setError(e?.message||"تعذر إتمام التنظيف");}
   finally{setBin("");setShowBin(false);setExecuting(false);}
  };
@@ -106,7 +106,7 @@ export const DeepOrderCleanupPage: React.FC<{onBack:()=>void}> = ({onBack}) => {
       </div>
       {open&&<div className="border-t border-gray-100 dark:border-[#17463e] divide-y divide-gray-100 dark:divide-[#17463e]">
        {order.items.map(item=><label key={item.id} className="px-4 py-3 flex items-center gap-3 text-sm">
-        <input type="checkbox" checked={checked||itemIds.includes(item.id)} disabled={checked} onChange={()=>toggleItem(order,item)} className="w-4 h-4 accent-red-600"/>
+        <input type="checkbox" checked={checked||itemIds.includes(item.id)} onChange={()=>toggleItem(order,item)} className="w-4 h-4 accent-red-600"/>
         <span className="flex-1 min-w-0 text-gray-800 dark:text-[#daf1de]">{item.device_name||((ar?"عنصر ":"Item ")+item.item_sequence)}</span>
         <span className="text-xs text-gray-500 tabular-nums">{money(item.final_charge_minor)}</span><span className="text-[10px] text-gray-500">{item.status}</span>
        </label>)}
