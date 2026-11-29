@@ -5,6 +5,7 @@ import {
   deferredMutationPrerequisites,
   capabilitySuccessModes,
   requiredArgumentPermissions,
+  shouldPreflightBin,
 } from "./capabilityRegistry";
 
 describe("Sarah capability registry contracts", () => {
@@ -62,4 +63,12 @@ describe("Sarah capability registry contracts", () => {
   it("declares legacy success result shapes explicitly", () => {
     expect(capabilitySuccessModes.update_business_hours_settings).toBe("exists_true");
   });
+  it("lets payment RPCs reconcile idempotent results before requesting BIN again", () => {
+    expect(shouldPreflightBin("record_and_approve_customer_payment", {})).toBe(false);
+    expect(shouldPreflightBin("approve_payment_submission", {})).toBe(false);
+    expect(shouldPreflightBin("deliver_order_item", {})).toBe(true);
+    expect(shouldPreflightBin("adjust_customer_finances", { action: "ADD_CREDIT" })).toBe(true);
+    expect(shouldPreflightBin("adjust_customer_finances", { action: "USE_CREDIT" })).toBe(false);
+  });
+
 });
