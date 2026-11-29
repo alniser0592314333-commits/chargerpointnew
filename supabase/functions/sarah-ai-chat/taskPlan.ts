@@ -251,7 +251,8 @@ export function buildSarahExecutionPlan(
       .map(({ index }) => index);
   } else if (mutationCalls.length === 0) {
     executionOrder = sortReads(calls.map((call, index) => index)
-      .filter((index) => policy.readOnlyCapabilityNames.has(calls[index].name)));
+      .filter((index) => policy.readOnlyCapabilityNames.has(calls[index].name)
+        && missingPrerequisites[index].length === 0));
   } else {
     executionOrder = sortReads(calls.map((call, index) => index)
       .filter((index) => policy.readOnlyCapabilityNames.has(calls[index].name)
