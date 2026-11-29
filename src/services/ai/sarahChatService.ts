@@ -155,6 +155,17 @@ const formatPartialProgress = (value: unknown): string | null => {
   return lines.join("\n");
 };
 
+export interface SarahTaskProgress {
+  status: string;
+  phase: string;
+  currentCapability: string;
+  steps: Array<{ capability: string; status: string }>;
+  failureCode: string;
+  providerError: string;
+  providerRetryCount: number;
+  updatedAt: string | null;
+}
+
 export interface SarahChatResponse {
   answer: string;
   modelId: string;
@@ -213,6 +224,59 @@ const tokenSubject = (token: string): string => {
 };
 
 export const sarahChatService = {
+  async getProgress(
+    expectedAuthUserId: string,
+    requestId: string,
+    signal?: AbortSignal,
+  ): Promise<SarahTaskProgress | null> {
+    if (!expectedAuthUserId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId)) {
+      return null;
+    }
+    const before = getStoredSupabaseAuthSession();
+    if (before?.user?.id !== expectedAuthUserId) return null;
+    const session = await getFreshSupabaseAuthToken();
+    if (!session.token) return null;
+    const after = getStoredSupabaseAuthSession();
+    if (tokenSubject(session.token) !== expectedAuthUserId || after?.user?.id !== expectedAuthUserId) return null;
+
+    const response = await fetch(endpoint(), {
+      method: "POST",
+      headers: {
+        apikey: config.supabaseAnonKey,
+        Authorization: `Bearer ${session.token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ progressOnly: true, requestId }),
+      cache: "no-store",
+      signal,
+    });
+    if (response.status === 404) return null;
+    if (!response.ok) return null;
+    const data = await response.json().catch(() => null) as Record<string, unknown> | null;
+    const raw = data?.progress && typeof data.progress === "object" && !Array.isArray(data.progress)
+      ? data.progress as Record<string, unknown>
+      : null;
+    if (data?.ok !== true || !raw) return null;
+    const rawSteps = Array.isArray(raw.steps) ? raw.steps : [];
+    return {
+      status: typeof raw.status === "string" ? raw.status : "RUNNING",
+      phase: typeof raw.phase === "string" ? raw.phase : "INITIAL",
+      currentCapability: typeof raw.currentCapability === "string" ? raw.currentCapability : "",
+      steps: rawSteps.slice(0, 24).flatMap((item) => {
+        if (!item || typeof item !== "object" || Array.isArray(item)) return [];
+        const step = item as Record<string, unknown>;
+        if (typeof step.capability !== "string" || typeof step.status !== "string") return [];
+        return [{ capability: step.capability.slice(0, 80), status: step.status.slice(0, 32) }];
+      }),
+      failureCode: typeof raw.failureCode === "string" ? raw.failureCode : "",
+      providerError: typeof raw.providerError === "string" ? raw.providerError : "",
+      providerRetryCount: typeof raw.providerRetryCount === "number" && Number.isSafeInteger(raw.providerRetryCount)
+        ? Math.max(0, Math.min(10, raw.providerRetryCount))
+        : 0,
+      updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : null,
+    };
+  },
+
   async send(
     text: string,
     expectedAuthUserId: string,
