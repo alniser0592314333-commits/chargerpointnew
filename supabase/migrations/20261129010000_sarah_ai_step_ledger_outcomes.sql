@@ -6,7 +6,12 @@ ALTER TABLE public.sarah_ai_task_history
   ADD COLUMN IF NOT EXISTS waiting_confirmation_count integer NOT NULL DEFAULT 0
     CHECK (waiting_confirmation_count >= 0),
   ADD COLUMN IF NOT EXISTS unknown_count integer NOT NULL DEFAULT 0
-    CHECK (unknown_count >= 0);
+    CHECK (unknown_count >= 0),
+  ADD COLUMN IF NOT EXISTS execution_outcome text NOT NULL DEFAULT 'UNKNOWN'
+    CHECK (execution_outcome IN (
+      'NO_ACTION_REQUIRED','EXECUTION_RESULTS_CONFIRMED','PARTIALLY_COMPLETED',
+      'FAILED','NOT_EXECUTED','WAITING','IN_PROGRESS','OUTCOME_UNKNOWN'
+    ));
 
 CREATE OR REPLACE FUNCTION public.sarah_ai_task_history_capture()
 RETURNS trigger
@@ -34,6 +39,17 @@ DECLARE
   v_pending integer := 0;
   v_waiting_confirmation integer := 0;
   v_unknown integer := 0;
+  v_execution_outcome text := CASE
+    WHEN NEW.state ->> 'executionOutcome' IN (
+      'NO_ACTION_REQUIRED','EXECUTION_RESULTS_CONFIRMED','PARTIALLY_COMPLETED',
+      'FAILED','NOT_EXECUTED','WAITING','IN_PROGRESS','OUTCOME_UNKNOWN'
+    ) THEN NEW.state ->> 'executionOutcome'
+    WHEN NEW.status = 'FAILED' THEN 'FAILED'
+    WHEN NEW.status = 'WAITING_CONFIRMATION' THEN 'WAITING'
+    WHEN NEW.status = 'RUNNING' THEN 'IN_PROGRESS'
+    WHEN NEW.status = 'COMPLETED' THEN 'OUTCOME_UNKNOWN'
+    ELSE 'UNKNOWN'
+  END;
 BEGIN
   IF jsonb_array_length(v_ledger) > 0 THEN
     SELECT COALESCE(
@@ -117,12 +133,12 @@ BEGIN
   INSERT INTO public.sarah_ai_task_history (
     auth_user_id, auth_session_id, request_id, status, steps,
     succeeded_count, failed_count, not_executed_count, pending_count,
-    waiting_confirmation_count, unknown_count,
+    waiting_confirmation_count, unknown_count, execution_outcome,
     created_at, updated_at, completed_at
   ) VALUES (
     NEW.auth_user_id, NEW.auth_session_id, NEW.request_id, NEW.status, v_steps,
     v_succeeded, v_failed, v_not_executed, v_pending,
-    v_waiting_confirmation, v_unknown,
+    v_waiting_confirmation, v_unknown, v_execution_outcome,
     NEW.created_at, NEW.updated_at,
     CASE WHEN NEW.status IN ('COMPLETED','FAILED','CANCELLED') THEN NEW.updated_at ELSE NULL END
   )
@@ -135,6 +151,7 @@ BEGIN
     pending_count = EXCLUDED.pending_count,
     waiting_confirmation_count = EXCLUDED.waiting_confirmation_count,
     unknown_count = EXCLUDED.unknown_count,
+    execution_outcome = EXCLUDED.execution_outcome,
     updated_at = EXCLUDED.updated_at,
     completed_at = EXCLUDED.completed_at;
 
@@ -173,6 +190,7 @@ BEGIN
         'pending_count', task.pending_count,
         'waiting_confirmation_count', task.waiting_confirmation_count,
         'unknown_count', task.unknown_count,
+        'execution_outcome', task.execution_outcome,
         'created_at', task.created_at,
         'updated_at', task.updated_at
       )
@@ -191,6 +209,7 @@ BEGIN
         OR failed_count > 0
         OR not_executed_count > 0
         OR unknown_count > 0
+        OR execution_outcome IN ('PARTIALLY_COMPLETED','FAILED','NOT_EXECUTED','OUTCOME_UNKNOWN')
         OR status = 'FAILED'
       )
     ORDER BY created_at DESC
