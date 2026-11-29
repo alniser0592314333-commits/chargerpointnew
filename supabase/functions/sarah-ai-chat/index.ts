@@ -2675,6 +2675,8 @@ Deno.serve(async (req) => {
             ? requiredForRead(call).filter((name) => !verifiedPrerequisiteNames.has(name))
             : (requiredForMutation(call) || ["CAPABILITY_PREREQUISITE_REGISTRY_MISSING"])
                 .filter((name) => !verifiedPrerequisiteNames.has(name));
+          const stepId = safeText(call.stepId, 80) || await deriveActionRequestId(call.name, call.args);
+          call.stepId = stepId;
           if (readOnlyCapabilityNames.has(call.name)) {
             resultsByIndex.set(index, {
               ok: false,
@@ -2682,6 +2684,7 @@ Deno.serve(async (req) => {
               missing_prerequisites: missing,
               error: "READ_PREREQUISITES_REQUIRED",
             });
+            appendStepOutcome(stepId, call.name, "not_executed", "READ_PREREQUISITES_REQUIRED");
           } else {
             resultsByIndex.set(index, {
               ok: false,
@@ -2690,6 +2693,7 @@ Deno.serve(async (req) => {
               missing_prerequisites: missing,
               error: "MUTATION_DEFERRED_UNTIL_READS_COMPLETE",
             });
+            appendStepOutcome(stepId, call.name, "not_executed", "MUTATION_DEFERRED_UNTIL_READS_COMPLETE");
           }
         }
         if (geminiCallsThisRequest >= MAX_GEMINI_CALLS_PER_REQUEST) {
