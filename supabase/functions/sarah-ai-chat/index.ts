@@ -970,6 +970,8 @@ Deno.serve(async (req) => {
       toolResult = {
         ok: true,
         status: "submitted",
+        source: "client_reported",
+        deliveryVerified: false,
         parts: boundedCount(suppliedLocalSmsActionResult.parts),
         subscription_id: boundedCount(suppliedLocalSmsActionResult.subscriptionId),
       };
