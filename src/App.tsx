@@ -53,6 +53,7 @@ import { NotificationsRequestsPage } from './components/pages/NotificationsReque
 import { CustomerAccountNotificationsPanel } from './components/pages/CustomerAccountNotificationsPanel';
 import { SettingsPage } from './components/pages/SettingsPage';
 import { RenumberDayPage } from './components/pages/RenumberDayPage';
+import { DeepOrderCleanupPage } from './components/pages/DeepOrderCleanupPage';
 import { QrDesignSettingsPage } from './components/pages/QrDesignSettingsPage';
 import { DeviceTypesPage } from './components/pages/DeviceTypesPage';
 import { NotFoundPage } from './components/pages/NotFoundPage';
@@ -880,6 +881,11 @@ export default function App() {
           setIsSuspended(false);
           navigate("/login", true);
         }} />;
+      case '/app/settings/deep-cleanup': {
+        const isSuperAdmin = Boolean(userSession && String(userSession.role || '').toUpperCase().replace(/\s+/g, '_') === 'SUPER_ADMIN');
+        if (!userSession || !isSuperAdmin) return <UnauthorizedPage />;
+        return <DeepOrderCleanupPage onBack={() => goBack('/app/settings')} />;
+      }
       case '/app/settings/renumber-day': {
         const canRenumber = Boolean(userSession && String(userSession.role || '').toUpperCase().replace(/\s+/g, '_') === 'SUPER_ADMIN') || Boolean(userSession?.permissions?.includes('orders:renumber-day'));
         if (!userSession || !canRenumber) return <UnauthorizedPage />;
