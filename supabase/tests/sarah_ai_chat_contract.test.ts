@@ -4,6 +4,8 @@ import { describe, it, expect } from "vitest";
 
 const read = (path: string) => readFileSync(path, "utf8");
 const source = read("supabase/functions/sarah-ai-chat/index.ts");
+const sarahChatServiceSource = read("src/services/ai/sarahChatService.ts");
+const sarahChatPageSource = read("src/components/pages/SarahChatPage.tsx");
 const capabilityRegistrySource = read("supabase/functions/sarah-ai-chat/capabilityRegistry.ts");
 const freshReadPolicy = read("supabase/functions/sarah-ai-chat/freshReadPolicy.ts");
 const taskPlan = read("supabase/functions/sarah-ai-chat/taskPlan.ts");
@@ -385,6 +387,14 @@ describe("Sarah chat gateway security contract", () => {
     expect(customerAccountStatusMigration).toContain("proof.auth_session_id=v_session_id");
     expect(customerAccountStatusMigration).toContain("'UPDATE_CUSTOMER','customers'");
     expect(customerAccountStatusMigration).toContain("expires_at>now()");
+  });
+
+  it("preserves the secure BIN prompt and displays a safe retry message when preflight is unavailable", () => {
+    expect(sarahChatServiceSource).toContain('response.status === 503 && data.error === "BIN_VERIFICATION_UNAVAILABLE"');
+    expect(sarahChatServiceSource).toContain('binError: "BIN_VERIFICATION_UNAVAILABLE"');
+    expect(sarahChatServiceSource).toContain("requiresBin: true");
+    expect(sarahChatPageSource).toContain('code === "BIN_VERIFICATION_UNAVAILABLE"');
+    expect(sarahChatPageSource).toContain("setBinError(binErrorMessage(confirmationResponse.binError)");
   });
 
   it("keeps a pending secure action resumable when the BIN verifier is temporarily unavailable", () => {
