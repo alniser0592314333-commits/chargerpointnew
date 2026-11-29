@@ -196,3 +196,78 @@ BEGIN
 END;
 $payment_postconditions$;
 RESET ROLE;
+
+-- A deliberately corrupted allocation must abort the whole approval transaction.
+INSERT INTO public.order_items(
+ id,order_id,device_type_id,item_sequence,operational_status,financial_status,status,
+ final_charge_snapshot_minor,charger_fee_snapshot_minor,discount_snapshot_minor,
+ device_name_snapshot,delivered_at,financially_recognized_at,created_at,payment_status,version
+)
+VALUES(
+ '99200000-0000-4000-8000-000000000020','99200000-0000-4000-8000-000000000003',
+ '30000000-0000-4000-8000-000000000001',5,'DELIVERED','RECOGNIZED','delivered',
+ 100,0,0,'عنصر اختبار التراجع',now(),now(),'2099-01-01T11:00:00Z','UNPAID',1
+);
+INSERT INTO public.financial_ledger(event_type,amount_minor,customer_id,order_id,order_item_id,created_at)
+VALUES('ORDER_ITEM_CHARGE',-100,'99200000-0000-4000-8000-000000000001',
+ '99200000-0000-4000-8000-000000000003','99200000-0000-4000-8000-000000000020',now());
+INSERT INTO public.qr_payment_submissions(id,customer_id,amount_minor,payment_method,status,created_at,updated_at,version)
+VALUES('99200000-0000-4000-8000-000000000021','99200000-0000-4000-8000-000000000001',100,'CASH','PENDING',now(),now(),1);
+
+CREATE OR REPLACE FUNCTION public.test_corrupt_payment_allocation()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $function$
+BEGIN
+  NEW.allocated_amount_minor := NEW.allocated_amount_minor + 1;
+  RETURN NEW;
+END;
+$function$;
+CREATE TRIGGER test_corrupt_payment_allocation
+BEFORE INSERT ON public.payment_allocations
+FOR EACH ROW EXECUTE FUNCTION public.test_corrupt_payment_allocation();
+
+SET ROLE authenticated;
+SELECT pg_catalog.set_config('request.jwt.claim.role','authenticated',false);
+SELECT pg_catalog.set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000001',false);
+SELECT pg_catalog.set_config('request.jwt.claim.session_id','20000000-0000-4000-8000-000000000001',false);
+
+DO $financial_rollback$
+DECLARE
+  v_failed boolean := false;
+  v_result jsonb;
+  v_before bigint;
+  v_after bigint;
+BEGIN
+  SELECT public.calculate_customer_authoritative_balance('99200000-0000-4000-8000-000000000001')
+  INTO v_before;
+  IF v_before<>150 THEN RAISE EXCEPTION 'Unexpected balance before rollback test: %',v_before; END IF;
+
+  BEGIN
+    v_result:=public.sarah_ai_review_payment_submission(
+      '99200000-0000-4000-8000-000000000022',
+      '99200000-0000-4000-8000-000000000021',
+      'APPROVE',100,NULL,'1234'
+    );
+  EXCEPTION WHEN SQLSTATE 'P0001' THEN
+    IF position('FINANCIAL_POSTCONDITION_FAILED' in SQLERRM)=0 THEN RAISE; END IF;
+    v_failed:=true;
+  END;
+  IF NOT v_failed THEN RAISE EXCEPTION 'Corrupted allocation was unexpectedly approved: %',v_result; END IF;
+
+  SELECT public.calculate_customer_authoritative_balance('99200000-0000-4000-8000-000000000001')
+  INTO v_after;
+  IF v_after<>v_before THEN RAISE EXCEPTION 'Failed payment approval changed balance: % -> %',v_before,v_after; END IF;
+
+  IF (SELECT status FROM public.qr_payment_submissions WHERE id='99200000-0000-4000-8000-000000000021')<>'PENDING'
+     OR (SELECT payment_id FROM public.qr_payment_submissions WHERE id='99200000-0000-4000-8000-000000000021') IS NOT NULL
+     OR EXISTS(SELECT 1 FROM public.payments WHERE command_id='99200000-0000-4000-8000-000000000021')
+     OR EXISTS(SELECT 1 FROM public.payment_allocations WHERE order_item_id='99200000-0000-4000-8000-000000000020')
+     OR (SELECT payment_status FROM public.order_items WHERE id='99200000-0000-4000-8000-000000000020')<>'UNPAID' THEN
+    RAISE EXCEPTION 'Failed approval left payment, allocation, or item-status changes behind';
+  END IF;
+END;
+$financial_rollback$;
+RESET ROLE;
+DROP TRIGGER test_corrupt_payment_allocation ON public.payment_allocations;
+DROP FUNCTION public.test_corrupt_payment_allocation();
