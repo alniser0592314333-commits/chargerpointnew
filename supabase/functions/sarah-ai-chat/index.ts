@@ -208,7 +208,7 @@ Deno.serve(async (req) => {
     }
   }
   // Conversation is semantic context only; the current message defines this task.
-  const providerUserText = buildSarahConversationContext(
+  const providerUserText = progressOnly ? "" : buildSarahConversationContext(
     history as Array<{ role: "user" | "assistant"; text: string }>,
     text,
   );
@@ -412,6 +412,7 @@ Deno.serve(async (req) => {
       p_initial_state: initialTaskState,
     });
   }
+  console.info("[SarahTiming]", { requestId, stage: "task_gateway", durationMs: Date.now() - taskLoadStartedAt });
   if (taskLoad.error || !taskLoad.data || typeof taskLoad.data !== "object") {
     return respond(409, { ok: false, error: "AI_TASK_CHECKPOINT_UNAVAILABLE" });
   }
