@@ -11,6 +11,7 @@ describe("Sarah AI provider settings security contract", () => {
   const unlimitedManageQuotaMigration = read("supabase/migrations/20261127280100_sarah_ai_unlimited_admin_manage_quota.sql");
   const edgeFunction = read("supabase/functions/sarah-ai-settings/index.ts");
   const chatFunction = read("supabase/functions/sarah-ai-chat/index.ts");
+  const capabilityRegistry = read("supabase/functions/sarah-ai-chat/capabilityRegistry.ts");
   const geminiAdapter = read("supabase/functions/_shared/ai/geminiProviderAdapter.ts");
   const clientService = read("src/services/ai/aiSettingsService.ts");
   const settingsPage = read("src/components/pages/SettingsPage.tsx");
@@ -60,10 +61,10 @@ describe("Sarah AI provider settings security contract", () => {
     expect(migration).toContain("REVOKE ALL ON TABLE public.sarah_ai_provider_config FROM PUBLIC, anon, authenticated, service_role");
     expect(chatFunction).toContain('admin.rpc("sarah_ai_get_runtime_config")');
     expect(chatFunction).not.toContain('admin.from("sarah_ai_provider_config")');
-    expect(chatFunction).toContain('name: "lookup_customers"');
+    expect(capabilityRegistry).toContain('name: "lookup_customers"');
     expect(chatFunction).toContain('caller.rpc("sarah_ai_lookup_customers"');
     expect(chatFunction).toContain('caller.rpc("sarah_ai_get_customer_profile"');
-    expect(chatFunction).toContain("readOnlyCapabilityNames = new Set<string>");
+    expect(capabilityRegistry).toContain("export const readOnlyCapabilityNames = new Set<string>");
     expect(chatFunction).not.toContain("AI_TOOL_CALL_BATCH_NOT_SAFE");
     expect(chatFunction).toContain("deferredMutationPrerequisites");
     expect(chatFunction).toContain("verifiedPrerequisiteNames");
