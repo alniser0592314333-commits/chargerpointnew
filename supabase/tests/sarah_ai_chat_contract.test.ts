@@ -387,6 +387,12 @@ describe("Sarah chat gateway security contract", () => {
     expect(customerAccountStatusMigration).toContain("expires_at>now()");
   });
 
+  it("keeps a pending secure action resumable when the BIN verifier is temporarily unavailable", () => {
+    expect(source).toContain('failurePayload.error === "BIN_VERIFICATION_UNAVAILABLE"');
+    expect(source).toContain('checkpointTask("WAITING_CONFIRMATION"');
+    expect(source).toContain('return respond(503, { ok: false, error: "BIN_VERIFICATION_UNAVAILABLE", pendingAction })');
+  });
+
   it("requires the secure BIN at the database boundary for customer activation and deactivation", () => {
     expect(source).toContain('caller.rpc("sarah_ai_set_customer_active_status", {');
     expect(source).toContain("p_is_active: isActive,\n        p_bin: actionBin,");
