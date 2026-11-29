@@ -17,6 +17,12 @@ export type SarahTaskOutcome =
   | "outcome_unknown";
 
 export type SarahSuccessMode = "exists_true";
+
+/** Exponential backoff for retryable provider responses, bounded to five seconds. */
+export function providerRetryDelayMs(retryCount: number): number {
+  const count = Number.isFinite(retryCount) ? Math.max(1, Math.min(4, Math.trunc(retryCount))) : 1;
+  return Math.min(5000, 900 * (2 ** (count - 1)));
+}
 /**
  * Recognize short Arabic/English follow-ups that ask whether a recent task
  * actually happened. These are history lookups, never permission to replay it.
