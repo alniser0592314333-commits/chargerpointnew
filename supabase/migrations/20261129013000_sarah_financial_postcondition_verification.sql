@@ -2335,6 +2335,10 @@ BEGIN
     'amountMinor',p_amount_minor,
     'reference',p_note,
     'referenceEventId',p_reference_event_id,
+    'resetGeneration',COALESCE(
+      (SELECT value_number FROM public.system_settings WHERE key='server_reset_generation'),
+      1
+    ),
     'bin',CASE WHEN v_action IN ('ADD_CREDIT','REFUND') THEN p_bin ELSE NULL END
   ));
 
