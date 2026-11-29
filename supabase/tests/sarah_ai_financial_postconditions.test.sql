@@ -8,26 +8,29 @@ DO $credit_postcondition$
 DECLARE
   v_lookup jsonb;
   v_code text;
-  v_result jsonb;
+  v_add jsonb;
+  v_use jsonb;
+  v_refund jsonb;
   v_failed boolean := false;
   v_balance bigint;
+  v_original_event_id uuid;
 BEGIN
   v_lookup:=public.sarah_ai_lookup_customers('عميل رصيد سارة');
   IF v_lookup->>'match_count'<>'1' THEN RAISE EXCEPTION 'Credit customer lookup failed: %',v_lookup; END IF;
   v_code:=v_lookup->'matches'->0->>'customer_code';
 
-  v_result:=public.sarah_ai_adjust_customer_finances(
-    '99300000-0000-4000-8000-000000000001','USE_CREDIT',v_code,'عميل رصيد سارة',100,NULL,'اختبار تحقق استخدام الرصيد',NULL
+  v_add:=public.sarah_ai_adjust_customer_finances(
+    '99300000-0000-4000-8000-000000000003','ADD_CREDIT',v_code,'عميل رصيد سارة',50,NULL,'اختبار تحقق إضافة الرصيد','1234'
   );
-  IF v_result->>'postcondition_verified'<>'true'
-     OR (v_result->>'balance_before_minor')::bigint<>250
-     OR (v_result->>'balance_after_minor')::bigint<>150 THEN
-    RAISE EXCEPTION 'Credit-use postcondition failed: %',v_result;
+  IF v_add->>'postcondition_verified'<>'true'
+     OR (v_add->>'balance_before_minor')::bigint<>250
+     OR (v_add->>'balance_after_minor')::bigint<>300 THEN
+    RAISE EXCEPTION 'Credit-addition postcondition failed: %',v_add;
   END IF;
 
   BEGIN
     PERFORM public.sarah_ai_adjust_customer_finances(
-      '99300000-0000-4000-8000-000000000002','USE_CREDIT',v_code,'عميل رصيد سارة',400,NULL,'اختبار منع تجاوز الرصيد',NULL
+      '99300000-0000-4000-8000-000000000004','USE_CREDIT',v_code,'عميل رصيد سارة',400,NULL,'اختبار منع تجاوز الرصيد',NULL
     );
   EXCEPTION WHEN SQLSTATE 'P0001' THEN
     IF position('INSUFFICIENT_CUSTOMER_CREDIT' in SQLERRM)=0 THEN RAISE; END IF;
@@ -37,7 +40,36 @@ BEGIN
 
   SELECT public.calculate_customer_authoritative_balance('99100000-0000-4000-8000-000000000001')
   INTO v_balance;
-  IF v_balance<>150 THEN RAISE EXCEPTION 'Rejected overdraw changed balance: %',v_balance; END IF;
+  IF v_balance<>300 THEN RAISE EXCEPTION 'Rejected overdraw changed balance: %',v_balance; END IF;
+
+  v_use:=public.sarah_ai_adjust_customer_finances(
+    '99300000-0000-4000-8000-000000000005','USE_CREDIT',v_code,'عميل رصيد سارة',100,NULL,'اختبار تحقق استخدام الرصيد',NULL
+  );
+  IF v_use->>'postcondition_verified'<>'true'
+     OR (v_use->>'balance_before_minor')::bigint<>300
+     OR (v_use->>'balance_after_minor')::bigint<>200 THEN
+    RAISE EXCEPTION 'Credit-use postcondition failed: %',v_use;
+  END IF;
+
+  SELECT fl.id INTO v_original_event_id
+  FROM public.financial_ledger fl
+  WHERE fl.customer_id='99100000-0000-4000-8000-000000000001'
+    AND fl.event_type='PAYMENT' AND fl.amount_minor=250
+  ORDER BY fl.created_at,fl.id LIMIT 1;
+  IF v_original_event_id IS NULL THEN RAISE EXCEPTION 'Original payment ledger event was not found'; END IF;
+
+  v_refund:=public.sarah_ai_adjust_customer_finances(
+    '99300000-0000-4000-8000-000000000006','REFUND',v_code,'عميل رصيد سارة',100,v_original_event_id,'اختبار تحقق الاسترداد','1234'
+  );
+  IF v_refund->>'postcondition_verified'<>'true'
+     OR (v_refund->>'balance_before_minor')::bigint<>200
+     OR (v_refund->>'balance_after_minor')::bigint<>100 THEN
+    RAISE EXCEPTION 'Refund postcondition failed: %',v_refund;
+  END IF;
+
+  SELECT public.calculate_customer_authoritative_balance('99100000-0000-4000-8000-000000000001')
+  INTO v_balance;
+  IF v_balance<>100 THEN RAISE EXCEPTION 'Final financial balance mismatch: %',v_balance; END IF;
 END;
 $credit_postcondition$;
 RESET ROLE;
