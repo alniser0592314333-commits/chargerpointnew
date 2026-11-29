@@ -796,16 +796,11 @@ Deno.serve(async (req) => {
 
   const generation = (config.generation_config as Record<string, unknown>) || {};
   const timeoutMs = Math.min(Math.max(Number(generation.timeoutMs || 30000), 5000), 120000);
-  const configuredOutputTokens = Number(generation.maxOutputTokens ?? 4096);
+  const configuredOutputTokens = Number(generation.maxOutputTokens ?? 2048);
   const maxOutputTokens = Number.isInteger(configuredOutputTokens)
-    ? Math.min(Math.max(configuredOutputTokens, 1), 8192)
-    : 4096;
+    ? Math.min(Math.max(configuredOutputTokens, 1), 4096)
+    : 2048;
   const modelId = confirmationMode ? "secure-bin-confirmation" : safeText(config.model_id, 128);
-  const configuredThinkingLevel = safeText(generation.thinkingLevel, 16).toLowerCase();
-  const thinkingLevel = ["minimal", "low", "medium", "high"].includes(configuredThinkingLevel)
-    ? configuredThinkingLevel.toUpperCase()
-    : "HIGH";
-  const supportsThinkingConfig = /^gemini-(?:2\.5|3|4)(?:[.-]|$)/i.test(modelId);
   if (!confirmationMode && !/^[A-Za-z0-9._:-]{1,128}$/.test(modelId)) {
     return respond(503, { ok: false, error: "AI_PROVIDER_CONFIGURATION_INVALID" });
   }
@@ -1897,7 +1892,7 @@ Deno.serve(async (req) => {
         if (!result.error) toolResult = result.data;
       } else if (toolName === "update_sarah_ai_provider_settings") {
         const modelId = safeText(args.model_id,128).replace(/^models\//,"");
-        const generationConfig: Record<string, unknown> = {};
+        const generationConfig: Record<string, number> = {};
         if (args.temperature !== undefined) {
           if (typeof args.temperature !== "number" || !Number.isFinite(args.temperature) || args.temperature < 0 || args.temperature > 2) {
             return { response: respond(400, { ok: false, error: "AI_PROVIDER_TEMPERATURE_INVALID" }) };
@@ -1905,7 +1900,7 @@ Deno.serve(async (req) => {
           generationConfig.temperature = args.temperature;
         }
         if (args.max_output_tokens !== undefined) {
-          if (typeof args.max_output_tokens !== "number" || !Number.isSafeInteger(args.max_output_tokens) || args.max_output_tokens < 1 || args.max_output_tokens > 8192) {
+          if (typeof args.max_output_tokens !== "number" || !Number.isSafeInteger(args.max_output_tokens) || args.max_output_tokens < 1 || args.max_output_tokens > 4096) {
             return { response: respond(400, { ok: false, error: "AI_PROVIDER_TOKEN_LIMIT_INVALID" }) };
           }
           generationConfig.maxOutputTokens = args.max_output_tokens;
@@ -1916,15 +1911,8 @@ Deno.serve(async (req) => {
           }
           generationConfig.timeoutMs = args.timeout_ms;
         }
-        if (args.thinking_level !== undefined) {
-          const level = typeof args.thinking_level === "string" ? args.thinking_level.toLowerCase() : "";
-          if (!["minimal", "low", "medium", "high"].includes(level)) {
-            return { response: respond(400, { ok: false, error: "AI_PROVIDER_THINKING_LEVEL_INVALID" }) };
-          }
-          generationConfig.thinkingLevel = level;
-        }
         if (!/^[A-Za-z0-9._:-]{1,128}$/.test(modelId)
-          || Object.keys(args).some((key) => !["model_id","temperature","max_output_tokens","timeout_ms","thinking_level"].includes(key))) {
+          || Object.keys(args).some((key) => !["model_id","temperature","max_output_tokens","timeout_ms"].includes(key))) {
           return { response: respond(400, { ok: false, error: "AI_PROVIDER_SETTINGS_INPUT_INVALID" }) };
         }
         const current = await invokeSettings("read");
@@ -2327,7 +2315,7 @@ Deno.serve(async (req) => {
     generationConfig: {
       temperature: Math.min(Math.max(Number(generation.temperature ?? 0.2), 0), 2),
       maxOutputTokens,
-      ...(supportsThinkingConfig ? { thinkingConfig: { thinkingLevel } } : {}),
+      ...( /^gemini-(?:2\.5|3|4)(?:[.-]|$)/i.test(modelId) ? { thinkingConfig: { thinkingLevel: "HIGH" } } : {}),
     },
   };
 
