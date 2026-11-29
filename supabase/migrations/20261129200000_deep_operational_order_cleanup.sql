@@ -162,6 +162,8 @@ DECLARE
   v_goal_rows jsonb := '[]'::jsonb;
   v_replacement_rows jsonb := '[]'::jsonb;
   v_charge_reversal_minor bigint := 0;
+  v_goal_bonus_reversal_minor bigint := 0;
+  v_goal_bonus_award_minor bigint := 0;
   v_allocation_minor bigint := 0;
   v_allocation_count integer := 0;
   v_blockers jsonb := '[]'::jsonb;
@@ -337,6 +339,13 @@ BEGIN
   ) br ON true
   WHERE g.status IN ('ACTIVE','COMPLETED');
 
+  SELECT
+    coalesce(sum(CASE WHEN (value->>'requires_bonus_reversal')::boolean
+      THEN (value->>'remaining_bonus_reversal_minor')::bigint ELSE 0 END),0)::bigint,
+    coalesce(sum((value->>'bonus_to_be_awarded_minor')::bigint),0)::bigint
+  INTO v_goal_bonus_reversal_minor,v_goal_bonus_award_minor
+  FROM jsonb_array_elements(v_goal_rows) AS goal_row(value);
+
   v_payload := jsonb_build_object(
     'business_date',p_business_date,'day_id',v_day_id,
     'order_ids',to_jsonb(v_orders),'item_ids',to_jsonb(v_items),
@@ -345,7 +354,11 @@ BEGIN
     'charge_reversals',v_charge_rows,'charge_reversal_minor',v_charge_reversal_minor,
     'payment_allocations',v_allocation_rows,'allocation_count',v_allocation_count,
     'allocation_amount_minor',v_allocation_minor,'payments_preserved',true,
-    'goal_effects',v_goal_rows,'blockers',v_blockers
+    'goal_effects',v_goal_rows,
+    'goal_bonus_reversal_minor',v_goal_bonus_reversal_minor,
+    'goal_bonus_award_minor',v_goal_bonus_award_minor,
+    'net_balance_adjustment_minor',v_charge_reversal_minor-v_goal_bonus_reversal_minor+v_goal_bonus_award_minor,
+    'blockers',v_blockers
   );
   IF EXISTS (
     SELECT 1
@@ -625,6 +638,9 @@ BEGIN
     'business_date',p_business_date,
     'deleted_orders',v_deleted_orders,'deleted_items',v_deleted_items,
     'reversed_charge_minor',(v_preview->>'charge_reversal_minor')::bigint,
+    'goal_bonus_reversal_minor',(v_preview->>'goal_bonus_reversal_minor')::bigint,
+    'goal_bonus_award_minor',(v_preview->>'goal_bonus_award_minor')::bigint,
+    'net_balance_adjustment_minor',(v_preview->>'net_balance_adjustment_minor')::bigint,
     'removed_payment_allocations',v_deleted_allocations,
     'payments_preserved',true,
     'goal_effects',v_preview->'goal_effects',
@@ -639,6 +655,9 @@ BEGIN
     jsonb_build_object('business_date',p_business_date,'reason',btrim(p_reason),
       'deleted_orders',v_deleted_orders,'deleted_items',v_deleted_items,
       'reversed_charge_minor',v_preview->'charge_reversal_minor',
+      'goal_bonus_reversal_minor',v_preview->'goal_bonus_reversal_minor',
+      'goal_bonus_award_minor',v_preview->'goal_bonus_award_minor',
+      'net_balance_adjustment_minor',v_preview->'net_balance_adjustment_minor',
       'removed_payment_allocations',v_deleted_allocations,
       'payments_preserved',true,'preview_hash',p_preview_hash)
   );
