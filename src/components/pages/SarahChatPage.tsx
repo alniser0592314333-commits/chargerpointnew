@@ -1111,7 +1111,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
       </header>
       {searchOpen && <div className="flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2 dark:border-[#123832] dark:bg-[#061f1c]">
         <Search className="h-4 w-4 shrink-0 text-gray-400" />
-        <input autoFocus value={searchQuery} onChange={(event) => { setSearchQuery(event.target.value); setSearchResultIndex(-1); }} placeholder="ابحث في رسائل هذا اليوم..." className="min-w-0 flex-1 bg-transparent text-sm outline-none" />
+        <input autoFocus value={searchQuery} onChange={(event) => { setSearchQuery(event.target.value); setSearchResultIndex(-1); }} placeholder="ابحث في هذه المحادثة..." className="min-w-0 flex-1 bg-transparent text-sm outline-none" />
         {searchQuery.trim() && <span className="shrink-0 text-[11px] tabular-nums text-gray-500">{searchMatches.length ? `${searchResultIndex < 0 ? 0 : searchResultIndex + 1} / ${searchMatches.length}` : "لا توجد نتائج"}</span>}
         <button type="button" disabled={!searchMatches.length} onClick={() => jumpToSearchResult(-1)} aria-label="النتيجة السابقة" className="rounded-lg p-1.5 hover:bg-gray-100 disabled:opacity-30 dark:hover:bg-[#0c312b]"><ChevronUp className="h-4 w-4" /></button>
         <button type="button" disabled={!searchMatches.length} onClick={() => jumpToSearchResult(1)} aria-label="النتيجة التالية" className="rounded-lg p-1.5 hover:bg-gray-100 disabled:opacity-30 dark:hover:bg-[#0c312b]"><ChevronDown className="h-4 w-4" /></button>
