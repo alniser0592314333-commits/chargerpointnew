@@ -39,6 +39,14 @@ The following was inspected directly in the repository and the connected Supabas
 - Supabase advisors report broad existing findings (RLS-enabled tables with no direct policies, SECURITY DEFINER RPC exposure, unindexed foreign keys, duplicate/unused indexes, and public-schema extensions). These findings require targeted review; they are not proof that every listed object is exploitable. Sarah's RPCs must be tested individually, and broad grants/policies must not be changed blindly.
 - No production customer, order, payment, balance, or allocation data was changed during this audit.
 
+## 2.1 Model-led intelligence and open-ended language understanding
+
+Sarah is not intended to be a command parser or a collection of phrase-to-action rules. Gemini is the semantic reasoning and planning engine: it interprets colloquial Arabic and ordinary conversation, infers the user's goal, decomposes compound requests, chooses relevant capabilities from their declarations, evaluates returned evidence, and decides what to do next. The capability registry describes the actions the application can safely perform; it is not a grammar that limits what the model may understand or reason about.
+
+The request path must therefore use Gemini function calling in `AUTO` mode. Text keyword matching must not force a tool call, suppress a tool call, decide which facts the user intended to request, or act as the completion authority. The model decides whether a tool is useful. The server independently validates every proposed call against the live identity, permission context, capability contract, prerequisites, secure-confirmation policy, and database invariants. For mutable application facts, the model is instructed to obtain fresh evidence rather than rely on chat history or memory.
+
+**Implemented in PR #386:** removed the request-path fresh-read regex gate and changed initial Gemini tool selection to `AUTO`; added an explicit model autonomy contract for colloquial Arabic, paraphrases, implied references, corrections, and compound requests. This is a first-stage change, not a claim that the complete evidence-ledger and completion-gate migration is finished. The existing durable task, capability, permission, and database safety boundaries remain in place. The request now carries bounded recent conversation context for semantic reference resolution, and Gemini 2.5/3/4 requests use `thinkingLevel: HIGH` through a tested configuration helper; the saved output-token ceiling remains authoritative and is not silently increased.
+
 ## 3. Current failure modes to remove
 
 ### 3.1 Text-derived mandatory reads

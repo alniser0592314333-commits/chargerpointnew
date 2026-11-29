@@ -1,6 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { readBoundedRequestBody, readBoundedResponseBody } from "../_shared/http/requestBodyLimit.ts";
-import { freshReadRequirementGroups, hasSuccessfulFreshReads } from "./freshReadPolicy.ts";
+import { buildSarahConversationContext } from "./conversationContext.ts";
+import { buildSarahGeminiGenerationConfig } from "./generationConfig.ts";
 import { capabilityRegistry, readOnlyCapabilityNames, readPrerequisites, deferredMutationPrerequisites, binProtectedCapabilityNames, capabilitySuccessModes, requiredArgumentPermissions } from "./capabilityRegistry.ts";
 import { buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, type SarahStepRecord, type SarahStepStatus } from "./taskState.ts";
 import { buildSarahExecutionPlan } from "./taskPlan.ts";
@@ -201,28 +202,14 @@ Deno.serve(async (req) => {
       return respond(400, { ok: false, error: "BIN_MUST_USE_SECURE_PROMPT" });
     }
   }
-  const latestPriorUserMessage = [...history].reverse().find((item) =>
-    (item as Record<string, unknown>).role === "user"
-  ) as { role: "user"; text: string } | undefined;
-  // History is not a task queue. A new message starts with an empty provider
-  // context unless its wording explicitly refers to the immediately preceding
-  // user request. Carry only that one user message, never older turns or assistant output.
-  const referentialFollowUp = /(?:افحص(?:ه|ها|هم)|راجع(?:ه|ها|هم)|تحقق\s+منه|تحقق\s+منها|تابع(?:ه|ها|هم)|كمّل|كمل|كملي|استكمل|استكملي|نفس(?:ه|ها|هم|\s+العميل|\s+الدفعات|\s+الطلب|\s+الحساب|\s+السجل|\s+الهدف)|(?:هل\s+)?(?:تغير|تغيرت|تغيّر|تغيّرت)|آخر\s+تحديث|المستجدات|(?:كمان|أيضًا|ايضا)\s*(?:عنها|عنه|فيها|فيه)?)/iu.test(text);
-  const contextHistory = referentialFollowUp && latestPriorUserMessage ? [latestPriorUserMessage] : [];
-  const policyInput = contextHistory.length > 0
-    ? contextHistory[0].text + "\n" + text
-    : text;
-  const requiredFreshReadGroups = freshReadRequirementGroups(policyInput);
-  const contents: Array<Record<string, unknown>> = [];
-  let priorRequestText = "";
-  for (const item of contextHistory) {
-    priorRequestText = item.text;
-    if (priorRequestText.length > 6000) return respond(400, { ok: false, error: "HISTORY_TOO_LARGE" });
-  }
-  const providerUserText = priorRequestText
-    ? "Previous user request for reference only:\n" + priorRequestText + "\n\nCurrent user request:\n" + text
-    : text;
-  contents.push({ role: "user", parts: [{ text: providerUserText }] });
+  // Conversation is semantic context only; the current message defines this task.
+  const providerUserText = buildSarahConversationContext(
+    history as Array<{ role: "user" | "assistant"; text: string }>,
+    text,
+  );
+  const contents: Array<Record<string, unknown>> = [
+    { role: "user", parts: [{ text: providerUserText }] },
+  ];
 
   const caller = createClient(url, anonKey, {
     global: { headers: { Authorization: `Bearer ${bearer}` } },
@@ -771,9 +758,6 @@ Deno.serve(async (req) => {
     return respond(200, { ok: true, answer: taskState.answer, modelId: safeText(taskState.modelId, 128) || "saved-result" });
   }
   const hasEnabledCapabilities = enabledCapabilities.length > 0;
-  if (requiredFreshReadGroups.some((group) => !group.some((name) => enabledCapabilityNames.has(name)))) {
-    return respond(403, { ok: false, error: "FRESH_DATABASE_READ_PERMISSION_REQUIRED" });
-  }
   let config: Record<string, unknown> = {};
   let apiKey = "";
   if (!confirmationMode && !resumeTask) {
@@ -813,10 +797,6 @@ Deno.serve(async (req) => {
 
   const generation = (config.generation_config as Record<string, unknown>) || {};
   const timeoutMs = Math.min(Math.max(Number(generation.timeoutMs || 30000), 5000), 120000);
-  const configuredOutputTokens = Number(generation.maxOutputTokens ?? 2048);
-  const maxOutputTokens = Number.isInteger(configuredOutputTokens)
-    ? Math.min(Math.max(configuredOutputTokens, 1), 4096)
-    : 2048;
   const modelId = confirmationMode ? "secure-bin-confirmation" : safeText(config.model_id, 128);
   if (!confirmationMode && !/^[A-Za-z0-9._:-]{1,128}$/.test(modelId)) {
     return respond(503, { ok: false, error: "AI_PROVIDER_CONFIGURATION_INVALID" });
@@ -2309,7 +2289,11 @@ Deno.serve(async (req) => {
     : "";
   const currentDatePrompt = `\\n\\nAuthoritative Palestine local date (Asia/Gaza): ${palestineBusinessDate}. For any request referring to today/اليوم, use this exact date for business-day tools; never infer today's date from conversation history or model knowledge. An explicit date stated in the current user message takes precedence.`;
   const paymentReconciliationPolicy = "FINANCIAL PAYMENT RECONCILIATION: For ADD_CREDIT, USE_CREDIT, REFUND, record_and_approve_customer_payment, and approve_payment_submission, report postcondition_verified only when the database result explicitly returns true. For payment approval, report allocated_minor and unallocated_minor only from the verified result; allocation_verified=true means the FIFO distribution and affected payment statuses were checked inside the same database transaction. If postcondition_verified or allocation_verified is absent/false, do not claim the ledger or allocation was independently verified. Never invoke repair_customer_payment_allocations unless the user explicitly asks for repair. When asked to inspect customer balances, payments, or unpaid orders, call audit_customer_payment_allocations before any financial change. Prefer a full scan for all customers. Treat every tool result as the only source of facts: never invent customer codes, UUIDs, payment IDs, order IDs, dates, amounts, or status values. For a global scan, use only each row exact unallocated_payments and due_items arrays for payment/order details; do not claim full history was returned. If details_available is not true, an array is null, or details_truncated is true, disclose that limitation and never fill gaps with examples or guesses. If a single customer needs full history, call lookup_customers first and then a customer-scoped audit with the exact returned code. Explain authoritative balance, total payments, allocated amount, unallocated remainder, and outstanding recognized order items. Negative authoritative balance means the customer owes; positive means customer credit. AUTO_REPAIRABLE is the only class eligible for automatic repair; retain CREDIT_REMAINDER and never force it onto a nonexistent due item. Do not repair NEEDS_MANUAL_REVIEW or integrity errors. When asked to repair, call repair_customer_payment_allocations and let the database independently re-check all invariants. One secure BIN confirmation authorizes only the database-validated safe batch. Report actual allocation details returned by the repair, status corrections, retained credit, skipped/manual-review cases, and that the authoritative ledger balance was unchanged. Disclose findings_truncated/customers_truncated. Never claim success without the database result.";
-  const systemPromptWithLocalContext = `${systemPrompt}${paymentReconciliationPolicy}${currentDatePrompt}${localSyncPrompt}${localActionPrompt}`;
+  // Let Gemini interpret the administrator's natural language and decide which
+  // registered capabilities are useful. The server validates every proposed call;
+  // keyword matching must never force or suppress model tool selection.
+  const autonomyInstruction = "AUTONOMOUS REASONING CONTRACT: You are a capable general-purpose reasoning model operating with deep ChargerPoint domain context. Interpret the administrator's intent semantically, including colloquial Palestinian Arabic, typos, paraphrases, implied references, multi-part requests, corrections, and natural follow-up language. Do not require fixed command phrases and do not assume that a request must match a predefined script. Independently reason about what the user is trying to achieve, identify the relevant ChargerPoint entities and business rules, choose the most appropriate available capabilities from their descriptions, and create a coherent multi-step plan. You may combine, sequence, or parallelize independent reads as appropriate; use tool results to refine your plan and select further tools dynamically. If a needed capability is unavailable or denied, explain the actual limitation and offer the closest safe alternative; never pretend the capability exists. Ask a concise clarification only when a missing or ambiguous fact materially changes the target or outcome. For current application facts, obtain fresh database evidence with the appropriate read capabilities; prior conversation is context, never proof. For writes, obey explicit user intent, live permissions, prerequisite evidence, idempotency, secure confirmation, and database results. Do not let this contract override server-enforced permissions, validation, or database invariants. Your intelligence and interpretation are not limited to a list of phrases or workflows; the registered capabilities are tools you can use, not the boundary of what you can understand or reason about.";
+  const systemPromptWithLocalContext = `${autonomyInstruction}\\n\\n${systemPrompt}${paymentReconciliationPolicy}${currentDatePrompt}${localSyncPrompt}${localActionPrompt}`;
 
   const tools = enabledCapabilities.length > 0
     ? [{ functionDeclarations: enabledCapabilities.map((capability) => capability.declaration) }]
@@ -2325,10 +2309,7 @@ Deno.serve(async (req) => {
   let toolExecutionsThisRequest = 0;
   const basePayload: Record<string, unknown> = {
     systemInstruction: { parts: [{ text: systemPromptWithLocalContext }] },
-    generationConfig: {
-      temperature: Math.min(Math.max(Number(generation.temperature ?? 0.2), 0), 2),
-      maxOutputTokens,
-    },
+    generationConfig: buildSarahGeminiGenerationConfig(modelId, generation),
   };
 
   const callGemini = async (payload: Record<string, unknown>) => {
@@ -2465,7 +2446,7 @@ Deno.serve(async (req) => {
       };
       if (tools) {
         firstPayload.tools = tools;
-        firstPayload.toolConfig = { functionCallingConfig: { mode: requiredFreshReadGroups.length > 0 ? "ANY" : "AUTO" } };
+        firstPayload.toolConfig = { functionCallingConfig: { mode: "AUTO" } };
       }
       const firstResponse = await callGemini(firstPayload);
       if (!firstResponse.ok) {
@@ -2919,23 +2900,6 @@ Deno.serve(async (req) => {
     }
 
     if (!answer) return respond(502, { ok: false, error: "AI_EMPTY_RESPONSE" });
-    if (!hasSuccessfulFreshReads(requiredFreshReadGroups, successfulCapabilityNames)) {
-      await checkpointTask("FAILED", {
-        ...taskState,
-        phase: "FAILED",
-        failureCode: "FRESH_DATABASE_READ_NOT_VERIFIED",
-        failedAt: new Date().toISOString(),
-        successfulCapabilityNames: [...successfulCapabilityNames],
-        executedCapabilityNames: [...executedCapabilityNames],
-        stepLedger: readStepLedger(),
-      });
-      return respond(503, {
-        ok: false,
-        error: "FRESH_DATABASE_READ_NOT_VERIFIED",
-        message: "لم أعرض بيانات حالية لأن القراءة المطلوبة من قاعدة البيانات لم تنجح في هذا الطلب.",
-        partialProgress: buildPartialProgress(),
-      });
-    }
     answer = sanitizeAssistantAnswer(answer);
     if (!executedCapabilityNames.has("repair_customer_payment_allocations")) {
       if (paymentAuditEvidence.length > 0) {
@@ -2975,8 +2939,13 @@ Deno.serve(async (req) => {
       completedAt: new Date().toISOString(),
       confirmedActions: Array.isArray(taskState.confirmedActions) ? taskState.confirmedActions : [],
       executedCapabilityNames: [...executedCapabilityNames],
+      successfulCapabilityNames: [...successfulCapabilityNames],
+      verifiedPrerequisiteNames: Array.isArray(taskState.verifiedPrerequisiteNames)
+        ? taskState.verifiedPrerequisiteNames.filter((name): name is string => typeof name === "string")
+        : [],
       executionPlan: taskState.executionPlan || null,
       stepLedger: readStepLedger(),
+      evidenceVersion: 1,
       executionOutcome: executionOutcomeCode,
     });
     return respond(200, { ok: true, answer, modelId, executionOutcome: executionOutcomeCode });

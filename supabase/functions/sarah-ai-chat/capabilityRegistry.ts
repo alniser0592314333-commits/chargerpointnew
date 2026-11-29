@@ -847,7 +847,7 @@ export const capabilityRegistry = [
         parameters: {
           type: "OBJECT",
           properties: {
-            model_id: { type: "STRING", description: "Gemini model identifier, for example gemini-3.1-flash-lite." },
+            model_id: { type: "STRING", description: "Gemini model identifier, for example gemini-3.8-flash or gemini-4-hydrogen." },
             temperature: { type: "NUMBER", description: "Optional value from 0 to 2." },
             max_output_tokens: { type: "INTEGER", description: "Optional integer from 1 to 4096." },
             timeout_ms: { type: "INTEGER", description: "Optional integer from 5000 to 120000." },
