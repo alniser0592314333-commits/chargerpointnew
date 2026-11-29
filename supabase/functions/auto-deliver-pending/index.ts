@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { isEligibleForAutomaticDelivery } from "./eligibility.ts";
 
 const headers = {
   "Access-Control-Allow-Origin": "*",
@@ -60,6 +61,7 @@ Deno.serve(async (request: Request) => {
   let delivered = 0;
   let failed = 0;
   let considered = 0;
+  let skippedAfterHours = 0;
   let cursorId: string | null = null;
   let exhausted = false;
   const failures: Array<{ item_id: string; code: string }> = [];
@@ -71,7 +73,7 @@ Deno.serve(async (request: Request) => {
   // The cursor advances by UUID, so rows disappearing after successful delivery do not skip rows.
   while (!exhausted && delivered < maxDeliveredPerRun && Date.now() - startedAt < maxRuntimeMs) {
     let query = db.from("order_items")
-      .select("id,order_id,version,orders!inner(id,deleted_at,cancelled_at,status,customers!inner(status,is_active,deleted_at))")
+      .select("id,order_id,version,created_at,orders!inner(id,deleted_at,cancelled_at,status,customers!inner(status,is_active,deleted_at))")
       .eq("operational_status", "CHARGING")
       .eq("financial_status", "UNRECOGNIZED")
       .is("deleted_at", null)
@@ -107,6 +109,10 @@ Deno.serve(async (request: Request) => {
       }
       cursorId = item.id;
       considered++;
+      if (!isEligibleForAutomaticDelivery(item.created_at)) {
+        skippedAfterHours++;
+        continue;
+      }
 
       const payload = {
         itemId: item.id,
@@ -145,6 +151,7 @@ Deno.serve(async (request: Request) => {
     ok: failed === 0 && !timeBudgetReached,
     local_time: localTime,
     considered,
+    skipped_after_hours: skippedAfterHours,
     delivered,
     failed,
     exhausted,
