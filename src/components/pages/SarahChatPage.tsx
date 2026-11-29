@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUp, Sparkles, AlertCircle, X, LogOut, MessageSquare, ClipboardCopy, Check, Search, ChevronUp, ChevronDown } from "lucide-react";
-import { sarahChatService, SarahPartialTaskError, SarahServiceError, type SarahPendingBinAction } from "../../services/ai/sarahChatService";
+import { sarahChatService, SarahPartialTaskError, SarahServiceError, type SarahPendingBinAction, type SarahTaskProgress } from "../../services/ai/sarahChatService";
 import { sendSmsUsingSystemDefaultSim } from "../../services/nativeSms";
 import { UserSession } from "../../services/auth/authService";
 import { Button } from "../ui/Button";
@@ -22,6 +22,7 @@ type Message = {
   status?: "sending" | "sent" | "offline" | "running" | "waiting_confirmation" | "failed";
   queueId?: string;
   statusText?: string;
+  progressSteps?: Array<{ label: string; status: string }>;
 };
 type PendingBinAction = {
   id: string;
@@ -107,6 +108,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   }, [messages.length, selectedDate]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [busyStatus, setBusyStatus] = useState("سارة جاهزة لمساعدتك");
   const [error, setError] = useState("");
   const [pending, setPending] = useState<SarahInputRecord[]>([]);
   const [pendingBinAction, setPendingBinAction] = useState<PendingBinAction | null>(null);
@@ -363,6 +365,101 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     }
   };
 
+
+  const capabilityLabels: Record<string, string> = {
+    lookup_customers: "البحث عن العميل",
+    send_sms: "إرسال رسالة نصية",
+    get_customer_profile: "قراءة ملف العميل",
+    lookup_customer_accounts: "البحث عن حساب العميل",
+    set_customer_active_status: "تغيير حالة حساب العميل",
+    update_customer_profile: "تعديل بيانات العميل",
+    update_customer_protected_settings: "تعديل إعدادات العميل المحمية",
+    create_device_type: "إضافة نوع جهاز",
+    update_device_type: "تعديل نوع جهاز",
+    retire_device_type: "إيقاف نوع جهاز",
+    create_customer: "إضافة عميل جديد",
+    get_device_catalog: "قراءة قائمة الأجهزة والأسعار",
+    get_financial_summary: "قراءة الملخص المالي",
+    list_pending_payments: "قراءة الدفعات المعلّقة",
+    record_and_approve_customer_payment: "تسجيل واعتماد الدفعة",
+    approve_payment_submission: "اعتماد دفعة معلّقة",
+    reject_payment_submission: "رفض دفعة معلّقة",
+    adjust_customer_finances: "تنفيذ التسوية المالية",
+    list_customers_above_debt_threshold: "البحث عن العملاء المتجاوزين حد الدين",
+    get_customer_financial_summary: "قراءة ملخص العميل المالي",
+    get_customer_financial_history: "قراءة السجل المالي للعميل",
+    audit_customer_payment_allocations: "تدقيق توزيع الدفعات",
+    repair_customer_payment_allocations: "إصلاح توزيع الدفعات",
+    get_business_day_orders: "قراءة طلبات اليوم",
+    renumber_day_orders: "إعادة ترتيب طلبات اليوم",
+    get_customer_orders: "قراءة طلبات العميل",
+    create_order_with_items: "إنشاء الطلب وعناصره",
+    add_item_to_existing_order: "إضافة عنصر إلى طلب قائم",
+    deliver_order_item: "تسليم عنصر من الطلب",
+    cancel_order_item: "إلغاء عنصر من الطلب",
+    cancel_order: "إلغاء الطلب",
+    list_customer_history_requests: "قراءة طلبات سجل العملاء",
+    review_customer_history_request: "مراجعة طلب سجل عميل",
+    get_customer_goal_proposal: "قراءة مقترح الهدف",
+    create_customer_goal: "إنشاء هدف للعميل",
+    approve_goal_request: "اعتماد طلب هدف",
+    reject_goal_request: "رفض طلب هدف",
+    update_customer_goal: "تعديل هدف العميل",
+    cancel_customer_goal: "إلغاء هدف العميل",
+    review_goal_cancellation: "مراجعة إلغاء هدف",
+    list_subordinate_admins: "قراءة حسابات الإداريين",
+    get_admin_custom_permissions: "قراءة صلاحيات الإداري",
+    get_admin_audit_logs: "قراءة سجل تدقيق الإداري",
+    set_admin_permission: "تعديل صلاحية إداري",
+    suspend_admin: "إيقاف حساب إداري",
+    activate_admin: "تفعيل حساب إداري",
+    get_business_hours_settings: "قراءة ساعات العمل",
+    update_business_hours_settings: "تعديل ساعات العمل",
+    get_jawwal_pay_recipient: "قراءة بيانات جوال باي",
+    update_jawwal_pay_recipient: "تعديل بيانات جوال باي",
+    get_local_sync_status: "فحص حالة المزامنة",
+    request_manual_sync: "تنفيذ المزامنة اليدوية",
+    get_sarah_ai_provider_settings: "قراءة إعدادات الذكاء الاصطناعي",
+    update_sarah_ai_provider_settings: "تعديل إعدادات الذكاء الاصطناعي",
+    test_sarah_ai_provider_connection: "فحص اتصال Gemini",
+    clear_sarah_ai_provider_settings: "تعطيل إعدادات مزود الذكاء الاصطناعي",
+    get_goals_overview: "قراءة الأهداف وطلباتها",
+  };
+  const progressPhaseLabels: Record<string, string> = {
+    INITIAL: "سارة تستقبل طلبك وتجهّز المهمة",
+    MODEL_THINKING: "سارة تفكر وتحلل طلبك",
+    MODEL_RESPONSE: "سارة تراجع رد النموذج",
+    PLAN_READY: "سارة جهّزت خطوات التنفيذ",
+    EXECUTING_TOOLS: "سارة تنفّذ الخطوات التالية",
+    PROVIDER_RETRY: "جاري إعادة الاتصال بمزود الذكاء الاصطناعي",
+    WAITING_CONFIRMATION: "المهمة تنتظر التأكيد الأمني",
+    LOCAL_SYNC_HANDOFF: "المهمة تنتظر إكمال المزامنة على الجهاز",
+    INTERRUPTED: "انقطع تنفيذ المهمة؛ أتحقق من آخر حالة محفوظة",
+    FAILED: "توقفت المهمة بسبب خطأ",
+    COMPLETED: "اكتمل التنفيذ",
+  };
+  const applyTaskProgress = (queueId: string, progress: SarahTaskProgress) => {
+    const currentLabel = progress.currentCapability
+      ? capabilityLabels[progress.currentCapability] || "تنفيذ خطوة من المهمة"
+      : progressPhaseLabels[progress.phase] || "سارة تعمل على طلبك";
+    const updatedAt = progress.updatedAt ? Date.parse(progress.updatedAt) : NaN;
+    const stale = Number.isFinite(updatedAt) && Date.now() - updatedAt > 30_000
+      && progress.status === "RUNNING";
+    const statusText = stale
+      ? currentLabel + " — آخر تحديث محفوظ منذ أكثر من 30 ثانية"
+      : progress.phase === "PROVIDER_RETRY"
+        ? currentLabel + " (" + progress.providerRetryCount + "/3)"
+        : currentLabel;
+    const progressSteps = progress.steps.map((step) => ({
+      label: capabilityLabels[step.capability] || "خطوة تنفيذ",
+      status: step.status,
+    }));
+    setBusyStatus(statusText);
+    setMessages((previous) => previous.map((item) => item.queueId === queueId
+      ? { ...item, status: "running", statusText, progressSteps }
+      : item));
+  };
+
   const sendWithLocalActions = async (
     message: string,
     accountId: string,
@@ -373,7 +470,22 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     resumeTask = false,
     onAccepted?: () => void,
     onProgress?: () => Promise<void>,
+    onTaskProgress?: (progress: SarahTaskProgress) => void,
   ) => {
+    const progressController = new AbortController();
+    const progressLoop = (async () => {
+      while (!progressController.signal.aborted) {
+        try {
+          const progress = await sarahChatService.getProgress(accountId, correlationId, progressController.signal);
+          if (progress && !progressController.signal.aborted) onTaskProgress?.(progress);
+        } catch {
+          // Progress-read failures never interrupt the durable task.
+        }
+        if (progressController.signal.aborted) break;
+        await new Promise((resolve) => setTimeout(resolve, 1200));
+      }
+    })();
+    try {
     const localSyncContext = await collectLocalSyncContext();
     let continuationContext: { localSyncContext?: SarahLocalSyncContext; localSyncActionResult?: SarahLocalSyncActionResult; localSmsActionResult?: { actionRequestId: string; submitted: boolean; parts?: number; subscriptionId?: number; errorCode?: string } } =
       localSyncContext ? { localSyncContext } : {};
@@ -508,6 +620,10 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
       );
     }
     return response;
+    } finally {
+      progressController.abort();
+      await progressLoop.catch(() => undefined);
+    }
   };
 
   const send = async () => {
@@ -556,6 +672,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     }));
     setError("");
     setBusy(true);
+    setBusyStatus("جارٍ إرسال طلبك إلى سارة...");
     const id = crypto.randomUUID();
     const correlationId = crypto.randomUUID();
     const messageCreatedAt = new Date().toISOString();
@@ -609,17 +726,13 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
           undefined,
           false,
           () => {
+            setBusyStatus("تم استلام طلبك من الخادم؛ سارة تتابع العمل عليه");
             setMessages((prev) => prev.map((item) => item.queueId === id
-              ? { ...item, status: "sent", statusText: "تم الإرسال" }
+              ? { ...item, status: "sent", statusText: "تم استلام الطلب من الخادم" }
               : item));
-            setTimeout(() => {
-              if (!isCurrent(accountId, operation)) return;
-              setMessages((prev) => prev.map((item) => item.queueId === id && item.status === "sent"
-                ? { ...item, status: undefined, statusText: undefined }
-                : item));
-            }, 1000);
           },
           async () => { await sarahInputQueue.renewUploadLease(accountId, id); },
+          (progress) => applyTaskProgress(id, progress),
         );
         if (!isCurrent(accountId, operation)) return;
         if (response.requiresBin) {
@@ -687,7 +800,10 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         await refreshQueue(accountId, operation);
       }
     } finally {
-      if (isCurrent(accountId, operation)) setBusy(false);
+      if (isCurrent(accountId, operation)) {
+        setBusy(false);
+        setBusyStatus("سارة جاهزة لمساعدتك");
+      }
     }
   };
 
@@ -712,7 +828,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     const accountId = session?.authUserId || null;
     if (!accountId || busy || !navigator.onLine || !isCurrent(accountId) || record.actorAccountId !== accountId || !record.text || hydratedAccount !== accountId) return;
     const operation = accountScopeRef.current.generation;
-    setBusy(true); setError("");
+    setBusy(true); setBusyStatus("سارة تستأنف المهمة من آخر نقطة محفوظة..."); setError("");
     setMessages((prev) => prev.map((item) => item.queueId === record.id
       ? { ...item, status: "sending", statusText: "جارٍ إعادة الإرسال" }
       : item));
@@ -743,6 +859,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
           ? { ...item, status: "sent", statusText: "تم الإرسال" }
           : item)),
         async () => { await sarahInputQueue.renewUploadLease(accountId, record.id); },
+        (progress) => applyTaskProgress(record.id, progress),
       );
       if (!isCurrent(accountId, operation)) return;
       if (response.requiresBin) {
@@ -1033,6 +1150,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         true,
         undefined,
         async () => { await sarahInputQueue.renewUploadLease(accountId, pendingAction.id); },
+        (progress) => applyTaskProgress(pendingAction.id, progress),
       );
       if (!isCurrent(accountId, operation)) return;
       if (continuationResponse.requiresBin) {
@@ -1190,7 +1308,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         {busy && <div role="status" aria-live="polite" className="flex items-center gap-2 px-1">
           <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-[#0c312b] dark:text-emerald-200"><Sparkles className="h-4 w-4" /></span>
           <div className="flex items-center gap-3 rounded-2xl bg-gray-100 px-4 py-3 text-xs text-gray-600 dark:bg-[#0c312b] dark:text-[#daf1de]">
-            <span>سارة تعمل على طلبك...</span>
+            <span>{busyStatus}</span>
             <span className="flex items-center gap-1" aria-hidden="true"><i className="h-1.5 w-1.5 animate-bounce rounded-full bg-current" /><i className="h-1.5 w-1.5 animate-bounce rounded-full bg-current [animation-delay:120ms]" /><i className="h-1.5 w-1.5 animate-bounce rounded-full bg-current [animation-delay:240ms]" /></span>
           </div>
         </div>}
@@ -1203,6 +1321,16 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
             className={`max-w-full whitespace-pre-wrap rounded-2xl px-4 py-3 text-sm leading-7 ${message.role === "user" ? "ms-auto bg-emerald-600 text-white" : "me-auto bg-gray-100 text-gray-900 dark:bg-[#0c312b] dark:text-[#daf1de]"}`}>
             <SarahMessageContent text={message.text} />
             {message.statusText && <div className="mt-2 border-t border-current/10 pt-2 text-[11px] opacity-80">{message.statusText}</div>}
+            {message.progressSteps && message.progressSteps.length > 0 && <div className="mt-2 space-y-1 border-t border-current/10 pt-2 text-[11px] opacity-90">
+              <div className="font-semibold">خطوات سارة</div>
+              {message.progressSteps.map((step, stepIndex) => <div key={stepIndex} className="flex items-center gap-2">
+                <span aria-hidden="true">{step.status === "succeeded" ? "✓" : step.status === "running" ? "●" : step.status === "failed" ? "!" : step.status === "waiting_confirmation" ? "🔒" : "○"}</span>
+                <span>{step.label}</span>
+                {step.status === "running" && <span className="opacity-70">قيد التنفيذ</span>}
+                {step.status === "succeeded" && <span className="opacity-70">اكتملت</span>}
+                {step.status === "failed" && <span className="opacity-70">تعذّر</span>}
+              </div>)}
+            </div>}
             {message.role === "user" && (message.status === "failed" || message.status === "offline") && message.queueId && pending.find((item) => item.id === message.queueId) && (
               <button type="button" disabled={busy || !navigator.onLine} onClick={() => {
                 const row = pending.find((item) => item.id === message.queueId);
