@@ -183,6 +183,7 @@ Deno.serve(async (req) => {
     return respond(400, { ok: false, error: "AI_PROGRESS_REQUEST_ID_INVALID" });
   }
   const requestId = suppliedRequestId || crypto.randomUUID();
+  const requestStartedAt = Date.now();
   // Never include this separate confirmation field in Gemini contents or tool arguments.
   const actionBin = confirmationMode && typeof body.bin === "string" && /^\d{4,32}$/.test(body.bin)
     ? body.bin
@@ -324,6 +325,8 @@ Deno.serve(async (req) => {
     return respond(503, { ok: false, error: "ADMIN_PERMISSION_CONTEXT_UNAVAILABLE" });
   }
 
+  console.info("[SarahTiming]", { requestId, stage: "auth_permissions", durationMs: Date.now() - requestStartedAt });
+
   const permissionVersion = safeText(profile.permissions_version, 32);
   if (!/^\d{1,20}$/.test(permissionVersion)) {
     return respond(503, { ok: false, error: "ADMIN_PERMISSION_CONTEXT_UNAVAILABLE" });
@@ -382,6 +385,7 @@ Deno.serve(async (req) => {
     paymentAuditFailure: null,
     successfulCapabilityNames: [],
   };
+  const taskLoadStartedAt = Date.now();
   let taskLoad = resumeTask
     ? await admin.rpc("sarah_ai_task_gateway_resume", {
         p_actor_id: taskActor,
@@ -834,6 +838,7 @@ Deno.serve(async (req) => {
   // Hour/day quota RPCs currently return unlimited=true and repeat the live
   // ai:use assertion already performed above. Skip these two serial round trips.
   if (!confirmationMode) {
+    const providerConfigStartedAt = Date.now();
     const [runtimeResult, secretResult] = await Promise.all([
       admin.rpc("sarah_ai_get_runtime_config"),
       admin.rpc("sarah_ai_get_provider_secret"),
@@ -848,6 +853,7 @@ Deno.serve(async (req) => {
     }
     config = runtimeConfig as Record<string, unknown>;
     apiKey = providerSecret;
+    console.info("[SarahTiming]", { requestId, stage: "provider_preflight", durationMs: Date.now() - providerConfigStartedAt });
   }
 
   const generation = (config.generation_config as Record<string, unknown>) || {};
@@ -2371,14 +2377,32 @@ Deno.serve(async (req) => {
     const callTimeoutMs = Math.min(timeoutMs, 45_000, remainingMs);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), callTimeoutMs);
+    const providerStartedAt = Date.now();
     try {
-      return await fetch(endpoint, {
+      const response = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
         signal: controller.signal,
         body: JSON.stringify(payload),
       });
+      console.info("[SarahTiming]", {
+        requestId,
+        stage: "gemini_response",
+        call: geminiCallsThisRequest,
+        modelId,
+        status: response.status,
+        durationMs: Date.now() - providerStartedAt,
+      });
+      return response;
     } catch (error) {
+      console.warn("[SarahTiming]", {
+        requestId,
+        stage: "gemini_transport_failure",
+        call: geminiCallsThisRequest,
+        modelId,
+        errorName: error instanceof Error ? error.name : "UNKNOWN",
+        durationMs: Date.now() - providerStartedAt,
+      });
       if (error instanceof DOMException && error.name === "AbortError") throw error;
       // Treat transient provider transport failures like bounded timeouts so
       // the same checkpoint can be retried without replaying completed tools.
@@ -2538,6 +2562,7 @@ Deno.serve(async (req) => {
         firstPayload.tools = tools;
         firstPayload.toolConfig = { functionCallingConfig: { mode: "AUTO" } };
       }
+      console.info("[SarahTiming]", { requestId, stage: "pre_provider", durationMs: Date.now() - requestStartedAt, historyCount: history.length, capabilityCount: enabledCapabilities.length, promptChars: systemPromptWithLocalContext.length });
       await checkpointTask("RUNNING", {
         ...taskState,
         phase: "MODEL_THINKING",
@@ -2752,7 +2777,9 @@ Deno.serve(async (req) => {
             executedCapabilityNames: [...executedCapabilityNames],
             stepLedger: readStepLedger(),
           });
+          const toolStartedAt = Date.now();
           const execution = await executeCapability(requestedCall.name, requestedCall.args);
+          console.info("[SarahTiming]", { requestId, stage: "capability_execution", capability: requestedCall.name, durationMs: Date.now() - toolStartedAt });
           if (execution.response) {
             if (requestedCall.name === "audit_customer_payment_allocations") {
               paymentAuditAttempted = true;
