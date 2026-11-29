@@ -439,26 +439,28 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     COMPLETED: "اكتمل التنفيذ",
   };
   const applyTaskProgress = (queueId: string, progress: SarahTaskProgress) => {
+    const phase = progress.phase.toUpperCase();
+    const taskStatus = progress.status.toUpperCase();
     const currentLabel = progress.currentCapability
       ? capabilityLabels[progress.currentCapability] || "تنفيذ خطوة من المهمة"
-      : progressPhaseLabels[progress.phase] || "سارة تعمل على طلبك";
+      : progressPhaseLabels[phase] || "سارة تعمل على طلبك";
     const updatedAt = progress.updatedAt ? Date.parse(progress.updatedAt) : NaN;
     const stale = Number.isFinite(updatedAt) && Date.now() - updatedAt > 30_000
-      && progress.status === "RUNNING";
-    const statusText = progress.status === "FAILED"
+      && taskStatus === "RUNNING";
+    const statusText = taskStatus === "FAILED"
       ? currentLabel + (progress.failureCode ? " — " + progress.failureCode : "")
       : stale
         ? currentLabel + " — آخر تحديث محفوظ منذ أكثر من 30 ثانية"
-        : progress.phase === "PROVIDER_RETRY"
+        : phase === "PROVIDER_RETRY"
           ? currentLabel + " (" + progress.providerRetryCount + "/3)"
           : currentLabel;
     const progressSteps = progress.steps.map((step) => ({
       label: capabilityLabels[step.capability] || "خطوة تنفيذ",
       status: step.status,
     }));
-    const messageStatus = progress.status === "FAILED"
+    const messageStatus = taskStatus === "FAILED"
       ? "failed"
-      : progress.status === "WAITING_CONFIRMATION"
+      : taskStatus === "WAITING_CONFIRMATION"
         ? "waiting_confirmation"
         : "running";
     setBusyStatus(statusText);
