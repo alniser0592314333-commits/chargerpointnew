@@ -1437,6 +1437,10 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261128230000_sarah_financial_audit_evidence_hardening.sql
+      - name: Apply Sarah direct payment approval BIN verification
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261129110001_sarah_payment_approval_bin_verification.sql
       - name: Verify Sarah payment allocation audit, FIFO repair, and ledger preservation
         env:
           PGPASSWORD: postgres
@@ -1480,7 +1484,11 @@ jobs:
       - name: Apply Sarah customer status BIN confirmation migration
         env:
           PGPASSWORD: postgres
-        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261129075000_sarah_ai_customer_status_bin_confirmation.sql
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261129104907_sarah_ai_customer_status_bin_confirmation.sql
+      - name: Apply Sarah customer status BIN regex correction
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261129104933_sarah_ai_customer_status_bin_regex_fix.sql
       - name: Verify Sarah customer status BIN enforcement and grants
         env:
           PGPASSWORD: postgres
