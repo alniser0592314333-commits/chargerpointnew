@@ -934,7 +934,7 @@ Deno.serve(async (req) => {
       const verification = await caller.rpc("verify_admin_bin", { p_bin: actionBin });
       if (verification.error) {
         if (verification.error.code === "28000") {
-          return { response: respond(401, { ok: false, error: "SESSION_EXPIRED" }) };
+          return { response: respond(401, { ok: false, error: "ADMIN_SESSION_UNAVAILABLE" }) };
         }
         if (verification.error.code === "42501" || verification.error.code === "P4003") {
           return { response: respond(403, { ok: false, error: "AI_CAPABILITY_PERMISSION_REVOKED" }) };
