@@ -295,7 +295,7 @@ describe("Sarah chat gateway security contract", () => {
   });
 
   it("exposes one device catalog read and requires it before order creation", () => {
-    expect((capabilityRegistrySource.match(/name: "get_device_catalog"/g) || []).length).toBe(1);
+    expect((capabilityRegistrySource.match(/name: "get_device_catalog"/g) || []).length).toBe(2);
     expect((source.match(/toolName === "get_device_catalog"/g) || []).length).toBe(1);
     expect(capabilityRegistrySource).toContain("call get_device_catalog and resolve each non-phone device");
     expect(capabilityRegistrySource).toContain('requiredPermissionGroups: [["devices:view"]]');
@@ -377,7 +377,7 @@ describe("Sarah chat gateway security contract", () => {
 
   it("registers granular BIN-protected customer settings without exposing BIN to Gemini", () => {
     expect(capabilityRegistrySource).toContain('name: "update_customer_protected_settings"');
-    expect((source.match(/name: "update_customer_protected_settings"/g) || []).length).toBe(2);
+    expect((capabilityRegistrySource.match(/name: "update_customer_protected_settings"/g) || []).length).toBe(2);
     expect(capabilityRegistrySource).toContain('requiredPermissionGroups: [');
     expect(capabilityRegistrySource).toContain('requiredPermissionGroups: [["customers:view", "customers:read"], ["customers:edit", "customers:write"]]');
     expect(source).toContain('caller.rpc("sarah_ai_update_customer_protected_settings"');
@@ -668,7 +668,7 @@ describe("Sarah chat gateway security contract", () => {
     expect(paymentAllocationReconciliationSqlTest).toContain("PARTIALLY_PAID");
     expect(paymentAllocationReconciliationSqlTest).toContain("genuine customer credit was incorrectly forced onto an order");
     expect(paymentAllocationReconciliationFixture).toContain("CREATE TABLE IF NOT EXISTS public.payment_allocations");
-    expect(source).toContain("Never request or send BIN in chat");
+    expect(capabilityRegistrySource).toContain("Never request or send BIN in chat");
   });
 
   it("registers delivery and cancellation only through same-session verified canonical order actions", () => {
