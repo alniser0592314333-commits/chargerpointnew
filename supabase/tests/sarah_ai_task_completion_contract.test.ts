@@ -32,7 +32,7 @@ describe("Sarah durable task completion contract", () => {
     const summary = source.slice(start, end);
 
     expect(start).toBeGreaterThanOrEqual(0);
-    expect(summary).toContain('outcome: "rpc_confirmed"');
+    expect(summary).toContain('outcome: confirmationName === "send_sms" ? "client_reported" : "rpc_confirmed"');
     expect(summary).not.toContain("result: execution.result");
   });
 
