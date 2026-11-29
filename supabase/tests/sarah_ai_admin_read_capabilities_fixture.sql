@@ -209,34 +209,16 @@ AS $function$
 $function$;
 
 -- Test-only BIN verifier for the customer account status RPC contract.
--- The isolated provider fixture does not model the production admin BIN table.
-CREATE TABLE IF NOT EXISTS public.sarah_ai_test_bin_attempts (
-  auth_user_id uuid PRIMARY KEY,
-  failed_attempts integer NOT NULL DEFAULT 0
-);
-GRANT SELECT ON public.sarah_ai_test_bin_attempts TO authenticated;
-
+-- The production verifier records failed attempts in its own RPC transaction.
 CREATE OR REPLACE FUNCTION public.verify_admin_bin(p_bin text)
 RETURNS boolean
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
 AS $function$
-DECLARE
-  v_actor uuid := COALESCE(NULLIF(current_setting('request.jwt.claim.sub',true),'')::uuid,auth.uid());
 BEGIN
   PERFORM public.assert_my_account_session_active();
-  IF p_bin = '1234' THEN
-    INSERT INTO public.sarah_ai_test_bin_attempts(auth_user_id,failed_attempts)
-    VALUES(v_actor,0)
-    ON CONFLICT(auth_user_id) DO UPDATE SET failed_attempts=0;
-    RETURN true;
-  END IF;
-  INSERT INTO public.sarah_ai_test_bin_attempts AS existing(auth_user_id,failed_attempts)
-  VALUES(v_actor,1)
-  ON CONFLICT(auth_user_id) DO UPDATE
-    SET failed_attempts=existing.failed_attempts+1;
-  RETURN false;
+  RETURN COALESCE(p_bin = '1234', false);
 END;
 $function$;
 REVOKE ALL ON FUNCTION public.verify_admin_bin(text) FROM PUBLIC, anon, service_role;
