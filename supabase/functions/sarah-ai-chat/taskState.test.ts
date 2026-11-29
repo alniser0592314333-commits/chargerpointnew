@@ -12,6 +12,9 @@ describe("Sarah colloquial previous-task status detection", () => {
 
   it("separates outcome questions from generic retry/history requests", () => {
     expect(asksAboutActionOutcome("هل انضاف الرصيد؟")).toBe(true);
+    expect(asksAboutActionOutcome("فشلت الدفعة؟")).toBe(true);
+    expect(asksAboutActionOutcome("هل سجلت الطلب؟")).toBe(false);
+    expect(asksAboutActionOutcome("1 تاكد منو وصلو 10 او لا")).toBe(true);
     expect(asksAboutActionOutcome("أعد المحاولة")).toBe(false);
     expect(asksAboutPreviousTaskStatus("أعد المحاولة")).toBe(true);
   });
