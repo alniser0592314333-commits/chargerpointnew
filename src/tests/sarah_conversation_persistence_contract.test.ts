@@ -98,13 +98,12 @@ describe("Sarah daily conversation persistence", () => {
     expect(page).toContain('filter((item) => !(item.role === "assistant" && item.queueId === pendingAction.id))');
   });
 
-  it("stores send and reply timestamps and reveals them on swipe", () => {
+  it("stores send and reply timestamps and displays them persistently", () => {
     expect(page).toContain("createdAt?: string");
     expect(page).toContain("createdAt: new Date().toISOString()");
-    expect(page).toContain("onTouchStart");
-    expect(page).toContain("onTouchMove");
-    expect(page).toContain("onTouchEnd");
     expect(page).toContain("messageTime(message.createdAt)");
+    expect(page).toContain("const timeNode = time ? <time");
+    expect(page).not.toContain("onTouchStart");
   });
 
   it("opens conversations at the latest message and scrolls upward for older history", () => {
@@ -116,16 +115,25 @@ describe("Sarah daily conversation persistence", () => {
     expect(page).not.toContain("scroll-smooth");
   });
 
-  it("locks timestamp reveal to horizontal swipes and always resets interrupted gestures", () => {
-    expect(page).toContain('axis: "pending" | "horizontal" | "vertical"');
-    expect(page).toContain('start.axis = Math.abs(deltaX) > Math.abs(deltaY) * 1.2 ? "horizontal" : "vertical"');
-    expect(page).toContain("onTouchCancel");
-    expect(page).toContain("swipeOffsetRef.current = null");
-    expect(page).toContain("touchAction: \"pan-y\"");
+  it("uses native text selection and explicit message copy actions instead of swipe-only controls", () => {
+    expect(page).not.toContain("onTouchStart");
+    expect(page).not.toContain("swipeOffsetRef");
+    expect(page).toContain('copyText(message.text, identity)');
+    expect(page).toContain("copyConversation");
+    expect(page).toContain("ClipboardCopy");
   });
 
-  it("keeps Sarah's header to the name only without Gemini branding or a description", () => {
-    expect(page).toContain('<span className="font-bold text-lg">سارة</span>');
+  it("supports in-conversation search and keyboard-friendly message composition", () => {
+    expect(page).toContain("jumpToSearchResult");
+    expect(page).toContain("messageElementRefs.current[searchMatches[next].id]");
+    expect(page).toContain("event.key === \"Enter\" && !event.shiftKey");
+    expect(page).toContain("Shift+Enter");
+  });
+
+  it("renders rich safe message content and keeps Sarah's new workspace identity", () => {
+    expect(page).toContain('<SarahMessageContent text={message.text} />');
+    expect(page).toContain('<span className="block font-bold text-lg">سارة</span>');
+    expect(page).toContain("مساعدك الذكي · محادثة آمنة");
     expect(page).not.toContain("مساعد نقطة الشحن — Gemini");
   });
 });
