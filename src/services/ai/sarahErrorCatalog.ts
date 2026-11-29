@@ -67,6 +67,8 @@ export const SARAH_ERROR_MESSAGES: Readonly<Record<string, string>> = {
         CUSTOMER_PROFILE_QUERY_INVALID: "تعذر قراءة ملف العميل لأن رمز العميل أو بيانات المطابقة غير صالحة.",
         CUSTOMER_FINANCIAL_HISTORY_INPUT_INVALID: "تعذر قراءة السجل المالي؛ بيانات العميل أو الفترة المطلوبة غير صحيحة.",
         CUSTOMER_FINANCIAL_ADJUSTMENT_INPUT_INVALID: "التسوية المالية تحتوي إجراءً أو مبلغًا أو مرجعًا غير صالح.",
+        INSUFFICIENT_CUSTOMER_CREDIT: "الرصيد المتاح للعميل أقل من المبلغ المطلوب استخدامه؛ لم يُخصم أي مبلغ.",
+        FINANCIAL_POSTCONDITION_FAILED: "تعذر التحقق من تطابق الدفعة أو توزيعها مع السجلات؛ أُلغيت العملية ولم يُعتمد التعديل.",
         BUSINESS_DATE_INVALID: "التاريخ المطلوب غير صالح؛ استخدم تاريخًا صحيحًا.",
         ORDER_RENUMBER_INPUT_INVALID: "تعذر إعادة ترتيب الطلبات؛ التاريخ أو قائمة الطلبات تحتوي قيماً غير صحيحة أو مكررة.",
         CUSTOMER_QUERY_INVALID: "صيغة البحث عن العملاء غير صحيحة أو قصيرة جدًا.",
@@ -237,6 +239,14 @@ const metadata: Readonly<Record<string, Omit<SarahErrorDefinition, "code" | "mes
   AI_CAPABILITY_DATABASE_RULE_REJECTED: {
     category: "CONFLICT", retryable: false, executionOutcome: "NOT_EXECUTED",
     nextAction: "راجع حالة السجل وقاعدة العمل التي تمنع الإجراء.",
+  },
+  INSUFFICIENT_CUSTOMER_CREDIT: {
+    category: "CONFLICT", retryable: false, executionOutcome: "NOT_EXECUTED",
+    nextAction: "تحقق من الرصيد المتاح قبل استخدام الرصيد أو خفّض المبلغ المطلوب.",
+  },
+  FINANCIAL_POSTCONDITION_FAILED: {
+    category: "DATA_INTEGRITY", retryable: false, executionOutcome: "NOT_EXECUTED",
+    nextAction: "لم تعتمد قاعدة البيانات العملية؛ افحص سجل الدفعة والتوزيعات قبل أي إعادة.",
   },
   AI_CAPABILITY_CONFLICT: {
     category: "CONFLICT", retryable: false, executionOutcome: "NOT_EXECUTED",
