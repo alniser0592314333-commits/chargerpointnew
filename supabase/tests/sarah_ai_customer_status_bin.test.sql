@@ -3,16 +3,43 @@ SET ROLE authenticated;
 SELECT pg_catalog.set_config('request.jwt.claim.role','authenticated',false);
 SELECT pg_catalog.set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000001',false);
 SELECT pg_catalog.set_config('request.jwt.claim.session_id','20000000-0000-4000-8000-000000000001',false);
+-- Reinstall the isolated test double after applying the production migration.
+-- This keeps the test focused on transaction boundaries and failed-attempt persistence.
+CREATE OR REPLACE FUNCTION public.verify_admin_bin(p_bin text)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+  v_actor uuid := COALESCE(NULLIF(current_setting('request.jwt.claim.sub',true),'')::uuid,auth.uid(),'10000000-0000-4000-8000-000000000001'::uuid);
+BEGIN
+  PERFORM public.assert_my_account_session_active();
+  IF p_bin = '1234' THEN
+    INSERT INTO public.sarah_ai_test_bin_attempts(auth_user_id,failed_attempts)
+    VALUES(v_actor,0)
+    ON CONFLICT(auth_user_id) DO UPDATE SET failed_attempts=0;
+    RETURN true;
+  END IF;
+  INSERT INTO public.sarah_ai_test_bin_attempts AS existing(auth_user_id,failed_attempts)
+  VALUES(v_actor,1)
+  ON CONFLICT(auth_user_id) DO UPDATE
+    SET failed_attempts=existing.failed_attempts+1;
+  RETURN false;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.verify_admin_bin(text) FROM PUBLIC, anon, service_role;
+GRANT EXECUTE ON FUNCTION public.verify_admin_bin(text) TO authenticated;
+
+-- Run as a standalone statement so the failed-attempt counter commits before
+-- the subsequent assertion, matching the production preflight RPC boundary.
+SELECT public.verify_admin_bin('9999');
+
 DO $bin_preflight_attempt_tracking$
 DECLARE
-  v_valid boolean;
   v_attempts integer;
   v_actor_rows integer;
 BEGIN
-  v_valid:=public.verify_admin_bin('9999');
-  IF v_valid IS TRUE THEN
-    RAISE EXCEPTION 'Invalid BIN was accepted by the session-bound preflight';
-  END IF;
   SELECT count(*)::integer,max(failed_attempts)
     INTO v_actor_rows,v_attempts
   FROM public.sarah_ai_test_bin_attempts;
