@@ -34,7 +34,7 @@ export function asksAboutActionOutcome(text: string): boolean {
 export function asksAboutPreviousTaskStatus(text: string): boolean {
   const value = text.normalize("NFKC").trim();
   return asksAboutActionOutcome(value)
-    || /(?:سابق(?:ة|ات|ا)?|الماضي|الأيام الماضية|من قبل|تاريخ المهام|سجل المهام|فشل|فشلت|فاشل(?:ة|ون)?|إخفاق|تعثر|غير مكتمل|previous|prior|earlier|history|failed|failure|incomplete|retry)/iu.test(value);
+    || /(?:سابق(?:ة|ات|ا)?|الماضي|الأيام الماضية|من قبل|تاريخ المهام|سجل المهام|فشل|فشلت|فاشل(?:ة|ون)?|إخفاق|تعثر|غير مكتمل|previous|prior|earlier|history|failed|failure|incomplete|retry|أعد\s+المحاولة|اعد\s+المحاولة|إعادة\s+المحاولة|اعادة\s+المحاولة|حاول\s+مرة\s+أخرى|استكمل|استكملي|تابع|تابعي|كمل)/iu.test(value);
 }
 
 const financialMutationCapabilities = new Set([
