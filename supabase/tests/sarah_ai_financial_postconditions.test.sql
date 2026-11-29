@@ -125,6 +125,36 @@ VALUES
  ('99200000-0000-4000-8000-000000000009','99200000-0000-4000-8000-000000000001',500,'CASH','PENDING',now(),now(),1)
 ON CONFLICT(id) DO NOTHING;
 
+-- Verify private allocation rows through a test-only SECURITY DEFINER assertion;
+-- do not grant the authenticated application role direct table reads.
+CREATE OR REPLACE FUNCTION public.test_sarah_payment_allocations_match(
+  p_first_payment uuid,p_second_payment uuid,p_manual_payment uuid
+)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+  SELECT
+    (SELECT COALESCE(sum(pa.allocated_amount_minor),0) FROM public.payment_allocations pa
+      WHERE pa.payment_id=p_first_payment AND pa.order_item_id='99200000-0000-4000-8000-000000000004')=400
+    AND (SELECT COALESCE(sum(pa.allocated_amount_minor),0) FROM public.payment_allocations pa
+      WHERE pa.payment_id=p_first_payment AND pa.order_item_id='99200000-0000-4000-8000-000000000005')=300
+    AND (SELECT COALESCE(sum(pa.allocated_amount_minor),0) FROM public.payment_allocations pa
+      WHERE pa.payment_id=p_second_payment AND pa.order_item_id='99200000-0000-4000-8000-000000000005')=300
+    AND NOT EXISTS(SELECT 1 FROM public.payment_allocations pa
+      WHERE pa.payment_id IN (p_first_payment,p_second_payment)
+        AND pa.order_item_id IN ('99200000-0000-4000-8000-000000000006','99200000-0000-4000-8000-000000000007'))
+    AND NOT EXISTS(SELECT 1 FROM public.payment_allocations pa WHERE pa.payment_id=p_manual_payment)
+    AND (SELECT oi.payment_status FROM public.order_items oi WHERE oi.id='99200000-0000-4000-8000-000000000004') IS NOT DISTINCT FROM 'PAID'
+    AND (SELECT oi.payment_status FROM public.order_items oi WHERE oi.id='99200000-0000-4000-8000-000000000005') IS NOT DISTINCT FROM 'PAID'
+    AND (SELECT oi.payment_status FROM public.order_items oi WHERE oi.id='99200000-0000-4000-8000-000000000006') IS NOT DISTINCT FROM 'UNPAID'
+    AND (SELECT oi.payment_status FROM public.order_items oi WHERE oi.id='99200000-0000-4000-8000-000000000007') IS NOT DISTINCT FROM 'UNPAID';
+$function$;
+REVOKE ALL ON FUNCTION public.test_sarah_payment_allocations_match(uuid,uuid,uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.test_sarah_payment_allocations_match(uuid,uuid,uuid) TO authenticated;
+
 SET ROLE authenticated;
 SELECT pg_catalog.set_config('request.jwt.claim.role','authenticated',false);
 SELECT pg_catalog.set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000001',false);
@@ -190,23 +220,8 @@ BEGIN
   END IF;
   v_manual_payment:=(v_manual->>'payment_id')::uuid;
 
-  IF (SELECT COALESCE(sum(pa.allocated_amount_minor),0) FROM public.payment_allocations pa
-      WHERE pa.payment_id=v_first_payment AND pa.order_item_id='99200000-0000-4000-8000-000000000004')<>400
-     OR (SELECT COALESCE(sum(pa.allocated_amount_minor),0) FROM public.payment_allocations pa
-         WHERE pa.payment_id=v_first_payment AND pa.order_item_id='99200000-0000-4000-8000-000000000005')<>300
-     OR (SELECT COALESCE(sum(pa.allocated_amount_minor),0) FROM public.payment_allocations pa
-         WHERE pa.payment_id=v_second_payment AND pa.order_item_id='99200000-0000-4000-8000-000000000005')<>300
-     OR EXISTS(SELECT 1 FROM public.payment_allocations pa WHERE pa.payment_id IN (v_first_payment,v_second_payment)
-       AND pa.order_item_id IN ('99200000-0000-4000-8000-000000000006','99200000-0000-4000-8000-000000000007'))
-     OR EXISTS(SELECT 1 FROM public.payment_allocations pa WHERE pa.payment_id=v_manual_payment) THEN
-    RAISE EXCEPTION 'FIFO allocation did not follow the expected order-item sequence';
-  END IF;
-
-  IF (SELECT payment_status FROM public.order_items WHERE id='99200000-0000-4000-8000-000000000004')<>'PAID'
-     OR (SELECT payment_status FROM public.order_items WHERE id='99200000-0000-4000-8000-000000000005')<>'PAID'
-     OR (SELECT payment_status FROM public.order_items WHERE id='99200000-0000-4000-8000-000000000006')<>'UNPAID'
-     OR (SELECT payment_status FROM public.order_items WHERE id='99200000-0000-4000-8000-000000000007')<>'UNPAID' THEN
-    RAISE EXCEPTION 'Order-item payment statuses do not match allocation totals';
+  IF public.test_sarah_payment_allocations_match(v_first_payment,v_second_payment,v_manual_payment) IS NOT TRUE THEN
+    RAISE EXCEPTION 'FIFO allocation or order-item payment statuses do not match the expected reconciliation';
   END IF;
 
   SELECT public.calculate_customer_authoritative_balance('99200000-0000-4000-8000-000000000001')
@@ -215,6 +230,7 @@ BEGIN
 END;
 $payment_postconditions$;
 RESET ROLE;
+DROP FUNCTION public.test_sarah_payment_allocations_match(uuid,uuid,uuid);
 
 -- A deliberately corrupted allocation must abort the whole approval transaction.
 INSERT INTO public.order_items(
@@ -245,6 +261,29 @@ $function$;
 CREATE TRIGGER test_corrupt_payment_allocation
 BEFORE INSERT ON public.payment_allocations
 FOR EACH ROW EXECUTE FUNCTION public.test_corrupt_payment_allocation();
+
+-- Inspect rollback invariants with owner rights while preserving app-table ACLs.
+CREATE OR REPLACE FUNCTION public.test_sarah_failed_payment_approval_rolled_back()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+  SELECT
+    (SELECT s.status FROM public.qr_payment_submissions s
+      WHERE s.id='99200000-0000-4000-8000-000000000021') IS NOT DISTINCT FROM 'PENDING'
+    AND (SELECT s.payment_id FROM public.qr_payment_submissions s
+      WHERE s.id='99200000-0000-4000-8000-000000000021') IS NULL
+    AND NOT EXISTS(SELECT 1 FROM public.payments p
+      WHERE p.command_id='99200000-0000-4000-8000-000000000021')
+    AND NOT EXISTS(SELECT 1 FROM public.payment_allocations pa
+      WHERE pa.order_item_id='99200000-0000-4000-8000-000000000020')
+    AND (SELECT oi.payment_status FROM public.order_items oi
+      WHERE oi.id='99200000-0000-4000-8000-000000000020') IS NOT DISTINCT FROM 'UNPAID';
+$function$;
+REVOKE ALL ON FUNCTION public.test_sarah_failed_payment_approval_rolled_back() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.test_sarah_failed_payment_approval_rolled_back() TO authenticated;
 
 SET ROLE authenticated;
 SELECT pg_catalog.set_config('request.jwt.claim.role','authenticated',false);
@@ -278,15 +317,12 @@ BEGIN
   INTO v_after;
   IF v_after<>v_before THEN RAISE EXCEPTION 'Failed payment approval changed balance: % -> %',v_before,v_after; END IF;
 
-  IF (SELECT status FROM public.qr_payment_submissions WHERE id='99200000-0000-4000-8000-000000000021')<>'PENDING'
-     OR (SELECT payment_id FROM public.qr_payment_submissions WHERE id='99200000-0000-4000-8000-000000000021') IS NOT NULL
-     OR EXISTS(SELECT 1 FROM public.payments WHERE command_id='99200000-0000-4000-8000-000000000021')
-     OR EXISTS(SELECT 1 FROM public.payment_allocations WHERE order_item_id='99200000-0000-4000-8000-000000000020')
-     OR (SELECT payment_status FROM public.order_items WHERE id='99200000-0000-4000-8000-000000000020')<>'UNPAID' THEN
+  IF public.test_sarah_failed_payment_approval_rolled_back() IS NOT TRUE THEN
     RAISE EXCEPTION 'Failed approval left payment, allocation, or item-status changes behind';
   END IF;
 END;
 $financial_rollback$;
 RESET ROLE;
+DROP FUNCTION public.test_sarah_failed_payment_approval_rolled_back();
 DROP TRIGGER test_corrupt_payment_allocation ON public.payment_allocations;
 DROP FUNCTION public.test_corrupt_payment_allocation();
