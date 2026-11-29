@@ -297,7 +297,7 @@ describe("Sarah chat gateway security contract", () => {
   it("exposes one device catalog read and requires it before order creation", () => {
     expect((capabilityRegistrySource.match(/name: "get_device_catalog"/g) || []).length).toBe(2);
     expect((source.match(/toolName === "get_device_catalog"/g) || []).length).toBe(1);
-    expect(capabilityRegistrySource).toContain("call get_device_catalog and resolve each non-phone device");
+    expect(source).toContain("call get_device_catalog and resolve each non-phone device");
     expect(capabilityRegistrySource).toContain('requiredPermissionGroups: [["devices:view"]]');
   });
 
@@ -385,7 +385,7 @@ describe("Sarah chat gateway security contract", () => {
     expect(source).toContain("Only perform customer creation/edit/protected-setting/activation/deactivation changes, subordinate-admin permission/suspension/activation changes, business-hours or Jawwal Pay recipient changes, current-device manual sync, AI provider configuration changes or clearing, device catalog changes, customer credit/refund actions, order creation/add-item-to-existing-order/delivery/cancellation/day renumbering, payment actions, goal changes, or history-review mutations when the user explicitly asks for that action.");
     expect(source).toContain("p_bin: actionBin");
     expect(protectedCustomerSettingsMigration).toContain("public._cp_assert_active_admin_permission('customers:debt-limit')");
-    expect(source).toContain("Optional positive ILS minor units, only for the catalog's Other device type.");
+    expect(capabilityRegistrySource).toContain("Optional positive ILS minor units, only for the catalog's Other device type.");
     expect(protectedCustomerSettingsMigration).toContain("public._cp_assert_active_admin_permission('customers:charger-exemption')");
     expect(protectedCustomerSettingsMigration).toContain("proof.auth_session_id=v_session_id");
     expect(protectedCustomerSettingsMigration).toContain("Never persist the raw BIN in Sarah idempotency data");
