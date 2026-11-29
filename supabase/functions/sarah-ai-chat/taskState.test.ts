@@ -221,3 +221,24 @@ describe("Sarah secure confirmation continuation", () => {
     expect(next.phase).toBe("CONFIRMED_ACTION");
   });
 });
+
+
+import { hasExplicitCustomerCreationIntent } from "./taskState";
+
+describe("Sarah explicit customer creation intent", () => {
+  it("accepts clear Arabic requests to create a customer", () => {
+    expect(hasExplicitCustomerCreationIntent("أضف عميل جديد باسم إبراهيم الدعور")).toBe(true);
+    expect(hasExplicitCustomerCreationIntent("ضيفلي زبون جديد اسمه إبراهيم")).toBe(true);
+    expect(hasExplicitCustomerCreationIntent("بدي أضيف إبراهيم الدعور كعميل جديد")).toBe(true);
+    expect(hasExplicitCustomerCreationIntent("افتح حساب جديد لزبون اسمه إبراهيم")).toBe(true);
+    expect(hasExplicitCustomerCreationIntent("أريد إضافة عميل جديد")).toBe(true);
+  });
+
+  it("does not infer creation from a customer name or another operation", () => {
+    expect(hasExplicitCustomerCreationIntent("سجل طلب لإبراهيم الدعور")).toBe(false);
+    expect(hasExplicitCustomerCreationIntent("أضف طلب للعميل إبراهيم")).toBe(false);
+    expect(hasExplicitCustomerCreationIntent("ابحث عن الزبون إبراهيم")).toBe(false);
+    expect(hasExplicitCustomerCreationIntent("إبراهيم الدعور")).toBe(false);
+    expect(hasExplicitCustomerCreationIntent("سجل دفعة لإبراهيم")).toBe(false);
+  });
+});
