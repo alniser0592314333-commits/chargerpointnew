@@ -20,8 +20,7 @@ describe("Sarah step outcome classifier", () => {
     expect(classifySarahStepResult({ requires_bin: true, status: "AWAITING_BIN" }, { readOnly: false })).toBe("waiting_confirmation");
   });
 
-  it("supports explicit legacy result contracts without weakening other mutations", () => {
-    expect(classifySarahStepResult({ exists: true, config: { todayOpenTime: "08:00" } }, { readOnly: false, successMode: "exists_true" })).toBe("succeeded");
+  it("supports the audited nonstandard business-hours result contract", () => {
     expect(classifySarahStepResult({ exists: true, config: { todayOpenTime: "08:00" } }, { readOnly: false, successMode: "exists_true" })).toBe("succeeded");
     expect(classifySarahStepResult({ exists: true, config: { todayOpenTime: "08:00" } }, { readOnly: false })).toBe("unknown");
   });
