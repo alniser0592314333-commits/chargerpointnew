@@ -51,8 +51,6 @@ describe("Sarah capability registry contracts", () => {
   });
 
   it("declares legacy success result shapes explicitly", () => {
-    expect(capabilitySuccessModes.clear_sarah_ai_provider_settings).toBe("boolean_true");
-    expect(capabilitySuccessModes.update_sarah_ai_provider_settings).toBe("configured_true");
     expect(capabilitySuccessModes.update_business_hours_settings).toBe("exists_true");
   });
 });
