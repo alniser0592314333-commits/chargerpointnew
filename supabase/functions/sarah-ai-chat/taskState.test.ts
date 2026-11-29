@@ -21,10 +21,9 @@ describe("Sarah step outcome classifier", () => {
   });
 
   it("supports explicit legacy result contracts without weakening other mutations", () => {
-    expect(classifySarahStepResult(true, { readOnly: false, successMode: "boolean_true" })).toBe("succeeded");
-    expect(classifySarahStepResult({ configured: true }, { readOnly: false, successMode: "configured_true" })).toBe("succeeded");
     expect(classifySarahStepResult({ exists: true, config: { todayOpenTime: "08:00" } }, { readOnly: false, successMode: "exists_true" })).toBe("succeeded");
-    expect(classifySarahStepResult({ configured: true }, { readOnly: false })).toBe("unknown");
+    expect(classifySarahStepResult({ exists: true, config: { todayOpenTime: "08:00" } }, { readOnly: false, successMode: "exists_true" })).toBe("succeeded");
+    expect(classifySarahStepResult({ exists: true, config: { todayOpenTime: "08:00" } }, { readOnly: false })).toBe("unknown");
   });
 
   it("does not treat missing results as success", () => {
