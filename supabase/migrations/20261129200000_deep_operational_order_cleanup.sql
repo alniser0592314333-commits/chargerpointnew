@@ -286,7 +286,7 @@ BEGIN
       AND (
         p.customer_id IS DISTINCT FROM coalesce(direct_order.customer_id,item_order.customer_id)
         OR (pa.order_id IS NOT NULL AND item_order.id IS NOT NULL
-            AND pa.order_id IS DISTINCT FROM item_order.order_id)
+            AND pa.order_id IS DISTINCT FROM i.order_id)
         OR (pa.order_id=ANY(v_orders) AND pa.order_item_id IS NOT NULL
             AND NOT (pa.order_item_id=ANY(v_items)))
       )
@@ -362,9 +362,9 @@ BEGIN
   END IF;
 
   IF EXISTS (
-    SELECT 1 FROM jsonb_array_elements(v_goal_rows) g
-    WHERE (g->>'bonus_amount_minor')::bigint
-        + (g->>'existing_bonus_reversal_minor')::bigint < 0
+    SELECT 1 FROM jsonb_array_elements(v_goal_rows) AS goal_row(value)
+    WHERE (value->>'bonus_amount_minor')::bigint
+        + (value->>'existing_bonus_reversal_minor')::bigint < 0
   ) THEN
     v_blockers := v_blockers || jsonb_build_array('يوجد عكس سابق لمكافأة هدف يتجاوز قيمتها الأصلية؛ يلزم تدقيق محاسبي');
     v_payload := v_payload || jsonb_build_object('blockers',v_blockers);
