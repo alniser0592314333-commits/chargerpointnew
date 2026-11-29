@@ -130,9 +130,9 @@ describe("Sarah chat gateway security contract", () => {
     expect(source).toContain("resultsByIndex");
     expect(source).toContain("while (!completed)");
     expect(source).not.toContain("toolStep < 4");
-    expect(source).toContain("create_order_with_items: [\"lookup_customers\", \"get_device_catalog\"]");
-    expect(source).toContain("add_item_to_existing_order: [\"lookup_customers\", \"get_customer_orders\", \"get_device_catalog\"]");
-    expect(source).toContain("record_and_approve_customer_payment: [\"lookup_customers\"]");
+    expect(capabilityRegistrySource).toContain("create_order_with_items: [\"lookup_customers\", \"get_device_catalog\"]");
+    expect(capabilityRegistrySource).toContain("add_item_to_existing_order: [\"lookup_customers\", \"get_customer_orders\", \"get_device_catalog\"]");
+    expect(capabilityRegistrySource).toContain("record_and_approve_customer_payment: [\"lookup_customers\"]");
     expect(capabilityRegistrySource).toContain("deferredMutationPrerequisites");
     expect(source).toContain("executed: false");
     expect(source).toContain("retry_after_prerequisites: true");
@@ -177,7 +177,7 @@ describe("Sarah chat gateway security contract", () => {
     expect(capabilityRegistrySource).toContain("export const capabilityRegistry = [");
     expect(capabilityRegistrySource).toContain("requiredPermissionGroups: [[\"customers:view\", \"customers:read\"]]");
     expect(source).toContain("const enabledCapabilities = capabilityRegistry.filter(");
-    expect(capabilityRegistrySource).toContain("isSuperAdmin || capability.requiredPermissionGroups.every(");
+    expect(source).toContain("isSuperAdmin || capability.requiredPermissionGroups.every(");
     expect(source).toContain("enabledCapabilities.map((capability) => capability.declaration)");
     expect(source).toContain("const hasEnabledCapabilities = enabledCapabilities.length > 0");
     expect(source).not.toContain("canLookupCustomers");
@@ -294,9 +294,9 @@ describe("Sarah chat gateway security contract", () => {
   });
 
   it("exposes one device catalog read and requires it before order creation", () => {
-    expect((source.match(/name: "get_device_catalog"/g) || []).length).toBe(2);
+    expect((capabilityRegistrySource.match(/name: "get_device_catalog"/g) || []).length).toBe(1);
     expect((source.match(/toolName === "get_device_catalog"/g) || []).length).toBe(1);
-    expect(source).toContain("call get_device_catalog and resolve each non-phone device");
+    expect(capabilityRegistrySource).toContain("call get_device_catalog and resolve each non-phone device");
     expect(capabilityRegistrySource).toContain('requiredPermissionGroups: [["devices:view"]]');
   });
 
@@ -306,7 +306,7 @@ describe("Sarah chat gateway security contract", () => {
     expect(source).toContain('caller.rpc("sarah_ai_add_item_to_existing_order"');
     expect(source).toContain("p_order_id: orderId");
     expect(source).toContain("p_device_type_id: deviceTypeId");
-    expect(source).toContain("First call lookup_customers, get_customer_orders, and get_device_catalog");
+    expect(capabilityRegistrySource).toContain("First call lookup_customers, get_customer_orders, and get_device_catalog");
     expect(source).toContain("never substitute create_order_with_items");
     expect(addExistingOrderItemMigration).toContain("public.sarah_ai_assert_use_permission()");
     expect(addExistingOrderItemMigration).toContain("public.assert_my_account_session_active()");
@@ -496,7 +496,7 @@ describe("Sarah chat gateway security contract", () => {
     expect(source).toContain('caller.rpc("rpc_fetch_admin_audit_logs")');
     expect(source).toContain('caller.rpc("rpc_grant_custom_permission"');
     expect(source).toContain('toolName === "suspend_admin" ? "rpc_suspend_admin" : "rpc_activate_admin"');
-    expect(source).toContain("superAdminOnly: true");
+    expect(capabilityRegistrySource).toContain("superAdminOnly: true");
     expect(source).toContain('capability.superAdminOnly !== true || isSuperAdmin');
     expect(source).toContain("Authorization BIN is required");
     expect(source).toContain("Invalid authorization BIN credential");
@@ -692,7 +692,7 @@ describe("Sarah chat gateway security contract", () => {
   it("registers customer finance and order tools with all required live permission groups", () => {
     expect(capabilityRegistrySource).toContain('name: "get_customer_financial_summary"');
     expect(capabilityRegistrySource).toContain('requiredPermissionGroups: [');
-    expect(source).toContain('["customers:view"]');
+    expect(capabilityRegistrySource).toContain('["customers:view"]');
     expect(source).toContain('[\"customers:financial-view\", \"finance:view\", \"finances:read\"]');
     expect(source).toContain('caller.rpc(rpcName, rpcArgs)');
     expect(capabilityRegistrySource).toContain('name: "get_customer_orders"');
@@ -726,7 +726,7 @@ describe("Sarah chat gateway security contract", () => {
     expect(source).toContain("requests.slice(0,20)");
     expect(source).toContain("request_id: safeText(request.id,36)");
     expect(source).toContain('body: { action: "admin-review", requestId, decision }');
-    expect(source).toContain("approved access lasts 24 hours");
+    expect(capabilityRegistrySource).toContain("approved access lasts 24 hours");
   });
 
   it("registers all admin goal operations through existing app permissions and canonical paths", () => {
