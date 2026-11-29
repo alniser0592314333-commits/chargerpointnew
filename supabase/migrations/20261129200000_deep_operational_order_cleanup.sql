@@ -315,6 +315,16 @@ BEGIN
           SELECT 1 FROM public.order_cleanup_goal_adjustments ga
           WHERE ga.goal_id=g.id AND ga.original_bonus_ledger_id=g.bonus_ledger_id
         )
+      ),
+      'will_complete_active_goal',(
+        g.status='ACTIVE' AND x.remaining_progress >= g.target_quantity
+      ),
+      'bonus_to_be_awarded_minor',CASE
+        WHEN g.status='ACTIVE' AND x.remaining_progress >= g.target_quantity
+        THEN g.bonus_amount_minor ELSE 0 END,
+      'will_fail_active_goal',(
+        g.status='ACTIVE' AND now()>g.expires_at
+        AND x.remaining_progress < g.target_quantity
       )
     ) ORDER BY g.id),'[]'::jsonb)
   INTO v_goal_rows
