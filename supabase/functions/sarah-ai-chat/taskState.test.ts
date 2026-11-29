@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, asksAboutPreviousTaskStatus } from "./taskState";
+import { buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, asksAboutActionOutcome, asksAboutPreviousTaskStatus, hasPriorSuccessfulFinancialMutation } from "./taskState";
 
 
 describe("Sarah colloquial previous-task status detection", () => {
@@ -8,6 +8,24 @@ describe("Sarah colloquial previous-task status detection", () => {
     expect(asksAboutPreviousTaskStatus("تاكدي مرة ثانية")).toBe(true);
     expect(asksAboutPreviousTaskStatus("قصدي تسجل بحساب العميل تجريب دفعة او لا")).toBe(true);
     expect(asksAboutPreviousTaskStatus("1 تاكد منو وصلو 10 او لا")).toBe(true);
+  });
+
+  it("separates outcome questions from generic retry/history requests", () => {
+    expect(asksAboutActionOutcome("هل انضاف الرصيد؟")).toBe(true);
+    expect(asksAboutActionOutcome("أعد المحاولة")).toBe(false);
+    expect(asksAboutPreviousTaskStatus("أعد المحاولة")).toBe(true);
+  });
+
+  it("requires a successful prior financial mutation before enabling the outcome-read guard", () => {
+    expect(hasPriorSuccessfulFinancialMutation([{
+      steps: [{ capability: "record_and_approve_customer_payment", status: "succeeded" }],
+    }])).toBe(true);
+    expect(hasPriorSuccessfulFinancialMutation([{
+      steps: [{ capability: "record_and_approve_customer_payment", status: "failed" }],
+    }])).toBe(false);
+    expect(hasPriorSuccessfulFinancialMutation([{
+      steps: [{ capability: "list_pending_payments", status: "succeeded" }],
+    }])).toBe(false);
   });
 
   it("does not classify a new payment request as a historical status question", () => {
