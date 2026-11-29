@@ -8,7 +8,7 @@ export const capabilityRegistry = [
       requiredPermissionGroups: [["customers:view", "customers:read"]],
       declaration: {
         name: "lookup_customers",
-        description: "Find active ChargerPoint customers using ONLY a customer-name fragment or exact four-character customer code. Extract the customer name from the user sentence first; never include action words, payment verbs, amounts, dates, filler words, or the rest of the sentence in query. Example: for «الزبون تجريب دفع عشرة» search query «تجريب» only. Returns up to five candidate names and codes; compare returned names with the intended full name and ask the administrator to confirm any non-exact or multiple match before mutation.",
+        description: "Find active ChargerPoint customers using ONLY a customer-name fragment or exact four-character customer code. Extract the customer name from the user sentence first; never include action words, payment verbs, amounts, dates, filler words, or the rest of the sentence in query. Example: for «الزبون تجريب دفع عشرة» search query «تجريب» only. Uses typo-tolerant Arabic candidate matching for common spelling/keyboard variants and returns up to five candidate names and codes. This is candidate discovery only, never identity proof: compare returned names with the intended full name and ask the administrator to confirm any non-exact or multiple match before mutation.",
         parameters: {
           type: "OBJECT",
           properties: {
