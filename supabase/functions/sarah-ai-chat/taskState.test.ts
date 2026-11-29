@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord } from "./taskState";
+import { buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord } from "./taskState";
 
 describe("Sarah step outcome classifier", () => {
   it("accepts empty arrays as successful read results", () => {
@@ -99,5 +99,75 @@ describe("Sarah durable step ledger", () => {
     });
 
     expect(result).toHaveLength(100);
+  });
+});
+
+
+describe("Sarah secure confirmation continuation", () => {
+  it("stores the confirmed step and preserves the saved plan for remaining steps", () => {
+    const savedCandidate = {
+      content: {
+        parts: [
+          { functionCall: { name: "record_and_approve_customer_payment", args: { amount_minor: 2000 } } },
+          { functionCall: { name: "create_order_with_items", args: { customer_code: "7210" } } },
+        ],
+      },
+    };
+    const currentState = {
+      phase: "WAITING_CONFIRMATION",
+      currentCandidate: savedCandidate,
+      currentContentsTail: [{ role: "model", parts: [{ text: "saved context" }] }],
+      requestedCalls: [
+        { name: "record_and_approve_customer_payment", stepId: "71000000-0000-4000-8000-000000000001" },
+        { name: "create_order_with_items", stepId: "71000000-0000-4000-8000-000000000002" },
+      ],
+      resultsByIndex: { "0": { ok: true, customer_name: "Example" } },
+      pendingAction: { token: "secret-token" },
+      pendingCallIndex: 0,
+      confirmedActions: [],
+    };
+
+    const next = buildSarahConfirmedContinuationState(
+      currentState,
+      0,
+      { ok: true, payment_id: "payment-1" },
+      "record_and_approve_customer_payment",
+      "71000000-0000-4000-8000-000000000001",
+      "2026-11-29T12:00:00.000Z",
+      ["lookup_customers", "record_and_approve_customer_payment"],
+      [{
+        stepId: "71000000-0000-4000-8000-000000000001",
+        capability: "record_and_approve_customer_payment",
+        status: "succeeded",
+        updatedAt: "2026-11-29T12:00:00.000Z",
+      }],
+    );
+
+    expect(next.phase).toBe("CONFIRMED_ACTION");
+    expect(next.currentCandidate).toBe(savedCandidate);
+    expect(next.currentContentsTail).toEqual(currentState.currentContentsTail);
+    expect(next.resultsByIndex).toEqual({ "0": { ok: true, payment_id: "payment-1" } });
+    expect(next.pendingAction).toBeUndefined();
+    expect(next.pendingCallIndex).toBeUndefined();
+    expect(next.confirmedActions).toHaveLength(1);
+    expect(next.executedCapabilityNames).toContain("record_and_approve_customer_payment");
+    expect(next).not.toHaveProperty("answer");
+    expect(next).not.toHaveProperty("completedAt");
+  });
+
+  it("preserves prior results and does not invent an index when the index is invalid", () => {
+    const next = buildSarahConfirmedContinuationState(
+      { phase: "WAITING_CONFIRMATION", resultsByIndex: { "1": { ok: true } }, confirmedActions: [] },
+      -1,
+      { ok: true },
+      "deliver_order_item",
+      "71000000-0000-4000-8000-000000000003",
+      "2026-11-29T12:00:00.000Z",
+      ["deliver_order_item"],
+      [],
+    );
+
+    expect(next.resultsByIndex).toEqual({ "1": { ok: true } });
+    expect(next.phase).toBe("CONFIRMED_ACTION");
   });
 });
