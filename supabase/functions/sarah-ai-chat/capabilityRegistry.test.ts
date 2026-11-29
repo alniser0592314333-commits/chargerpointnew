@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   capabilityRegistry,
+  readOnlyCapabilityNames,
+  deferredMutationPrerequisites,
   capabilitySuccessModes,
   requiredArgumentPermissions,
 } from "./capabilityRegistry";
@@ -10,6 +12,13 @@ describe("Sarah capability registry contracts", () => {
     const names = capabilityRegistry.map((entry) => entry.name);
     expect(new Set(names).size).toBe(names.length);
     expect(capabilityRegistry.every((entry) => Array.isArray(entry.requiredPermissionGroups))).toBe(true);
+  });
+
+  it("has an explicit prerequisite policy for every registered mutation capability", () => {
+    const missing = capabilityRegistry
+      .map((entry) => entry.name)
+      .filter((name) => !readOnlyCapabilityNames.has(name) && !deferredMutationPrerequisites[name]);
+    expect(missing).toEqual([]);
   });
 
   it("filters credit adjustments by the requested financial operation", () => {
