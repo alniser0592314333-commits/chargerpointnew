@@ -205,6 +205,6 @@ export function hasExplicitCustomerCreationIntent(text: string): boolean {
   const direct = /(?:اضف|اضيف|ضيف|ضيفلي|زيد|سجل|سجلي|انشئ|انشي)\s*(?:لي\s*)?(?:عميل|زبون|زبائن|زباين)(?:\s+(?:جديد|جديده))?/u;
   const account = /(?:افتح|اعمل)\s+(?:لي\s+)?حساب\s+(?:جديد|ل(?:عميل|زبون))/u;
   const named = /(?:اضف|اضيف|ضيف|زيد|سجل|انشئ|انشي|اعمل)\s+.{1,64}\s+(?:ك|بصفته)\s*(?:عميل|زبون)/u;
-  const nominal = /(?:اضافه|انشاء|تسجيل)\s+(?:عميل|زبون|حساب)(?:\s+جديد)?/u;
+  const nominal = /(?:اضافه|اضافة|انشاء|تسجيل)\s+(?:عميل|زبون|حساب)(?:\s+جديد)?/u;
   return direct.test(normalized) || account.test(normalized) || named.test(normalized) || nominal.test(normalized);
 }
