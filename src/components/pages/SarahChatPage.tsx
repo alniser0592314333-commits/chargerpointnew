@@ -1,9 +1,10 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowUp, Sparkles, AlertCircle, X, LogOut, MessageSquare } from "lucide-react";
+import { ArrowUp, Sparkles, AlertCircle, X, LogOut, MessageSquare, ClipboardCopy, Check, Search, ChevronUp, ChevronDown } from "lucide-react";
 import { sarahChatService, SarahPartialTaskError, SarahServiceError, type SarahPendingBinAction } from "../../services/ai/sarahChatService";
 import { sendSmsUsingSystemDefaultSim } from "../../services/nativeSms";
 import { UserSession } from "../../services/auth/authService";
 import { Button } from "../ui/Button";
+import { SarahMessageContent } from "./SarahMessageContent";
 import { sarahInputQueue, SarahInputRecord } from "../../application/ai/sarahInputQueue";
 import { sarahConversationStore } from "../../application/ai/sarahConversationStore";
 import { SarahAccountOperationScope } from "../../application/ai/sarahAccountOperationScope";
@@ -89,6 +90,12 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [showAllConversations, setShowAllConversations] = useState(false);
   const [revealedMessageId, setRevealedMessageId] = useState<string | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResultIndex, setSearchResultIndex] = useState(0);
+  const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
+  const [copyNotice, setCopyNotice] = useState("");
+  const messageElementRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const [swipeOffset, setSwipeOffset] = useState<{ id: string; value: number } | null>(null);
   const swipeStartRef = useRef<{ id: string; x: number; y: number; axis: "pending" | "horizontal" | "vertical" } | null>(null);
   const swipeOffsetRef = useRef<{ id: string; value: number } | null>(null);
@@ -837,6 +844,44 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   };
   const startTodayConversation = () => openDailyConversation(gazaDateKey());
   const visibleConversations = showAllConversations ? dailyConversations : dailyConversations.slice(0, 7);
+  const searchMatches = searchQuery.trim()
+    ? messages.map((message, index) => ({ id: messageIdentity(message, index), text: message.text }))
+      .filter((message) => message.text.toLocaleLowerCase().includes(searchQuery.trim().toLocaleLowerCase()))
+    : [];
+  const jumpToSearchResult = (direction: number) => {
+    if (!searchMatches.length) return;
+    const next = (searchResultIndex + direction + searchMatches.length) % searchMatches.length;
+    setSearchResultIndex(next);
+    messageElementRefs.current[searchMatches[next].id]?.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
+  const copyText = async (value: string, identity: string) => {
+    try {
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(value);
+      else throw new Error("CLIPBOARD_UNAVAILABLE");
+    } catch {
+      const field = document.createElement("textarea");
+      field.value = value;
+      field.setAttribute("readonly", "");
+      field.style.position = "fixed";
+      field.style.opacity = "0";
+      document.body.appendChild(field);
+      field.select();
+      const copied = document.execCommand("copy");
+      field.remove();
+      if (!copied) { setCopyNotice("تعذر النسخ؛ حدّد النص وانسخه يدويًا."); return; }
+    }
+    setCopiedMessageId(identity);
+    setCopyNotice("تم النسخ إلى الحافظة");
+    window.setTimeout(() => setCopiedMessageId((current) => current === identity ? null : current), 1800);
+    window.setTimeout(() => setCopyNotice(""), 2400);
+  };
+  const copyConversation = () => {
+    const transcript = messages.map((message) => {
+      const speaker = message.role === "user" ? "أنت" : "سارة";
+      return `[${messageTime(message.createdAt)}] ${speaker}:\n${message.text}`;
+    }).join("\n\n");
+    if (transcript) void copyText(transcript, "conversation");
+  };
   // A user message and its assistant reply intentionally share queueId.
   // Include the role so React keys and swipe/timestamp state remain unique.
   const messageIdentity = (message: Message, index: number) => message.queueId
@@ -1051,11 +1096,23 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   return (
     <section dir="rtl" className="relative flex h-[100dvh] max-h-[100dvh] w-full flex-col gap-4 overflow-hidden p-3 sm:p-5">
       <header className="flex items-center justify-between gap-3">
-        <button type="button" onClick={() => setDrawerOpen(true)} aria-label="فتح محادثات سارة" className="inline-flex items-center gap-3 rounded-2xl px-2 py-1 text-gray-900 transition hover:bg-gray-100 dark:text-[#daf1de] dark:hover:bg-[#0c312b]">
+        <button type="button" onClick={() => setDrawerOpen(true)} aria-label="فتح محادثات سارة" className="inline-flex min-w-0 items-center gap-3 rounded-2xl px-2 py-1 text-gray-900 transition hover:bg-gray-100 dark:text-[#daf1de] dark:hover:bg-[#0c312b]">
           <span className="rounded-2xl bg-emerald-100 p-3 text-emerald-700 dark:bg-[#0c312b] dark:text-[#daf1de]"><Sparkles className="h-5 w-5" /></span>
-          <span className="font-bold text-lg">سارة</span>
+          <span className="min-w-0 text-right"><span className="block font-bold text-lg">سارة</span><span className="block text-[11px] text-gray-500">مساعدك الذكي · محادثة آمنة</span></span>
         </button>
+        <div className="flex shrink-0 items-center gap-1">
+          <button type="button" onClick={() => { setSearchOpen((value) => !value); setSearchQuery(""); setSearchResultIndex(0); }} aria-label="البحث في المحادثة" title="البحث في المحادثة" className="rounded-xl p-2.5 text-gray-500 transition hover:bg-gray-100 dark:hover:bg-[#0c312b]"><Search className="h-5 w-5" /></button>
+          <button type="button" disabled={!messages.length} onClick={copyConversation} aria-label="نسخ المحادثة" title="نسخ المحادثة" className="rounded-xl p-2.5 text-gray-500 transition hover:bg-gray-100 disabled:opacity-30 dark:hover:bg-[#0c312b]"><ClipboardCopy className="h-5 w-5" /></button>
+        </div>
       </header>
+      {searchOpen && <div className="flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2 dark:border-[#123832] dark:bg-[#061f1c]">
+        <Search className="h-4 w-4 shrink-0 text-gray-400" />
+        <input autoFocus value={searchQuery} onChange={(event) => { setSearchQuery(event.target.value); setSearchResultIndex(0); }} placeholder="ابحث في رسائل هذا اليوم..." className="min-w-0 flex-1 bg-transparent text-sm outline-none" />
+        {searchQuery.trim() && <span className="shrink-0 text-[11px] tabular-nums text-gray-500">{searchMatches.length ? `${Math.min(searchResultIndex + 1, searchMatches.length)} / ${searchMatches.length}` : "لا توجد نتائج"}</span>}
+        <button type="button" disabled={!searchMatches.length} onClick={() => jumpToSearchResult(-1)} aria-label="النتيجة السابقة" className="rounded-lg p-1.5 hover:bg-gray-100 disabled:opacity-30 dark:hover:bg-[#0c312b]"><ChevronUp className="h-4 w-4" /></button>
+        <button type="button" disabled={!searchMatches.length} onClick={() => jumpToSearchResult(1)} aria-label="النتيجة التالية" className="rounded-lg p-1.5 hover:bg-gray-100 disabled:opacity-30 dark:hover:bg-[#0c312b]"><ChevronDown className="h-4 w-4" /></button>
+        <button type="button" onClick={() => { setSearchOpen(false); setSearchQuery(""); }} aria-label="إغلاق البحث" className="rounded-lg p-1.5 hover:bg-gray-100 dark:hover:bg-[#0c312b]"><X className="h-4 w-4" /></button>
+      </div>}
       {drawerOpen && <div className="fixed inset-0 z-[100] bg-black/45" onClick={() => setDrawerOpen(false)}>
         <aside dir="rtl" className="absolute inset-y-0 right-0 flex w-[min(88vw,360px)] flex-col border-l border-gray-200 bg-white p-4 shadow-2xl dark:border-[#123832] dark:bg-[#061f1c]" onClick={(event) => event.stopPropagation()}>
           <div className="mb-4 flex items-center justify-between">
@@ -1129,8 +1186,8 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
             }}
             style={{ transform: `translateX(${offset}px)`, transition: offset === 0 ? "transform 180ms ease" : "none", touchAction: "pan-y", willChange: offset !== 0 ? "transform" : undefined }}
             className={`max-w-[90%] whitespace-pre-wrap rounded-2xl px-4 py-3 text-sm leading-7 ${message.role === "user" ? "ms-auto bg-emerald-600 text-white" : "me-auto bg-gray-100 text-gray-900 dark:bg-[#0c312b] dark:text-[#daf1de]"}`}>
-            {message.text}
-            {message.statusText && <div className="mt-1 text-[11px] opacity-80">{message.statusText}</div>}
+            <SarahMessageContent text={message.text} />
+            {message.statusText && <div className="mt-2 border-t border-current/10 pt-2 text-[11px] opacity-80">{message.statusText}</div>}
             {message.role === "user" && (message.status === "failed" || message.status === "offline") && message.queueId && pending.find((item) => item.id === message.queueId) && (
               <button type="button" disabled={busy || !navigator.onLine} onClick={() => {
                 const row = pending.find((item) => item.id === message.queueId);
@@ -1138,11 +1195,19 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
               }} className="mt-2 rounded-lg border border-current/30 px-2 py-1 text-xs disabled:opacity-40">إعادة المحاولة</button>
             )}
           </div>;
-          const timeNode = revealed && time ? <time className="shrink-0 pb-2 text-[10px] tabular-nums text-gray-400">{time}</time> : null;
-          return <div key={identity} className={`flex w-full items-end gap-2 ${message.role === "user" ? "justify-end" : "justify-start"}`}>
-            {message.role === "assistant" && timeNode}
-            {bubble}
-            {message.role === "user" && timeNode}
+          const timeNode = time ? <time className="shrink-0 text-[10px] tabular-nums text-gray-400">{time}</time> : null;
+          return <div key={identity} ref={(node) => { messageElementRefs.current[identity] = node; }} className={`flex w-full items-end gap-2 ${message.role === "user" ? "justify-end" : "justify-start"}`}>
+            {message.role === "assistant" && <span className="mb-7 grid h-7 w-7 shrink-0 place-items-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-[#0c312b] dark:text-emerald-200"><Sparkles className="h-4 w-4" /></span>}
+            <div className={`flex min-w-0 max-w-[92%] flex-col gap-1 ${message.role === "user" ? "items-end" : "items-start"}`}>
+              {bubble}
+              <div className="flex items-center gap-3 px-1 text-[10px] text-gray-400">
+                <button type="button" onClick={() => void copyText(message.text, identity)} className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 transition hover:bg-gray-100 hover:text-emerald-700 dark:hover:bg-[#0c312b] dark:hover:text-emerald-200">
+                  {copiedMessageId === identity ? <Check className="h-3.5 w-3.5" /> : <ClipboardCopy className="h-3.5 w-3.5" />}
+                  {copiedMessageId === identity ? "تم النسخ" : "نسخ"}
+                </button>
+                {timeNode}
+              </div>
+            </div>
           </div>;
         })}
       </div>
@@ -1169,11 +1234,28 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         </div>
       </div>}
 
-      <form onSubmit={(event) => { event.preventDefault(); void send(); }} className="flex items-end gap-2 rounded-2xl border border-gray-200 bg-white p-2 dark:border-[#123832] dark:bg-[#061f1c]">
-        <textarea rows={2} maxLength={20000} value={text} onChange={(event) => setText(event.target.value)} placeholder="اكتب لسارة..." className="max-h-40 min-h-[48px] flex-1 resize-y bg-transparent p-2 text-sm outline-none" disabled={busy || Boolean(pendingBinAction) || hydratedAccount !== session?.authUserId} />
-        <Button type="submit" disabled={busy || Boolean(pendingBinAction) || !text.trim() || hydratedAccount !== session?.authUserId} className="h-11 min-w-11"><ArrowUp className="h-4 w-4" /></Button>
+      {copyNotice && <div role="status" aria-live="polite" className="text-center text-xs text-emerald-700 dark:text-emerald-300">{copyNotice}</div>}
+      <form onSubmit={(event) => { event.preventDefault(); void send(); }} className="flex items-end gap-2 rounded-2xl border border-gray-200 bg-white p-2 shadow-sm focus-within:border-emerald-500 dark:border-[#123832] dark:bg-[#061f1c]">
+        <textarea
+          rows={2}
+          maxLength={20000}
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              if (!busy && !pendingBinAction && text.trim() && hydratedAccount === session?.authUserId) void send();
+            }
+          }}
+          placeholder="اكتب رسالتك لسارة..."
+          aria-label="رسالتك إلى سارة"
+          className="max-h-40 min-h-[48px] flex-1 resize-y bg-transparent p-2 text-sm leading-6 outline-none"
+          disabled={busy || Boolean(pendingBinAction) || hydratedAccount !== session?.authUserId}
+        />
+        <Button type="submit" disabled={busy || Boolean(pendingBinAction) || !text.trim() || hydratedAccount !== session?.authUserId} className="h-11 min-w-11" aria-label="إرسال الرسالة"><ArrowUp className="h-4 w-4" /></Button>
       </form>
-      <div className="flex flex-wrap items-center justify-center gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+        <span className="text-[10px] text-gray-400">Enter للإرسال · Shift+Enter لسطر جديد</span>
         <button type="button" disabled={busy || hydratedAccount !== session?.authUserId || hydratedDate !== selectedDate} onClick={() => void clearTranscript()} className="text-xs text-red-600 underline disabled:opacity-40">مسح محادثة اليوم</button>
       </div>
       <p className="text-center text-[11px] text-gray-500">تُنفّذ سارة العمليات وفق صلاحيات حسابك الحالية.</p>
