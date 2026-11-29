@@ -109,6 +109,7 @@ BEGIN
      OR jsonb_array_length(v_preview->'order_ids') <> 1
      OR jsonb_array_length(v_preview->'blockers') <> 0
      OR coalesce((v_preview->'goal_effects'->0->>'requires_bonus_reversal')::boolean,false) IS NOT TRUE
+     OR coalesce((v_preview->'goal_effects'->1->>'will_complete_active_goal')::boolean,true) IS NOT FALSE
      OR jsonb_array_length(v_preview->'dependent_replacement_items') <> 1 THEN
     RAISE EXCEPTION 'Unexpected cleanup preview: %',v_preview;
   END IF;
@@ -138,7 +139,8 @@ BEGIN
   IF coalesce((v_result->>'ok')::boolean,false) IS NOT TRUE
      OR (v_result->>'deleted_orders')::integer <> 1
      OR (v_result->>'deleted_items')::integer <> 1
-     OR (v_result->>'reversed_charge_minor')::bigint <> 500 THEN
+     OR (v_result->>'reversed_charge_minor')::bigint <> 500
+     OR (v_result->>'net_balance_adjustment_minor')::bigint <> 400 THEN
     RAISE EXCEPTION 'Unexpected cleanup execution result: %',v_result;
   END IF;
 
