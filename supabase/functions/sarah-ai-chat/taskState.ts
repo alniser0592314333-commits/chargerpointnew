@@ -16,7 +16,7 @@ export type SarahTaskOutcome =
   | "in_progress"
   | "outcome_unknown";
 
-export type SarahSuccessMode = "boolean_true" | "configured_true" | "exists_true";
+export type SarahSuccessMode = "exists_true";
 
 type ClassifyOptions = {
   readOnly: boolean;
@@ -42,7 +42,6 @@ export function classifySarahStepResult(value: unknown, options: ClassifyOptions
     if (result.requires_bin === true) return "waiting_confirmation";
     if (result.ok === false || result.success === false || typeof result.error === "string") return "failed";
     if (result.ok === true || result.success === true) return "succeeded";
-    if (options.successMode === "configured_true" && result.configured === true) return "succeeded";
     if (options.successMode === "exists_true" && result.exists === true
       && result.config && typeof result.config === "object" && !Array.isArray(result.config)) return "succeeded";
     if (options.readOnly) return "succeeded";
@@ -51,7 +50,6 @@ export function classifySarahStepResult(value: unknown, options: ClassifyOptions
 
   if (Array.isArray(value)) return options.readOnly ? "succeeded" : "unknown";
   if (typeof value === "boolean") {
-    if (options.successMode === "boolean_true" && value === true) return "succeeded";
     return value ? "succeeded" : "failed";
   }
   return "unknown";
