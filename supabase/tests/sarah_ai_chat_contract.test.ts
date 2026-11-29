@@ -604,7 +604,7 @@ describe("Sarah chat gateway security contract", () => {
     expect(source).toContain('caller.rpc("sarah_ai_review_payment_submission"');
     expect(source).toContain("list_pending_qr_payment_submissions");
     expect(source).toContain("submission_id: id");
-    expect(source).toContain("const actionBin = typeof body.bin === \"string\"");
+    expect(source).toContain("const actionBin = confirmationMode && typeof body.bin === \"string\"");
     expect(source).toContain("deriveActionRequestId");
     expect(source).toContain("p_bin: actionBin");
     expect(source).toContain("Never ask for BIN in chat");
@@ -902,7 +902,7 @@ describe("Sarah durable orchestration checkpoint contract", () => {
   });
 
   it("keeps secure BIN outside checkpoint state and resumes after confirmation using the same request ID", () => {
-    expect(source).toContain("const actionBin = typeof body.bin === \"string\"");
+    expect(source).toContain("const actionBin = confirmationMode && typeof body.bin === \"string\"");
     expect(source).toContain("requestId,");
     expect(source).toContain("resumeTask = body.resumeTask === true || confirmationMode");
     expect(source).toContain("p_bin: actionBin"); // BIN is used only in the live protected RPC call, never serialized into taskState.
