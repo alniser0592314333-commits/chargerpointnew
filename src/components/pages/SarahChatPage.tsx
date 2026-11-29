@@ -158,6 +158,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     setMessages([]);
     setText("");
     setBusy(false);
+    setBusyStatus("سارة جاهزة لمساعدتك");
     setError("");
     setPending([]);
     setPendingBinAction(null);
@@ -753,7 +754,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
               : item));
           },
           async () => { await sarahInputQueue.renewUploadLease(accountId, id); },
-          (progress) => applyTaskProgress(id, progress),
+          (progress) => { if (isCurrent(accountId, operation)) applyTaskProgress(id, progress); },
         );
         if (!isCurrent(accountId, operation)) return;
         if (response.requiresBin) {
@@ -883,7 +884,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
             : item));
         },
         async () => { await sarahInputQueue.renewUploadLease(accountId, record.id); },
-        (progress) => applyTaskProgress(record.id, progress),
+        (progress) => { if (isCurrent(accountId, operation)) applyTaskProgress(record.id, progress); },
       );
       if (!isCurrent(accountId, operation)) return;
       if (response.requiresBin) {
@@ -1179,7 +1180,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         true,
         undefined,
         async () => { await sarahInputQueue.renewUploadLease(accountId, pendingAction.id); },
-        (progress) => applyTaskProgress(pendingAction.id, progress),
+        (progress) => { if (isCurrent(accountId, operation)) applyTaskProgress(pendingAction.id, progress); },
       );
       if (!isCurrent(accountId, operation)) return;
       if (continuationResponse.requiresBin) {
