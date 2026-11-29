@@ -37,6 +37,17 @@ export interface SarahInputRecord {
   uploadLeaseUntil?: string;
 }
 
+export const isPendingBinConfirmationRecord = (
+  row: SarahInputRecord | undefined,
+  accountId: string,
+): row is SarahInputRecord => Boolean(
+  row
+  && row.actorAccountId === accountId
+  && row.state === "WAITING_FOR_CONFIRMATION"
+  && Boolean(row.pendingBinAction)
+  && Boolean(row.text)
+);
+
 const DB_NAME = "SarahDurableInputQueue";
 const DB_VERSION = 2;
 const STORE = "inputs";
