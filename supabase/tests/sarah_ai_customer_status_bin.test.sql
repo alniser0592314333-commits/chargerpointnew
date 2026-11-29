@@ -20,7 +20,8 @@ BEGIN
   SELECT pg_get_functiondef(v_function) INTO v_definition;
   IF position('IF p_bin IS NULL THEN' in v_definition)=0
      OR position('USING ERRCODE=''P4004''' in v_definition)=0
-     OR position('''bin'',p_bin' in v_definition)=0
+     OR position('public.verify_admin_bin(p_bin) IS NOT TRUE' in v_definition)=0
+     OR position('''bin'',p_bin' in v_definition)>0
      OR position('public.sarah_ai_execute_sync_command(' in v_definition)=0 THEN
     RAISE EXCEPTION 'Customer status RPC does not enforce and forward the secure BIN';
   END IF;
