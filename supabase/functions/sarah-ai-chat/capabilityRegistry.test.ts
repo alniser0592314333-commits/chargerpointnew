@@ -21,6 +21,20 @@ describe("Sarah capability registry contracts", () => {
       .toEqual(["finance:refund"]);
   });
 
+  it("keeps basic profile editing separate from protected-field permissions", () => {
+    const profile = capabilityRegistry.find((entry) => entry.name === "update_customer_profile");
+    const protectedSettings = capabilityRegistry.find((entry) => entry.name === "update_customer_protected_settings");
+
+    expect(profile?.requiredPermissionGroups).toEqual([
+      ["customers:view", "customers:read"],
+      ["customers:edit", "customers:write"],
+    ]);
+    expect(protectedSettings?.requiredPermissionGroups).toContainEqual([
+      "customers:debt-limit",
+      "customers:charger-exemption",
+    ]);
+  });
+
   it("filters protected customer fields by the exact field being changed", () => {
     expect(requiredArgumentPermissions("update_customer_protected_settings", { debt_limit_minor: -2000 }))
       .toEqual(["customers:debt-limit"]);
