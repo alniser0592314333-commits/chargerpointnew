@@ -1220,6 +1220,7 @@ Deno.serve(async (req) => {
         p_customer_code: customerCode,
         p_name_hint: nameHint,
         p_is_active: isActive,
+        p_bin: actionBin,
       });
       toolResult = result.data;
       toolError = result.error;
