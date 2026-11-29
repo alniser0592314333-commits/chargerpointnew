@@ -1,3 +1,25 @@
+-- Test-only privileged lookup for the refund source event. The authenticated
+-- actor must not receive direct SELECT access to financial_ledger.
+RESET ROLE;
+CREATE OR REPLACE FUNCTION public.test_get_original_payment_ledger_event()
+RETURNS uuid
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+  SELECT fl.id
+  FROM public.financial_ledger fl
+  WHERE fl.customer_id='99100000-0000-4000-8000-000000000001'
+    AND fl.event_type='PAYMENT'
+    AND fl.amount_minor=250
+  ORDER BY fl.created_at,fl.id
+  LIMIT 1;
+$function$;
+REVOKE ALL ON FUNCTION public.test_get_original_payment_ledger_event() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.test_get_original_payment_ledger_event() TO authenticated;
+SET ROLE authenticated;
+
 -- Credit use is bounded by the authoritative balance and verified against the ledger.
 SET ROLE authenticated;
 SELECT pg_catalog.set_config('request.jwt.claim.role','authenticated',false);
@@ -51,11 +73,7 @@ BEGIN
     RAISE EXCEPTION 'Credit-use postcondition failed: %',v_use;
   END IF;
 
-  SELECT fl.id INTO v_original_event_id
-  FROM public.financial_ledger fl
-  WHERE fl.customer_id='99100000-0000-4000-8000-000000000001'
-    AND fl.event_type='PAYMENT' AND fl.amount_minor=250
-  ORDER BY fl.created_at,fl.id LIMIT 1;
+  SELECT public.test_get_original_payment_ledger_event() INTO v_original_event_id;
   IF v_original_event_id IS NULL THEN RAISE EXCEPTION 'Original payment ledger event was not found'; END IF;
 
   v_refund:=public.sarah_ai_adjust_customer_finances(
@@ -73,6 +91,7 @@ BEGIN
 END;
 $credit_postcondition$;
 RESET ROLE;
+DROP FUNCTION public.test_get_original_payment_ledger_event();
 
 -- FIFO payment verification fixture: active items A/B, cancelled C, deleted D.
 INSERT INTO public.customers(id,name,phone,balance,is_active,deleted_at,status,charger_fee_exempt,debt_limit_minor,updated_at,version,notes)
