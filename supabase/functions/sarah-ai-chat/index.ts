@@ -2183,7 +2183,7 @@ Deno.serve(async (req) => {
       confirmedActions: [...confirmedActions, {
         name: confirmationName,
         actionRequestId: confirmationRequestId,
-        outcome: "rpc_confirmed",
+        outcome: confirmationName === "send_sms" ? "client_reported" : "rpc_confirmed",
         confirmedAt: new Date().toISOString(),
       }].slice(-100),
       stepLedger: readStepLedger(),
