@@ -42,6 +42,12 @@ describe("Sarah durable task completion contract", () => {
     expect(source).toContain('appendStepOutcome(pendingStepId, pendingCall.name, "pending")');
   });
 
+  it("checks argument-specific permissions before invoking a capability", () => {
+    expect(source).toContain("requiredArgumentPermissions(toolName, args)");
+    expect(source).toContain("missing_permission_count: missingArgumentPermissions.length");
+    expect(source).toContain("executed: false");
+  });
+
   it("uses a resumable local-sync handoff and never re-executes the saved request call", () => {
     expect(source).toContain('requestedCall.name === "request_manual_sync"');
     expect(source).toContain('phase: "LOCAL_SYNC_HANDOFF"');
