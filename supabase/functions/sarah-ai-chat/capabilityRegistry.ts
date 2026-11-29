@@ -89,7 +89,7 @@ export const capabilityRegistry = [
     },
     {
       name: "update_customer_profile",
-      requiredPermissionGroups: [["customers:view", "customers:read"], ["customers:edit", "customers:write"]],
+      requiredPermissionGroups: [["customers:view", "customers:read"], ["customers:edit", "customers:write"], ["customers:debt-limit", "customers:charger-exemption"]],
       declaration: {
         name: "update_customer_profile",
         description: "Update only a customer's basic name, phone, or notes after a same-session lookup. Debt limits and charger-fee exemption are protected fields and are not editable through this tool.",
@@ -956,3 +956,30 @@ export const capabilitySuccessModes: Record<string, "boolean_true" | "configured
   clear_sarah_ai_provider_settings: "boolean_true",
   update_sarah_ai_provider_settings: "configured_true",
 };
+
+/**
+ * Permission requirements that depend on the requested operation/fields.
+ * Static capability exposure is intentionally broad enough for any permitted
+ * sub-operation; this preflight narrows the exact action before an RPC is sent.
+ */
+export function requiredArgumentPermissions(
+  capabilityName: string,
+  args: Record<string, unknown>,
+): string[] {
+  if (capabilityName === "adjust_customer_finances") {
+    const action = typeof args.action === "string" ? args.action.toUpperCase() : "";
+    if (action === "REFUND") return ["finance:refund"];
+    if (action === "ADD_CREDIT" || action === "USE_CREDIT") return ["finance:credit-adjustment"];
+  }
+  if (capabilityName === "update_customer_protected_settings") {
+    const required: string[] = [];
+    if (args.debt_limit_minor !== undefined && args.debt_limit_minor !== null) {
+      required.push("customers:debt-limit");
+    }
+    if (args.charger_fee_exempt !== undefined && args.charger_fee_exempt !== null) {
+      required.push("customers:charger-exemption");
+    }
+    return required;
+  }
+  return [];
+}
