@@ -2,6 +2,7 @@ export interface AIProviderGenerationConfig {
   temperature?: number;
   maxOutputTokens?: number;
   timeoutMs?: number;
+  thinkingLevel?: "minimal" | "low" | "medium" | "high";
 }
 
 export interface AIProviderProfile {
