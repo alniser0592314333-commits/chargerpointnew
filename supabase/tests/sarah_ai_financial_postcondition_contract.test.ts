@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 
 const migration = readFileSync(
-  "supabase/migrations/20261129010000_sarah_financial_postcondition_verification.sql",
+  "supabase/migrations/20261129013000_sarah_financial_postcondition_verification.sql",
   "utf8",
 );
 const functionBody = (name: string) => {
