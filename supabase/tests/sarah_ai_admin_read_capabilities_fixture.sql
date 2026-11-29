@@ -226,6 +226,7 @@ DECLARE
   v_actor uuid := COALESCE(NULLIF(current_setting('request.jwt.claim.sub',true),'')::uuid,auth.uid(),'10000000-0000-4000-8000-000000000001'::uuid);
 BEGIN
   PERFORM public.assert_my_account_session_active();
+  RAISE NOTICE 'Sarah test BIN verifier actor=% claim=%',v_actor,current_setting('request.jwt.claim.sub',true);
   IF p_bin = '1234' THEN
     INSERT INTO public.sarah_ai_test_bin_attempts(auth_user_id,failed_attempts)
     VALUES(v_actor,0)
