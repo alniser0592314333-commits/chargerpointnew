@@ -1,3 +1,27 @@
+
+SET ROLE authenticated;
+SELECT pg_catalog.set_config('request.jwt.claim.role','authenticated',false);
+SELECT pg_catalog.set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000001',false);
+SELECT pg_catalog.set_config('request.jwt.claim.session_id','20000000-0000-4000-8000-000000000001',false);
+DO $bin_preflight_attempt_tracking$
+DECLARE
+  v_valid boolean;
+  v_attempts integer;
+BEGIN
+  v_valid:=public.verify_admin_bin('9999');
+  IF v_valid IS TRUE THEN
+    RAISE EXCEPTION 'Invalid BIN was accepted by the session-bound preflight';
+  END IF;
+  SELECT failed_attempts INTO v_attempts
+  FROM public.sarah_ai_test_bin_attempts
+  WHERE auth_user_id=auth.uid();
+  IF v_attempts IS DISTINCT FROM 1 THEN
+    RAISE EXCEPTION 'Failed BIN attempt was not committed by the standalone verifier';
+  END IF;
+END;
+$bin_preflight_attempt_tracking$;
+RESET ROLE;
+
 DO $sarah_customer_status_bin$
 DECLARE
   v_function regprocedure := to_regprocedure('public.sarah_ai_set_customer_active_status(uuid,text,text,boolean,text)');
@@ -16,6 +40,11 @@ BEGIN
      OR has_function_privilege('anon',v_function,'EXECUTE')
      OR has_function_privilege('service_role',v_function,'EXECUTE') THEN
     RAISE EXCEPTION 'Customer status RPC grants are not restricted to authenticated callers';
+  END IF;
+
+  IF NOT has_function_privilege('authenticated','public.verify_admin_bin(text)','EXECUTE')
+     OR has_function_privilege('anon','public.verify_admin_bin(text)','EXECUTE') THEN
+    RAISE EXCEPTION 'Session-bound BIN preflight must be callable only by authenticated admins';
   END IF;
 
   SELECT pg_get_functiondef(v_function) INTO v_definition;
