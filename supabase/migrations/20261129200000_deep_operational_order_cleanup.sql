@@ -622,6 +622,7 @@ BEGIN
 
   -- Re-run the authoritative goal evaluator for each affected customer.
   -- It recalculates ACTIVE progress and also applies expiry/completion rules.
+  PERFORM set_config('app.suppress_goal_completion_push','1',true);
   FOR v_customer_id IN
     SELECT DISTINCT a.customer_id
     FROM public.order_cleanup_archive a
@@ -632,6 +633,7 @@ BEGIN
   LOOP
     PERFORM public.evaluate_customer_active_goal_internal(v_customer_id);
   END LOOP;
+  PERFORM set_config('app.suppress_goal_completion_push','0',true);
 
   v_result := jsonb_build_object(
     'ok',true,'status','COMPLETED','operation_id',p_operation_id,
