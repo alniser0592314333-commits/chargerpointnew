@@ -2128,6 +2128,21 @@ Deno.serve(async (req) => {
         } });
       }
       if (execution.response.status === 403 && failurePayload.error === "BIN_INVALID") return execution.response;
+      if (execution.response.status === 503 && failurePayload.error === "BIN_VERIFICATION_UNAVAILABLE") {
+        const pendingAction = {
+          token: confirmationToken,
+          name: confirmationName,
+          args: confirmationArgs,
+          actionRequestId: confirmationRequestId,
+        };
+        await checkpointTask("WAITING_CONFIRMATION", {
+          ...taskState,
+          phase: "WAITING_CONFIRMATION",
+          pendingAction,
+          stepLedger: readStepLedger(),
+        }).catch(() => undefined);
+        return respond(503, { ok: false, error: "BIN_VERIFICATION_UNAVAILABLE", pendingAction });
+      }
       const failureCode = safeText(failurePayload.reasonCode, 80)
         || safeText(failurePayload.error, 80)
         || "AI_CAPABILITY_EXECUTION_FAILED";
