@@ -87,3 +87,18 @@ ALTER TABLE public.financial_ledger
 ALTER TABLE public.qr_payment_submissions
   ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now(),
   ADD COLUMN IF NOT EXISTS version integer NOT NULL DEFAULT 1;
+
+-- Session-registry test double for the isolated financial approval path.
+-- Full account-session lifecycle and revocation behavior are tested separately.
+CREATE OR REPLACE FUNCTION public.is_my_account_session_active()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+  SELECT auth.uid() IS NOT NULL
+     AND NULLIF(current_setting('request.jwt.claim.session_id', true), '') IS NOT NULL;
+$function$;
+REVOKE ALL ON FUNCTION public.is_my_account_session_active() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.is_my_account_session_active() TO authenticated;
