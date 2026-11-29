@@ -1044,6 +1044,8 @@ describe("Sarah Arabic customer matching and duplicate prevention contract", () 
     expect(fuzzyCustomerMatchingMigration).toContain("sarah_ai_customer_name_match_score");
     expect(fuzzyCustomerMatchingMigration).toContain("match_score < 1000");
     expect(fuzzyCustomerMatchingMigration).toContain("CUSTOMER_POSSIBLE_DUPLICATE");
+    expect(fuzzyCustomerMatchingMigration).toContain("pg_advisory_xact_lock");
+    expect(fuzzyCustomerMatchingMigration).not.toContain("sarah_ai_consume_my_quota");
     expect(fuzzyCustomerMatchingMigration).not.toContain("UPDATE public.customers");
     expect(fuzzyCustomerMatchingSqlTest).toContain("إبراهيم الدعور");
     expect(fuzzyCustomerMatchingSqlTest).toContain("إبراهيم الضاعور");
