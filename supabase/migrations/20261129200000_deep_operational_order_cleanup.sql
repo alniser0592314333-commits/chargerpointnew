@@ -115,7 +115,7 @@ BEGIN
   SELECT coalesce(jsonb_agg(jsonb_build_object(
     'id',o.id,'display_number',o.display_number,'status',o.status,
     'customer_id',o.customer_id,'customer_name',c.name,
-    'created_at',o.created_at,'delivered_at',o.delivered_at,
+    'created_at',o.created_at,'delivered_at',o.delivered_at,'deleted_at',o.deleted_at,
     'items',coalesce((
       SELECT jsonb_agg(jsonb_build_object(
         'id',i.id,'item_sequence',i.item_sequence,
@@ -131,7 +131,7 @@ BEGIN
   INTO v_orders
   FROM public.orders o
   JOIN public.customers c ON c.id=o.customer_id
-  WHERE o.day_id=v_day_id AND o.deleted_at IS NULL;
+  WHERE o.day_id=v_day_id;
 
   RETURN jsonb_build_object(
     'found',true,'business_date',p_business_date,'day_id',v_day_id,
