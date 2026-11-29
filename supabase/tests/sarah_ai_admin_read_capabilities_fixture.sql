@@ -208,6 +208,17 @@ AS $function$
   WHERE fl.customer_id=p_customer_id;
 $function$;
 
+-- Test-only BIN verifier for the customer account status RPC contract.
+-- The isolated provider fixture does not model the production admin BIN table.
+CREATE OR REPLACE FUNCTION public.verify_admin_bin(p_bin text)
+RETURNS boolean
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+  SELECT COALESCE(p_bin = '1234', false);
+$function$;
+
 -- Test double for the canonical sync-command boundary. Production Sarah code
 -- calls the real execute_sync_command RPC; this fixture only records the same
 -- CREATE_ORDER/ADD_ORDER_ITEM aggregate and deliberately fails on FAIL device.
