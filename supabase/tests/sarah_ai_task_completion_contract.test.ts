@@ -53,6 +53,7 @@ describe("Sarah durable task completion contract", () => {
     expect(source).toContain('phase: "LOCAL_SYNC_HANDOFF"');
     expect(source).toContain('error: "LOCAL_SYNC_REQUIRED"');
     expect(source).toContain('localSyncActionResult?.action === "manual_sync"');
+    expect(source).toContain('else if (localSyncActionResult?.action === "manual_sync")');
     expect(source).toContain('existingResults[String(syncCallIndex)]');
     expect(source).toContain('syncSucceeded ? "unknown" : "failed"');
     expect(source).toContain('step.reasonCode === "CLIENT_REPORTED_SYNC_RESULT"');
