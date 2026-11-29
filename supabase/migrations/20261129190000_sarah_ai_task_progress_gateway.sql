@@ -60,5 +60,4 @@ $function$;
 
 REVOKE ALL ON FUNCTION public.sarah_ai_task_gateway_read_progress(uuid,uuid,uuid)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.sarah_ai_task_gateway_read_progress(uuid,uuid,uuid)
-  TO service_role;
+GRANT EXECUTE ON FUNCTION public.sarah_ai_task_gateway_read_progress(uuid,uuid,uuid) TO service_role;
