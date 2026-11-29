@@ -882,7 +882,7 @@ export default function App() {
           navigate("/login", true);
         }} />;
       case '/app/settings/deep-cleanup': {
-        const isSuperAdmin = Boolean(userSession && String(userSession.role || '').toUpperCase().replace(/\\s+/g, '_') === 'SUPER_ADMIN');
+        const isSuperAdmin = Boolean(userSession && String(userSession.role || '').toUpperCase().replace(/\s+/g, '_') === 'SUPER_ADMIN');
         if (!userSession || !isSuperAdmin) return <UnauthorizedPage />;
         return <DeepOrderCleanupPage onBack={() => goBack('/app/settings')} />;
       }
