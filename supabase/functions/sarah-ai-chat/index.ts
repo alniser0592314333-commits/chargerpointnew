@@ -805,7 +805,7 @@ Deno.serve(async (req) => {
   const thinkingLevel = ["minimal", "low", "medium", "high"].includes(configuredThinkingLevel)
     ? configuredThinkingLevel.toUpperCase()
     : "HIGH";
-  const supportsThinkingConfig = /^gemini-(?:2\\.5|3|4)(?:[.-]|$)/i.test(modelId);
+  const supportsThinkingConfig = /^gemini-(?:2\.5|3|4)(?:[.-]|$)/i.test(modelId);
   if (!confirmationMode && !/^[A-Za-z0-9._:-]{1,128}$/.test(modelId)) {
     return respond(503, { ok: false, error: "AI_PROVIDER_CONFIGURATION_INVALID" });
   }
