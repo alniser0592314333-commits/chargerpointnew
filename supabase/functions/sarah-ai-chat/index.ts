@@ -1,7 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { readBoundedRequestBody, readBoundedResponseBody } from "../_shared/http/requestBodyLimit.ts";
 import { freshReadRequirementGroups, hasSuccessfulFreshReads } from "./freshReadPolicy.ts";
-import { capabilityRegistry, readOnlyCapabilityNames, readPrerequisites, deferredMutationPrerequisites, binProtectedCapabilityNames, capabilitySuccessModes } from "./capabilityRegistry.ts";
+import { capabilityRegistry, readOnlyCapabilityNames, readPrerequisites, deferredMutationPrerequisites, binProtectedCapabilityNames, capabilitySuccessModes, requiredArgumentPermissions } from "./capabilityRegistry.ts";
 import { classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, type SarahStepRecord, type SarahStepStatus } from "./taskState.ts";
 
 const MAX_BODY_BYTES = 160 * 1024;
@@ -902,6 +902,20 @@ Deno.serve(async (req) => {
     confirmedActionRequestId?: string,
   ): Promise<{ result?: unknown; response?: Response }> => {
     const actionRequestId = confirmedActionRequestId || await deriveActionRequestId(toolName, args);
+    const missingArgumentPermissions = isSuperAdmin
+      ? []
+      : requiredArgumentPermissions(toolName, args).filter((permission) => !permissions.includes(permission));
+    if (missingArgumentPermissions.length > 0) {
+      return {
+        response: respond(403, {
+          ok: false,
+          error: "AI_CAPABILITY_PERMISSION_REQUIRED",
+          reasonCode: "AI_CAPABILITY_PERMISSION_REQUIRED",
+          executed: false,
+          missing_permission_count: missingArgumentPermissions.length,
+        }),
+      };
+    }
     let toolResult: unknown;
     let toolError: { code?: string; message?: string } | null = null;
 
@@ -2082,7 +2096,7 @@ Deno.serve(async (req) => {
       const failureCode = safeText(failurePayload.reasonCode, 80)
         || safeText(failurePayload.error, 80)
         || "AI_CAPABILITY_EXECUTION_FAILED";
-      appendStepOutcome(confirmationRequestId, confirmationName, "failed", failureCode);
+      appendStepOutcome(confirmationRequestId, confirmationName, failurePayload.executed === false ? "not_executed" : "failed", failureCode);
       const failedState = { ...taskState };
       delete failedState.pendingAction;
       delete failedState.pendingCallIndex;
@@ -2587,7 +2601,7 @@ Deno.serve(async (req) => {
               || (execution.response.status === 403 ? "PERMISSION_DENIED"
                 : execution.response.status === 404 ? "TARGET_NOT_FOUND"
                 : "ACTION_FAILED");
-            appendStepOutcome(stepId, requestedCall.name, "failed", failureCode);
+            appendStepOutcome(stepId, requestedCall.name, failurePayload.executed === false ? "not_executed" : "failed", failureCode);
             resultsByIndex.set(requestedCall.index, {
               ok: false,
               error: failureCode,
