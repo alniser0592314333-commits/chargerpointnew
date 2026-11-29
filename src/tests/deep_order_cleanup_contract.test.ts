@@ -26,7 +26,7 @@ describe("Deep operational order cleanup security and accounting contract", () =
     expect(migration).toContain("proof.auth_user_id=auth.uid()");
     expect(migration).toContain("proof.consumed_at IS NULL");
     expect(migration).toContain("SET consumed_at=now()");
-    expect(migration).not.toMatch(/p_bin\\s+text/i);
+    expect(migration).not.toMatch(/p_bin\s+text/i);
   });
 
   it("preserves ledger and payment rows while writing linked charge and goal reversals", () => {
@@ -35,7 +35,7 @@ describe("Deep operational order cleanup security and accounting contract", () =
     expect(migration).toContain("v_charge.id");
     expect(migration).toContain("'GOAL_BONUS_REVERSED_BY_ORDER_CLEANUP'");
     expect(migration).toContain("DELETE FROM public.payment_allocations");
-    expect(migration).not.toMatch(/DELETE\\s+FROM\\s+public\\.payments/i);
+    expect(migration).not.toMatch(/DELETE\s+FROM\s+public\.payments/i);
     expect(migration).toContain("'payments_preserved',true");
   });
 
@@ -55,7 +55,7 @@ describe("Deep operational order cleanup security and accounting contract", () =
     expect(page).toContain("p_operation_id:operationId");
     expect(migration).toContain("preview_hash=p_preview_hash");
     expect(migration).toContain("'idempotent_replay',true");
-    expect(page).not.toMatch(/console\\.(log|info|warn|error).*bin/i);
+    expect(page).not.toMatch(/console\.(log|info|warn|error).*bin/i);
     expect(page).not.toContain("localStorage");
   });
 });
