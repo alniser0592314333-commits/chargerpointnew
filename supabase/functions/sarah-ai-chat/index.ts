@@ -179,7 +179,7 @@ Deno.serve(async (req) => {
     ? body.requestId
     : crypto.randomUUID();
   // Never include this separate confirmation field in Gemini contents or tool arguments.
-  const actionBin = typeof body.bin === "string" && /^\d{4,32}$/.test(body.bin)
+  const actionBin = confirmationMode && typeof body.bin === "string" && /^\d{4,32}$/.test(body.bin)
     ? body.bin
     : null;
 
@@ -899,6 +899,15 @@ Deno.serve(async (req) => {
       return null;
     }
   };
+  const requiresBinPreflight = (toolName: string, args: Record<string, unknown>): boolean => {
+    if (!binProtectedCapabilityNames.has(toolName)) return false;
+    if (toolName === "adjust_customer_finances") {
+      const action = safeText(args.action, 32).toUpperCase();
+      return action === "ADD_CREDIT" || action === "REFUND";
+    }
+    return true;
+  };
+
   const executeCapability = async (
     toolName: string,
     args: Record<string, unknown>,
@@ -918,6 +927,26 @@ Deno.serve(async (req) => {
           missing_permission_count: missingArgumentPermissions.length,
         }),
       };
+    }
+    // Verify BIN in its own committed RPC transaction so failed-attempt lockout
+    // updates persist. The mutation RPC re-verifies it atomically with the write.
+    if (confirmedActionRequestId && actionBin && requiresBinPreflight(toolName, args)) {
+      const verification = await caller.rpc("verify_admin_bin", { p_bin: actionBin });
+      if (verification.error) {
+        if (verification.error.code === "28000") {
+          return { response: respond(401, { ok: false, error: "ADMIN_SESSION_UNAVAILABLE" }) };
+        }
+        if (verification.error.code === "42501" || verification.error.code === "P4003") {
+          return { response: respond(403, { ok: false, error: "AI_CAPABILITY_PERMISSION_REVOKED" }) };
+        }
+        if (verification.error.code === "P0003" || verification.data === false) {
+          return { response: respond(403, { ok: false, error: "BIN_INVALID" }) };
+        }
+        return { response: respond(503, { ok: false, error: "BIN_VERIFICATION_UNAVAILABLE" }) };
+      }
+      if (verification.data !== true) {
+        return { response: respond(403, { ok: false, error: "BIN_INVALID" }) };
+      }
     }
     let toolResult: unknown;
     let toolError: { code?: string; message?: string } | null = null;
@@ -1220,6 +1249,7 @@ Deno.serve(async (req) => {
         p_customer_code: customerCode,
         p_name_hint: nameHint,
         p_is_active: isActive,
+        p_bin: actionBin,
       });
       toolResult = result.data;
       toolError = result.error;
@@ -2098,6 +2128,21 @@ Deno.serve(async (req) => {
         } });
       }
       if (execution.response.status === 403 && failurePayload.error === "BIN_INVALID") return execution.response;
+      if (execution.response.status === 503 && failurePayload.error === "BIN_VERIFICATION_UNAVAILABLE") {
+        const pendingAction = {
+          token: confirmationToken,
+          name: confirmationName,
+          args: confirmationArgs,
+          actionRequestId: confirmationRequestId,
+        };
+        await checkpointTask("WAITING_CONFIRMATION", {
+          ...taskState,
+          phase: "WAITING_CONFIRMATION",
+          pendingAction,
+          stepLedger: readStepLedger(),
+        }).catch(() => undefined);
+        return respond(503, { ok: false, error: "BIN_VERIFICATION_UNAVAILABLE", pendingAction });
+      }
       const failureCode = safeText(failurePayload.reasonCode, 80)
         || safeText(failurePayload.error, 80)
         || "AI_CAPABILITY_EXECUTION_FAILED";

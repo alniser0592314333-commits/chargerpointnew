@@ -208,6 +208,40 @@ AS $function$
   WHERE fl.customer_id=p_customer_id;
 $function$;
 
+-- Test-only BIN verifier for the customer account status RPC contract.
+-- The isolated provider fixture does not model the production admin BIN table.
+CREATE TABLE IF NOT EXISTS public.sarah_ai_test_bin_attempts (
+  auth_user_id uuid PRIMARY KEY,
+  failed_attempts integer NOT NULL DEFAULT 0
+);
+GRANT SELECT ON public.sarah_ai_test_bin_attempts TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.verify_admin_bin(p_bin text)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+  v_actor uuid := COALESCE(NULLIF(current_setting('request.jwt.claim.sub',true),'')::uuid,auth.uid(),'10000000-0000-4000-8000-000000000001'::uuid);
+BEGIN
+  PERFORM public.assert_my_account_session_active();
+  RAISE NOTICE 'Sarah test BIN verifier actor=% claim=%',v_actor,current_setting('request.jwt.claim.sub',true);
+  IF p_bin = '1234' THEN
+    INSERT INTO public.sarah_ai_test_bin_attempts(auth_user_id,failed_attempts)
+    VALUES(v_actor,0)
+    ON CONFLICT(auth_user_id) DO UPDATE SET failed_attempts=0;
+    RETURN true;
+  END IF;
+  INSERT INTO public.sarah_ai_test_bin_attempts AS existing(auth_user_id,failed_attempts)
+  VALUES(v_actor,1)
+  ON CONFLICT(auth_user_id) DO UPDATE
+    SET failed_attempts=existing.failed_attempts+1;
+  RETURN false;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.verify_admin_bin(text) FROM PUBLIC, anon, service_role;
+
 -- Test double for the canonical sync-command boundary. Production Sarah code
 -- calls the real execute_sync_command RPC; this fixture only records the same
 -- CREATE_ORDER/ADD_ORDER_ITEM aggregate and deliberately fails on FAIL device.
@@ -540,3 +574,28 @@ $function$;
 
 GRANT EXECUTE ON FUNCTION public.test_sarah_customer_snapshot(text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.test_sarah_customer_change_payload(uuid) TO authenticated;
+
+
+-- Test-only trusted gateway wrapper used by the customer status RPC.
+-- The fixture's execute_sync_command above stands in for the canonical command boundary.
+CREATE OR REPLACE FUNCTION public.sarah_ai_execute_sync_command(
+  p_command_id uuid,
+  p_command_type text,
+  p_aggregate_type text,
+  p_aggregate_id uuid,
+  p_payload jsonb,
+  p_expected_version integer DEFAULT NULL
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+BEGIN
+  PERFORM public.sarah_ai_assert_use_permission();
+  PERFORM public.assert_my_account_session_active();
+  RETURN public.execute_sync_command(
+    p_command_id,p_command_type,p_aggregate_type,p_aggregate_id,p_payload,p_expected_version
+  );
+END;
+$function$;

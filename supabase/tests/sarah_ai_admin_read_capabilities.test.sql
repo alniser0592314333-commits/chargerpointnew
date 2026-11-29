@@ -299,7 +299,7 @@ BEGIN
   v_customer_id:=(public.test_sarah_customer_snapshot('أحمد غير نشط')->>'id')::uuid;
 
   v_result:=public.sarah_ai_set_customer_active_status(
-    '70000000-0000-4000-8000-000000000006',v_code,'أحمد غير نشط',true
+    '70000000-0000-4000-8000-000000000006',v_code,'أحمد غير نشط',true,'1234'
   );
   IF v_result->>'ok'<>'true' OR v_result->>'is_active'<>'true'
      OR (public.test_sarah_customer_snapshot('أحمد غير نشط')->>'is_active')<>'true' THEN
@@ -309,7 +309,7 @@ BEGIN
   v_lookup:=public.sarah_ai_lookup_customer_accounts('أحمد غير نشط');
   v_result:=public.sarah_ai_set_customer_active_status(
     '70000000-0000-4000-8000-000000000007',
-    v_lookup->'matches'->0->>'customer_code','أحمد غير نشط',false
+    v_lookup->'matches'->0->>'customer_code','أحمد غير نشط',false,'1234'
   );
   IF v_result->>'ok'<>'true' OR v_result->>'is_active'<>'false'
      OR (public.test_sarah_customer_snapshot('أحمد غير نشط')->>'is_active')<>'false' THEN

@@ -129,6 +129,7 @@ export const SARAH_ERROR_MESSAGES: Readonly<Record<string, string>> = {
         AI_CAPABILITY_PERMISSION_REVOKED: "الصلاحية المطلوبة غير متاحة لهذا الحساب أو تم سحبها قبل التنفيذ.",
         BIN_REQUIRED: "تتطلب هذه الخطوة تأكيدًا أمنيًا عبر نافذة BIN.",
         BIN_INVALID: "رمز BIN غير صحيح. لم تُعتمد العملية بهذا الرمز.",
+        BIN_VERIFICATION_UNAVAILABLE: "تعذر التحقق من رمز الأمان الآن؛ لم تُنفذ العملية. أعد المحاولة بعد استعادة الاتصال.",
         BIN_CONFIRMATION_EXPIRED: "انتهت صلاحية طلب التأكيد الأمني؛ ابدأ العملية من جديد بعد التحقق من حالتها.",
         BIN_CONFIRMATION_INVALID: "تعذر التحقق من رمز التأكيد المرتبط بهذه العملية أو أنه لا يخص الجلسة الحالية.",
         LOCAL_SYNC_REQUIRED: "تتطلب هذه الخطوة تنفيذ مزامنة محلية على الجهاز.",
@@ -271,6 +272,10 @@ const metadata: Readonly<Record<string, Omit<SarahErrorDefinition, "code" | "mes
   BIN_INVALID: {
     category: "SECURITY_CONFIRMATION", retryable: true, executionOutcome: "NOT_EXECUTED",
     nextAction: "أعد إدخال الرمز في نافذة التأكيد الأمني فقط.",
+  },
+  BIN_VERIFICATION_UNAVAILABLE: {
+    category: "SECURITY_CONFIRMATION", retryable: true, executionOutcome: "NOT_EXECUTED",
+    nextAction: "أعد المحاولة بعد استعادة اتصال قاعدة البيانات؛ لم يتم تنفيذ العملية.",
   },
   BIN_CONFIRMATION_EXPIRED: {
     category: "SECURITY_CONFIRMATION", retryable: false, executionOutcome: "UNKNOWN",

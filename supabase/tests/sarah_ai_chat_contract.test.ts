@@ -4,6 +4,8 @@ import { describe, it, expect } from "vitest";
 
 const read = (path: string) => readFileSync(path, "utf8");
 const source = read("supabase/functions/sarah-ai-chat/index.ts");
+const sarahChatServiceSource = read("src/services/ai/sarahChatService.ts");
+const sarahChatPageSource = read("src/components/pages/SarahChatPage.tsx");
 const capabilityRegistrySource = read("supabase/functions/sarah-ai-chat/capabilityRegistry.ts");
 const freshReadPolicy = read("supabase/functions/sarah-ai-chat/freshReadPolicy.ts");
 const taskPlan = read("supabase/functions/sarah-ai-chat/taskPlan.ts");
@@ -34,6 +36,7 @@ const changeLogRedactionMigration = read("supabase/migrations/20261127190000_red
 const historicalChangeLogRedactionMigration = read("supabase/tests/fixtures/redact_historical_change_log_secrets.sql");
 const protectedCustomerSettingsMigration = read("supabase/migrations/20261127210000_sarah_ai_customer_protected_settings.sql");
 const customerAccountStatusMigration = read("supabase/migrations/20261127240000_sarah_ai_customer_account_status.sql");
+const customerAccountStatusBinMigration = read("supabase/migrations/20261129075000_sarah_ai_customer_status_bin_confirmation.sql");
 const dayOrderRenumberingMigration = read("supabase/migrations/20261127250000_sarah_ai_day_order_renumbering.sql");
 const durableTaskMigration = read("supabase/migrations/20261127296000_sarah_ai_durable_task_checkpoints.sql");
 const durableTaskSqlTest = read("supabase/tests/sarah_ai_durable_task_checkpoints.test.sql");
@@ -386,6 +389,43 @@ describe("Sarah chat gateway security contract", () => {
     expect(customerAccountStatusMigration).toContain("expires_at>now()");
   });
 
+  it("preserves the secure BIN prompt and displays a safe retry message when preflight is unavailable", () => {
+    expect(sarahChatServiceSource).toContain('response.status === 503 && data.error === "BIN_VERIFICATION_UNAVAILABLE"');
+    expect(sarahChatServiceSource).toContain('binError: "BIN_VERIFICATION_UNAVAILABLE"');
+    expect(sarahChatServiceSource).toContain("requiresBin: true");
+    expect(sarahChatPageSource).toContain('code === "BIN_VERIFICATION_UNAVAILABLE"');
+    expect(sarahChatPageSource).toContain("setBinError(binErrorMessage(confirmationResponse.binError)");
+  });
+
+  it("keeps a pending secure action resumable when the BIN verifier is temporarily unavailable", () => {
+    expect(source).toContain('failurePayload.error === "BIN_VERIFICATION_UNAVAILABLE"');
+    expect(source).toContain('checkpointTask("WAITING_CONFIRMATION"');
+    expect(source).toContain('return respond(503, { ok: false, error: "BIN_VERIFICATION_UNAVAILABLE", pendingAction })');
+  });
+
+  it("requires the secure BIN at the database boundary for customer activation and deactivation", () => {
+    expect(source).toContain('caller.rpc("sarah_ai_set_customer_active_status", {');
+    expect(source).toContain("p_is_active: isActive,\n        p_bin: actionBin,");
+    expect(capabilityRegistrySource).toContain('"set_customer_active_status"');
+    expect(customerAccountStatusBinMigration).toContain("p_bin text DEFAULT NULL::text");
+    expect(customerAccountStatusBinMigration).toContain("IF p_bin IS NULL THEN");
+    expect(customerAccountStatusBinMigration).toContain("USING ERRCODE='P4004'");
+    expect(customerAccountStatusBinMigration).toContain("public.verify_admin_bin(p_bin) IS NOT TRUE");
+    expect(customerAccountStatusBinMigration.indexOf("public.verify_admin_bin(p_bin)") < customerAccountStatusBinMigration.indexOf("IF v_current_active IS DISTINCT FROM p_is_active")).toBe(true);
+    expect(customerAccountStatusBinMigration).not.toContain("'bin',p_bin");
+    expect(customerAccountStatusBinMigration).toContain("public.sarah_ai_execute_sync_command(");
+    expect(customerAccountStatusBinMigration).toContain("RETURN v_saved_result || jsonb_build_object('idempotent_replay',true)");
+    expect(customerAccountStatusBinMigration).toContain("REVOKE ALL ON FUNCTION public.sarah_ai_set_customer_active_status(uuid,text,text,boolean,text)");
+    expect(customerAccountStatusBinMigration).toContain("$function$;");
+    expect(customerAccountStatusBinMigration).toContain("TO authenticated");
+    expect(customerAccountStatusBinMigration).toContain("GRANT EXECUTE ON FUNCTION public.verify_admin_bin(text) TO authenticated");
+    expect(source).toContain('caller.rpc("verify_admin_bin", { p_bin: actionBin })');
+    expect(source).toContain("confirmationMode && typeof body.bin === \"string\"");
+    expect(source).toContain("requiresBinPreflight(toolName, args)");
+    expect(source).toContain('action === "ADD_CREDIT" || action === "REFUND"');
+    expect(customerAccountStatusBinMigration).not.toContain("'is_active',p_is_active,'bin',p_bin");
+  });
+
   it("registers granular BIN-protected customer settings without exposing BIN to Gemini", () => {
     expect(capabilityRegistrySource).toContain('name: "update_customer_protected_settings"');
     expect((capabilityRegistrySource.match(/name: "update_customer_protected_settings"/g) || []).length).toBe(2);
@@ -580,7 +620,7 @@ describe("Sarah chat gateway security contract", () => {
     expect(source).toContain('caller.rpc("sarah_ai_review_payment_submission"');
     expect(source).toContain("list_pending_qr_payment_submissions");
     expect(source).toContain("submission_id: id");
-    expect(source).toContain("const actionBin = typeof body.bin === \"string\"");
+    expect(source).toContain("const actionBin = confirmationMode && typeof body.bin === \"string\"");
     expect(source).toContain("deriveActionRequestId");
     expect(source).toContain("p_bin: actionBin");
     expect(source).toContain("Never ask for BIN in chat");
@@ -878,7 +918,7 @@ describe("Sarah durable orchestration checkpoint contract", () => {
   });
 
   it("keeps secure BIN outside checkpoint state and resumes after confirmation using the same request ID", () => {
-    expect(source).toContain("const actionBin = typeof body.bin === \"string\"");
+    expect(source).toContain("const actionBin = confirmationMode && typeof body.bin === \"string\"");
     expect(source).toContain("requestId,");
     expect(source).toContain("resumeTask = body.resumeTask === true || confirmationMode");
     expect(source).toContain("p_bin: actionBin"); // BIN is used only in the live protected RPC call, never serialized into taskState.
