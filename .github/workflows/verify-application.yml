@@ -242,6 +242,11 @@ jobs:
           VITE_SUPABASE_URL: ''
           VITE_SUPABASE_ANON_KEY: ''
         run: npx vitest run src/tests/bin_change_proof_client_flow.test.ts src/tests/settings_phase1_refinements.test.ts src/tests/bin_attempt_tracking_authoritative.test.ts src/tests/bin_lock_isolation.test.ts
+      - name: Run deep order cleanup client security contracts
+        env:
+          VITE_SUPABASE_URL: ''
+          VITE_SUPABASE_ANON_KEY: ''
+        run: npx vitest run src/tests/deep_order_cleanup_contract.test.ts
       - name: Build production bundle
         run: npm run build
       - name: Run full existing test suite (diagnostic)
