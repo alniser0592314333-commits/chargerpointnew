@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, asksAboutActionOutcome, asksAboutPreviousTaskStatus, hasPriorSuccessfulFinancialMutation, providerRetryDelayMs } from "./taskState";
+import { buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, asksAboutActionOutcome, asksAboutPreviousTaskStatus, hasPriorFinancialMutationAttempt, providerRetryDelayMs } from "./taskState";
 
 
 describe("Sarah colloquial previous-task status detection", () => {
@@ -20,14 +20,17 @@ describe("Sarah colloquial previous-task status detection", () => {
     expect(asksAboutPreviousTaskStatus("أعد المحاولة")).toBe(true);
   });
 
-  it("requires a successful prior financial mutation before enabling the outcome-read guard", () => {
-    expect(hasPriorSuccessfulFinancialMutation([{
+  it("requires a prior financial mutation attempt before enabling the outcome-read guard", () => {
+    expect(hasPriorFinancialMutationAttempt([{
       steps: [{ capability: "record_and_approve_customer_payment", status: "succeeded" }],
     }])).toBe(true);
-    expect(hasPriorSuccessfulFinancialMutation([{
+    expect(hasPriorFinancialMutationAttempt([{
       steps: [{ capability: "record_and_approve_customer_payment", status: "failed" }],
-    }])).toBe(false);
-    expect(hasPriorSuccessfulFinancialMutation([{
+    }])).toBe(true);
+    expect(hasPriorFinancialMutationAttempt([{
+      steps: [{ capability: "record_and_approve_customer_payment", status: "not_executed" }],
+    }])).toBe(true);
+    expect(hasPriorFinancialMutationAttempt([{
       steps: [{ capability: "list_pending_payments", status: "succeeded" }],
     }])).toBe(false);
   });
