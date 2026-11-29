@@ -88,7 +88,7 @@ export const DeepOrderCleanupPage: React.FC<{onBack:()=>void}> = ({onBack}) => {
    <label className="block text-sm font-semibold">{ar?"يوم العمل":"Business day"}</label>
    <div className="flex flex-col sm:flex-row gap-2">
     <div className="flex-1 flex items-center gap-2 border border-gray-200 dark:border-[#17463e] rounded-xl px-3 py-2"><CalendarDays className="w-4 h-4 text-gray-500"/><input type="date" value={date} onChange={e=>setDate(e.target.value)} className="w-full bg-transparent text-sm outline-none"/></div>
-    <Button type="button" variant="outline" onClick={loadDay} disabled={loading}>{loading?<Loader2 className="w-4 h-4 animate-spin"/>:<RefreshCw className="w-4 h-4"/>}{ar?"تحميل الطلبات":"Load orders"}</Button>
+    <Button type="button" variant="outline" onClick={()=>loadDay()} disabled={loading}>{loading?<Loader2 className="w-4 h-4 animate-spin"/>:<RefreshCw className="w-4 h-4"/>}{ar?"تحميل الطلبات":"Load orders"}</Button>
    </div>
    <div className="text-xs text-gray-500 dark:text-[#8eb698]">{ar?"عدد الطلبات في هذا اليوم: ":"Orders on this day: "}{orders.length}</div>
   </section>
