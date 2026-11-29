@@ -77,6 +77,8 @@ const mapGeminiError = (status: number) =>
     : "GEMINI_REQUEST_REJECTED";
 
 const classifyCapabilityFailure = (sqlState: string, message: string): string => {
+  if (/INSUFFICIENT_CUSTOMER_CREDIT/i.test(message)) return "INSUFFICIENT_CUSTOMER_CREDIT";
+  if (/FINANCIAL_POSTCONDITION_FAILED/i.test(message)) return "FINANCIAL_POSTCONDITION_FAILED";
   if (sqlState === "42501" || sqlState === "P4003") return "AI_CAPABILITY_PERMISSION_REVOKED";
   if (sqlState === "28000") return "SESSION_EXPIRED";
   if (sqlState === "22023" || sqlState === "P2201") return "INVALID_OPERATION_INPUT";
