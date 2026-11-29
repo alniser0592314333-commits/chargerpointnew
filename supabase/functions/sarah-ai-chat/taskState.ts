@@ -51,7 +51,7 @@ const financialMutationCapabilities = new Set([
 ]);
 
 /** The task journal stores capability/status labels only, never financial values. */
-export function hasPriorSuccessfulFinancialMutation(
+export function hasPriorFinancialMutationAttempt(
   rows: readonly Record<string, unknown>[],
 ): boolean {
   return rows.some((row) => Array.isArray(row.steps)
@@ -59,8 +59,7 @@ export function hasPriorSuccessfulFinancialMutation(
       if (!item || typeof item !== "object" || Array.isArray(item)) return false;
       const step = item as Record<string, unknown>;
       return typeof step.capability === "string"
-        && financialMutationCapabilities.has(step.capability)
-        && step.status === "succeeded";
+        && financialMutationCapabilities.has(step.capability);
     }));
 }
 
