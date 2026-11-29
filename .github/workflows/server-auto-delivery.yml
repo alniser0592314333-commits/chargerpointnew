@@ -41,6 +41,8 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
+      - name: Test Palestine-time automatic delivery cutoff
+        run: deno test --node-modules-dir=auto supabase/functions/auto-deliver-pending/eligibility_test.ts
       - name: Type-check server function
         run: deno check --node-modules-dir=auto supabase/functions/auto-deliver-pending/index.ts
       - name: Exercise service-role migration against isolated PostgreSQL
