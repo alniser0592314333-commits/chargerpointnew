@@ -92,7 +92,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   const [revealedMessageId, setRevealedMessageId] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [searchResultIndex, setSearchResultIndex] = useState(0);
+  const [searchResultIndex, setSearchResultIndex] = useState(-1);
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
   const [copyNotice, setCopyNotice] = useState("");
   const messageElementRefs = useRef<Record<string, HTMLDivElement | null>>({});
@@ -844,13 +844,20 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   };
   const startTodayConversation = () => openDailyConversation(gazaDateKey());
   const visibleConversations = showAllConversations ? dailyConversations : dailyConversations.slice(0, 7);
+  // A user message and its assistant reply intentionally share queueId.
+  // Include the role so React keys and swipe/timestamp state remain unique.
+  const messageIdentity = (message: Message, index: number) => message.queueId
+    ? `${message.role}-${message.queueId}`
+    : `${message.role}-${index}-${message.createdAt || message.text.slice(0, 24)}`;
   const searchMatches = searchQuery.trim()
     ? messages.map((message, index) => ({ id: messageIdentity(message, index), text: message.text }))
       .filter((message) => message.text.toLocaleLowerCase().includes(searchQuery.trim().toLocaleLowerCase()))
     : [];
   const jumpToSearchResult = (direction: number) => {
     if (!searchMatches.length) return;
-    const next = (searchResultIndex + direction + searchMatches.length) % searchMatches.length;
+    const next = direction > 0
+      ? (searchResultIndex + 1) % searchMatches.length
+      : (searchResultIndex <= 0 ? searchMatches.length - 1 : searchResultIndex - 1);
     setSearchResultIndex(next);
     messageElementRefs.current[searchMatches[next].id]?.scrollIntoView({ behavior: "smooth", block: "center" });
   };
@@ -882,11 +889,6 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     }).join("\n\n");
     if (transcript) void copyText(transcript, "conversation");
   };
-  // A user message and its assistant reply intentionally share queueId.
-  // Include the role so React keys and swipe/timestamp state remain unique.
-  const messageIdentity = (message: Message, index: number) => message.queueId
-    ? `${message.role}-${message.queueId}`
-    : `${message.role}-${index}-${message.createdAt || message.text.slice(0, 24)}`;
 
   const cancelBinConfirmation = async () => {
     const current = pendingBinAction;
@@ -1101,14 +1103,14 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
           <span className="min-w-0 text-right"><span className="block font-bold text-lg">سارة</span><span className="block text-[11px] text-gray-500">مساعدك الذكي · محادثة آمنة</span></span>
         </button>
         <div className="flex shrink-0 items-center gap-1">
-          <button type="button" onClick={() => { setSearchOpen((value) => !value); setSearchQuery(""); setSearchResultIndex(0); }} aria-label="البحث في المحادثة" title="البحث في المحادثة" className="rounded-xl p-2.5 text-gray-500 transition hover:bg-gray-100 dark:hover:bg-[#0c312b]"><Search className="h-5 w-5" /></button>
+          <button type="button" onClick={() => { setSearchOpen((value) => !value); setSearchQuery(""); setSearchResultIndex(-1); }} aria-label="البحث في المحادثة" title="البحث في المحادثة" className="rounded-xl p-2.5 text-gray-500 transition hover:bg-gray-100 dark:hover:bg-[#0c312b]"><Search className="h-5 w-5" /></button>
           <button type="button" disabled={!messages.length} onClick={copyConversation} aria-label="نسخ المحادثة" title="نسخ المحادثة" className="rounded-xl p-2.5 text-gray-500 transition hover:bg-gray-100 disabled:opacity-30 dark:hover:bg-[#0c312b]"><ClipboardCopy className="h-5 w-5" /></button>
         </div>
       </header>
       {searchOpen && <div className="flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2 dark:border-[#123832] dark:bg-[#061f1c]">
         <Search className="h-4 w-4 shrink-0 text-gray-400" />
         <input autoFocus value={searchQuery} onChange={(event) => { setSearchQuery(event.target.value); setSearchResultIndex(0); }} placeholder="ابحث في رسائل هذا اليوم..." className="min-w-0 flex-1 bg-transparent text-sm outline-none" />
-        {searchQuery.trim() && <span className="shrink-0 text-[11px] tabular-nums text-gray-500">{searchMatches.length ? `${Math.min(searchResultIndex + 1, searchMatches.length)} / ${searchMatches.length}` : "لا توجد نتائج"}</span>}
+        {searchQuery.trim() && <span className="shrink-0 text-[11px] tabular-nums text-gray-500">{searchMatches.length ? `${searchResultIndex < 0 ? 0 : searchResultIndex + 1} / ${searchMatches.length}` : "لا توجد نتائج"}</span>}
         <button type="button" disabled={!searchMatches.length} onClick={() => jumpToSearchResult(-1)} aria-label="النتيجة السابقة" className="rounded-lg p-1.5 hover:bg-gray-100 disabled:opacity-30 dark:hover:bg-[#0c312b]"><ChevronUp className="h-4 w-4" /></button>
         <button type="button" disabled={!searchMatches.length} onClick={() => jumpToSearchResult(1)} aria-label="النتيجة التالية" className="rounded-lg p-1.5 hover:bg-gray-100 disabled:opacity-30 dark:hover:bg-[#0c312b]"><ChevronDown className="h-4 w-4" /></button>
         <button type="button" onClick={() => { setSearchOpen(false); setSearchQuery(""); }} aria-label="إغلاق البحث" className="rounded-lg p-1.5 hover:bg-gray-100 dark:hover:bg-[#0c312b]"><X className="h-4 w-4" /></button>
