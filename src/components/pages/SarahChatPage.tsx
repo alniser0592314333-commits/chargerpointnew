@@ -33,6 +33,12 @@ type PendingBinAction = {
 };
 const accountScopeIdentity = (accountId?: string | null, authUserId?: string) =>
   accountId ? `${accountId}:${authUserId || "unverified"}` : null;
+const binErrorMessage = (code?: string): string => {
+  if (code === "BIN_INVALID") return "رمز BIN غير صحيح. حاول مرة أخرى.";
+  if (code === "BIN_VERIFICATION_UNAVAILABLE") return "تعذر التحقق من BIN الآن؛ لم تُنفذ العملية. حاول مرة أخرى بعد قليل.";
+  return "";
+};
+
 const gazaDateKey = () => {
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Gaza", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
   const part = (name: string) => parts.find((item) => item.type === name)?.value || "";
@@ -599,7 +605,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
             ? { ...item, status: "waiting_confirmation", statusText: "بانتظار التأكيد الأمني" }
             : item));
           setBinValue("");
-          setBinError(response.binError ? "رمز BIN غير صحيح. حاول مرة أخرى." : "");
+          setBinError(binErrorMessage(response.binError));
           await refreshQueue(accountId, operation);
           return;
         }
@@ -730,7 +736,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
           pendingAction: response.pendingAction,
         });
         setBinValue("");
-        setBinError(response.binError ? "رمز BIN غير صحيح. حاول مرة أخرى." : "");
+        setBinError(binErrorMessage(response.binError));
         return;
       }
       await sarahInputQueue.transition(accountId, record.id, "SENT_TO_AI", { resultRef: record.correlationId });
@@ -890,7 +896,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
           ...pendingAction,
           pendingAction: confirmationResponse.pendingAction || pendingAction.pendingAction,
         });
-        setBinError(confirmationResponse.binError ? "رمز BIN غير صحيح. حاول مرة أخرى." : "أدخل رمز BIN لإكمال العملية.");
+        setBinError(binErrorMessage(confirmationResponse.binError) || "أدخل رمز BIN لإكمال العملية.");
         return;
       }
 
@@ -939,7 +945,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         setMessages((prev) => prev.map((item) => item.queueId === pendingAction.id
           ? { ...item, status: "waiting_confirmation", statusText: "بانتظار تأكيد أمني إضافي" }
           : item));
-        setBinError(continuationResponse.binError ? "رمز BIN غير صحيح. حاول مرة أخرى." : "توجد عملية أخرى تحتاج إلى تأكيد أمني.");
+        setBinError(binErrorMessage(continuationResponse.binError) || "توجد عملية أخرى تحتاج إلى تأكيد أمني.");
         return;
       }
 
