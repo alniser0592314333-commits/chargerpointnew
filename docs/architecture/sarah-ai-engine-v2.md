@@ -100,7 +100,7 @@ The current terminal path checks that the answer is non-empty and that text-deri
 
 There is also a classification mismatch: partial-progress formatting treats an `error` field as failure, while the execution path's `succeeded` boolean currently checks only `ok !== false` and `success !== false`. A result carrying an error string without either false flag can therefore be classified differently by the two paths.
 
-**Target:** separate `task terminal state` from `business outcome`. Persist a compact, redacted step ledger and explicit outcome for each step. The completion gate must reject success unless all required reads and writes have valid evidence. A task may terminate with `PARTIALLY_COMPLETED` or `FAILED` while still returning a useful report; a response being generated is not equivalent to the business task succeeding.
+**Target:** separate `task terminal state` from `business outcome`. This branch begins the correction by persisting a compact, redacted step ledger, classifying explicit positive/negative/unknown outcomes consistently, and recording an `executionOutcome` separate from the terminal chat status. The next phase must add authoritative postcondition evidence for high-risk writes. The completion gate must ultimately reject business success unless all required reads and writes have valid evidence. A task may terminate with `PARTIALLY_COMPLETED` or `FAILED` while still returning a useful report; a response being generated is not equivalent to the business task succeeding.
 
 ### 3.6 Weak operational visibility
 
@@ -221,7 +221,9 @@ Keep the existing Gemini provider configuration and Supabase Edge Functions/Post
 ### Phase A — Stabilize contracts and extract policy (in progress)
 - Extract the capability declarations and policy maps from the monolithic entry point.
 - Add a shared typed error catalog and a contract test covering every server-produced error code.
-- Add a shared step-result classifier and tests for failed, deferred, waiting-confirmation, verified-success, and unknown outcomes.
+- Add a shared step-result classifier and tests for failed, deferred, waiting-confirmation, explicit RPC success, and unknown outcomes.
+- Persist a redacted step ledger across model continuations and in the historical journal, including waiting-confirmation and unknown counts.
+- Close secure-confirmation tasks before returning a successful response; retain only a compact confirmation summary on terminal completion.
 - Preserve existing database permission checks and task idempotency.
 - Add regression tests for Arabic negation, mixed intent, ambiguous customers, and tool/result contract mismatches.
 
