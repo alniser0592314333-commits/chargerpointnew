@@ -46,6 +46,13 @@ ALTER TABLE public.financial_ledger
 ALTER TABLE public.financial_ledger
   DROP CONSTRAINT IF EXISTS financial_ledger_order_item_id_fkey;
 
+-- Keep QR payment submission and delivery notification references as historical
+-- evidence, even though their referenced operational rows are removed.
+ALTER TABLE public.qr_payment_submissions
+  DROP CONSTRAINT IF EXISTS qr_payment_submissions_order_id_fkey;
+ALTER TABLE public.customer_delivery_push_logs
+  DROP CONSTRAINT IF EXISTS customer_delivery_push_logs_order_item_id_fkey;
+
 ALTER TABLE public.goals
   ADD COLUMN IF NOT EXISTS administratively_adjusted_at timestamptz,
   ADD COLUMN IF NOT EXISTS administratively_adjusted_by uuid REFERENCES public.admins(id),
@@ -533,12 +540,6 @@ BEGIN
   DELETE FROM public.payment_allocations
    WHERE order_item_id=ANY(v_item_ids) OR order_id=ANY(v_order_ids);
   GET DIAGNOSTICS v_deleted_allocations = ROW_COUNT;
-
-  UPDATE public.qr_payment_submissions SET order_id=NULL
-   WHERE order_id=ANY(v_order_ids);
-
-  UPDATE public.customer_delivery_push_logs SET order_item_id=NULL
-   WHERE order_item_id=ANY(v_item_ids);
 
   UPDATE public.order_items SET replacement_of_item_id=NULL
    WHERE replacement_of_item_id=ANY(v_item_ids) AND NOT (id=ANY(v_item_ids));
