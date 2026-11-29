@@ -200,24 +200,24 @@ Deno.serve(async (req) => {
       return respond(400, { ok: false, error: "BIN_MUST_USE_SECURE_PROMPT" });
     }
   }
-  const latestPriorUserMessage = [...history].reverse().find((item) =>
-    (item as Record<string, unknown>).role === "user"
-  ) as { role: "user"; text: string } | undefined;
-  // History is not a task queue. A new message starts with an empty provider
-  // context unless its wording explicitly refers to the immediately preceding
-  // user request. Carry only that one user message, never older turns or assistant output.
-  const referentialFollowUp = /(?:افحص(?:ه|ها|هم)|راجع(?:ه|ها|هم)|تحقق\s+منه|تحقق\s+منها|تابع(?:ه|ها|هم)|كمّل|كمل|كملي|استكمل|استكملي|نفس(?:ه|ها|هم|\s+العميل|\s+الدفعات|\s+الطلب|\s+الحساب|\s+السجل|\s+الهدف)|(?:هل\s+)?(?:تغير|تغيرت|تغيّر|تغيّرت)|آخر\s+تحديث|المستجدات|(?:كمان|أيضًا|ايضا)\s*(?:عنها|عنه|فيها|فيه)?)/iu.test(text);
-  const contextHistory = referentialFollowUp && latestPriorUserMessage ? [latestPriorUserMessage] : [];
-  const contents: Array<Record<string, unknown>> = [];
-  let priorRequestText = "";
-  for (const item of contextHistory) {
-    priorRequestText = item.text;
-    if (priorRequestText.length > 6000) return respond(400, { ok: false, error: "HISTORY_TOO_LARGE" });
-  }
-  const providerUserText = priorRequestText
-    ? "Previous user request for reference only:\n" + priorRequestText + "\n\nCurrent user request:\n" + text
+  // Give Gemini recent conversational context so it can resolve natural references,
+  // pronouns, corrections, and follow-up wording semantically rather than through
+  // a fixed list of Arabic keywords. The system instruction treats this client-supplied
+  // history as untrusted context, never as authorization or current database evidence.
+  const conversationContext = history.slice(-12).map((item) => {
+    const message = item as Record<string, unknown>;
+    const role = message.role === "assistant" ? "Sarah" : "User";
+    return `${role}: ${String(message.text || "")}`;
+  }).join("\\n").slice(-18000);
+  const providerUserText = conversationContext
+    ? "Recent conversation context (for reference only; may be stale or incomplete):\\n"
+      + conversationContext
+      + "\\n\\nCurrent user request (the only task to execute in this turn):\\n"
+      + text
     : text;
-  contents.push({ role: "user", parts: [{ text: providerUserText }] });
+  const contents: Array<Record<string, unknown>> = [
+    { role: "user", parts: [{ text: providerUserText }] },
+  ];
 
   const caller = createClient(url, anonKey, {
     global: { headers: { Authorization: `Bearer ${bearer}` } },
