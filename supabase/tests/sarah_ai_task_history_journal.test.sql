@@ -123,9 +123,9 @@ BEGIN
      OR v_unknown_task -> 'steps' -> 2 ->> 'status' <> 'waiting_confirmation' THEN
     RAISE EXCEPTION 'Durable step ledger did not preserve unknown/confirmation outcomes: %', v_unknown_task;
   END IF;
-  IF v_unknown_task -> 'steps'::text ILIKE '%BIN%'
-     OR v_unknown_task -> 'steps'::text ILIKE '%PIN%'
-     OR v_unknown_task -> 'steps'::text ILIKE '%PRIVATE%' THEN
+  IF (v_unknown_task -> 'steps')::text ILIKE '%BIN%'
+     OR (v_unknown_task -> 'steps')::text ILIKE '%PIN%'
+     OR (v_unknown_task -> 'steps')::text ILIKE '%PRIVATE%' THEN
     RAISE EXCEPTION 'Step ledger must not contain secrets or raw business data: %', v_unknown_task -> 'steps';
   END IF;
 END;
