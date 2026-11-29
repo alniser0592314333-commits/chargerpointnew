@@ -82,3 +82,8 @@ CREATE TABLE IF NOT EXISTS public.processed_commands (
 -- for credit adjustments; mirror that production ledger column in this harness.
 ALTER TABLE public.financial_ledger
   ADD COLUMN IF NOT EXISTS actor_admin_id uuid;
+
+-- The financial postcondition test seeds versioned pending QR submissions.
+ALTER TABLE public.qr_payment_submissions
+  ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now(),
+  ADD COLUMN IF NOT EXISTS version integer NOT NULL DEFAULT 1;
