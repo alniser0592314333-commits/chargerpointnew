@@ -261,7 +261,8 @@ describe("Sarah chat gateway security contract", () => {
     expect(chatService).toContain("requestId: stableRequestId");
     expect(chatPage).toContain("pendingAction.historySnapshot,\n        pendingAction.correlationId");
     expect(chatPage).toContain("record.correlationId,\n        undefined,\n        record.pendingBinAction");
-    expect(source).toContain("const requestId = typeof body.requestId === \"string\"");
+    expect(source).toContain("const suppliedRequestId = typeof body.requestId === \"string\"");
+    expect(source).toContain("const requestId = suppliedRequestId || crypto.randomUUID()");
     expect(source).toContain("const executeCapability = async");
     expect(source).toContain("while (!completed)");
     expect(source).not.toContain("for (let toolStep = 0; toolStep < 4; toolStep++)");
