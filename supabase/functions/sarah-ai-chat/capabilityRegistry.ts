@@ -89,7 +89,7 @@ export const capabilityRegistry = [
     },
     {
       name: "update_customer_profile",
-      requiredPermissionGroups: [["customers:view", "customers:read"], ["customers:edit", "customers:write"], ["customers:debt-limit", "customers:charger-exemption"]],
+      requiredPermissionGroups: [["customers:view", "customers:read"], ["customers:edit", "customers:write"]],
       declaration: {
         name: "update_customer_profile",
         description: "Update only a customer's basic name, phone, or notes after a same-session lookup. Debt limits and charger-fee exemption are protected fields and are not editable through this tool.",
@@ -108,7 +108,7 @@ export const capabilityRegistry = [
     },
     {
       name: "update_customer_protected_settings",
-      requiredPermissionGroups: [["customers:view", "customers:read"], ["customers:edit", "customers:write"]],
+      requiredPermissionGroups: [["customers:view", "customers:read"], ["customers:edit", "customers:write"], ["customers:debt-limit", "customers:charger-exemption"]],
       declaration: {
         name: "update_customer_protected_settings",
         description: "Change a customer's debt limit or charger-fee exemption. First use lookup_customers in this same request and pass its exact code and name hint. Each protected field is separately checked against the app's live customers:debt-limit or customers:charger-exemption permission and uses the existing idempotent protected-settings workflow. Both changes require the separate secure BIN confirmation; never ask for BIN in chat.",
