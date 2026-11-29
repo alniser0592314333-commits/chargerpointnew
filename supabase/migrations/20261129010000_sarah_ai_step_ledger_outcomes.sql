@@ -39,7 +39,9 @@ DECLARE
   v_pending integer := 0;
   v_waiting_confirmation integer := 0;
   v_unknown integer := 0;
-  v_execution_outcome text := CASE
+  v_execution_outcome text;
+BEGIN
+  v_execution_outcome := CASE
     WHEN NEW.state ->> 'executionOutcome' IN (
       'NO_ACTION_REQUIRED','EXECUTION_RESULTS_CONFIRMED','PARTIALLY_COMPLETED',
       'FAILED','NOT_EXECUTED','WAITING','IN_PROGRESS','OUTCOME_UNKNOWN'
@@ -50,7 +52,7 @@ DECLARE
     WHEN NEW.status = 'COMPLETED' THEN 'OUTCOME_UNKNOWN'
     ELSE 'UNKNOWN'
   END;
-BEGIN
+
   IF jsonb_array_length(v_ledger) > 0 THEN
     SELECT COALESCE(
       jsonb_agg(
