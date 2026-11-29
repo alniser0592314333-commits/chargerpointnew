@@ -5,7 +5,7 @@ import { invokeSupabaseRpc } from "../../services/supabase/client";
 import { Button } from "../ui/Button";
 
 type Item = { id:string; item_sequence:number; device_name:string; status:string; operational_status:string; financial_status:string; final_charge_minor:number; delivered_at?:string|null; has_charger?:boolean };
-type Order = { id:string; display_number:number; status:string; customer_id:string; customer_name:string; created_at:string; delivered_at?:string|null; items:Item[] };
+type Order = { id:string; display_number:number; status:string; customer_id:string; customer_name:string; created_at:string; delivered_at?:string|null; deleted_at?:string|null; items:Item[] };
 type Preview = { preview_hash:string; order_ids:string[]; item_ids:string[]; charge_reversal_minor:number; allocation_count:number; allocation_amount_minor:number; payments_preserved:boolean; goal_bonus_reversal_minor:number; goal_bonus_award_minor:number; net_balance_adjustment_minor:number; goal_effects:Array<{goal_id:string;customer_name:string;status:string;target_quantity:number;current_progress:number;removed_progress:number;remaining_progress:number;requires_bonus_reversal:boolean;remaining_bonus_reversal_minor:number;will_complete_active_goal:boolean;bonus_to_be_awarded_minor:number;will_fail_active_goal:boolean}>; blockers:string[] };
 const localDate = () => { const d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); };
 const money = (minor:number) => (Number(minor||0)/100).toFixed(2)+" ₪";
@@ -102,7 +102,7 @@ export const DeepOrderCleanupPage: React.FC<{onBack:()=>void}> = ({onBack}) => {
      return <article key={order.id} className="rounded-2xl border border-gray-200 dark:border-[#17463e] bg-white dark:bg-[#08231f] overflow-hidden">
       <div className="p-3 flex items-start gap-3">
        <input type="checkbox" checked={checked} onChange={()=>toggleOrder(order)} className="mt-1 w-4 h-4 accent-red-600"/>
-       <div className="min-w-0 flex-1"><div className="font-semibold text-sm text-gray-900 dark:text-[#daf1de]">{ar?"طلب #":"Order #"}{order.display_number} — {order.customer_name}</div><div className="text-xs text-gray-500 dark:text-[#8eb698] mt-1">{order.items?.length||0} {ar?"عنصر · ":"items · "}{order.status}</div></div>
+       <div className="min-w-0 flex-1"><div className="font-semibold text-sm text-gray-900 dark:text-[#daf1de]">{ar?"طلب #":"Order #"}{order.display_number} — {order.customer_name}</div><div className="text-xs text-gray-500 dark:text-[#8eb698] mt-1">{order.items?.length||0} {ar?"عنصر · ":"items · "}{order.status}{order.deleted_at?<span className="ms-2 text-red-600 dark:text-red-300">{ar?"محذوف منطقيًا":"Soft-deleted"}</span>:null}</div></div>
        <button type="button" onClick={()=>toggleExpanded(order.id)} className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-[#123832]">{open?<ChevronUp className="w-4 h-4"/>:<ChevronDown className="w-4 h-4"/>}</button>
       </div>
       {open&&<div className="border-t border-gray-100 dark:border-[#17463e] divide-y divide-gray-100 dark:divide-[#17463e]">
