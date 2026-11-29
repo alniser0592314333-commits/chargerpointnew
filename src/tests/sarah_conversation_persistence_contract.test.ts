@@ -91,6 +91,13 @@ describe("Sarah daily conversation persistence", () => {
     expect(page).toContain("startTodayConversation");
   });
 
+  it("keeps user and assistant messages with the same task ID uniquely keyed and deduplicates resumed replies", () => {
+    expect(page).toContain('`${message.role}-${message.queueId}`');
+    expect(page).toContain('queueId: id');
+    expect(page).toContain('queueId: pendingAction.id');
+    expect(page).toContain('filter((item) => !(item.role === "assistant" && item.queueId === pendingAction.id))');
+  });
+
   it("stores send and reply timestamps and reveals them on swipe", () => {
     expect(page).toContain("createdAt?: string");
     expect(page).toContain("createdAt: new Date().toISOString()");
