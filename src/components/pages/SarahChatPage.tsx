@@ -613,7 +613,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         const completedMessages = [
           ...baseMessages,
           { role: "user" as const, text: clean, createdAt: messageCreatedAt, queueId: id },
-          { role: "assistant" as const, text: response.answer, createdAt: new Date().toISOString() },
+          { role: "assistant" as const, text: response.answer, createdAt: new Date().toISOString(), queueId: id },
         ];
         await sarahConversationStore.saveDaily(accountId, selectedDate, completedMessages, conversationGenerationRef.current, dailyConversationTitle(selectedDate));
         await sarahInputQueue.transition(accountId, id, "COMPLETED");
@@ -957,10 +957,12 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         ? pendingAction.baseMessages
         : [...pendingAction.baseMessages, { role: "user" as const, text: pendingAction.text, createdAt: pendingAction.createdAt || new Date().toISOString() }];
       const completedMessages = [
-        ...transcriptBeforeAnswer.map((item) => item.queueId === pendingAction.id
-          ? { ...item, status: undefined, statusText: undefined }
-          : item),
-        { role: "assistant" as const, text: continuationResponse.answer, createdAt: new Date().toISOString() },
+        ...transcriptBeforeAnswer
+          .filter((item) => !(item.role === "assistant" && item.queueId === pendingAction.id))
+          .map((item) => item.queueId === pendingAction.id
+            ? { ...item, status: undefined, statusText: undefined }
+            : item),
+        { role: "assistant" as const, text: continuationResponse.answer, createdAt: new Date().toISOString(), queueId: pendingAction.id },
       ];
       await sarahConversationStore.saveDaily(accountId, selectedDate, completedMessages, conversationGenerationRef.current, dailyConversationTitle(selectedDate));
       await sarahInputQueue.transition(accountId, pendingAction.id, "COMPLETED");
@@ -1068,12 +1070,12 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
           </div>
         </aside>
       </div>}
-      <div ref={messagesContainerRef} className="min-h-0 flex-1 flex flex-col-reverse gap-3 overflow-y-auto overscroll-contain px-1 py-2">
+      <div ref={messagesContainerRef} className="min-h-0 flex-1 flex flex-col gap-3 overflow-y-auto overscroll-contain px-1 py-2">
         {!messages.length && <p className="py-12 text-center text-sm text-gray-500">احكيلي شو بدك، وبساعدك.</p>}
         {busy && <div className="text-sm text-gray-500 animate-pulse">سارة بتفكر...</div>}
         {error && <div className="flex items-start gap-2 rounded-xl bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950/30 dark:text-red-300"><AlertCircle className="h-4 w-4 shrink-0" /><span>{error}</span></div>}
-        {messages.slice().reverse().map((message, index) => {
-          const identity = messageIdentity(message, messages.length - 1 - index);
+        {messages.map((message, index) => {
+          const identity = messageIdentity(message, index);
           const revealed = revealedMessageId === identity;
           const offset = swipeOffset?.id === identity ? swipeOffset.value : 0;
           const time = messageTime(message.createdAt);
