@@ -2334,6 +2334,7 @@ Deno.serve(async (req) => {
             args: call.args && typeof call.args === "object" && !Array.isArray(call.args)
               ? call.args as Record<string, unknown>
               : {},
+            stepId: "",
           };
         });
         if (requestedCalls.some((call) => !registeredCapabilityNames.has(call.name))) {
