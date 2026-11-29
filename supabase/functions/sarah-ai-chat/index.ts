@@ -2481,6 +2481,13 @@ Deno.serve(async (req) => {
         for (const requestedCall of executionCalls) {
           if (toolExecutionsThisRequest >= MAX_TOOL_EXECUTIONS_PER_REQUEST
             || Date.now() >= requestDeadline - 15_000) {
+            for (const pendingCall of executionCalls) {
+              if (resultsByIndex.has(pendingCall.index)) continue;
+              const pendingStepId = safeText(pendingCall.stepId, 80)
+                || await deriveActionRequestId(pendingCall.name, pendingCall.args);
+              if (requestedCalls[pendingCall.index]) requestedCalls[pendingCall.index].stepId = pendingStepId;
+              appendStepOutcome(pendingStepId, pendingCall.name, "pending");
+            }
             await checkpointTask("RUNNING", {
               ...taskState,
               phase: "EXECUTING_TOOLS",
@@ -2490,6 +2497,7 @@ Deno.serve(async (req) => {
               resultsByIndex: Object.fromEntries(resultsByIndex),
               verifiedPrerequisiteNames: [...verifiedPrerequisiteNames],
               executedCapabilityNames: [...executedCapabilityNames],
+              stepLedger: readStepLedger(),
             });
             return pendingTaskResponse();
           }
