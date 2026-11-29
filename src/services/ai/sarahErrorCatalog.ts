@@ -40,6 +40,11 @@ export const SARAH_ERROR_MESSAGES: Readonly<Record<string, string>> = {
         AI_TASK_PLAN_INVALID: "تعذر اعتماد خطة التنفيذ الآمنة؛ لم تبدأ الخطوات. أعد صياغة الطلب أو اطلب توضيحًا.",
         AI_TASK_HISTORY_UNAVAILABLE: "تعذر قراءة سجل المهام السابقة؛ لم يتم تنفيذ أي إجراء بناءً على سجل غير متاح.",
         AI_TASK_HISTORY_READ_ONLY: "هذا الطلب مخصص للتحقق من نتيجة عملية سابقة فقط؛ لم تُنفذ أي عملية جديدة.",
+        AI_PROGRESS_REQUEST_ID_INVALID: "تعذر تحديد مهمة سارة المطلوب عرض تقدمها.",
+        AI_TASK_PROGRESS_NOT_FOUND: "لم يُحفظ تقدم هذه المهمة بعد؛ انتظر لحظة ثم تحقق مجددًا.",
+        AI_TASK_PROGRESS_UNAVAILABLE: "تعذر قراءة تقدم المهمة مؤقتًا؛ لا تعِد تنفيذ العملية لمجرد تعذر عرض التقدم.",
+        CUSTOMER_CREATE_INTENT_REQUIRED: "لن تنشئ سارة عميلًا جديدًا من مجرد ذكر الاسم. اطلب إضافة عميل جديد صراحةً إذا كان هذا قصدك.",
+        CUSTOMER_POSSIBLE_DUPLICATE: "وجدت سارة عميلًا باسم مطابق أو قريبًا؛ لم يتم إنشاء عميل جديد. أكّد العميل المقصود أولًا.",
         AI_FINANCIAL_STATUS_NOT_VERIFIED: "لم تتمكن سارة من التحقق من السجل المالي الحالي للعميل؛ لم تُنفذ أي عملية جديدة. حدّد العميل بالاسم أو الرمز ثم أعد التحقق.",
         AI_CAPABILITY_INPUT_INVALID: "بيانات العملية غير مكتملة أو بصيغة غير صحيحة. راجع الحقول المطلوبة والقيمة المدخلة.",
         INVALID_REQUEST_BODY: "تعذر قراءة محتوى الطلب؛ أعد إرسال الرسالة دون مرفقات أو بيانات غير مدعومة.",
@@ -210,6 +215,26 @@ const metadata: Readonly<Record<string, Omit<SarahErrorDefinition, "code" | "mes
   AI_TASK_HISTORY_READ_ONLY: {
     category: "DATA_INTEGRITY", retryable: false, executionOutcome: "NOT_EXECUTED",
     nextAction: "هذا الطلب للقراءة فقط؛ أعد صياغة سؤال التحقق دون طلب تنفيذ عملية جديدة.",
+  },
+  AI_PROGRESS_REQUEST_ID_INVALID: {
+    category: "INPUT", retryable: false, executionOutcome: "NOT_EXECUTED",
+    nextAction: "أعد فتح المحادثة ثم أرسل الطلب من جديد إذا لزم الأمر.",
+  },
+  AI_TASK_PROGRESS_NOT_FOUND: {
+    category: "TRANSPORT", retryable: true, executionOutcome: "UNKNOWN",
+    nextAction: "انتظر قليلًا ثم اقرأ تقدم المهمة نفسها؛ لا تنشئ طلبًا بديلًا.",
+  },
+  AI_TASK_PROGRESS_UNAVAILABLE: {
+    category: "TRANSPORT", retryable: true, executionOutcome: "UNKNOWN",
+    nextAction: "أعد قراءة تقدم المهمة نفسها لاحقًا، ولا تكرر أي إجراء مالي أو إداري.",
+  },
+  CUSTOMER_CREATE_INTENT_REQUIRED: {
+    category: "INPUT", retryable: false, executionOutcome: "NOT_EXECUTED",
+    nextAction: "اطلب إضافة عميل جديد صراحةً إذا كان هذا قصدك، أو حدّد العميل الموجود.",
+  },
+  CUSTOMER_POSSIBLE_DUPLICATE: {
+    category: "CONFLICT", retryable: false, executionOutcome: "NOT_EXECUTED",
+    nextAction: "راجع الأسماء المرشحة وأكّد العميل المقصود قبل إنشاء أي سجل جديد.",
   },
   AI_FINANCIAL_STATUS_NOT_VERIFIED: {
     category: "DATA_INTEGRITY", retryable: false, executionOutcome: "UNKNOWN",
