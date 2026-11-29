@@ -918,7 +918,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
       setBinValue("");
       setBinError("");
       setMessages((prev) => prev.map((item) => item.queueId === pendingAction.id
-        ? { ...item, status: "running", statusText: "تم التأكيد الأمني؛ سارة تستكمل المهمة" }
+        ? { ...item, status: "running", statusText: "تم التحقق من التأكيد الأمني؛ جارٍ التحقق من نتيجة العملية" }
         : item));
 
       const continuationResponse = await sendWithLocalActions(
