@@ -23,6 +23,15 @@ describe("SarahMessageContent", () => {
     expect(html).not.toContain("<script>");
   });
 
+  it("renders only safe HTTP(S) links as clickable anchors", () => {
+    const html = renderToStaticMarkup(
+      <SarahMessageContent text={"[افتح الرابط](https://example.com/path) أو https://example.org"} />,
+    );
+    expect(html).toContain('href="https://example.com/path"');
+    expect(html).toContain('href="https://example.org"');
+    expect(html).toContain('rel="noopener noreferrer"');
+  });
+
   it("renders markdown tables without losing cells", () => {
     const html = renderToStaticMarkup(
       <SarahMessageContent text={"| العميل | الرصيد |\n|---|---:|\n| أحمد | 20 ₪ |"} />,
