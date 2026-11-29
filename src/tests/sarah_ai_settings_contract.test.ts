@@ -71,7 +71,7 @@ describe("Sarah AI provider settings security contract", () => {
     expect(chatFunction).toContain("resultsByIndex");
     expect(chatFunction).toContain("while (!completed)");
     expect(chatFunction).not.toContain("toolStep < 4");
-    expect(chatFunction).toContain("create_order_with_items: [\"lookup_customers\", \"get_device_catalog\"]");
+    expect(capabilityRegistry).toContain("create_order_with_items: [\"lookup_customers\", \"get_device_catalog\"]");
     expect(chatFunction).toContain("executed: false");
     expect(chatFunction).toContain("verifyPendingActionToken");
     expect(chatFunction).toContain("signedAction.actorId !== userData.user.id");
