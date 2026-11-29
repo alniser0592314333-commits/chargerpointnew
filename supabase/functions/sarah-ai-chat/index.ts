@@ -2225,7 +2225,7 @@ Deno.serve(async (req) => {
       confirmedActions: Array.isArray(taskState.confirmedActions) ? taskState.confirmedActions : [],
       executedCapabilityNames: [...executedCapabilityNames],
       stepLedger: readStepLedger(),
-      executionOutcome: "RPC_CONFIRMED",
+      executionOutcome: "EXECUTION_RESULTS_CONFIRMED",
     });
     return respond(200, {
       ok: true,
@@ -2809,6 +2809,11 @@ Deno.serve(async (req) => {
       waiting: "تنبيه: توجد خطوة تنتظر التأكيد الأمني.",
     };
     if (outcomeWarnings[executionOutcome]) answer += "\n\n" + outcomeWarnings[executionOutcome];
+    const executionOutcomeCode = executionOutcome === "succeeded"
+      ? "EXECUTION_RESULTS_CONFIRMED"
+      : executionOutcome === "no_action_required"
+      ? "NO_ACTION_REQUIRED"
+      : executionOutcome.toUpperCase();
     await checkpointTask("COMPLETED", {
       phase: "COMPLETED",
       answer,
@@ -2817,9 +2822,9 @@ Deno.serve(async (req) => {
       confirmedActions: Array.isArray(taskState.confirmedActions) ? taskState.confirmedActions : [],
       executedCapabilityNames: [...executedCapabilityNames],
       stepLedger: readStepLedger(),
-      executionOutcome,
+      executionOutcome: executionOutcomeCode,
     });
-    return respond(200, { ok: true, answer, modelId, executionOutcome });
+    return respond(200, { ok: true, answer, modelId, executionOutcome: executionOutcomeCode });
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") {
       const retries = Number(taskState.providerRetryCount || 0) + 1;
