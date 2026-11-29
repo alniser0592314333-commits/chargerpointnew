@@ -2352,7 +2352,7 @@ BEGIN
     END IF;
   END IF;
 
-  v_result:=public.sarah_ai_execute_sync_command(
+  v_result:=public.execute_sync_command(
     p_request_id,v_command_type,v_aggregate_type,v_aggregate_id,v_payload,NULL
   );
   IF COALESCE((v_result->>'success')::boolean,false) IS NOT TRUE THEN
