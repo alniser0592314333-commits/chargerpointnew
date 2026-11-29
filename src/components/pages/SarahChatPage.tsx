@@ -837,7 +837,11 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   };
   const startTodayConversation = () => openDailyConversation(gazaDateKey());
   const visibleConversations = showAllConversations ? dailyConversations : dailyConversations.slice(0, 7);
-  const messageIdentity = (message: Message, index: number) => message.queueId || `${message.role}-${index}-${message.createdAt || message.text.slice(0, 24)}`;
+  // A user message and its assistant reply intentionally share queueId.
+  // Include the role so React keys and swipe/timestamp state remain unique.
+  const messageIdentity = (message: Message, index: number) => message.queueId
+    ? `${message.role}-${message.queueId}`
+    : `${message.role}-${index}-${message.createdAt || message.text.slice(0, 24)}`;
 
   const cancelBinConfirmation = async () => {
     const current = pendingBinAction;
