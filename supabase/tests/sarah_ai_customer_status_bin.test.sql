@@ -3,8 +3,11 @@ SET ROLE authenticated;
 SELECT pg_catalog.set_config('request.jwt.claim.role','authenticated',false);
 SELECT pg_catalog.set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000001',false);
 SELECT pg_catalog.set_config('request.jwt.claim.session_id','20000000-0000-4000-8000-000000000001',false);
--- Reinstall the isolated test double after applying the production migration.
--- This keeps the test focused on transaction boundaries and failed-attempt persistence.
+
+-- The production migration replaces the verifier. Reinstall the isolated
+-- test double as the database owner, then return to the authenticated caller
+-- before exercising the standalone preflight RPC.
+RESET ROLE;
 CREATE OR REPLACE FUNCTION public.verify_admin_bin(p_bin text)
 RETURNS boolean
 LANGUAGE plpgsql
@@ -30,6 +33,7 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public.verify_admin_bin(text) FROM PUBLIC, anon, service_role;
 GRANT EXECUTE ON FUNCTION public.verify_admin_bin(text) TO authenticated;
+SET ROLE authenticated;
 
 -- Run as a standalone statement so the failed-attempt counter commits before
 -- the subsequent assertion, matching the production preflight RPC boundary.
