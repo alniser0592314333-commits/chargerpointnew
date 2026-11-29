@@ -96,7 +96,12 @@ DECLARE
   v_lookup jsonb;
   v_customer_code text;
   v_payment_count integer;
+  v_payment_count_before integer;
 BEGIN
+  SELECT count(*)::integer INTO v_payment_count_before
+  FROM public.payments
+  WHERE customer_id='99000000-0000-4000-8000-000000000001';
+
   v_lookup:=public.sarah_ai_lookup_customers('عميل توزيع سارة');
   v_customer_code:=v_lookup->'matches'->0->>'customer_code';
   IF v_customer_code IS NULL THEN
@@ -134,7 +139,7 @@ BEGIN
   SELECT count(*)::integer INTO v_payment_count
   FROM public.payments
   WHERE customer_id='99000000-0000-4000-8000-000000000001';
-  IF v_payment_count<>0 THEN
+  IF v_payment_count IS DISTINCT FROM v_payment_count_before THEN
     RAISE EXCEPTION 'Invalid BIN created a payment row unexpectedly';
   END IF;
 
