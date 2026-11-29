@@ -4,6 +4,7 @@ DECLARE
   v_definition text;
   v_replay_position integer;
   v_bin_position integer;
+  v_mutation_position integer;
 BEGIN
   IF v_function IS NULL THEN
     RAISE EXCEPTION 'BIN-protected Sarah customer status RPC signature is missing';
@@ -23,13 +24,15 @@ BEGIN
      OR position('public.verify_admin_bin(p_bin) IS NOT TRUE' in v_definition)=0
      OR position('''bin'',p_bin' in v_definition)>0
      OR position('public.sarah_ai_execute_sync_command(' in v_definition)=0 THEN
-    RAISE EXCEPTION 'Customer status RPC does not enforce and forward the secure BIN';
+    RAISE EXCEPTION 'Customer status RPC does not enforce secure BIN verification before mutation';
   END IF;
 
   v_replay_position:=position('RETURN v_saved_result' in v_definition);
   v_bin_position:=position('IF p_bin IS NULL THEN' in v_definition);
-  IF v_replay_position=0 OR v_bin_position<=v_replay_position THEN
-    RAISE EXCEPTION 'Idempotent completed customer status replay ordering is invalid';
+  v_mutation_position:=position('IF v_current_active IS DISTINCT FROM p_is_active' in v_definition);
+  IF v_replay_position=0 OR v_bin_position<=v_replay_position
+     OR v_mutation_position=0 OR v_bin_position>=v_mutation_position THEN
+    RAISE EXCEPTION 'BIN verification must follow idempotent replay and precede even no-op state evaluation';
   END IF;
 
   IF position('v_request_payload:=jsonb_build_object(''customer_id'',v_customer_id,''is_active'',p_is_active)' in v_definition)=0 THEN
