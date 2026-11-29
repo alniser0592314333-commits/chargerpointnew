@@ -39,6 +39,8 @@ export const SARAH_ERROR_MESSAGES: Readonly<Record<string, string>> = {
         AI_TASK_INTERRUPTED: "انقطع تنفيذ المهمة. تحقّق التقدم المحفوظ قبل استكمال الخطوات غير المنفذة.",
         AI_TASK_PLAN_INVALID: "تعذر اعتماد خطة التنفيذ الآمنة؛ لم تبدأ الخطوات. أعد صياغة الطلب أو اطلب توضيحًا.",
         AI_TASK_HISTORY_UNAVAILABLE: "تعذر قراءة سجل المهام السابقة؛ لم يتم تنفيذ أي إجراء بناءً على سجل غير متاح.",
+        AI_TASK_HISTORY_READ_ONLY: "هذا الطلب مخصص للتحقق من نتيجة عملية سابقة فقط؛ لم تُنفذ أي عملية جديدة.",
+        AI_FINANCIAL_STATUS_NOT_VERIFIED: "لم تتمكن سارة من التحقق من السجل المالي الحالي للعميل؛ لم تُنفذ أي عملية جديدة. حدّد العميل بالاسم أو الرمز ثم أعد التحقق.",
         AI_CAPABILITY_INPUT_INVALID: "بيانات العملية غير مكتملة أو بصيغة غير صحيحة. راجع الحقول المطلوبة والقيمة المدخلة.",
         INVALID_REQUEST_BODY: "تعذر قراءة محتوى الطلب؛ أعد إرسال الرسالة دون مرفقات أو بيانات غير مدعومة.",
         SUPABASE_NOT_CONFIGURED: "لم يتم إعداد اتصال قاعدة البيانات في هذه النسخة من التطبيق.",
@@ -204,6 +206,14 @@ const metadata: Readonly<Record<string, Omit<SarahErrorDefinition, "code" | "mes
   AI_TASK_INTERRUPTED: {
     category: "TRANSPORT", retryable: true, executionOutcome: "UNKNOWN",
     nextAction: "استكمل المهمة نفسها من آخر نقطة محفوظة بعد فحص نتائج الخطوات السابقة.",
+  },
+  AI_TASK_HISTORY_READ_ONLY: {
+    category: "DATA_INTEGRITY", retryable: false, executionOutcome: "NOT_EXECUTED",
+    nextAction: "هذا الطلب للقراءة فقط؛ أعد صياغة سؤال التحقق دون طلب تنفيذ عملية جديدة.",
+  },
+  AI_FINANCIAL_STATUS_NOT_VERIFIED: {
+    category: "DATA_INTEGRITY", retryable: false, executionOutcome: "UNKNOWN",
+    nextAction: "أعد قراءة العميل وسجله المالي الحالي. لا تكرر أي دفعة أو تعديل مالي.",
   },
   AI_TASK_PLAN_INVALID: {
     category: "INPUT", retryable: false, executionOutcome: "NOT_EXECUTED",
