@@ -11,6 +11,7 @@ describe("Sarah AI provider settings security contract", () => {
   const unlimitedManageQuotaMigration = read("supabase/migrations/20261127280100_sarah_ai_unlimited_admin_manage_quota.sql");
   const edgeFunction = read("supabase/functions/sarah-ai-settings/index.ts");
   const chatFunction = read("supabase/functions/sarah-ai-chat/index.ts");
+  const generationConfig = read("supabase/functions/sarah-ai-chat/generationConfig.ts");
   const capabilityRegistry = read("supabase/functions/sarah-ai-chat/capabilityRegistry.ts");
   const geminiAdapter = read("supabase/functions/_shared/ai/geminiProviderAdapter.ts");
   const clientService = read("src/services/ai/aiSettingsService.ts");
@@ -101,7 +102,12 @@ describe("Sarah AI provider settings security contract", () => {
     expect(chatFunction).toContain('p_period: "hour"');
     expect(chatFunction).toContain('p_period: "day"');
     expect(chatFunction).toContain("AI_DAILY_LIMIT_REACHED");
-    expect(chatFunction).toContain("Math.min(Math.max(configuredOutputTokens, 1), 4096)");
+    // Generation settings are normalized in one provider-aware helper; the
+    // chat gateway must use that helper rather than duplicate token clamps.
+    expect(chatFunction).toContain("buildSarahGeminiGenerationConfig(modelId, generation)");
+    expect(generationConfig).toContain("Math.min(Math.max(configuredOutputTokens, 1), 4096)");
+    expect(generationConfig).toContain("maxOutputTokens");
+    expect(generationConfig).toContain("thinkingLevel: \"HIGH\"");
     expect(geminiAdapter).toContain('"x-goog-api-key": apiKey');
     expect(edgeFunction).not.toContain("console.log");
   });
