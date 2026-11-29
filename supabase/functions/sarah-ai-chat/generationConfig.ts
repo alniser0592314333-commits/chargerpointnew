@@ -7,8 +7,9 @@ export type SarahGeminiGenerationConfig = {
 };
 
 /**
- * Keep Gemini reasoning enabled for current reasoning-capable model families.
- * The token ceiling remains controlled by the saved provider configuration.
+ * Request HIGH only from models that explicitly support that level.
+ * Flash-Lite models retain their supported minimal default; Gemini 4 Hydrogen/Neon
+ * retain their model-defined high default without an explicit override.
  */
 export function buildSarahGeminiGenerationConfig(
   modelId: string,
@@ -22,11 +23,11 @@ export function buildSarahGeminiGenerationConfig(
   const maxOutputTokens = Number.isInteger(configuredOutputTokens)
     ? Math.min(Math.max(configuredOutputTokens, 1), 4096)
     : 2048;
-  const supportsThinkingConfig = /^gemini-(?:2\.5|3|4)(?:[.-]|$)/i.test(modelId);
+  const supportsHighThinking = /^gemini-(?:3\\.(?:8|7|6)-flash(?!-lite)|3\\.5-flash(?!-lite)|3\\.1-pro-preview|2\\.5-(?:pro|flash|flash-lite))(?:$|[.-])/i.test(modelId);
 
   return {
     temperature,
     maxOutputTokens,
-    ...(supportsThinkingConfig ? { thinkingConfig: { thinkingLevel: "HIGH" as const } } : {}),
+    ...(supportsHighThinking ? { thinkingConfig: { thinkingLevel: "HIGH" as const } } : {}),
   };
 }
