@@ -139,4 +139,7 @@ REVOKE ALL ON FUNCTION public.sarah_ai_set_customer_active_status(uuid,text,text
 GRANT EXECUTE ON FUNCTION public.sarah_ai_set_customer_active_status(uuid,text,text,boolean,text)
   TO authenticated;
 
+-- The session-bound verifier commits failed-attempt counters before the mutation RPC.
+GRANT EXECUTE ON FUNCTION public.verify_admin_bin(text) TO authenticated;
+
 COMMIT;
