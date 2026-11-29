@@ -122,7 +122,19 @@ export const sarahConversationStore = {
             const legacy = legacyRequest.result;
             result = {
               id, accountId, date, title,
-              messages: Array.isArray(legacy?.messages) ? legacy.messages : [],
+              messages: Array.isArray(legacy?.messages)
+                ? legacy.messages.filter((message: any) => {
+                    // The legacy store held one cross-day transcript. Only migrate
+                    // timestamped messages that belong to this exact Gaza-local day;
+                    // untimestamped/other-day messages must never leak into a new day.
+                    if (!message || typeof message.createdAt !== "string" || !Number.isFinite(Date.parse(message.createdAt))) return false;
+                    const parts = new Intl.DateTimeFormat("en-CA", {
+                      timeZone: "Asia/Gaza", year: "numeric", month: "2-digit", day: "2-digit",
+                    }).formatToParts(new Date(message.createdAt));
+                    const part = (name: string) => parts.find((item) => item.type === name)?.value || "";
+                    return `${part("year")}-${part("month")}-${part("day")}` === date;
+                  })
+                : [],
               updatedAt: new Date().toISOString(),
               generation: 0,
             };
