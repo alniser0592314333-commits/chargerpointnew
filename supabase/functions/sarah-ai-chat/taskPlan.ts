@@ -123,19 +123,17 @@ export function buildSarahExecutionPlan(
           : "standard_write";
     const required = isRead ? requiredForRead(call, policy) : requiredForMutation(call, policy) || [];
     const dependencies: string[] = [];
-    const missing = isRead && !policy.readPrerequisites[call.name] && call.name !== "audit_customer_payment_allocations"
-      ? []
-      : required.filter((name) => {
-          if (policy.verifiedPrerequisiteNames.has(name)) return false;
-          const prerequisiteIndices = callIndexByCapability.get(name) || [];
-          if (prerequisiteIndices.length > 0) {
-            for (const prerequisiteIndex of prerequisiteIndices) {
-              if (prerequisiteIndex !== index) dependencies.push(calls[prerequisiteIndex].stepId);
-            }
-            return false;
-          }
-          return true;
-        });
+    const missing = required.filter((name) => {
+      if (policy.verifiedPrerequisiteNames.has(name)) return false;
+      const prerequisiteIndices = callIndexByCapability.get(name) || [];
+      if (prerequisiteIndices.length > 0) {
+        for (const prerequisiteIndex of prerequisiteIndices) {
+          if (prerequisiteIndex !== index) dependencies.push(calls[prerequisiteIndex].stepId);
+        }
+        return false;
+      }
+      return true;
+    });
     return {
       index,
       stepId: call.stepId,
