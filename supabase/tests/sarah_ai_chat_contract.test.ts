@@ -45,6 +45,7 @@ const durableTaskSqlTest = read("supabase/tests/sarah_ai_durable_task_checkpoint
 const taskGatewayMigration = read("supabase/migrations/20261127298000_sarah_ai_task_gateway_only.sql");
 const taskGatewayRevokeMigration = read("supabase/migrations/20261127298100_revoke_legacy_sarah_task_rpcs.sql");
 const taskGatewaySqlTest = read("supabase/tests/sarah_ai_task_gateway_only.test.sql");
+const taskProgressGatewayMigration = read("supabase/migrations/20261129190000_sarah_ai_task_progress_gateway.sql");
 const deviceManagementMigration = read("supabase/migrations/20261127220000_sarah_ai_device_management.sql");
 const financialAdjustmentsMigration = read("supabase/migrations/20261127230000_sarah_ai_customer_financial_adjustments.sql");
 const jawwalRecipientMigration = read("supabase/migrations/20261024130000_admin_managed_jawwal_recipient.sql");
@@ -64,11 +65,10 @@ describe("Sarah chat gateway security contract", () => {
   });
 
   it("retains actor-scoped authorization gates while the final admin policy removes artificial quotas", () => {
-    expect(source).toContain('caller.rpc("sarah_ai_consume_my_quota", { p_period: "hour" })');
-    expect(source).toContain('caller.rpc("sarah_ai_consume_my_quota", { p_period: "day" })');
-    expect(source).toContain("AI_RATE_LIMITED");
-    expect(source).toContain("AI_DAILY_LIMIT_REACHED");
-    expect(source.indexOf("sarah_ai_consume_my_quota")).toBeLessThan(source.indexOf('admin.rpc("sarah_ai_get_provider_secret")'));
+    expect(source).not.toContain('caller.rpc("sarah_ai_consume_my_quota", { p_period: "hour" })');
+    expect(source).not.toContain('caller.rpc("sarah_ai_consume_my_quota", { p_period: "day" })');
+    expect(source).toContain("permissions.includes(\"ai:use\")");
+    expect(source).toContain("skip these two serial round trips");
     expect(quotaMigration).toContain("ON CONFLICT(actor_auth_user_id, quota_type, window_seconds, window_started_at)");
     expect(quotaMigration).toContain("DO UPDATE SET request_count = public.sarah_ai_usage_windows.request_count + 1");
     expect(quotaMigration).toContain("GRANT EXECUTE ON FUNCTION public.sarah_ai_consume_my_quota(text) TO authenticated");
@@ -998,5 +998,38 @@ describe("Sarah historical task journal", () => {
     expect(journalSqlTest).toContain("PRIVATE CUSTOMER NAME");
     expect(journalSqlTest).toContain("Historical journal leaked task arguments or tool results");
     expect(journalSqlTest).toContain("Historical task journal was deleted with its resumable checkpoint");
+  });
+});
+
+
+describe("Sarah live progress visibility contract", () => {
+  it("reads only a sanitized, session-bound progress snapshot through the service-role gateway", () => {
+    expect(source).toContain('admin.rpc("sarah_ai_task_gateway_read_progress"');
+    expect(source).toContain("progressOnly");
+    expect(source).toContain("currentCapability");
+    expect(source).toContain('phase: "MODEL_THINKING"');
+    expect(source).toContain('phase: "PLAN_READY"');
+    expect(source).toContain("currentCapability: requestedCall.name");
+    expect(taskProgressGatewayMigration).toContain("sarah_ai_task_assert_gateway_actor");
+    expect(taskProgressGatewayMigration).toContain("REVOKE ALL ON FUNCTION public.sarah_ai_task_gateway_read_progress");
+    expect(taskProgressGatewayMigration).toContain("GRANT EXECUTE ON FUNCTION public.sarah_ai_task_gateway_read_progress(uuid,uuid,uuid) TO service_role");
+    expect(taskProgressGatewayMigration).not.toContain("FOR UPDATE");
+    expect(taskProgressGatewayMigration).not.toContain("'state', v_task.state");
+    expect(chatService).toContain("async getProgress(");
+    expect(chatService).toContain("progressOnly: true");
+    expect(chatPage).toContain("sarahChatService.getProgress");
+    expect(chatPage).toContain("سارة تفكر وتحلل طلبك");
+    expect(chatPage).toContain("خطوات سارة");
+  });
+
+  it("does not keep a rejected structured plan stuck in RUNNING", () => {
+    expect(source).toContain('phase: "FAILED",\\n            failureCode: planResult.reasonCode');
+    expect(source).toContain("AI_TASK_PLAN_INVALID");
+  });
+
+  it("requires explicit Arabic customer-creation intent at the server boundary", () => {
+    expect(source).toContain("hasExplicitCustomerCreationIntent(text)");
+    expect(source).toContain("CUSTOMER_CREATE_INTENT_REQUIRED");
+    expect(taskStateSource).toContain("export function hasExplicitCustomerCreationIntent");
   });
 });
