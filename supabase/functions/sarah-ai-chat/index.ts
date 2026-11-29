@@ -2663,7 +2663,7 @@ Deno.serve(async (req) => {
               executedCapabilityNames: [...executedCapabilityNames],
               stepLedger: readStepLedger(),
             });
-            return pendingTaskResponse(providerRetryDelayMs(retries));
+            return pendingTaskResponse();
           }
           toolExecutionsThisRequest += 1;
           executedCapabilityNames.add(requestedCall.name);
@@ -3018,7 +3018,7 @@ Deno.serve(async (req) => {
           phase: "PROVIDER_RETRY",
           providerRetryCount: retries,
         });
-        return pendingTaskResponse();
+        return pendingTaskResponse(providerRetryDelayMs(retries));
       }
       await checkpointTask("FAILED", {
         ...taskState,
