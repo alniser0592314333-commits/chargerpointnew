@@ -2573,9 +2573,6 @@ Deno.serve(async (req) => {
             stepId: samePriorCall ? safeText(prior.stepId, 80) : "",
           };
         });
-        if (requiresFinancialOutcomeRead && requestedCalls.some((call) => !readOnlyCapabilityNames.has(call.name))) {
-          return respond(403, { ok: false, error: "AI_TASK_HISTORY_READ_ONLY", executed: false });
-        }
         if (requestedCalls.some((call) => !registeredCapabilityNames.has(call.name))) {
           console.warn("Sarah rejected an unregistered tool name", { reason: "unknown_capability" });
           return respond(502, { ok: false, error: "AI_TOOL_UNKNOWN" });
@@ -2583,6 +2580,9 @@ Deno.serve(async (req) => {
         if (requestedCalls.some((call) => !enabledCapabilityNames.has(call.name))) {
           console.warn("Sarah rejected a permission-filtered tool call", { reason: "capability_not_enabled" });
           return respond(403, { ok: false, error: "AI_CAPABILITY_PERMISSION_REQUIRED" });
+        }
+        if (requiresFinancialOutcomeRead && requestedCalls.some((call) => !readOnlyCapabilityNames.has(call.name))) {
+          return respond(403, { ok: false, error: "AI_TASK_HISTORY_READ_ONLY", executed: false });
         }
         for (const call of requestedCalls) {
           if (!call.stepId) call.stepId = await deriveActionRequestId(call.name, call.args);
