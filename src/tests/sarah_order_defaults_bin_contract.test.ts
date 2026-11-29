@@ -34,7 +34,7 @@ describe("Sarah phone defaults and secure payment confirmation", () => {
   });
 
   it("keeps BIN in the separate secure transport and never in chat history", () => {
-    expect(edge).toContain("const actionBin = typeof body.bin === \"string\"");
+    expect(edge).toContain("const actionBin = confirmationMode && typeof body.bin === \"string\"");
     expect(edge).toContain("p_bin: actionBin");
     expect(chatService).toContain("if (bin) requestBody.bin = bin");
     expect(chatService).toContain("requestBody.confirmationAction = { token: confirmationAction.token }");
