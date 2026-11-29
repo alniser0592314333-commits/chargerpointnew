@@ -102,7 +102,7 @@ export const DeepOrderCleanupPage: React.FC<{onBack:()=>void}> = ({onBack}) => {
       <div className="p-3 flex items-start gap-3">
        <input type="checkbox" checked={checked} onChange={()=>toggleOrder(order)} className="mt-1 w-4 h-4 accent-red-600"/>
        <div className="min-w-0 flex-1"><div className="font-semibold text-sm text-gray-900 dark:text-[#daf1de]">{ar?"طلب #":"Order #"}{order.display_number} — {order.customer_name}</div><div className="text-xs text-gray-500 dark:text-[#8eb698] mt-1">{order.items?.length||0} {ar?"عنصر · ":"items · "}{order.status}</div></div>
-       <button type="button" onClick={()=>toggleExpanded(order.id)} className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-[#123832]"">{open?<ChevronUp className="w-4 h-4"/>:<ChevronDown className="w-4 h-4"/>}</button>
+       <button type="button" onClick={()=>toggleExpanded(order.id)} className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-[#123832]">{open?<ChevronUp className="w-4 h-4"/>:<ChevronDown className="w-4 h-4"/>}</button>
       </div>
       {open&&<div className="border-t border-gray-100 dark:border-[#17463e] divide-y divide-gray-100 dark:divide-[#17463e]">
        {order.items.map(item=><label key={item.id} className="px-4 py-3 flex items-center gap-3 text-sm">
