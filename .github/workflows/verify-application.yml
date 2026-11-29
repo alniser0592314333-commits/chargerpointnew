@@ -1543,6 +1543,14 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261129010000_sarah_ai_step_ledger_outcomes.sql
+      - name: Apply Sarah financial postcondition verification migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261129013000_sarah_financial_postcondition_verification.sql
+      - name: Verify Sarah financial ledger and payment allocation postconditions
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/sarah_ai_financial_postconditions.test.sql
       - name: Verify Sarah historical task journal isolation and redaction
         env:
           PGPASSWORD: postgres
