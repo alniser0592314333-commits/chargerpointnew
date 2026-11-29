@@ -26,7 +26,7 @@ export function asksAboutPreviousTaskStatus(text: string): boolean {
   if (!value) return false;
   const explicitHistory = /(?:سابق(?:ة|ات|ا)?|الماضي|الأيام الماضية|من قبل|تاريخ المهام|سجل المهام|فشل|فشلت|فاشل(?:ة|ون)?|إخفاق|تعثر|غير مكتمل|previous|prior|earlier|history|failed|failure|incomplete|retry)/iu.test(value);
   if (explicitHistory) return true;
-  const asksForOutcome = /(?:أو\s*لا|او\s*لا|ولا|مرة\s+ثانية|مره\s+ثانيه|تأكد|تاكد|تأكدي|تاكدي|تأكدلي|تاكدلي|confirm\s+again|check\s+again|did\s+(?:it|you)|was\s+it)/iu.test(value);
+  const asksForOutcome = /(?:هل|أو\s*لا|او\s*لا|ولا|مرة\s+ثانية|مره\s+ثانيه|تأكد|تاكد|تأكدي|تاكدي|تأكدلي|تاكدلي|confirm\s+again|check\s+again|did\s+(?:it|you)|was\s+it)/iu.test(value);
   const mentionsAction = /(?:الدفعة|دفعة|الدفع|الرصيد|المبلغ|العملية|الطلب|سجل|تسجل|انضاف|انحط|وصل|نزل|نفذ|تم|payment|balance|operation|recorded|added|sent|done)/iu.test(value);
   return asksForOutcome && (mentionsAction || /(?:مرة\s+ثانية|مره\s+ثانيه|again)/iu.test(value));
 }
