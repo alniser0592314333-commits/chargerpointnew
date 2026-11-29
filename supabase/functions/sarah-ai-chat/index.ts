@@ -176,10 +176,13 @@ Deno.serve(async (req) => {
   }
   // The client queue reuses this ID when retrying the same message. It is not
   // included in Gemini contents and is consumed only by server-side idempotency.
-  const requestId = typeof body.requestId === "string"
+  const suppliedRequestId = typeof body.requestId === "string"
     && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.requestId)
-    ? body.requestId
-    : crypto.randomUUID();
+    ? body.requestId : null;
+  if (progressOnly && !suppliedRequestId) {
+    return respond(400, { ok: false, error: "AI_PROGRESS_REQUEST_ID_INVALID" });
+  }
+  const requestId = suppliedRequestId || crypto.randomUUID();
   // Never include this separate confirmation field in Gemini contents or tool arguments.
   const actionBin = confirmationMode && typeof body.bin === "string" && /^\d{4,32}$/.test(body.bin)
     ? body.bin
@@ -2721,6 +2724,7 @@ Deno.serve(async (req) => {
             await checkpointTask("RUNNING", {
               ...taskState,
               phase: "EXECUTING_TOOLS",
+              currentCapability: null,
               currentCandidate,
               currentContentsTail: currentContents.slice(baseContentsLength),
               requestedCalls,
@@ -2855,6 +2859,7 @@ Deno.serve(async (req) => {
             await checkpointTask("RUNNING", {
               ...taskState,
               phase: "EXECUTING_TOOLS",
+              currentCapability: null,
               currentCandidate,
               currentContentsTail: currentContents.slice(baseContentsLength),
               requestedCalls,
@@ -2924,6 +2929,7 @@ Deno.serve(async (req) => {
           await checkpointTask("RUNNING", {
             ...taskState,
             phase: "EXECUTING_TOOLS",
+            currentCapability: null,
             currentCandidate,
             currentContentsTail: currentContents.slice(baseContentsLength),
             requestedCalls,
