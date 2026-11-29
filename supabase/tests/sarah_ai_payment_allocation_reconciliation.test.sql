@@ -79,6 +79,25 @@ SELECT pg_catalog.set_config('request.jwt.claim.role','authenticated',false);
 SELECT pg_catalog.set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000001',false);
 SELECT pg_catalog.set_config('request.jwt.claim.session_id','20000000-0000-4000-8000-000000000001',false);
 
+-- Direct authenticated callers must not bypass the POST_PAYMENT wrapper's BIN gate.
+DO $payment_bin_direct_rpc$
+DECLARE
+  v_result jsonb;
+BEGIN
+  v_result:=public.review_qr_payment_submission(
+    '99000000-0000-4000-8000-000000000099',
+    'APPROVE',
+    '9999',
+    NULL,
+    100
+  );
+  IF v_result->>'error' IS DISTINCT FROM 'BIN_INVALID'
+     OR COALESCE((v_result->>'success')::boolean,true) IS NOT FALSE THEN
+    RAISE EXCEPTION 'Direct payment review RPC did not reject an invalid BIN before lookup/mutation: %',v_result;
+  END IF;
+END;
+$payment_bin_direct_rpc$;
+
 DO $payment_allocation_audit_and_repair$
 DECLARE
   v_lookup jsonb;
