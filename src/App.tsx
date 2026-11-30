@@ -54,6 +54,7 @@ import { CustomerAccountNotificationsPanel } from './components/pages/CustomerAc
 import { SettingsPage } from './components/pages/SettingsPage';
 import { RenumberDayPage } from './components/pages/RenumberDayPage';
 import { DeepOrderCleanupPage } from './components/pages/DeepOrderCleanupPage';
+import { DeepCustomerDeletionPage } from './components/pages/DeepCustomerDeletionPage';
 import { OrderCustomerTransferPage } from './components/pages/OrderCustomerTransferPage';
 import { QrDesignSettingsPage } from './components/pages/QrDesignSettingsPage';
 import { DeviceTypesPage } from './components/pages/DeviceTypesPage';
@@ -886,6 +887,11 @@ export default function App() {
         const isSuperAdmin = Boolean(userSession && String(userSession.role || '').toUpperCase().replaceAll(' ', '_') === 'SUPER_ADMIN');
         if (!userSession || !isSuperAdmin) return <UnauthorizedPage />;
         return <OrderCustomerTransferPage onBack={() => goBack('/app/settings')} />;
+      }
+      case '/app/settings/deep-customer-delete': {
+        const isSuperAdmin = Boolean(userSession && String(userSession.role || '').toUpperCase().replace(/\\s+/g, '_') === 'SUPER_ADMIN');
+        if (!userSession || !isSuperAdmin) return <UnauthorizedPage />;
+        return <DeepCustomerDeletionPage onBack={() => goBack('/app/settings')} />;
       }
       case '/app/settings/deep-cleanup': {
         const isSuperAdmin = Boolean(userSession && String(userSession.role || '').toUpperCase().replace(/\s+/g, '_') === 'SUPER_ADMIN');
