@@ -289,6 +289,34 @@ BEGIN
       || v_operation_ids
     ) x WHERE x IS NOT NULL
   );
+  v_entity_ids := v_entity_ids || ARRAY(
+    SELECT DISTINCT x FROM unnest(
+      coalesce((SELECT array_agg(id) FROM public.payment_allocations
+        WHERE payment_id=ANY(v_payment_ids) OR order_id=ANY(v_order_ids) OR order_item_id=ANY(v_item_ids)),'{}'::uuid[])
+      || coalesce((SELECT array_agg(id) FROM public.qr_payment_submissions WHERE customer_id=p_customer_id),'{}'::uuid[])
+      || coalesce((SELECT array_agg(id) FROM public.customer_activity WHERE customer_id=p_customer_id),'{}'::uuid[])
+      || coalesce((SELECT array_agg(id) FROM public.notifications WHERE customer_id=p_customer_id),'{}'::uuid[])
+      || coalesce((SELECT array_agg(id) FROM public.customer_requests WHERE customer_id=p_customer_id),'{}'::uuid[])
+      || coalesce((SELECT array_agg(id) FROM public.customer_delivery_push_logs WHERE customer_id=p_customer_id),'{}'::uuid[])
+      || coalesce((SELECT array_agg(id) FROM public.customer_history_access_requests WHERE customer_id=p_customer_id),'{}'::uuid[])
+      || coalesce((SELECT array_agg(id) FROM public.customer_jawwal_biometric_authorizations WHERE customer_id=p_customer_id),'{}'::uuid[])
+      || coalesce((SELECT array_agg(id) FROM public.customer_push_subscriptions WHERE customer_id=p_customer_id),'{}'::uuid[])
+      || coalesce((SELECT array_agg(id) FROM public.native_push_devices WHERE customer_id=p_customer_id),'{}'::uuid[])
+      || coalesce((SELECT array_agg(id) FROM public.sarah_ai_financial_reconciliation_runs WHERE customer_id=p_customer_id),'{}'::uuid[])
+      || coalesce((SELECT array_agg(id) FROM public.wallet_transactions
+        WHERE customer_id=p_customer_id OR source_wallet_id=ANY(v_wallet_ids) OR destination_wallet_id=ANY(v_wallet_ids)
+           OR created_by_auth_user_id=v_auth_user_id),'{}'::uuid[])
+      || coalesce((SELECT array_agg(id) FROM public.wallet_activation_requests WHERE customer_id=p_customer_id),'{}'::uuid[])
+      || coalesce((SELECT array_agg(id) FROM public.order_customer_transfer_operations
+        WHERE source_customer_id=p_customer_id OR target_customer_id=p_customer_id),'{}'::uuid[])
+      || coalesce((SELECT array_agg(id) FROM public.order_cleanup_archive
+        WHERE customer_id=p_customer_id OR original_entity_id=ANY(v_order_ids) OR original_entity_id=ANY(v_item_ids)),'{}'::uuid[])
+      || coalesce((SELECT array_agg(id) FROM public.order_cleanup_goal_adjustments
+        WHERE goal_id=ANY(v_goal_ids) OR operation_id=ANY(v_operation_ids)
+           OR original_bonus_ledger_id=ANY(v_ledger_ids) OR reversal_ledger_id=ANY(v_ledger_ids)),'{}'::uuid[])
+      || v_operation_ids
+    ) x WHERE x IS NOT NULL
+  );
 
   v_fingerprint := jsonb_build_object(
     'customer_id',p_customer_id,
