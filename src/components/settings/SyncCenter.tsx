@@ -64,9 +64,13 @@ const getSessionStartTime = (): number => {
 
 const isMissingBusinessDayRecoveryItem = (item: OutboxRecord): boolean => {
   const error = String(item.lastError || '');
+  const payload = (item.payload || {}) as any;
+  const dayId = String(payload.dayId || payload.day_id || '');
   return error.startsWith('MISSING_BUSINESS_DAY:') || (
-    item.commandType === 'CREATE_ORDER' &&
-    /business day not found or closed|orders_day_id_fkey|business_days.*day_id|foreign key.*day_id/i.test(error)
+    item.commandType === 'CREATE_ORDER' && (
+      /business day not found or closed|orders_day_id_fkey|business_days.*day_id|foreign key.*day_id/i.test(error) ||
+      (item.status === 'blocked' && Boolean(dayId) && error.includes(dayId) && /waiting for dependencies/i.test(error))
+    )
   );
 };
 
