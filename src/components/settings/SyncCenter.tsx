@@ -325,6 +325,20 @@ export const SyncCenter: React.FC = () => {
     setIsSyncing(true);
     try {
       const remoteDays = await readAuthoritativeBusinessDays();
+      const originalRemoteDay = remoteDays.find((day) => String(day.id) === oldDayId);
+      if (originalRemoteDay) {
+        const originalDayClosed = Boolean(originalRemoteDay.is_closed ?? originalRemoteDay.isClosed ?? String(originalRemoteDay.status || '').toUpperCase() === 'CLOSED');
+        if (originalDayClosed) {
+          showToast(locale === 'ar'
+            ? 'اليوم الأصلي موجود على الخادم لكنه مغلق، وليس محذوفاً. لم نغيّر الطلبات؛ افتح اليوم من إعدادات الأيام ثم أعد المزامنة.'
+            : 'The original day still exists on the server but is closed, not deleted. No orders were changed; reopen the day in settings before syncing.', 'error');
+          return;
+        }
+        showToast(locale === 'ar'
+          ? 'اليوم الأصلي موجود ومفتوح على الخادم. لم نغيّر شيئاً لأن سبب الرفض ليس حذف اليوم؛ صدّر ملف تشخيص المزامنة للمراجعة.'
+          : 'The original day exists and is open on the server. No changes were made because the rejection is not caused by a deleted day; export sync diagnostics for review.', 'error');
+        return;
+      }
       const matchingDay = remoteDays.find((day) => String(day.business_date || day.businessDate || '') === businessDate);
       let targetDayId = '';
       let createdDayCommandId: string | null = null;
