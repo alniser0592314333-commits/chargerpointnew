@@ -2832,7 +2832,7 @@ Deno.serve(async (req) => {
           await checkpointTask("RUNNING", {
             ...taskState,
             phase: "EXECUTING_TOOLS",
-            currentCapability: null,
+            currentCapability: parallelCalls[0]?.name || null,
             currentCandidate,
             currentContentsTail: currentContents.slice(baseContentsLength),
             requestedCalls,
@@ -2878,8 +2878,9 @@ Deno.serve(async (req) => {
         }
 
         for (const requestedCall of executionCalls) {
-          if (toolExecutionsThisRequest >= MAX_TOOL_EXECUTIONS_PER_REQUEST
-            || Date.now() >= requestDeadline - 15_000) {
+          if (!parallelReadExecutions.has(requestedCall.index)
+            && (toolExecutionsThisRequest >= MAX_TOOL_EXECUTIONS_PER_REQUEST
+              || Date.now() >= requestDeadline - 15_000)) {
             for (const pendingCall of executionCalls) {
               if (resultsByIndex.has(pendingCall.index)) continue;
               const pendingStepId = safeText(pendingCall.stepId, 80)
