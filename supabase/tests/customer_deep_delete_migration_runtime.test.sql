@@ -91,7 +91,7 @@ BEGIN
   BEGIN
     INSERT INTO public.customers(id,name,phone)
     VALUES (v_customer_id,'STALE_OFFLINE_RECREATE','0599111111');
-    RAISE EXCEPTION 'Deleted customer UUID was recreated despite its sync tombstone';
+    RAISE EXCEPTION 'Deleted customer UUID was recreated despite its sync tombstone' USING ERRCODE='P0002';
   EXCEPTION WHEN SQLSTATE 'P0001' THEN
     NULL;
   END;
