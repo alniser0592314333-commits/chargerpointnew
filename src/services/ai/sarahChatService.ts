@@ -51,6 +51,7 @@ const formatPartialProgress = (value: unknown): string | null => {
   if (!Array.isArray(rawSteps)) return null;
   const labels: Record<string, string> = {
     lookup_customers: "البحث عن العملاء",
+    list_customers_with_phone: "جلب أرقام الهواتف",
     get_customer_orders: "قراءة الطلبات",
     create_order_for_customer: "إنشاء الطلب",
     add_items_to_order: "إضافة عناصر للطلب",
