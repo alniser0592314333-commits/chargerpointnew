@@ -27,8 +27,8 @@ BEGIN
   IF (SELECT payment_status FROM public.order_items WHERE id='30000000-0000-4000-8000-000000000001') <> 'PAID' THEN
     RAISE EXCEPTION 'First item payment status was not updated to PAID';
   END IF;
-  IF (SELECT sum(amount_minor) FROM public.financial_ledger WHERE event_type='CREDIT_USED') <> -60 THEN
-    RAISE EXCEPTION 'Expected matching CREDIT_USED ledger movement';
+  IF (SELECT count(*) FROM public.financial_ledger WHERE event_type IN ('CREDIT_USED','CREDIT_RELEASED')) <> 0 THEN
+    RAISE EXCEPTION 'Bonus allocation must not double-count an already-recorded ledger credit';
   END IF;
 END $$;
 
@@ -72,8 +72,8 @@ WHERE id='30000000-0000-4000-8000-000000000003';
 
 DO $$
 BEGIN
-  IF (SELECT sum(amount_minor) FROM public.financial_ledger WHERE event_type='CREDIT_RELEASED') <> 60 THEN
-    RAISE EXCEPTION 'Cancelling covered item did not release its 60 minor units';
+  IF (SELECT count(*) FROM public.financial_ledger WHERE event_type IN ('CREDIT_USED','CREDIT_RELEASED')) <> 0 THEN
+    RAISE EXCEPTION 'Releasing bonus allocation must not create a second financial movement';
   END IF;
   IF (SELECT sum(allocated_amount_minor-released_amount_minor) FROM public.goal_bonus_allocations) <> 90 THEN
     RAISE EXCEPTION 'Released credit was not available for the subsequent item';
