@@ -80,7 +80,8 @@ BEGIN
 $old$;
     v_new := $new$
   IF v_action = 'APPROVE' THEN
-    -- The caller has already established an active admin session above.
+    -- Retain the same explicit session assertion as the public boolean wrapper.
+    PERFORM public.assert_my_account_session_active();
     -- Read the verifier result rather than collapsing lockout into WRONG_BIN.
     v_bin_result := public.verify_admin_bin_with_attempt_tracking__session_guarded_impl(p_bin);
     IF COALESCE((v_bin_result->>'success')::boolean, false) IS NOT TRUE THEN
