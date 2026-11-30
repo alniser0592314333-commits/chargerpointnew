@@ -255,6 +255,36 @@ BEGIN
      OR a.original_entity_id=ANY(v_order_ids)
      OR a.original_entity_id=ANY(v_item_ids);
 
+  IF EXISTS (
+    SELECT 1
+    FROM public.order_cleanup_archive target_archive
+    JOIN public.order_cleanup_archive other_archive
+      ON other_archive.operation_id=target_archive.operation_id
+     AND other_archive.customer_id<>p_customer_id
+    WHERE target_archive.customer_id=p_customer_id
+  ) OR EXISTS (
+    SELECT 1
+    FROM public.order_cleanup_goal_adjustments ga
+    JOIN public.goals other_goal ON other_goal.id=ga.goal_id
+    WHERE ga.operation_id=ANY(v_operation_ids)
+      AND other_goal.customer_id<>p_customer_id
+  ) THEN
+    v_blockers := v_blockers || jsonb_build_array('A previous cleanup operation also contains another customer\'s archived data; it must be separated before this customer can be erased.');
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM public.wallet_transactions wt
+    JOIN public.wallet_accounts source_wallet ON source_wallet.id=wt.source_wallet_id
+    JOIN public.wallet_accounts destination_wallet ON destination_wallet.id=wt.destination_wallet_id
+    WHERE (source_wallet.customer_id=p_customer_id AND destination_wallet.customer_id IS DISTINCT FROM p_customer_id)
+       OR (destination_wallet.customer_id=p_customer_id AND source_wallet.customer_id IS DISTINCT FROM p_customer_id)
+  ) THEN
+    v_blockers := v_blockers || jsonb_build_array('A wallet transfer connects this customer to another customer; resolve it first so the other customer\'s wallet history and balance are not changed.');
+  END IF;
+
+
+
   v_entity_ids := ARRAY(
     SELECT DISTINCT x FROM unnest(
       ARRAY[p_customer_id] || v_order_ids || v_item_ids || v_payment_ids ||
@@ -272,6 +302,8 @@ BEGIN
       || coalesce((SELECT array_agg(id) FROM public.customer_delivery_push_logs WHERE customer_id=p_customer_id),'{}'::uuid[])
       || coalesce((SELECT array_agg(id) FROM public.customer_history_access_requests WHERE customer_id=p_customer_id),'{}'::uuid[])
       || coalesce((SELECT array_agg(id) FROM public.customer_jawwal_biometric_authorizations WHERE customer_id=p_customer_id),'{}'::uuid[])
+      || coalesce((SELECT array_agg(id) FROM public.account_biometric_credentials WHERE account_type='customer' AND subject_id=p_customer_id),'{}'::uuid[])
+      || coalesce((SELECT array_agg(id) FROM public.account_biometric_challenges WHERE account_type='customer' AND subject_id=p_customer_id),'{}'::uuid[])
       || coalesce((SELECT array_agg(id) FROM public.customer_push_subscriptions WHERE customer_id=p_customer_id),'{}'::uuid[])
       || coalesce((SELECT array_agg(id) FROM public.native_push_devices WHERE customer_id=p_customer_id),'{}'::uuid[])
       || coalesce((SELECT array_agg(id) FROM public.sarah_ai_financial_reconciliation_runs WHERE customer_id=p_customer_id),'{}'::uuid[])
@@ -300,6 +332,8 @@ BEGIN
       || coalesce((SELECT array_agg(id) FROM public.customer_delivery_push_logs WHERE customer_id=p_customer_id),'{}'::uuid[])
       || coalesce((SELECT array_agg(id) FROM public.customer_history_access_requests WHERE customer_id=p_customer_id),'{}'::uuid[])
       || coalesce((SELECT array_agg(id) FROM public.customer_jawwal_biometric_authorizations WHERE customer_id=p_customer_id),'{}'::uuid[])
+      || coalesce((SELECT array_agg(id) FROM public.account_biometric_credentials WHERE account_type='customer' AND subject_id=p_customer_id),'{}'::uuid[])
+      || coalesce((SELECT array_agg(id) FROM public.account_biometric_challenges WHERE account_type='customer' AND subject_id=p_customer_id),'{}'::uuid[])
       || coalesce((SELECT array_agg(id) FROM public.customer_push_subscriptions WHERE customer_id=p_customer_id),'{}'::uuid[])
       || coalesce((SELECT array_agg(id) FROM public.native_push_devices WHERE customer_id=p_customer_id),'{}'::uuid[])
       || coalesce((SELECT array_agg(id) FROM public.sarah_ai_financial_reconciliation_runs WHERE customer_id=p_customer_id),'{}'::uuid[])
@@ -352,6 +386,8 @@ BEGIN
     'cleanup_archive',coalesce((SELECT array_agg(id ORDER BY id) FROM public.order_cleanup_archive WHERE customer_id=p_customer_id OR original_entity_id=ANY(v_order_ids) OR original_entity_id=ANY(v_item_ids)),'{}'::uuid[]),
     'processed_commands',coalesce((SELECT array_agg(command_id ORDER BY command_id) FROM public.processed_commands WHERE aggregate_id=ANY(v_entity_ids) OR result_payload::text LIKE '%'||p_customer_id::text||'%'),'{}'::uuid[]),
     'rate_limit_keys',coalesce((SELECT array_agg(rate_key ORDER BY rate_key) FROM public.customer_account_rate_limits WHERE rate_key IN (p_customer_id::text,coalesce(v_login_email,''),coalesce(v_customer.phone,''))),'{}'::text[]),
+    'biometric_credentials',coalesce((SELECT array_agg(id ORDER BY id) FROM public.account_biometric_credentials WHERE account_type='customer' AND subject_id=p_customer_id),'{}'::uuid[]),
+    'biometric_challenges',coalesce((SELECT array_agg(id ORDER BY id) FROM public.account_biometric_challenges WHERE account_type='customer' AND subject_id=p_customer_id),'{}'::uuid[]),
     'blockers',v_blockers
   );
 
@@ -378,6 +414,8 @@ BEGIN
         +(SELECT count(*) FROM public.customer_history_access_requests WHERE customer_id=p_customer_id)
         +(SELECT count(*) FROM public.customer_jawwal_biometric_authorizations WHERE customer_id=p_customer_id)
         +(SELECT count(*) FROM public.customer_jawwal_biometric_guard WHERE customer_id=p_customer_id)
+        +(SELECT count(*) FROM public.account_biometric_credentials WHERE account_type='customer' AND subject_id=p_customer_id)
+        +(SELECT count(*) FROM public.account_biometric_challenges WHERE account_type='customer' AND subject_id=p_customer_id)
         +(SELECT count(*) FROM public.customer_push_subscriptions WHERE customer_id=p_customer_id)
         +(SELECT count(*) FROM public.native_push_devices WHERE customer_id=p_customer_id),
       'sarah_ai_records',(SELECT count(*) FROM public.sarah_ai_customer_lookup_proofs WHERE customer_id=p_customer_id)
@@ -519,6 +557,8 @@ BEGIN
   DELETE FROM public.customer_delivery_push_logs WHERE customer_id=p_customer_id;
   DELETE FROM public.customer_history_access_requests WHERE customer_id=p_customer_id;
   DELETE FROM public.customer_jawwal_biometric_authorizations WHERE customer_id=p_customer_id;
+  DELETE FROM public.account_biometric_credentials WHERE account_type='customer' AND subject_id=p_customer_id;
+  DELETE FROM public.account_biometric_challenges WHERE account_type='customer' AND subject_id=p_customer_id;
   DELETE FROM public.customer_jawwal_biometric_guard WHERE customer_id=p_customer_id;
   DELETE FROM public.customer_push_subscriptions WHERE customer_id=p_customer_id;
   DELETE FROM public.customer_requests WHERE customer_id=p_customer_id;
@@ -542,7 +582,6 @@ BEGIN
       OR original_bonus_ledger_id=ANY(v_ledger_ids) OR reversal_ledger_id=ANY(v_ledger_ids);
   DELETE FROM public.order_cleanup_archive
    WHERE customer_id=p_customer_id OR original_entity_id=ANY(v_order_ids) OR original_entity_id=ANY(v_item_ids);
-  DELETE FROM public.order_cleanup_operations WHERE id=ANY(v_operation_ids);
   DELETE FROM public.order_customer_transfer_operations
    WHERE source_customer_id=p_customer_id OR target_customer_id=p_customer_id;
 
@@ -555,6 +594,7 @@ BEGIN
    WHERE payment_id=ANY(v_payment_ids) OR order_id=ANY(v_order_ids) OR order_item_id=ANY(v_item_ids);
   DELETE FROM public.goal_requests WHERE customer_id=p_customer_id;
   DELETE FROM public.goals WHERE customer_id=p_customer_id;
+  DELETE FROM public.order_cleanup_operations WHERE id=ANY(v_operation_ids);
 
   -- A surviving customer's replacement item must not retain a dangling link
   -- to an item belonging to the customer being erased.
