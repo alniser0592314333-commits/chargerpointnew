@@ -320,6 +320,9 @@ BEGIN
 
   v_fingerprint := jsonb_build_object(
     'customer_id',p_customer_id,
+    'customer_row',jsonb_build_object('name',v_customer.name,'phone',v_customer.phone,'status',v_customer.status,'version',v_customer.version),
+    'linked_auth_user_id',v_auth_user_id,'linked_login_email',v_login_email,
+    'related_entity_ids',v_entity_ids,
     'orders',v_order_ids,'items',v_item_ids,'payments',v_payment_ids,
     'ledger',v_ledger_ids,'goals',v_goal_ids,'goal_requests',v_goal_request_ids,
     'qr_tokens',v_qr_ids,'wallets',v_wallet_ids,'cleanup_operations',v_operation_ids,
