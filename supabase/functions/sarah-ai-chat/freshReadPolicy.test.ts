@@ -71,6 +71,8 @@ describe("Sarah fresh database read policy", () => {
 
   it("routes explicit customer phone-directory requests to one dedicated tool", () => {
     expect(isPhoneDirectoryReadIntent("هاتي كل أرقام الهواتف الموجودة عندي في النظام")).toBe(true);
+    expect(freshReadRequirementGroups("هاتي كل أرقام الهواتف الموجودة عندي في النظام"))
+      .toEqual([["list_customers_with_phone"]]);
     expect(isPhoneDirectoryReadIntent("اعرض أرقام هواتف العملاء")).toBe(true);
     expect(isPhoneDirectoryReadIntent("مين صاحب الرقم 0590000000؟")).toBe(false);
     expect(isPhoneDirectoryReadIntent("اعرض طلبات اليوم")).toBe(false);
