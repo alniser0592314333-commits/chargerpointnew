@@ -10,6 +10,9 @@ import { globalSyncBridge } from '../../infrastructure/sync/syncBridge';
 import { downloadSyncFailureBundle } from '../../infrastructure/sync/syncDiagnosticExport';
 import { clearSyncDiagnosticJournal } from '../../infrastructure/sync/syncDiagnosticJournal';
 import { authService } from '../../services/auth/authService';
+import { invokeSupabaseRpc } from '../../services/supabase/client';
+import { getLocalBusinessDateStr } from '../../utils/dateFormatter';
+import { relinkLocalOrderBusinessDay, restoreMissingBusinessDay } from '../pages/dayOrdersStore';
 import {
   RefreshCw,
   CheckCircle2,
@@ -83,6 +86,16 @@ export const SyncCenter: React.FC = () => {
   const [binInput, setBinInput] = useState<string>('');
 
   const sessionStartTime = useMemo(() => getSessionStartTime(), []);
+  const missingDayGroups = useMemo(() => {
+    const groups = new Map<string, OutboxRecord[]>();
+    for (const item of outboxRecords) {
+      if (!String(item.lastError || '').startsWith('MISSING_BUSINESS_DAY:')) continue;
+      const payload = (item.payload || {}) as any;
+      const dayId = String(payload.dayId || payload.day_id || '');
+      if (dayId) groups.set(dayId, [...(groups.get(dayId) || []), item]);
+    }
+    return Array.from(groups.entries()).map(([dayId, commands]) => ({ dayId, commands }));
+  }, [outboxRecords]);
 
   // Load active session to determine Super Admin diagnostic authorization
   useEffect(() => {
@@ -241,6 +254,129 @@ export const SyncCenter: React.FC = () => {
           'error'
         );
       }
+    } finally {
+      await refreshSyncData();
+      setIsSyncing(false);
+    }
+  };
+
+  const readAuthoritativeBusinessDays = async (): Promise<any[]> => {
+    const unwrap = (value: any) => Array.isArray(value) ? value[0] : value;
+    const { data: manifestData, error: manifestError } = await invokeSupabaseRpc<any>('begin_sync_bootstrap', {});
+    if (manifestError) throw new Error('تعذر قراءة الأيام من قاعدة البيانات الأصلية.');
+    const manifest = unwrap(manifestData);
+    if (Number(manifest?.schema_version) !== 2 || typeof manifest?.admin_id !== 'string' || !manifest.admin_id) {
+      throw new Error('استجابة قاعدة البيانات الأصلية غير صالحة.');
+    }
+    const session = await authService.getCurrentSession();
+    const activeAdminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
+    if (!activeAdminId || activeAdminId !== manifest.admin_id) {
+      throw new Error('هوية الحساب لا تطابق قاعدة البيانات الأصلية؛ أوقفنا الاستعادة حمايةً للبيانات.');
+    }
+    const rows: any[] = [];
+    let cursor: string | null = null;
+    for (let pageNo = 0; pageNo < 10000; pageNo++) {
+      const { data, error } = await invokeSupabaseRpc<any>('read_sync_bootstrap_page', {
+        p_entity_type: 'business_days', p_after_id: cursor, p_limit: 500,
+      });
+      if (error) throw new Error('تعذرت قراءة الأيام من قاعدة البيانات الأصلية.');
+      const page = unwrap(data);
+      if (!page || page.entity_type !== 'business_days' || !Array.isArray(page.rows) || typeof page.has_more !== 'boolean') {
+        throw new Error('استجابة الأيام من قاعدة البيانات الأصلية غير مكتملة.');
+      }
+      rows.push(...page.rows);
+      if (!page.has_more) return rows;
+      const next = typeof page.next_cursor === 'string' ? page.next_cursor : null;
+      if (!next || next === cursor || page.rows.length !== 500) throw new Error('توقف ترقيم صفحات الأيام بشكل غير آمن.');
+      cursor = next;
+    }
+    throw new Error('تجاوزت قراءة الأيام الحد الآمن للصفحات.');
+  };
+
+  const handleRecoverMissingBusinessDay = async (oldDayId: string) => {
+    if (!isOnline || isSyncing) {
+      showToast(locale === 'ar' ? 'يلزم الاتصال بالإنترنت لإصلاح ربط اليوم.' : 'An internet connection is required to recover the day.', 'error');
+      return;
+    }
+    const commands = await localDb.listOutbox();
+    const affected = commands.filter((item) => {
+      const payload = (item.payload || {}) as any;
+      return item.commandType === 'CREATE_ORDER' && String(payload.dayId || payload.day_id || '') === oldDayId;
+    });
+    if (affected.length === 0) {
+      showToast(locale === 'ar' ? 'لم نعد نجد طلبات معلقة مرتبطة بهذا اليوم.' : 'No queued orders reference this missing day.', 'info');
+      await refreshSyncData();
+      return;
+    }
+    const firstPayload = (affected[0].payload || {}) as any;
+    const explicitDate = String(firstPayload.businessDate || firstPayload.business_date || firstPayload.date || '');
+    const createdAt = String(firstPayload.createdAt || firstPayload.created_at || '');
+    const businessDate = /^\d{4}-\d{2}-\d{2}$/.test(explicitDate)
+      ? explicitDate
+      : createdAt && Number.isFinite(Date.parse(createdAt))
+        ? getLocalBusinessDateStr(new Date(createdAt)) : '';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(businessDate)) {
+      showToast(locale === 'ar' ? 'تعذر تحديد تاريخ اليوم من بيانات الطلب. لم نغيّر أي بيانات.' : 'Could not infer the business date. No data was changed.', 'error');
+      return;
+    }
+    setIsSyncing(true);
+    try {
+      const remoteDays = await readAuthoritativeBusinessDays();
+      const matchingDay = remoteDays.find((day) => String(day.business_date || day.businessDate || '') === businessDate);
+      let targetDayId = '';
+      let createdDayCommandId: string | null = null;
+      if (matchingDay) {
+        const confirmed = window.confirm(locale === 'ar'
+          ? 'وجدت يوماً موجوداً على الخادم بتاريخ ' + businessDate + '. سيتم ربط ' + affected.length + ' طلباً به دون تغيير أي مبالغ أو دفعات. هل توافق؟'
+          : 'A canonical day already exists for ' + businessDate + '. Reattach ' + affected.length + ' queued orders without changing payments or balances?');
+        if (!confirmed) return;
+        targetDayId = String(matchingDay.id);
+      } else {
+        const confirmed = window.confirm(locale === 'ar'
+          ? 'لم أجد يوماً على الخادم بتاريخ ' + businessDate + '. هل أنشئ اليوم بنفس معرّف اليوم الأصلي ثم أستعيد ' + affected.length + ' طلباً؟'
+          : 'No canonical day exists for ' + businessDate + '. Create it using the original day ID, then restore ' + affected.length + ' queued orders?');
+        if (!confirmed) return;
+        const restored = await restoreMissingBusinessDay(businessDate, oldDayId);
+        targetDayId = restored.dayId;
+        if (restored.created) createdDayCommandId = targetDayId;
+      }
+      const freshOutbox = await localDb.listOutbox();
+      const commandsToRelink = freshOutbox.filter((item) => {
+        const payload = (item.payload || {}) as any;
+        return item.commandType === 'CREATE_ORDER' && String(payload.dayId || payload.day_id || '') === oldDayId;
+      });
+      for (const item of commandsToRelink) {
+        const payload = (item.payload || {}) as any;
+        item.payload = { ...payload, dayId: targetDayId, ...(payload.day_id ? { day_id: targetDayId } : {}) };
+        item.status = 'pending';
+        item.retryCount = 0;
+        item.lastError = undefined;
+        item.nextRetryAt = undefined;
+        if (createdDayCommandId && item.commandId !== createdDayCommandId) {
+          item.dependencyCommandIds = Array.from(new Set([...(item.dependencyCommandIds || []), createdDayCommandId]));
+          item.dependencies = Array.from(new Set([...(item.dependencies || []), createdDayCommandId]));
+          item.dependencyCommandId = item.dependencyCommandId || createdDayCommandId;
+        }
+        await localDb.saveOutbox(item);
+        const orderId = String(payload.id || payload.orderId || item.aggregateId);
+        await relinkLocalOrderBusinessDay(orderId, targetDayId);
+        const history = await localDb.getHistoryByCommandId(item.commandId);
+        if (history) {
+          history.state = 'PENDING';
+          history.errorClass = undefined;
+          history.errorMessage = undefined;
+          history.errorDetails = undefined;
+          history.errorHint = undefined;
+          history.retryEligible = undefined;
+          history.updatedAt = new Date().toISOString();
+          await localDb.saveHistory(history);
+        }
+      }
+      await refreshSyncData();
+      showToast(locale === 'ar' ? 'تم تجهيز ' + commandsToRelink.length + ' طلباً للاستعادة. جارٍ التحقق من المزامنة.' : 'Prepared ' + commandsToRelink.length + ' orders for recovery. Verifying sync now.', 'success');
+      await globalSyncBridge.requestManualSync();
+    } catch (err: any) {
+      showToast(err?.message || (locale === 'ar' ? 'تعذرت استعادة اليوم والطلبات.' : 'Could not recover the day and queued orders.'), 'error');
     } finally {
       await refreshSyncData();
       setIsSyncing(false);
