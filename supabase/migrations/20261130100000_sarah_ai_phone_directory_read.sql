@@ -25,24 +25,7 @@ BEGIN
       USING ERRCODE = '22023';
   END IF;
 
-  SELECT pg_catalog.count(*)::integer
-    INTO v_total
-  FROM public.customers AS c
-  WHERE c.deleted_at IS NULL
-    AND COALESCE(c.status, '') <> 'DELETED'
-    AND NULLIF(pg_catalog.btrim(c.phone), '') IS NOT NULL;
-
-  SELECT COALESCE(
-    pg_catalog.jsonb_agg(
-      pg_catalog.jsonb_build_object(
-        'customer_name', customer_name,
-        'phone', phone
-      ) ORDER BY customer_name, customer_id
-    ),
-    '[]'::jsonb
-  )
-  INTO v_rows
-  FROM (
+  WITH filtered AS MATERIALIZED (
     SELECT
       c.id AS customer_id,
       pg_catalog.left(pg_catalog.regexp_replace(pg_catalog.btrim(c.name), '[[:cntrl:]]', ' ', 'g'), 80) AS customer_name,
@@ -51,9 +34,29 @@ BEGIN
     WHERE c.deleted_at IS NULL
       AND COALESCE(c.status, '') <> 'DELETED'
       AND NULLIF(pg_catalog.btrim(c.phone), '') IS NOT NULL
-    ORDER BY c.name, c.id
+  ),
+  stats AS (
+    SELECT pg_catalog.count(*)::integer AS total_count FROM filtered
+  ),
+  page AS (
+    SELECT customer_id, customer_name, phone
+    FROM filtered
+    ORDER BY customer_name, customer_id
     LIMIT v_limit OFFSET v_offset
-  ) AS page;
+  )
+  SELECT
+    stats.total_count,
+    COALESCE(
+      pg_catalog.jsonb_agg(
+        pg_catalog.jsonb_build_object('customer_name', page.customer_name, 'phone', page.phone)
+        ORDER BY page.customer_name, page.customer_id
+      ) FILTER (WHERE page.customer_id IS NOT NULL),
+      '[]'::jsonb
+    )
+  INTO v_total, v_rows
+  FROM stats
+  LEFT JOIN page ON true
+  GROUP BY stats.total_count;
 
   RETURN pg_catalog.jsonb_build_object(
     'customers', v_rows,
