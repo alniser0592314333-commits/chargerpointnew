@@ -1653,6 +1653,10 @@ jobs:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/sarah_ai_phone_directory.test.sql
 
+      - name: Prepare isolated admin BIN normalization fixture
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/admin_bin_unicode_digit_normalization_fixture.sql
       - name: Apply localized admin BIN digit normalization migration
         env:
           PGPASSWORD: postgres
