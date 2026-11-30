@@ -13,7 +13,8 @@ CREATE TABLE IF NOT EXISTS public.customer_deep_delete_storage_queue (
   UNIQUE(bucket_id, object_path)
 );
 ALTER TABLE public.customer_deep_delete_storage_queue ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.customer_deep_delete_storage_queue FROM PUBLIC, anon, authenticated;\nGRANT SELECT, INSERT, UPDATE, DELETE ON public.customer_deep_delete_storage_queue TO service_role;
+REVOKE ALL ON public.customer_deep_delete_storage_queue FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.customer_deep_delete_storage_queue TO service_role;
 
 CREATE OR REPLACE FUNCTION public.trg_change_capture()
 RETURNS trigger
@@ -482,7 +483,8 @@ BEGIN
     DELETE FROM auth.users WHERE id=v_auth_user_id;
   END IF;
 
-  SELECT greatest(count(*)::integer-v_storage_before,0) INTO v_pending_storage\n  FROM public.customer_deep_delete_storage_queue;
+  SELECT greatest(count(*)::integer-v_storage_before,0) INTO v_pending_storage
+  FROM public.customer_deep_delete_storage_queue;
   v_deleted := jsonb_build_object(
     'ok',true,'deleted',true,
     'customer_id',p_customer_id,
@@ -494,9 +496,11 @@ BEGIN
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION public.admin_search_customers_for_deep_delete(text) FROM PUBLIC, anon;\nREVOKE ALL ON FUNCTION public.admin_preview_customer_deep_delete(uuid) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.admin_search_customers_for_deep_delete(text) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.admin_preview_customer_deep_delete(uuid) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.admin_execute_customer_deep_delete(uuid,text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.admin_search_customers_for_deep_delete(text) TO authenticated;\nGRANT EXECUTE ON FUNCTION public.admin_preview_customer_deep_delete(uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_search_customers_for_deep_delete(text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_preview_customer_deep_delete(uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_execute_customer_deep_delete(uuid,text) TO authenticated;
 
 COMMIT;
