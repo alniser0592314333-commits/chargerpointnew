@@ -1,0 +1,103 @@
+\set ON_ERROR_STOP on
+BEGIN;
+
+DO $deep_customer_delete_runtime$
+DECLARE
+  v_user_id uuid := '21000000-0000-4000-8000-000000000001';
+  v_admin_id uuid := '22000000-0000-4000-8000-000000000001';
+  v_session_id uuid := '23000000-0000-4000-8000-000000000001';
+  v_customer_id uuid := '24000000-0000-4000-8000-000000000001';
+  v_activity_id uuid := '25000000-0000-4000-8000-000000000001';
+  v_preview jsonb;
+  v_result jsonb;
+  v_payload jsonb;
+BEGIN
+  INSERT INTO auth.users(id) VALUES (v_user_id);
+  INSERT INTO auth.sessions(id,user_id,created_at,not_after)
+  VALUES (v_session_id,v_user_id,now(),now()+interval '1 day');
+  INSERT INTO public.admins(id,auth_user_id,role,is_active,disabled_at)
+  VALUES (v_admin_id,v_user_id,'SUPER_ADMIN',true,NULL);
+  INSERT INTO public.customers(id,name,phone)
+  VALUES (v_customer_id,'DEEP_DELETE_PRIVATE_NAME','0599000000');
+
+  INSERT INTO public.customer_activity(id,customer_id,activity_type,entity_id,metadata)
+  VALUES (
+    v_activity_id,v_customer_id,'TEST_EVENT',NULL,
+    jsonb_build_object('private_name','DEEP_DELETE_PRIVATE_NAME','private_phone','0599000000')
+  );
+
+  PERFORM set_config('request.jwt.claim.sub',v_user_id::text,false);
+  PERFORM set_config('request.jwt.claim.role','authenticated',false);
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('role','authenticated','session_id',v_session_id)::text,false);
+
+  INSERT INTO public.admin_bin_session_proofs(auth_session_id,auth_user_id,verified_at,expires_at,consumed_at)
+  VALUES (v_session_id,v_user_id,now(),now()+interval '5 minutes',NULL);
+
+  v_preview := public.admin_preview_customer_deep_delete(v_customer_id);
+  IF coalesce((v_preview->>'found')::boolean,false) IS NOT TRUE
+     OR v_preview->'customer'->>'name' <> 'DEEP_DELETE_PRIVATE_NAME'
+     OR (v_preview->'counts'->>'activity_and_notifications')::integer < 1
+     OR jsonb_array_length(coalesce(v_preview->'blockers','[]'::jsonb)) <> 0
+     OR nullif(v_preview->>'preview_hash','') IS NULL THEN
+    RAISE EXCEPTION 'Unexpected deep customer deletion preview: %',v_preview;
+  END IF;
+
+  v_result := public.admin_execute_customer_deep_delete(
+    v_customer_id,v_preview->>'preview_hash'
+  );
+  IF coalesce((v_result->>'ok')::boolean,false) IS NOT TRUE
+     OR coalesce((v_result->>'deleted')::boolean,false) IS NOT TRUE THEN
+    RAISE EXCEPTION 'Deep customer deletion did not complete: %',v_result;
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM public.customers WHERE id=v_customer_id)
+     OR EXISTS (SELECT 1 FROM public.customer_activity WHERE customer_id=v_customer_id) THEN
+    RAISE EXCEPTION 'Customer or customer activity remained after deep deletion';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM public.change_log
+    WHERE (entity_id=v_customer_id OR payload::text LIKE '%'||v_customer_id::text||'%')
+      AND NOT (entity_type='customers' AND action='DELETE')
+  ) THEN
+    RAISE EXCEPTION 'Historical customer-identifying change-log rows were not purged';
+  END IF;
+
+  SELECT payload INTO v_payload
+  FROM public.change_log
+  WHERE entity_type='customers' AND entity_id=v_customer_id AND action='DELETE'
+  ORDER BY sequence_id DESC LIMIT 1;
+
+  IF v_payload IS NULL
+     OR v_payload->>'id' IS DISTINCT FROM v_customer_id::text
+     OR v_payload ? 'name'
+     OR v_payload ? 'phone'
+     OR v_payload ? 'private_name' THEN
+    RAISE EXCEPTION 'Customer deletion sync event contains personal data: %',v_payload;
+  END IF;
+
+  -- A stale offline CREATE_CUSTOMER command using the deleted UUID must not
+  -- recreate the same identity after the device reconnects.
+  BEGIN
+    INSERT INTO public.customers(id,name,phone)
+    VALUES (v_customer_id,'STALE_OFFLINE_RECREATE','0599111111');
+    RAISE EXCEPTION 'Deleted customer UUID was recreated despite its sync tombstone';
+  EXCEPTION WHEN SQLSTATE 'P0001' THEN
+    NULL;
+  END;
+
+  IF NOT has_function_privilege('authenticated','public.admin_preview_customer_deep_delete(uuid)','EXECUTE')
+     OR NOT has_function_privilege('authenticated','public.admin_execute_customer_deep_delete(uuid,text)','EXECUTE')
+     OR has_function_privilege('anon','public.admin_execute_customer_deep_delete(uuid,text)','EXECUTE') THEN
+    RAISE EXCEPTION 'Deep deletion RPC grants are not restricted correctly';
+  END IF;
+  IF has_table_privilege('authenticated','public.customer_deep_delete_storage_queue','SELECT')
+     OR has_table_privilege('anon','public.customer_deep_delete_storage_queue','SELECT')
+     OR NOT has_table_privilege('service_role','public.customer_deep_delete_storage_queue','SELECT') THEN
+    RAISE EXCEPTION 'Storage cleanup queue access is not service-role-only';
+  END IF;
+END;
+$deep_customer_delete_runtime$;
+
+ROLLBACK;
