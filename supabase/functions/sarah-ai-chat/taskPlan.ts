@@ -74,6 +74,28 @@ const requiredForRead = (call: SarahPlanCall, policy: SarahPlanPolicy): string[]
   return [...(policy.readPrerequisites[call.name] || [])];
 };
 
+/**
+ * Select a bounded wave of reads that have no unresolved prerequisites.
+ * Mutations are deliberately excluded and remain sequential in the orchestrator.
+ */
+export function selectIndependentReadBatch(
+  executionOrder: readonly number[],
+  steps: readonly SarahPlanStep[],
+  readOnlyCapabilityNames: ReadonlySet<string>,
+  maxBatchSize = 4,
+): number[] {
+  const limit = Number.isFinite(maxBatchSize) ? Math.max(1, Math.min(4, Math.trunc(maxBatchSize))) : 4;
+  const selected: number[] = [];
+  for (const index of executionOrder) {
+    const step = steps[index];
+    if (!step || !readOnlyCapabilityNames.has(step.capability)) continue;
+    if (step.dependsOnStepIds.length > 0 || step.missingPrerequisites.length > 0) continue;
+    selected.push(index);
+    if (selected.length >= limit) break;
+  }
+  return selected.length > 1 ? selected : [];
+}
+
 export function buildSarahExecutionPlan(
   calls: readonly SarahPlanCall[],
   policy: SarahPlanPolicy,
