@@ -440,6 +440,19 @@ BEGIN
 
   IF EXISTS (
     SELECT 1
+    FROM public.change_log cl
+    WHERE cl.payload::text LIKE '%'||p_customer_id::text||'%'
+      AND EXISTS (
+        SELECT 1 FROM public.customers other_customer
+        WHERE other_customer.id<>p_customer_id
+          AND cl.payload::text LIKE '%'||other_customer.id::text||'%'
+      )
+  ) THEN
+    v_blockers := v_blockers || jsonb_build_array('A change-feed record contains multiple customers; review the shared record before deletion.');
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
     FROM public.sarah_ai_task_history h
     WHERE (h.steps::text LIKE '%'||p_customer_id::text||'%' OR h.auth_user_id=v_auth_user_id)
       AND EXISTS (
@@ -747,7 +760,7 @@ BEGIN
   DELETE FROM public.processed_commands
    WHERE aggregate_id=ANY(v_entity_ids);
   DELETE FROM public.change_log
-   WHERE entity_id=ANY(v_entity_ids)
+   WHERE (entity_id=ANY(v_entity_ids) OR payload::text LIKE '%'||p_customer_id::text||'%')
      AND xmin <> pg_current_xact_id()::xid;
 
   -- Delete the customer Auth identity only when it was exclusively linked to this
