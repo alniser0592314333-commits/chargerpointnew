@@ -399,6 +399,8 @@ BEGIN
       || coalesce((SELECT array_agg(id) FROM public.customer_push_subscriptions WHERE customer_id=p_customer_id),'{}'::uuid[])
       || coalesce((SELECT array_agg(id) FROM public.native_push_devices WHERE customer_id=p_customer_id),'{}'::uuid[])
       || coalesce((SELECT array_agg(id) FROM public.sarah_ai_financial_reconciliation_runs WHERE customer_id=p_customer_id),'{}'::uuid[])
+      || coalesce((SELECT array_agg(request_id) FROM public.sarah_ai_task_history
+        WHERE steps::text LIKE '%'||p_customer_id::text||'%' OR auth_user_id=v_auth_user_id),'{}'::uuid[])
       || coalesce((SELECT array_agg(id) FROM public.wallet_transactions
         WHERE customer_id=p_customer_id OR source_wallet_id=ANY(v_wallet_ids) OR destination_wallet_id=ANY(v_wallet_ids)
            OR created_by_auth_user_id=v_auth_user_id),'{}'::uuid[])
@@ -429,6 +431,8 @@ BEGIN
       || coalesce((SELECT array_agg(id) FROM public.customer_push_subscriptions WHERE customer_id=p_customer_id),'{}'::uuid[])
       || coalesce((SELECT array_agg(id) FROM public.native_push_devices WHERE customer_id=p_customer_id),'{}'::uuid[])
       || coalesce((SELECT array_agg(id) FROM public.sarah_ai_financial_reconciliation_runs WHERE customer_id=p_customer_id),'{}'::uuid[])
+      || coalesce((SELECT array_agg(request_id) FROM public.sarah_ai_task_history
+        WHERE steps::text LIKE '%'||p_customer_id::text||'%' OR auth_user_id=v_auth_user_id),'{}'::uuid[])
       || coalesce((SELECT array_agg(id) FROM public.wallet_transactions
         WHERE customer_id=p_customer_id OR source_wallet_id=ANY(v_wallet_ids) OR destination_wallet_id=ANY(v_wallet_ids)
            OR created_by_auth_user_id=v_auth_user_id),'{}'::uuid[])
