@@ -342,7 +342,7 @@ export const FinancialPendingPaymentsPage: React.FC<{ onBack?: () => void }> = (
               </div>
               <div className="space-y-2 border-s-2 border-amber-400 ps-3">
                 <label className="block text-xs font-semibold">{isAr ? 'رمز BIN لاعتماد الدفعة' : 'BIN to approve payment'}</label>
-                <input type="password" inputMode="numeric" autoComplete="off" value={bins[binKey] || ''} inputMode="numeric" autoComplete="off" maxLength={16} onChange={(e) => setBins((prev) => ({ ...prev, [binKey]: normalizeBinDigits(e.target.value) }))} className="w-full border-b border-gray-300 bg-transparent py-2 text-sm outline-none focus:border-emerald-500 dark:border-[#28584c]" placeholder={isAr ? 'أدخل BIN' : 'Enter BIN'} disabled={awaitingNetwork} />
+                <input type="password" inputMode="numeric" autoComplete="off" maxLength={16} value={bins[binKey] || ''} onChange={(e) => setBins((prev) => ({ ...prev, [binKey]: normalizeBinDigits(e.target.value) }))} className="w-full border-b border-gray-300 bg-transparent py-2 text-sm outline-none focus:border-emerald-500 dark:border-[#28584c]" placeholder={isAr ? 'أدخل BIN' : 'Enter BIN'} disabled={awaitingNetwork} />
                 <button type="button" disabled={processingId !== null || awaitingNetwork} onClick={() => void approveOfflinePayment(row)} className="inline-flex items-center gap-1.5 py-2 text-xs font-bold text-emerald-700 disabled:opacity-50 dark:text-emerald-300"><ShieldCheck size={15} />{awaitingNetwork ? (isAr ? 'بانتظار تأكيد المزامنة' : 'Waiting for sync confirmation') : (isAr ? 'اعتماد ومزامنة الدفعة' : 'Approve and sync payment')}</button>
                 {row.last_error && <p className="text-[11px] text-rose-600 dark:text-rose-300">{row.last_error}</p>}
               </div>
@@ -365,7 +365,7 @@ export const FinancialPendingPaymentsPage: React.FC<{ onBack?: () => void }> = (
             </div>
             {row.status === 'PENDING' && <div className="space-y-3 border-s-2 border-amber-400 ps-3">
               <label className="block text-xs font-semibold">{isAr ? 'رمز BIN لاعتماد الدفعة' : 'BIN to approve payment'}</label>
-              <input type="password" inputMode="numeric" autoComplete="off" value={bins[row.id] || ''} inputMode="numeric" autoComplete="off" maxLength={16} onChange={(e) => setBins((prev) => ({ ...prev, [row.id]: normalizeBinDigits(e.target.value) }))} className="w-full border-b border-gray-300 bg-transparent py-2 text-sm outline-none focus:border-emerald-500 dark:border-[#28584c]" placeholder={isAr ? 'أدخل BIN' : 'Enter BIN'} />
+              <input type="password" inputMode="numeric" autoComplete="off" maxLength={16} value={bins[row.id] || ''} onChange={(e) => setBins((prev) => ({ ...prev, [row.id]: normalizeBinDigits(e.target.value) }))} className="w-full border-b border-gray-300 bg-transparent py-2 text-sm outline-none focus:border-emerald-500 dark:border-[#28584c]" placeholder={isAr ? 'أدخل BIN' : 'Enter BIN'} />
               <label className="block text-xs font-semibold">{isAr ? 'ملاحظة الرفض (اختياري)' : 'Rejection note (optional)'}</label>
               <input value={reasons[row.id] || ''} onChange={(e) => setReasons((prev) => ({ ...prev, [row.id]: e.target.value }))} maxLength={500} className="w-full border-b border-gray-300 bg-transparent py-2 text-sm outline-none focus:border-rose-500 dark:border-[#28584c]" placeholder={isAr ? 'سبب الرفض إن وجد' : 'Reason for rejection, if any'} />
               <div className="flex flex-wrap items-center gap-4 pt-1">
