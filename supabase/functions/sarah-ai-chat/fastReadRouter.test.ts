@@ -44,6 +44,17 @@ describe("Sarah deterministic fast-read router", () => {
     expect(answer).not.toContain("internal-id");
   });
 
+  it("preserves the database order display number instead of substituting a row index", () => {
+    const route = resolveSarahFastReadRoute("اعرض طلبات اليوم")!;
+    const answer = formatSarahFastReadAnswer(route, {
+      found: true,
+      business_date: "2026-11-30",
+      order_count: 1,
+      orders: [{ display_number: 42, customer_name: "أحمد", item_count: 2, status: "SHIPPING" }],
+    });
+    expect(answer).toContain("42. أحمد");
+  });
+
   it("formats missing days and empty pending-payment lists truthfully", () => {
     const orders = resolveSarahFastReadRoute("اعرض طلبات اليوم")!;
     expect(formatSarahFastReadAnswer(orders, { found: false, business_date: "2026-11-30", orders: [] }))
