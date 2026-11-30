@@ -114,9 +114,10 @@ export class SupabaseSyncTransport implements ServerSyncTransport {
           rpcError.includes('VERSION_CONFLICT') ||
           postgresSqlstate === '23505';
 
-        const isMissingBusinessDay = postgresSqlstate === '23503' &&
+        const isMissingBusinessDay = (postgresSqlstate === '23503' &&
           /business_days|orders_day_id_fkey/i.test(rpcError) &&
-          /day_id|business_days/i.test(rpcError);
+          /day_id|business_days/i.test(rpcError)) ||
+          (postgresSqlstate === 'P0007' && /business day not found or closed/i.test(rpcError));
         const isConstraint =
           postgresSqlstate?.startsWith('23') ||
           rpcError.includes('violates foreign key') ||
