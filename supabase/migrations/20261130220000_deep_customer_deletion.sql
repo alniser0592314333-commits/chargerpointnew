@@ -474,7 +474,7 @@ BEGIN
     'native_push_devices',coalesce((SELECT array_agg(id ORDER BY id) FROM public.native_push_devices WHERE customer_id=p_customer_id),'{}'::uuid[]),
     'notifications',coalesce((SELECT array_agg(id ORDER BY id) FROM public.notifications WHERE customer_id=p_customer_id),'{}'::uuid[]),
     'sarah_reconciliation',coalesce((SELECT array_agg(id ORDER BY id) FROM public.sarah_ai_financial_reconciliation_runs WHERE customer_id=p_customer_id),'{}'::uuid[]),
-    'sarah_lookup',coalesce((SELECT array_agg(auth_user_id::text||':'||auth_session_id::text||':'||customer_code ORDER BY auth_user_id,auth_session_id) FROM public.sarah_ai_customer_lookup_proofs WHERE customer_id=p_customer_id),'{}'::text[]),
+    'sarah_lookup',coalesce((SELECT array_agg(auth_user_id::text||':'||auth_session_id::text||':'||customer_code ORDER BY auth_user_id,auth_session_id) FROM public.sarah_ai_customer_lookup_proofs WHERE customer_id=p_customer_id OR auth_user_id=v_auth_user_id),'{}'::text[]),
     'sarah_task_requests',coalesce((SELECT array_agg(request_id ORDER BY request_id) FROM public.sarah_ai_task_history WHERE steps::text LIKE '%'||p_customer_id::text||'%' OR auth_user_id=v_auth_user_id),'{}'::uuid[]),
     'wallet_activation',coalesce((SELECT array_agg(id ORDER BY id) FROM public.wallet_activation_requests WHERE customer_id=p_customer_id),'{}'::uuid[]),
     'wallet_entitlements',coalesce((SELECT array_agg(service_key ORDER BY service_key) FROM public.wallet_service_entitlements WHERE customer_id=p_customer_id),'{}'::text[]),
