@@ -373,6 +373,11 @@ BEGIN
 
   SELECT l.auth_user_id,l.login_email INTO v_auth_user_id,v_login_email
     FROM public.customer_account_links l WHERE l.customer_id=p_customer_id LIMIT 1;
+  IF v_auth_user_id IS NULL THEN
+    SELECT s.auth_user_id INTO v_auth_user_id
+    FROM public.customer_account_sessions s
+    WHERE s.customer_id=p_customer_id AND s.auth_user_id IS NOT NULL LIMIT 1;
+  END IF;
   SELECT coalesce(array_agg(id ORDER BY id),'{}'::uuid[]) INTO v_order_ids FROM public.orders WHERE customer_id=p_customer_id;
   SELECT coalesce(array_agg(i.id ORDER BY i.id),'{}'::uuid[]) INTO v_item_ids
     FROM public.order_items i JOIN public.orders o ON o.id=i.order_id WHERE o.customer_id=p_customer_id;
@@ -407,7 +412,7 @@ BEGIN
     v_match := regexp_match(v_receipt_url,'/storage/v1/object/(?:public|sign|authenticated)/([^/]+)/([^?]+)');
     IF v_match IS NOT NULL THEN
       INSERT INTO public.customer_deep_delete_storage_queue(bucket_id,object_path)
-      VALUES(v_match[1],replace(v_match[2],'%2F','/'))
+      VALUES(v_match[1],regexp_replace(v_match[2],'%2f','/','gi'))
       ON CONFLICT(bucket_id,object_path) DO NOTHING;
     END IF;
   END LOOP;
@@ -431,7 +436,8 @@ BEGIN
 
   -- Remove wallet transfers that touch this customer's wallet, then the wallets.
   DELETE FROM public.wallet_transactions
-   WHERE customer_id=p_customer_id OR source_wallet_id=ANY(v_wallet_ids) OR destination_wallet_id=ANY(v_wallet_ids);
+   WHERE customer_id=p_customer_id OR source_wallet_id=ANY(v_wallet_ids) OR destination_wallet_id=ANY(v_wallet_ids)
+      OR created_by_auth_user_id=v_auth_user_id;
   DELETE FROM public.wallet_activation_requests WHERE customer_id=p_customer_id;
   DELETE FROM public.wallet_service_entitlements WHERE customer_id=p_customer_id;
   DELETE FROM public.wallet_accounts WHERE customer_id=p_customer_id;
