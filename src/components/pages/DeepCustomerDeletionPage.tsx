@@ -113,15 +113,15 @@ export const DeepCustomerDeletionPage: React.FC<{ onBack: () => void }> = ({ onB
   };
 
   const processStorageQueue = async () => {
-    const auth = await getFreshSupabaseAuthToken();
-    const token = auth.token;
-    if (!token || !config.supabaseUrl || !config.supabaseAnonKey) {
-      setStorageMessage(ar ? "تعذر الاتصال بخدمة تنظيف الملفات؛ بقيت الملفات في قائمة التنظيف الآمنة." : "Storage cleanup is not reachable; files remain in the secure cleanup queue.");
-      return;
-    }
     setStorageBusy(true);
     setStorageMessage("");
     try {
+      const auth = await getFreshSupabaseAuthToken();
+      const token = auth.token;
+      if (!token || !config.supabaseUrl || !config.supabaseAnonKey) {
+        setStorageMessage(ar ? "تعذر الاتصال بخدمة تنظيف الملفات؛ بقيت الملفات في قائمة التنظيف الآمنة." : "Storage cleanup is not reachable; files remain in the secure cleanup queue.");
+        return;
+      }
       const response = await fetch(`${config.supabaseUrl.replace(/\/+$/, "")}/functions/v1/customer-deep-delete-storage`, {
         method: "POST",
         headers: {
@@ -133,10 +133,12 @@ export const DeepCustomerDeletionPage: React.FC<{ onBack: () => void }> = ({ onB
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok && response.status !== 207) throw new Error(data?.error || "STORAGE_CLEANUP_FAILED");
-      const pending = Number(data?.pending ?? 0);
-      setStorageMessage(pending > 0
-        ? (ar ? `تم حذف ${data.deleted || 0} ملف، وما زال ${pending} ملفًا بانتظار إعادة المحاولة.` : `${data.deleted || 0} files deleted; ${pending} remain queued for retry.`)
-        : (ar ? `تم تنظيف ملفات الإيصالات بنجاح (${data.deleted || 0} ملف).` : `Receipt files cleaned successfully (${data.deleted || 0} files).`));
+      const pending = data?.pending == null ? null : Number(data.pending);
+      setStorageMessage(pending == null
+        ? (ar ? `تم حذف ${data.deleted || 0} ملف، لكن تعذر التحقق من عدد الملفات المتبقية؛ أعد المحاولة.` : `${data.deleted || 0} files deleted, but the remaining queue could not be verified; retry cleanup.`)
+        : pending > 0
+          ? (ar ? `تم حذف ${data.deleted || 0} ملف، وما زال ${pending} ملفًا بانتظار إعادة المحاولة.` : `${data.deleted || 0} files deleted; ${pending} remain queued for retry.`)
+          : (ar ? `تم تنظيف ملفات الإيصالات بنجاح (${data.deleted || 0} ملف).` : `Receipt files cleaned successfully (${data.deleted || 0} files).`));
     } catch {
       setStorageMessage(ar ? "حُذفت بيانات العميل، لكن تعذر تنظيف بعض ملفات الإيصالات الآن. بقيت في قائمة آمنة لإعادة المحاولة." : "Customer data was deleted, but some receipt files could not be removed yet. They remain queued for retry.");
     } finally {
