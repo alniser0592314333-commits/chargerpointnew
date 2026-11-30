@@ -986,15 +986,31 @@ export class SyncEngine {
         for (const [blockedId, info] of scheduleResult.blocked) {
           if (scheduleResult.cyclic.has(blockedId)) continue;
           const item = info.record;
-          if (item.status !== 'blocked') {
+          const itemPayload = (item.payload || {}) as any;
+          const referencedDayId = String(itemPayload.dayId || itemPayload.day_id || '');
+          const missingLocalBusinessDay = item.commandType === 'CREATE_ORDER' &&
+            Boolean(referencedDayId) &&
+            info.unsatisfiedDependencies.includes(referencedDayId) &&
+            !(await localDb.get('businessDays', referencedDayId));
+          if (missingLocalBusinessDay) {
+            item.status = 'blocked';
+            item.lastError = 'MISSING_BUSINESS_DAY: The order references a business day that is absent from the local authoritative cache.';
+            await localDb.saveOutbox(item);
+          } else if (item.status !== 'blocked') {
             item.status = 'blocked';
             item.lastError = info.reason;
             await localDb.saveOutbox(item);
           }
           let hist = await localDb.getHistoryByCommandId(blockedId);
-          if (hist && hist.state !== 'BLOCKED' && hist.state !== 'WAITING_DEPENDENCY') {
+          if (hist) {
             hist.state = 'BLOCKED';
-            hist.errorMessage = info.reason;
+            if (missingLocalBusinessDay) {
+              hist.errorClass = 'MISSING_BUSINESS_DAY';
+              hist.errorMessage = item.lastError;
+              hist.retryEligible = false;
+            } else if (hist.state !== 'WAITING_DEPENDENCY') {
+              hist.errorMessage = info.reason;
+            }
             hist.updatedAt = new Date().toISOString();
             await localDb.saveHistory(hist);
           }
