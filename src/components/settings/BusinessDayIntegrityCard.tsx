@@ -22,7 +22,7 @@ type DayAuditRow = {
 const unwrap = (value: any): any => Array.isArray(value) ? value[0] : value;
 const dateOf = (row: Row): string => String(row.businessDate ?? row.business_date ?? row.date ?? (String(row.id || '').startsWith('day-') ? String(row.id).slice(4) : ''));
 
-const readAuthoritativeCollection = async (collection: string): Promise<Row[]> => {
+const createAuthoritativeReader = async (): Promise<(collection: string) => Promise<Row[]>> => {
   const { data: manifestData, error: manifestError } = await invokeSupabaseRpc<any>('begin_sync_bootstrap', {});
   if (manifestError) throw new Error('تعذر قراءة مرجع قاعدة البيانات الأصلية.');
   const manifest = unwrap(manifestData);
@@ -35,26 +35,28 @@ const readAuthoritativeCollection = async (collection: string): Promise<Row[]> =
     throw new Error('هوية الحساب لا تطابق قاعدة البيانات التي أعادت البيانات؛ أوقفنا الفحص حمايةً للبيانات.');
   }
 
-  const rows: Row[] = [];
-  let cursor: string | null = null;
-  for (let pageNo = 0; pageNo < 10000; pageNo += 1) {
-    const { data, error } = await invokeSupabaseRpc<any>('read_sync_bootstrap_page', {
-      p_entity_type: collection,
-      p_after_id: cursor,
-      p_limit: 500,
-    });
-    if (error) throw new Error(`تعذرت قراءة ${collection} من قاعدة البيانات الأصلية.`);
-    const page = unwrap(data);
-    if (!page || page.entity_type !== collection || !Array.isArray(page.rows) || typeof page.has_more !== 'boolean') {
-      throw new Error(`استجابة غير مكتملة أثناء قراءة ${collection}.`);
+  return async (collection: string): Promise<Row[]> => {
+    const rows: Row[] = [];
+    let cursor: string | null = null;
+    for (let pageNo = 0; pageNo < 10000; pageNo += 1) {
+      const { data, error } = await invokeSupabaseRpc<any>('read_sync_bootstrap_page', {
+        p_entity_type: collection,
+        p_after_id: cursor,
+        p_limit: 500,
+      });
+      if (error) throw new Error(`تعذرت قراءة ${collection} من قاعدة البيانات الأصلية.`);
+      const page = unwrap(data);
+      if (!page || page.entity_type !== collection || !Array.isArray(page.rows) || typeof page.has_more !== 'boolean') {
+        throw new Error(`استجابة غير مكتملة أثناء قراءة ${collection}.`);
+      }
+      rows.push(...page.rows);
+      if (!page.has_more) return rows;
+      const next = typeof page.next_cursor === 'string' ? page.next_cursor : null;
+      if (!next || next === cursor || page.rows.length !== 500) throw new Error(`توقف ترقيم صفحات ${collection} بشكل غير آمن.`);
+      cursor = next;
     }
-    rows.push(...page.rows);
-    if (!page.has_more) return rows;
-    const next = typeof page.next_cursor === 'string' ? page.next_cursor : null;
-    if (!next || next === cursor || page.rows.length !== 500) throw new Error(`توقف ترقيم صفحات ${collection} بشكل غير آمن.`);
-    cursor = next;
-  }
-  throw new Error(`تجاوز فحص ${collection} الحد الآمن للصفحات.`);
+    throw new Error(`تجاوز فحص ${collection} الحد الآمن للصفحات.`);
+  };
 };
 
 export const BusinessDayIntegrityCard: React.FC<{ locale: string }> = ({ locale }) => {
@@ -75,10 +77,11 @@ export const BusinessDayIntegrityCard: React.FC<{ locale: string }> = ({ locale 
 
       // Read a tenant-pinned authoritative cloud snapshot, then compare it with
       // IndexedDB. This audit never writes to the cloud or changes orders.
+      const readRemote = await createAuthoritativeReader();
       const [remoteDays, remoteOrders, remoteItems, localDays, localOrders, localItems, outbox] = await Promise.all([
-        readAuthoritativeCollection('business_days'),
-        readAuthoritativeCollection('orders'),
-        readAuthoritativeCollection('order_items'),
+        readRemote('business_days'),
+        readRemote('orders'),
+        readRemote('order_items'),
         localDb.list<Row>('businessDays'),
         localDb.list<Row>('orders'),
         localDb.list<Row>('orderItems'),
@@ -196,7 +199,8 @@ export const BusinessDayIntegrityCard: React.FC<{ locale: string }> = ({ locale 
     setBusy(true);
     setError('');
     try {
-      const remoteDays = await readAuthoritativeCollection('business_days');
+      const readRemote = await createAuthoritativeReader();
+      const remoteDays = await readRemote('business_days');
       const result = await removeVerifiedLocalPhantomBusinessDay(row.id, remoteDays.map((day) => String(day.id)));
       if (!result.removed) throw new Error(result.reason || 'SAFE_LOCAL_DAY_REMOVAL_REFUSED');
       setMessage(isArabic ? 'تم حذف سجل اليوم المحلي الفارغ فقط. لم تتغير قاعدة البيانات الأصلية.' : 'Removed the empty local-only day record. Cloud data was not changed.');
