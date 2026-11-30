@@ -109,7 +109,6 @@ export const OrderCustomerTransferPage:React.FC<{onBack:()=>void}>=({onBack})=>{
       setSuccess(ar?`تمت مبادلة الطلب #${selectedOrder?.orderNumber} ونُسب الآن إلى ${r.data.target_customer_name||preview.target_customer_name}.`:`Order #${selectedOrder?.orderNumber} is now assigned to ${r.data.target_customer_name||preview.target_customer_name}.`);
       setPreview(null);setTarget(null);setCustomers([]);setCustomerQuery("");setReason(ar?"تصحيح العميل المرتبط بالطلب":"Correct the customer assigned to this order");
       setScreen("day");
-      if(selectedDay?.id)await loadDayOrders(selectedDay.id);
     }catch(e:any){setError(e?.message||"تعذر إتمام المبادلة. تحقق من BIN وحاول مجددًا.");}
     finally{setBin("");setBusy(false);}
   };
