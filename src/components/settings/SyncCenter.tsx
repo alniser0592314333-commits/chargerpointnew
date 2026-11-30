@@ -184,7 +184,7 @@ export const SyncCenter: React.FC = () => {
   const blockedCount = outboxRecords.filter((i) => i.status === 'blocked').length;
 
   const activeFailedCount = outboxRecords.filter(
-    (i) => i.status === 'rejected' || i.status === 'conflict'
+    (i) => (i.status === 'rejected' || i.status === 'conflict') && !isMissingBusinessDayRecoveryItem(i)
   ).length;
 
   const failedCount = activeFailedCount;
@@ -201,7 +201,7 @@ export const SyncCenter: React.FC = () => {
   const deriveMainState = (): MainSyncState => {
     if (!isOnline) return 'OFFLINE';
     if (isSyncing) return 'SYNCING';
-    if (blockedCount > 0) return 'BLOCKED';
+    if (blockedCount > 0 || missingDayRecoveryCount > 0) return 'BLOCKED';
     if (activeFailedCount > 0) return 'FAILED';
     if (pendingCount > 0) {
       const sortedHistory = [...historyRecords].sort(
