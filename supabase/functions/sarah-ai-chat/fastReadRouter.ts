@@ -35,7 +35,8 @@ export function resolveSarahFastReadRoute(text: string): SarahFastReadRoute | nu
     /(?:دفعات|مدفوعات|الدفع|payment)/iu,
     /(?:اجهزة|جهاز|device)/iu,
     /(?:ساعات\s*العمل|الدوام|business\s+hours)/iu,
-    /(?:جوال\s*باي|jawwal\s+pay)/iu\n  ].filter((pattern) => pattern.test(value)).length;
+    /(?:جوال\s*باي|jawwal\s+pay)/iu
+  ].filter((pattern) => pattern.test(value)).length;
   if (domainMentions !== 1) return null;
 
   if (isPhoneDirectoryReadIntent(text)) {
