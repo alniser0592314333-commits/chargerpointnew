@@ -464,7 +464,6 @@ BEGIN
   ) OR EXISTS (
     SELECT 1 FROM public.sarah_ai_action_idempotency a
     WHERE a.auth_user_id=v_auth_user_id
-      AND (a.request_payload::text LIKE '%'||p_customer_id::text||'%' OR a.result::text LIKE '%'||p_customer_id::text||'%')
       AND EXISTS (
         SELECT 1 FROM public.customers other_customer
         WHERE other_customer.id<>p_customer_id
