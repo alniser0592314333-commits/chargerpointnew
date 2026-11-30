@@ -1063,6 +1063,47 @@ export const SyncCenter: React.FC = () => {
             </div>
           </div>
 
+          {missingDayGroups.length > 0 && (
+            <section className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/20 p-3 space-y-3">
+              <div className="flex items-start gap-2">
+                <ShieldAlert className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                <div>
+                  <h4 className="text-sm font-bold text-amber-900 dark:text-amber-200">
+                    {locale === 'ar' ? 'استعادة الطلبات المرتبطة بيوم محذوف' : 'Recover orders linked to a deleted day'}
+                  </h4>
+                  <p className="text-xs text-amber-800 dark:text-amber-300 mt-1">
+                    {locale === 'ar'
+                      ? 'هذه الطلبات محفوظة على هذا الجهاز. افحص التاريخ أولاً؛ سنربطها بيوم موجود إن وجد، أو ننشئ اليوم المفقود بعد موافقتك. لن نكرر الدفعات أو القيود المالية.'
+                      : 'These orders are preserved on this device. We will look for an existing day by date, or create the missing day after your confirmation. Payments and ledger entries will not be replayed.'}
+                  </p>
+                </div>
+              </div>
+              {missingDayGroups.map((group) => (
+                <div key={group.dayId} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg bg-white/80 dark:bg-[#071f1b] border border-amber-200 dark:border-amber-900/60 p-3">
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-gray-900 dark:text-[#daf1de]">
+                      {locale === 'ar' ? group.commands.length + ' طلب بانتظار استعادة اليوم' : group.commands.length + ' order(s) waiting for day recovery'}
+                    </div>
+                    <div className="text-[10px] text-gray-500 dark:text-[#8eb698] truncate" dir="ltr">
+                      {group.dayId}
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={isSyncing || !isOnline}
+                    onClick={() => handleRecoverMissingBusinessDay(group.dayId)}
+                    className="text-xs h-8 shrink-0 border-amber-400 dark:border-amber-700 text-amber-900 dark:text-amber-200"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
+                    {locale === 'ar' ? 'فحص واستعادة الطلبات' : 'Check & Recover Orders'}
+                  </Button>
+                </div>
+              ))}
+            </section>
+          )}
+
           {/* Compact, flat status metrics */}
           <div className="grid grid-cols-2 sm:grid-cols-4 border-y border-gray-200/80 dark:border-[#123832] divide-x divide-gray-200/80 dark:divide-[#123832]">
             <button type="button" onClick={() => handleOpenMetricFilter('PENDING')} className="p-3 text-start hover:bg-gray-50/70 dark:hover:bg-[#0b2924]/50 transition-colors">
