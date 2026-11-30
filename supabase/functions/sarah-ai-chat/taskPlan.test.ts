@@ -62,7 +62,7 @@ const policy = (overrides: Partial<SarahPlanPolicy> = {}): SarahPlanPolicy => ({
   ],
   verifiedPrerequisiteNames: new Set(),
   ...overrides,
-  it("batches only independent prerequisite-free reads and caps concurrency at four", () => {
+  it("batches only independent prerequisite-free reads and caps concurrency at three", () => {
     const result = buildSarahExecutionPlan([
       { name: "lookup_customers", args: { query: "أحمد" }, stepId: id("30") },
       { name: "get_device_catalog", args: {}, stepId: id("31") },
@@ -76,7 +76,7 @@ const policy = (overrides: Partial<SarahPlanPolicy> = {}): SarahPlanPolicy => ({
       result.plan.executionOrder,
       result.plan.steps,
       policy().readOnlyCapabilityNames,
-    )).toEqual([0, 1, 3, 4]);
+    )).toEqual([0, 1, 3]);
     expect(selectIndependentReadBatch(
       [0, 1, 2],
       result.plan.steps,
