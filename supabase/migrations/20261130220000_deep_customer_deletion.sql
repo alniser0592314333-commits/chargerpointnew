@@ -406,6 +406,8 @@ BEGIN
       || coalesce((SELECT array_agg(id) FROM public.sarah_ai_financial_reconciliation_runs WHERE customer_id=p_customer_id),'{}'::uuid[])
       || coalesce((SELECT array_agg(request_id) FROM public.sarah_ai_task_history
         WHERE steps::text LIKE '%'||p_customer_id::text||'%' OR auth_user_id=v_auth_user_id),'{}'::uuid[])
+      || coalesce((SELECT array_agg(request_id) FROM public.sarah_ai_action_idempotency WHERE auth_user_id=v_auth_user_id),'{}'::uuid[])
+      || coalesce((SELECT array_agg(request_id) FROM public.sarah_ai_tasks WHERE auth_user_id=v_auth_user_id),'{}'::uuid[])
       || coalesce((SELECT array_agg(id) FROM public.wallet_transactions
         WHERE customer_id=p_customer_id OR source_wallet_id=ANY(v_wallet_ids) OR destination_wallet_id=ANY(v_wallet_ids)
            OR created_by_auth_user_id=v_auth_user_id),'{}'::uuid[])
@@ -452,6 +454,28 @@ BEGIN
   END IF;
 
   IF EXISTS (
+    SELECT 1 FROM public.sarah_ai_tasks t
+    WHERE t.auth_user_id=v_auth_user_id
+      AND EXISTS (
+        SELECT 1 FROM public.customers other_customer
+        WHERE other_customer.id<>p_customer_id
+          AND t.state::text LIKE '%'||other_customer.id::text||'%'
+      )
+  ) OR EXISTS (
+    SELECT 1 FROM public.sarah_ai_action_idempotency a
+    WHERE a.auth_user_id=v_auth_user_id
+      AND (a.request_payload::text LIKE '%'||p_customer_id::text||'%' OR a.result::text LIKE '%'||p_customer_id::text||'%')
+      AND EXISTS (
+        SELECT 1 FROM public.customers other_customer
+        WHERE other_customer.id<>p_customer_id
+          AND (a.request_payload::text LIKE '%'||other_customer.id::text||'%'
+            OR a.result::text LIKE '%'||other_customer.id::text||'%')
+      )
+  ) THEN
+    v_blockers := v_blockers || jsonb_build_array('A Sarah AI task or action record contains multiple customers; review the shared record before deletion.');
+  END IF;
+
+  IF EXISTS (
     SELECT 1
     FROM public.sarah_ai_task_history h
     WHERE (h.steps::text LIKE '%'||p_customer_id::text||'%' OR h.auth_user_id=v_auth_user_id)
@@ -492,6 +516,9 @@ BEGIN
     'sarah_reconciliation',coalesce((SELECT array_agg(id ORDER BY id) FROM public.sarah_ai_financial_reconciliation_runs WHERE customer_id=p_customer_id),'{}'::uuid[]),
     'sarah_lookup',coalesce((SELECT array_agg(auth_user_id::text||':'||auth_session_id::text||':'||customer_code ORDER BY auth_user_id,auth_session_id) FROM public.sarah_ai_customer_lookup_proofs WHERE customer_id=p_customer_id OR auth_user_id=v_auth_user_id),'{}'::text[]),
     'sarah_task_requests',coalesce((SELECT array_agg(request_id ORDER BY request_id) FROM public.sarah_ai_task_history WHERE steps::text LIKE '%'||p_customer_id::text||'%' OR auth_user_id=v_auth_user_id),'{}'::uuid[]),
+    'sarah_action_requests',coalesce((SELECT array_agg(request_id ORDER BY request_id) FROM public.sarah_ai_action_idempotency WHERE auth_user_id=v_auth_user_id),'{}'::uuid[]),
+    'sarah_tasks',coalesce((SELECT array_agg(request_id ORDER BY request_id) FROM public.sarah_ai_tasks WHERE auth_user_id=v_auth_user_id),'{}'::uuid[]),
+    'sarah_usage',coalesce((SELECT array_agg(quota_type||':'||window_seconds::text||':'||window_started_at::text||':'||request_count::text ORDER BY quota_type,window_seconds,window_started_at) FROM public.sarah_ai_usage_windows WHERE actor_auth_user_id=v_auth_user_id),'{}'::text[]),
     'wallet_activation',coalesce((SELECT array_agg(id ORDER BY id) FROM public.wallet_activation_requests WHERE customer_id=p_customer_id),'{}'::uuid[]),
     'wallet_entitlements',coalesce((SELECT array_agg(service_key ORDER BY service_key) FROM public.wallet_service_entitlements WHERE customer_id=p_customer_id),'{}'::text[]),
     'transfer_operations',coalesce((SELECT array_agg(id ORDER BY id) FROM public.order_customer_transfer_operations WHERE source_customer_id=p_customer_id OR target_customer_id=p_customer_id),'{}'::uuid[]),
@@ -530,9 +557,12 @@ BEGIN
         +(SELECT count(*) FROM public.account_biometric_challenges WHERE account_type='customer' AND subject_id=p_customer_id)
         +(SELECT count(*) FROM public.customer_push_subscriptions WHERE customer_id=p_customer_id)
         +(SELECT count(*) FROM public.native_push_devices WHERE customer_id=p_customer_id),
-      'sarah_ai_records',(SELECT count(*) FROM public.sarah_ai_customer_lookup_proofs WHERE customer_id=p_customer_id)
-        +(SELECT count(*) FROM public.sarah_ai_financial_reconciliation_runs WHERE customer_id=p_customer_id)
-        +(SELECT count(*) FROM public.sarah_ai_task_history WHERE steps::text LIKE '%'||p_customer_id::text||'%' OR auth_user_id=v_auth_user_id),
+      'sarah_ai_records',(SELECT count(*) FROM public.sarah_ai_customer_lookup_proofs WHERE customer_id=p_customer_id OR auth_user_id=v_auth_user_id)
+        +(SELECT count(*) FROM public.sarah_ai_financial_reconciliation_runs WHERE customer_id=p_customer_id OR auth_user_id=v_auth_user_id)
+        +(SELECT count(*) FROM public.sarah_ai_task_history WHERE steps::text LIKE '%'||p_customer_id::text||'%' OR auth_user_id=v_auth_user_id)
+        +(SELECT count(*) FROM public.sarah_ai_action_idempotency WHERE auth_user_id=v_auth_user_id)
+        +(SELECT count(*) FROM public.sarah_ai_tasks WHERE auth_user_id=v_auth_user_id)
+        +(SELECT count(*) FROM public.sarah_ai_usage_windows WHERE actor_auth_user_id=v_auth_user_id),
       'transfer_and_cleanup_history',(SELECT count(*) FROM public.order_customer_transfer_operations WHERE source_customer_id=p_customer_id OR target_customer_id=p_customer_id)
         +(SELECT count(*) FROM public.order_cleanup_archive WHERE customer_id=p_customer_id OR original_entity_id=ANY(v_order_ids) OR original_entity_id=ANY(v_item_ids))
         +(SELECT count(*) FROM public.order_cleanup_goal_adjustments WHERE goal_id=ANY(v_goal_ids) OR operation_id=ANY(v_operation_ids)),
@@ -713,8 +743,11 @@ BEGIN
   DELETE FROM public.native_push_devices WHERE customer_id=p_customer_id;
   DELETE FROM public.notifications WHERE customer_id=p_customer_id;
   DELETE FROM public.sarah_ai_customer_lookup_proofs WHERE customer_id=p_customer_id OR auth_user_id=v_auth_user_id;
-  DELETE FROM public.sarah_ai_financial_reconciliation_runs WHERE customer_id=p_customer_id;
+  DELETE FROM public.sarah_ai_financial_reconciliation_runs WHERE customer_id=p_customer_id OR auth_user_id=v_auth_user_id;
   DELETE FROM public.sarah_ai_task_history WHERE steps::text LIKE '%'||p_customer_id::text||'%' OR auth_user_id=v_auth_user_id;
+  DELETE FROM public.sarah_ai_action_idempotency WHERE auth_user_id=v_auth_user_id;
+  DELETE FROM public.sarah_ai_tasks WHERE auth_user_id=v_auth_user_id;
+  DELETE FROM public.sarah_ai_usage_windows WHERE actor_auth_user_id=v_auth_user_id;
 
   -- Remove wallet transfers that touch this customer's wallet, then the wallets.
   DELETE FROM public.wallet_transactions
