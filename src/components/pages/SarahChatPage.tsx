@@ -99,13 +99,12 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
   const lastObservedTodayRef = useRef(gazaDateKey());
 
-  // Keep the newest message visible without relying on reversed flex layout.
-  // This runs only when the transcript length/day changes, not on every render.
+  // Keep the newest message and its live activity card visible as Sarah works.
   useLayoutEffect(() => {
     const container = messagesContainerRef.current;
     if (!container) return;
     container.scrollTop = container.scrollHeight;
-  }, [messages.length, selectedDate]);
+  }, [messages.length, selectedDate, taskProgressByQueueId]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [busyStatus, setBusyStatus] = useState("سارة جاهزة لمساعدتك");
