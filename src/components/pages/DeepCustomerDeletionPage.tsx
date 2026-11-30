@@ -50,7 +50,6 @@ export const DeepCustomerDeletionPage: React.FC<{ onBack: () => void }> = ({ onB
   const [preview, setPreview] = useState<Preview | null>(null);
   const [typedName, setTypedName] = useState("");
   const [bin, setBin] = useState("");
-  const [loading, setLoading] = useState(false);
   const [searching, setSearching] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const [executing, setExecuting] = useState(false);
