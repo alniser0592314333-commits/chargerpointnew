@@ -37,6 +37,16 @@ describe("Sarah visible partial execution reports", () => {
     expect(service).not.toContain("step.args");
   });
 
+  it("renders live task progress as a separate assistant activity row below the user's message", () => {
+    expect(page).toContain("taskProgressByQueueId");
+    expect(page).toContain('const taskProgress = message.role === "user" && message.queueId');
+    expect(page).toContain('<div role="status" aria-live="polite"');
+    expect(page).toContain("خطوات سارة");
+    expect(page).not.toContain("progressSteps?:");
+    expect(page).not.toContain("message.progressSteps");
+    expect(page).not.toContain("{busy && <div role=\"status\"");
+  });
+
   it("persists the partial report in the same transcript and leaves the task retryable", () => {
     expect(page).toContain("err instanceof SarahPartialTaskError");
     expect(page).toContain("توقفت بعد تنفيذ بعض الخطوات؛ راجع التقرير");
