@@ -58,6 +58,7 @@ import {
   Database,
   RefreshCw,
   Settings2,
+  ArrowRightLeft,
 } from "lucide-react";
 
 export interface SettingsPageProps {
@@ -1240,6 +1241,36 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate, onLogout
         {activeSettingsSection === "ai" && hasPermission("ai:manage") && (
           <section className="pb-6 border-b border-gray-200/80 dark:border-[#123832]">
             <AISettingsSection locale={locale} />
+          </section>
+        )}
+
+        {activeSettingsSection === "orders" && isSuperAdmin && (
+          <section className="pb-6 border-b border-gray-200/80 dark:border-[#123832] space-y-3">
+            <div className="px-0.5 text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-[#8eb698]">
+              {locale === "ar" ? "تصحيح ملكية الطلبات" : "Order Ownership Correction"}
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate?.("/app/settings/order-transfer")}
+              className="w-full py-3 px-1 flex items-center justify-between gap-3 text-start hover:bg-emerald-50/60 dark:hover:bg-emerald-950/20 rounded-xl transition-colors cursor-pointer group"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 flex items-center justify-center text-emerald-700 dark:text-emerald-300 shrink-0">
+                  <ArrowRightLeft className="w-4 h-4" />
+                </div>
+                <div>
+                  <span className="text-sm font-semibold text-gray-900 dark:text-[#daf1de] block">
+                    {locale === "ar" ? "نقل الطلب" : "Transfer order"}
+                  </span>
+                  <span className="text-xs text-gray-500 dark:text-[#8eb698] block mt-1">
+                    {locale === "ar" ? "نقل الطلب وآثاره المالية من العميل المسجل بالخطأ إلى العميل الصحيح، مع BIN وسجل تدقيق." : "Move an order and its financial impact to the correct customer with BIN verification and audit."}
+                  </span>
+                </div>
+              </div>
+              <div className="flex items-center text-gray-400 group-hover:text-emerald-600 dark:group-hover:text-[#daf1de] transition-colors">
+                {isRTL ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+              </div>
+            </button>
           </section>
         )}
 
