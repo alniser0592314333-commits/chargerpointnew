@@ -12,7 +12,7 @@ import { clearSyncDiagnosticJournal } from '../../infrastructure/sync/syncDiagno
 import { authService } from '../../services/auth/authService';
 import { invokeSupabaseRpc } from '../../services/supabase/client';
 import { getLocalBusinessDateStr } from '../../utils/dateFormatter';
-import { relinkLocalOrderBusinessDay, restoreMissingBusinessDay } from '../pages/dayOrdersStore';
+import { cacheAuthoritativeBusinessDay, relinkLocalOrderBusinessDay, restoreMissingBusinessDay } from '../pages/dayOrdersStore';
 import {
   RefreshCw,
   CheckCircle2,
@@ -311,13 +311,16 @@ export const SyncCenter: React.FC = () => {
     const firstPayload = (affected[0].payload || {}) as any;
     const explicitDate = String(firstPayload.businessDate || firstPayload.business_date || firstPayload.date || '');
     const createdAt = String(firstPayload.createdAt || firstPayload.created_at || '');
-    const businessDate = /^\d{4}-\d{2}-\d{2}$/.test(explicitDate)
+    let businessDate = /^\d{4}-\d{2}-\d{2}$/.test(explicitDate)
       ? explicitDate
       : createdAt && Number.isFinite(Date.parse(createdAt))
         ? getLocalBusinessDateStr(new Date(createdAt)) : '';
     if (!/^\d{4}-\d{2}-\d{2}$/.test(businessDate)) {
-      showToast(locale === 'ar' ? 'تعذر تحديد تاريخ اليوم من بيانات الطلب. لم نغيّر أي بيانات.' : 'Could not infer the business date. No data was changed.', 'error');
-      return;
+      const manualDate = window.prompt(locale === 'ar'
+        ? 'لم نستطع تحديد التاريخ تلقائياً. أدخل تاريخ اليوم الأصلي بصيغة YYYY-MM-DD:'
+        : 'The date could not be inferred. Enter the original business date as YYYY-MM-DD:');
+      if (!manualDate || !/^\d{4}-\d{2}-\d{2}$/.test(manualDate.trim())) return;
+      businessDate = manualDate.trim();
     }
     setIsSyncing(true);
     try {
@@ -331,6 +334,7 @@ export const SyncCenter: React.FC = () => {
           : 'A canonical day already exists for ' + businessDate + '. Reattach ' + affected.length + ' queued orders without changing payments or balances?');
         if (!confirmed) return;
         targetDayId = String(matchingDay.id);
+        await cacheAuthoritativeBusinessDay(matchingDay);
       } else {
         const confirmed = window.confirm(locale === 'ar'
           ? 'لم أجد يوماً على الخادم بتاريخ ' + businessDate + '. هل أنشئ اليوم بنفس معرّف اليوم الأصلي ثم أستعيد ' + affected.length + ' طلباً؟'
