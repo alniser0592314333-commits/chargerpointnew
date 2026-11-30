@@ -31,7 +31,7 @@ export function resolveSarahFastReadRoute(text: string): SarahFastReadRoute | nu
 
   const domainMentions = [
     /(?:هواتف|جوالات|موبايلات|phone)/iu,
-    /(?:طلبات?(?!\s*الدفع)|orders?|order)/iu,
+    /(?:طلبات\s+(?!الدفع)|الطلبات(?!\s+الدفع)|طلب\s+اليوم|orders?|order)/iu,
     /(?:دفعات|مدفوعات|الدفع|payment)/iu,
     /(?:اجهزة|جهاز|device)/iu,
     /(?:ساعات\s*العمل|الدوام|business\s+hours)/iu,
