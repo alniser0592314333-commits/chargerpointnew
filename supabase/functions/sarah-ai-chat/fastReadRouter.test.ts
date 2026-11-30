@@ -32,6 +32,19 @@ describe("Sarah deterministic fast-read router", () => {
     expect(resolveSarahFastReadRoute("اعرض طلبات اليوم ودفعات اليوم")).toBeNull();
   });
 
+  it("formats the aggregate financial summary with its actual sign and database timestamp", () => {
+    const route = resolveSarahFastReadRoute("اعرض الملخص المالي")!;
+    expect(route.capability).toBe("get_financial_summary");
+    const answer = formatSarahFastReadAnswer(route, {
+      totalLedgerRecords: 12,
+      netBalanceMinor: -12345,
+      generatedAt: "2026-11-30T09:00:00Z",
+    });
+    expect(answer).toContain("عدد قيود الدفتر المالي: 12");
+    expect(answer).toContain("-₪123.45");
+    expect(answer).toContain("2026-11-30T09:00:00Z");
+  });
+
   it("formats device data only from the returned database rows", () => {
     const route = resolveSarahFastReadRoute("اعرض قائمة الأجهزة الموجودة")!;
     const answer = formatSarahFastReadAnswer(route, {
