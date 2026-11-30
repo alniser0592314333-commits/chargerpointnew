@@ -44,7 +44,7 @@ describe("Sarah deterministic fast-read router", () => {
       generatedAt: "2026-11-30T09:00:00Z",
     });
     expect(answer).toContain("عدد قيود الدفتر المالي: 12");
-    expect(answer).toContain("-₪123.45");
+    expect(answer).toContain("صافي رصيد الدفتر: -₪123.45");
     expect(answer).toContain("2026-11-30T09:00:00Z");
   });
 
