@@ -9,6 +9,7 @@ const positiveIntentText = (value: string): string => value.replace(negatedFinan
 
 export const freshReadRequirementGroups = (value: string): string[][] => {
   const groups: string[][] = [];
+  if (isPhoneDirectoryReadIntent(value)) groups.push(["list_customers_with_phone"]);
   // Ignore explicitly negated financial fields, including phrases such as
   // "لا تعرض أي بيانات مالية". Positive financial intent elsewhere remains authoritative.
   const intentText = positiveIntentText(value);
@@ -60,3 +61,12 @@ export const freshReadRequirementGroups = (value: string): string[][] => {
 
 export const hasSuccessfulFreshReads = (groups: string[][], successfulNames: ReadonlySet<string>): boolean =>
   groups.every((group) => group.some((name) => successfulNames.has(name)));
+
+
+/** Narrow routing for explicit customer phone-directory requests only. */
+export const isPhoneDirectoryReadIntent = (value: string): boolean => {
+  const hasPhoneField = /(?:أرقام?\s*(?:ال)?هواتف|أرقام?\s*(?:ال)?جوالات|أرقام?\s*(?:ال)?موبايلات|هواتف\s*(?:ال)?عملاء|أرقام?\s*التواصل|phone\s*numbers?|customer\s*phones?)/iu.test(value);
+  const hasListIntent = /(?:هات|هاتي|اعطيني|أعطيني|اعطني|أعطني|اعرض|أعرض|أظهر|اظهر|جيب|جيبي|قائمة|كل|جميع|كافة|اعرضلي|show|list|get|give\s+me|fetch)/iu.test(value);
+  const asksForOneTarget = /(?:رقم\s+(?:هاتف|جوال|موبايل)\s+(?:العميل|الزبون)|رقم\s+فلان|لمن\s+هذا\s+الرقم|who\s+owns|lookup\s+phone)/iu.test(value);
+  return hasPhoneField && hasListIntent && !asksForOneTarget;
+};

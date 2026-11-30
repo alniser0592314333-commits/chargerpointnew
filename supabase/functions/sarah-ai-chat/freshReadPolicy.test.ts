@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { freshReadRequirementGroups, hasSuccessfulFreshReads } from "./freshReadPolicy";
+import { freshReadRequirementGroups, hasSuccessfulFreshReads, isPhoneDirectoryReadIntent } from "./freshReadPolicy";
 
 describe("Sarah fresh database read policy", () => {
   it("requires a fresh financial read for payment and balance questions", () => {
@@ -67,6 +67,15 @@ describe("Sarah fresh database read policy", () => {
     expect(hasSuccessfulFreshReads(historyGroups, new Set(["list_customer_history_requests"]))).toBe(true);
     const settingsGroups = freshReadRequirementGroups("اعرض ساعات العمل");
     expect(hasSuccessfulFreshReads(settingsGroups, new Set(["get_business_hours_settings"]))).toBe(true);
+  });
+
+  it("routes explicit customer phone-directory requests to one dedicated tool", () => {
+    expect(isPhoneDirectoryReadIntent("هاتي كل أرقام الهواتف الموجودة عندي في النظام")).toBe(true);
+    expect(freshReadRequirementGroups("هاتي كل أرقام الهواتف الموجودة عندي في النظام"))
+      .toEqual([["list_customers_with_phone"]]);
+    expect(isPhoneDirectoryReadIntent("اعرض أرقام هواتف العملاء")).toBe(true);
+    expect(isPhoneDirectoryReadIntent("مين صاحب الرقم 0590000000؟")).toBe(false);
+    expect(isPhoneDirectoryReadIntent("اعرض طلبات اليوم")).toBe(false);
   });
 
   it("does not force database reads for ordinary conversation", () => {

@@ -372,6 +372,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
 
   const capabilityLabels: Record<string, string> = {
     lookup_customers: "البحث عن العميل",
+    list_customers_with_phone: "جلب أرقام هواتف العملاء",
     send_sms: "إرسال رسالة نصية",
     get_customer_profile: "قراءة ملف العميل",
     lookup_customer_accounts: "البحث عن حساب العميل",

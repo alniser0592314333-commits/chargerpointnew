@@ -19,6 +19,18 @@ export const capabilityRegistry = [
       },
     },
     {
+      name: "list_customers_with_phone",
+      requiredPermissionGroups: [["customers:view", "customers:read"]],
+      declaration: {
+        name: "list_customers_with_phone",
+        description: "Dedicated read-only directory: return customer names and registered phone numbers for all non-deleted accounts that have a non-empty phone. Includes active and inactive accounts. Use immediately for requests to list/show all customer phone numbers; do not call customer lookup/profile, financial, order, or unrelated tools. Returns one bounded page (up to 200 rows), total_count, has_more and next_offset. Never request balances, notes, addresses or other fields.",
+        parameters: { type: "OBJECT", properties: {
+          limit: { type: "INTEGER", description: "Optional page size from 1 to 200; default 200." },
+          offset: { type: "INTEGER", description: "Optional zero-based offset for a later page; default 0." },
+        } },
+      },
+    },
+    {
       name: "send_sms",
       requiredPermissionGroups: [["customers:send-sms"]],
       declaration: {
@@ -891,7 +903,7 @@ export const capabilityRegistry = [
   ] as const;
 
 export const readOnlyCapabilityNames = new Set<string>([
-    "lookup_customers", "get_customer_profile", "lookup_customer_accounts",
+    "lookup_customers", "get_customer_profile", "lookup_customer_accounts", "list_customers_with_phone",
     "list_customers_above_debt_threshold",
     "get_device_catalog", "get_financial_summary", "list_pending_payments",
     "get_customer_financial_summary", "get_customer_financial_history",

@@ -20,6 +20,7 @@ const quotaMigration = read("supabase/migrations/20261126170000_sarah_ai_atomic_
 const unlimitedWorkQuotaMigration = read("supabase/migrations/20261127280000_sarah_ai_unlimited_admin_work_quota.sql");
 const unlimitedManageQuotaMigration = read("supabase/migrations/20261127280100_sarah_ai_unlimited_admin_manage_quota.sql");
 const lookupMigration = read("supabase/migrations/20261126213000_sarah_ai_scoped_customer_lookup.sql");
+const phoneDirectoryMigration = read("supabase/migrations/20261130100000_sarah_ai_phone_directory_read.sql");
 const profileMigration = read("supabase/migrations/20261127090000_sarah_ai_customer_profile_read.sql");
 const adminReadMigration = read("supabase/migrations/20261127100000_sarah_ai_admin_read_capabilities.sql");
 const orderActionMigration = read("supabase/migrations/20261127120000_sarah_ai_order_lifecycle_actions.sql");
@@ -198,7 +199,7 @@ describe("Sarah chat gateway security contract", () => {
     expect(capabilityRegistrySource).toContain("requiredPermissionGroups: [[\"customers:view\", \"customers:read\"]]");
     expect(source).toContain("const enabledCapabilities = capabilityRegistry.filter(");
     expect(source).toContain("isSuperAdmin || capability.requiredPermissionGroups.every(");
-    expect(source).toContain("enabledCapabilities.map((capability) => capability.declaration)");
+    expect(source).toContain("providerCapabilities.map((capability) => capability.declaration)");
     expect(source).toContain("const hasEnabledCapabilities = enabledCapabilities.length > 0");
     expect(source).not.toContain("canLookupCustomers");
     expect(source).toContain("enabledCapabilityNames.has(call.name)");
@@ -1057,5 +1058,24 @@ describe("Sarah Arabic customer matching and duplicate prevention contract", () 
     expect(source).toContain("CUSTOMER_CREATE_INTENT_REQUIRED");
     expect(capabilityRegistrySource).toContain("customer name mentioned in an order, payment, or lookup request is NOT creation intent");
     expect(capabilityRegistrySource).toContain("never treat a fuzzy candidate as the exact identity");
+  });
+});
+
+
+describe("Sarah bounded phone-directory capability", () => {
+  it("uses a single permission-checked, bounded database RPC and exposes only the dedicated tool for explicit directory requests", () => {
+    expect(phoneDirectoryMigration).toContain("sarah_ai_assert_use_permission");
+    expect(phoneDirectoryMigration).toContain("_cp_assert_active_admin_permission('customers:view')");
+    expect(phoneDirectoryMigration).toContain("LIMIT v_limit");
+    expect(phoneDirectoryMigration).toContain("NULLIF(pg_catalog.btrim(c.phone), '') IS NOT NULL");
+    expect(phoneDirectoryMigration).toContain("'customer_name'");
+    expect(phoneDirectoryMigration).toContain("'phone'");
+    expect(phoneDirectoryMigration).not.toContain("'balance'");
+    expect(source).toContain('caller.rpc("sarah_ai_list_customers_with_phone"');
+    expect(source).toContain("skip Gemini entirely");
+    expect(source).toContain('stage: "deterministic_route"');
+    expect(source).toContain('capability.name === "list_customers_with_phone"');
+    expect(capabilityRegistrySource).toContain('name: "list_customers_with_phone"');
+    expect(freshReadPolicy).toContain("isPhoneDirectoryReadIntent");
   });
 });
