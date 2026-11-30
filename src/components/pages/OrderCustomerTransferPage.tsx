@@ -104,7 +104,7 @@ export const OrderCustomerTransferPage:React.FC<{onBack:()=>void}>=({onBack})=>{
    <ArrowRightLeft className="w-6 h-6 text-emerald-600"/>
   </div>
   <div className="rounded-2xl border border-amber-300/70 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/20 p-3 text-xs leading-5 text-amber-900 dark:text-amber-200">
-   {ar?"النقل عملية مالية حساسة. لا تُعدّل القيود الأصلية؛ تُسجّل قيود عكس وإعادة تحميل مرتبطة بالطلب. الطلبات التي عليها دفعات موزعة أو سجلات دفع QR أو تأثير على هدف مكتمل ستتوقف للمراجعة.":"This is a sensitive financial operation. Original ledger rows remain immutable; linked reversal and rebooking entries are added. Orders with payment allocations, QR payment records, or completed-goal impact are blocked for review."}
+   {ar?"النقل عملية مالية حساسة. لا تُعدّل القيود الأصلية؛ تُسجّل قيود عكس وإعادة تحميل مرتبطة بالطلب. الطلبات التي عليها دفعات موزعة أو سجلات دفع QR أو تأثير على هدف نشط أو مكتمل ستتوقف للمراجعة.":"This is a sensitive financial operation. Original ledger rows remain immutable; linked reversal and rebooking entries are added. Orders with payment allocations, QR payment records, or active/completed goal impact are blocked for review."}
   </div>
   <section className="rounded-2xl border border-gray-200 dark:border-[#17463e] bg-white dark:bg-[#08231f] p-4 space-y-3">
    <label className="block text-sm font-semibold">{ar?"1. رقم الطلب":"1. Order number"}</label>
