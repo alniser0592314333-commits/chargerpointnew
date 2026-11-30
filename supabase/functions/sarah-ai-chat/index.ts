@@ -5,6 +5,7 @@ import { buildSarahGeminiGenerationConfig } from "./generationConfig.ts";
 import { capabilityRegistry, readOnlyCapabilityNames, readPrerequisites, deferredMutationPrerequisites, binProtectedCapabilityNames, capabilitySuccessModes, requiredArgumentPermissions, shouldPreflightBin } from "./capabilityRegistry.ts";
 import { asksAboutActionOutcome, asksAboutPreviousTaskStatus, hasPriorFinancialMutationAttempt, providerRetryDelayMs, hasExplicitCustomerCreationIntent, buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, type SarahStepRecord, type SarahStepStatus } from "./taskState.ts";
 import { buildSarahExecutionPlan } from "./taskPlan.ts";
+import { isPhoneDirectoryReadIntent } from "./freshReadPolicy.ts";
 
 const MAX_BODY_BYTES = 160 * 1024;
 const MAX_PROVIDER_RESPONSE_BYTES = 128 * 1024;
@@ -1065,6 +1066,19 @@ Deno.serve(async (req) => {
         parts: boundedCount(suppliedLocalSmsActionResult.parts),
         subscription_id: boundedCount(suppliedLocalSmsActionResult.subscriptionId),
       };
+    } else if (toolName === "list_customers_with_phone") {
+      const rawLimit = args.limit === undefined ? 200 : args.limit;
+      const rawOffset = args.offset === undefined ? 0 : args.offset;
+      if (!Number.isSafeInteger(rawLimit) || (rawLimit as number) < 1 || (rawLimit as number) > 200
+        || !Number.isSafeInteger(rawOffset) || (rawOffset as number) < 0 || (rawOffset as number) > 100000) {
+        return { response: respond(400, { ok: false, error: "CUSTOMER_PHONE_DIRECTORY_INPUT_INVALID" }) };
+      }
+      const result = await caller.rpc("sarah_ai_list_customers_with_phone", {
+        p_limit: rawLimit,
+        p_offset: rawOffset,
+      });
+      toolResult = result.data;
+      toolError = result.error;
     } else if (toolName === "lookup_customers") {
       const query = safeText(args.query, 64);
       if (query.length < 2) return { response: respond(400, { ok: false, error: "CUSTOMER_LOOKUP_QUERY_INVALID" }) };
@@ -2376,8 +2390,13 @@ Deno.serve(async (req) => {
   const autonomyInstruction = "AUTONOMOUS REASONING CONTRACT: You are a capable general-purpose reasoning model operating with deep ChargerPoint domain context. Interpret the administrator's intent semantically, including colloquial Palestinian Arabic, typos, paraphrases, implied references, multi-part requests, corrections, and natural follow-up language. Do not require fixed command phrases and do not assume that a request must match a predefined script. Independently reason about what the user is trying to achieve, identify the relevant ChargerPoint entities and business rules, choose the most appropriate available capabilities from their descriptions, and create a coherent multi-step plan. You may combine, sequence, or parallelize independent reads as appropriate; use tool results to refine your plan and select further tools dynamically. If a needed capability is unavailable or denied, explain the actual limitation and offer the closest safe alternative; never pretend the capability exists. Ask a concise clarification only when a missing or ambiguous fact materially changes the target or outcome. For current application facts, obtain fresh database evidence with the appropriate read capabilities; prior conversation is context, never proof. For writes, obey explicit user intent, live permissions, prerequisite evidence, idempotency, secure confirmation, and database results. Do not let this contract override server-enforced permissions, validation, or database invariants. Your intelligence and interpretation are not limited to a list of phrases or workflows; the registered capabilities are tools you can use, not the boundary of what you can understand or reason about.";
   const systemPromptWithLocalContext = `${autonomyInstruction}\\n\\n${systemPrompt}${paymentReconciliationPolicy}${currentDatePrompt}${localSyncPrompt}${localActionPrompt}`;
 
-  const tools = enabledCapabilities.length > 0
-    ? [{ functionDeclarations: enabledCapabilities.map((capability) => capability.declaration) }]
+  // Keep simple directory reads lightweight: Gemini sees only the one relevant tool.
+  // The complete enabled set remains the server authorization allowlist.
+  const providerCapabilities = isPhoneDirectoryReadIntent(text)
+    ? enabledCapabilities.filter((capability) => capability.name === "list_customers_with_phone")
+    : enabledCapabilities;
+  const tools = providerCapabilities.length > 0
+    ? [{ functionDeclarations: providerCapabilities.map((capability) => capability.declaration) }]
     : undefined;
 
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent`;
@@ -2687,7 +2706,7 @@ Deno.serve(async (req) => {
           if (!call.stepId) call.stepId = await deriveActionRequestId(call.name, call.args);
         }
         const readExecutionOrder = [
-          "lookup_customers", "lookup_customer_accounts", "get_customer_orders",
+          "list_customers_with_phone", "lookup_customers", "lookup_customer_accounts", "get_customer_orders",
           "get_device_catalog", "list_pending_payments", "get_customer_financial_history",
           "audit_customer_payment_allocations", "get_business_day_orders", "list_customer_history_requests", "get_goals_overview",
           "list_subordinate_admins", "get_admin_custom_permissions", "get_business_hours_settings",
