@@ -1205,7 +1205,9 @@ export class SyncEngine {
               item.status = 'conflict';
             }
             item.retryCount = history.attemptCount;
-            item.lastError = res.error;
+            item.lastError = classification.errorClass === 'MISSING_BUSINESS_DAY'
+              ? `MISSING_BUSINESS_DAY: ${res.error || 'Referenced business day no longer exists'}`
+              : res.error;
 
             if (!classification.retryEligible && classification.errorClass !== 'MISSING_BUSINESS_DAY') {
               await localDb.runTransaction(['kvStore', 'mutationSnapshots', 'optimisticOverlays'], 'readwrite', (tx) => {
