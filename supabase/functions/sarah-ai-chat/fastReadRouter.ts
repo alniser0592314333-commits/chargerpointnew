@@ -190,10 +190,10 @@ export function formatSarahFastReadAnswer(route: SarahFastReadRoute, value: unkn
     const generatedAt = safe(data.generatedAt, 40);
     return [
       "ملخص النظام المالي من قاعدة البيانات:",
-      \`عدد قيود الدفتر المالي: \${records}\`,
-      \`صافي الرصيد المسجل: \${balance}\`,
-      generatedAt ? \`وقت إنشاء الملخص: \${generatedAt}\` : null,
-    ].filter(Boolean).join("\\n");
+      `عدد قيود الدفتر المالي: ${records}`,
+      `صافي الرصيد المسجل: ${balance}`,
+      generatedAt ? `وقت إنشاء الملخص: ${generatedAt}` : null,
+    ].filter(Boolean).join("\n");
   }
 
   return "لم أتمكن من تنسيق نتيجة القراءة بشكل موثوق.";
