@@ -6615,7 +6615,8 @@ export const restoreMissingBusinessDay = async (
     ? originalDayId : crypto.randomUUID());
   const pendingCreator = (await localDb.listOutbox()).find((command) => {
     const payload = (command.payload || {}) as any;
-    return command.commandType === 'OPEN_DAY' && command.commandId === safeOriginalId
+    return command.commandType === 'OPEN_DAY'
+      && String(payload.id || payload.businessDayId || command.aggregateId || '') === safeOriginalId
       && ['pending', 'syncing', 'blocked', 'conflict'].includes(command.status)
       && String(payload.businessDate || payload.business_date || '') === dateStr;
   });
