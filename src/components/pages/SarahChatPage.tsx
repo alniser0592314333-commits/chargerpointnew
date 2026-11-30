@@ -434,7 +434,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     MODEL_THINKING: "سارة تفكر وتحلل طلبك",
     MODEL_RESPONSE: "سارة تراجع رد النموذج",
     MODEL_CONTINUATION: "سارة تراجع نتائج الخطوات وتحدد الخطوة التالية",
-    PLAN_READY: "سارة جهّزت خطوات التنفيذ",
+    PLAN_READY: "سارة جهّزت خطوات سارة",
     EXECUTING_TOOLS: "سارة تنفّذ الخطوات التالية",
     PROVIDER_RETRY: "جاري إعادة الاتصال بمزود الذكاء الاصطناعي",
     WAITING_CONFIRMATION: "المهمة تنتظر التأكيد الأمني",
