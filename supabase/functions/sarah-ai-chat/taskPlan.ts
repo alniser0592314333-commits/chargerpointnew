@@ -89,7 +89,10 @@ export function selectIndependentReadBatch(
   for (const index of executionOrder) {
     const step = steps[index];
     if (!step || !readOnlyCapabilityNames.has(step.capability)) break;
-    if (step.dependsOnStepIds.length > 0 || step.missingPrerequisites.length > 0) break;
+    // A blocked read must wait, but it must not prevent later independent
+    // reads from joining this wave. The main executor still consumes results
+    // in dependency order, so this only overlaps reads with no dependency edge.
+    if (step.dependsOnStepIds.length > 0 || step.missingPrerequisites.length > 0) continue;
     selected.push(index);
     if (selected.length >= limit) break;
   }
