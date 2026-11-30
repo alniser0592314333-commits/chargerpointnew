@@ -161,7 +161,7 @@ export const OrderCustomerTransferPage:React.FC<{onBack:()=>void}>=({onBack})=>{
         </button>)}
       </div>
       {target&&<p className="text-sm">{ar?"العميل المختار: ":"Selected customer: "}<b>{target.name}</b></p>}
-      <Button block onClick={goToConfirm} disabled={!target||busy}>{busy?<Loader2 className="w-4 h-4 animate-spin"/>:null}{ar?"التالي":"Next"}</Button>
+      <Button className="w-full" onClick={goToConfirm} disabled={!target||busy}>{busy?<Loader2 className="w-4 h-4 animate-spin"/>:null}{ar?"التالي":"Next"}</Button>
     </section>}
 
     {screen==="confirm"&&preview&&<section className="space-y-4">
@@ -177,7 +177,7 @@ export const OrderCustomerTransferPage:React.FC<{onBack:()=>void}>=({onBack})=>{
         <label className="block text-sm font-semibold">{ar?"رمز BIN للتأكيد":"Security BIN"}</label>
         <input type="password" inputMode="numeric" autoComplete="off" value={bin} onChange={e=>setBin(e.target.value)} placeholder="••••" className="w-full rounded-lg border border-gray-300 dark:border-[#17463e] bg-transparent px-3 py-3 text-sm"/>
         <p className="text-xs text-gray-500">{ar?"يتم التحقق من BIN على الخادم ولا يُحفظ في سجل العملية.":"BIN is verified server-side and is not stored in the audit log."}</p>
-        <Button block onClick={execute} disabled={busy||reason.trim().length<3||bin.trim().length<4}>{busy?<Loader2 className="w-4 h-4 animate-spin"/>:<ShieldCheck className="w-4 h-4"/>}{ar?"تأكيد المبادلة":"Confirm transfer"}</Button>
+        <Button className="w-full" onClick={execute} disabled={busy||reason.trim().length<3||bin.trim().length<4}>{busy?<Loader2 className="w-4 h-4 animate-spin"/>:<ShieldCheck className="w-4 h-4"/>}{ar?"تأكيد المبادلة":"Confirm transfer"}</Button>
       </>}
     </section>}
 
