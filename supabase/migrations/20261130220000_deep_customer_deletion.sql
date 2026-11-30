@@ -566,6 +566,7 @@ DECLARE
   v_match text[];
   v_deleted jsonb;
   v_pending_storage integer := 0;
+  v_storage_before integer := 0;
 BEGIN
   v_admin_id := public._cp_assert_active_admin_permission(NULL);
   SELECT a.role INTO v_role FROM public.admins a
@@ -629,6 +630,8 @@ BEGIN
       v_ledger_ids || v_goal_ids || v_goal_request_ids || v_qr_ids
     ) x WHERE x IS NOT NULL
   );
+
+  SELECT count(*)::integer INTO v_storage_before FROM public.customer_deep_delete_storage_queue;
 
   v_entity_ids := v_entity_ids || ARRAY(
     SELECT DISTINCT x FROM unnest(
