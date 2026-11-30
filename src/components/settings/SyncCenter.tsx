@@ -770,7 +770,9 @@ export const SyncCenter: React.FC = () => {
         };
       case 'BLOCKED':
         return {
-          title: locale === 'ar' ? 'عمليات محجوزة (تعتمد على أمر)' : 'Blocked Operations (Dependency)',
+          title: locale === 'ar'
+            ? (missingDayRecoveryCount > 0 ? 'طلبات تحتاج استعادة اليوم' : 'عمليات محجوزة (تعتمد على أمر)')
+            : (missingDayRecoveryCount > 0 ? 'Orders need business-day recovery' : 'Blocked Operations (Dependency)'),
           desc: locale === 'ar'
             ? (missingDayRecoveryCount > 0
               ? `توجد ${missingDayRecoveryCount} عمليات مرتبطة بيوم محذوف. بياناتها محفوظة ولن نعيد إرسالها قبل معالجة ربط اليوم.`
