@@ -6683,9 +6683,10 @@ export const relinkLocalOrderBusinessDay = async (
     ordersMap.set(orderId, updated);
     await localDb.set('orders', orderId, updated);
   }
-  const originalCommand = commandsMap.get(orderId);
+  const commandIdentity = commandId || orderId;
+  const originalCommand = commandsMap.get(commandIdentity);
   if (originalCommand?.type === 'CREATE_ORDER') {
-    commandsMap.set(orderId, { type: originalCommand.type, payload: { ...(originalCommand.payload as any), dayId: newDayId } });
+    commandsMap.set(commandIdentity, { type: originalCommand.type, payload: { ...(originalCommand.payload as any), dayId: newDayId } });
   }
   const overlays = await localDb.listOverlays();
   let restoredOverlay = false;
