@@ -3,6 +3,7 @@ import { AlertTriangle, ArrowLeft, Loader2, RefreshCw, Search, ShieldAlert, Tras
 import { useI18n } from "../../i18n/i18nContext";
 import { invokeSupabaseRpc, getFreshSupabaseAuthToken } from "../../services/supabase/client";
 import { config } from "../../config/env";
+import { normalizeBinDigits } from "../../utils/normalizeBinDigits";
 import { globalSyncBridge } from "../../infrastructure/sync/syncBridge";
 import { Button } from "../ui/Button";
 
@@ -152,7 +153,7 @@ export const DeepCustomerDeletionPage: React.FC<{ onBack: () => void }> = ({ onB
       setError(ar ? "اكتب اسم العميل كما يظهر تمامًا لتأكيد الحذف." : "Type the customer's exact name to confirm deletion.");
       return;
     }
-    if (!/^\d{4,}$/.test(bin.trim())) {
+    if (!/^\d{4,}$/.test(normalizeBinDigits(bin.trim()))) {
       setError(ar ? "أدخل رمز BIN صحيحًا من 4 أرقام على الأقل." : "Enter a valid numeric BIN of at least 4 digits.");
       return;
     }
@@ -163,7 +164,7 @@ export const DeepCustomerDeletionPage: React.FC<{ onBack: () => void }> = ({ onB
 
     setExecuting(true);
     setError("");
-    const enteredBin = bin.trim();
+    const enteredBin = normalizeBinDigits(bin.trim());
     setBin("");
     try {
       const verified = await invokeSupabaseRpc<any>("verify_admin_bin_with_attempt_tracking", { p_bin: enteredBin });
@@ -278,7 +279,7 @@ export const DeepCustomerDeletionPage: React.FC<{ onBack: () => void }> = ({ onB
               <p className="text-xs text-gray-600 dark:text-[#a9d4b4]">{ar ? "للتأكيد، اكتب اسم العميل كما يظهر أعلاه ثم أدخل BIN. سيتم حذف البيانات في معاملة واحدة؛ إذا فشل أي جزء فلن يُنفذ الحذف." : "To confirm, type the exact customer name above and enter your BIN. Database deletion runs in one transaction; any failure rolls back the entire deletion."}</p>
               <input value={typedName} onChange={(e) => setTypedName(e.target.value)} placeholder={ar ? "اكتب اسم العميل للتأكيد" : "Type customer name to confirm"} className="w-full rounded-xl border border-gray-300 dark:border-[#28574e] bg-white dark:bg-[#08231f] p-3 text-sm outline-none" />
               <input type="password" inputMode="numeric" autoComplete="off" value={bin} onChange={(e) => setBin(e.target.value)} placeholder="BIN" className="w-full rounded-xl border border-gray-300 dark:border-[#28574e] bg-white dark:bg-[#08231f] p-3 text-sm outline-none" />
-              <Button type="button" variant="danger" onClick={executeDelete} disabled={executing || typedName.trim() !== preview.customer.name.trim() || !/^\d{4,}$/.test(bin.trim())}>
+              <Button type="button" variant="danger" onClick={executeDelete} disabled={executing || typedName.trim() !== preview.customer.name.trim() || !/^\d{4,}$/.test(normalizeBinDigits(bin.trim()))}>
                 {executing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
                 {ar ? "حذف العميل وكل بياناته نهائيًا" : "Permanently delete customer and all data"}
               </Button>
