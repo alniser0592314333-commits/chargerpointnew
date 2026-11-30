@@ -9,6 +9,7 @@ const positiveIntentText = (value: string): string => value.replace(negatedFinan
 
 export const freshReadRequirementGroups = (value: string): string[][] => {
   const groups: string[][] = [];
+  if (isPhoneDirectoryReadIntent(value)) groups.push(["list_customers_with_phone"]);
   // Ignore explicitly negated financial fields, including phrases such as
   // "لا تعرض أي بيانات مالية". Positive financial intent elsewhere remains authoritative.
   const intentText = positiveIntentText(value);
