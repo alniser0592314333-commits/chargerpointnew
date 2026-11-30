@@ -84,7 +84,7 @@ export function selectIndependentReadBatch(
   readOnlyCapabilityNames: ReadonlySet<string>,
   maxBatchSize = 4,
 ): number[] {
-  const limit = Number.isFinite(maxBatchSize) ? Math.max(1, Math.min(4, Math.trunc(maxBatchSize))) : 4;
+  const limit = Number.isFinite(maxBatchSize) ? Math.max(1, Math.min(3, Math.trunc(maxBatchSize))) : 3;
   const selected: number[] = [];
   for (const index of executionOrder) {
     const step = steps[index];
