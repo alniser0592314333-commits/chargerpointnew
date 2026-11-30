@@ -92,6 +92,7 @@ export const BusinessDayIntegrityCard: React.FC<{ locale: string }> = ({ locale 
       const remoteDateSet = new Set(remoteDays.map(dateOf));
       const remoteOrderCounts = new Map<string, number>();
       const localOrderCounts = new Map<string, number>();
+      const localOrderReferenceDayIds = new Set<string>();
       const remoteOrderDay = new Map<string, string>();
       const localOrderDay = new Map<string, string>();
 
@@ -103,7 +104,9 @@ export const BusinessDayIntegrityCard: React.FC<{ locale: string }> = ({ locale 
       }
       for (const order of localOrders) {
         const dayId = String(order.dayId ?? order.day_id ?? '');
-        if (!dayId || String(order.status ?? order.order_status ?? '').toLowerCase() === 'cancelled') continue;
+        if (!dayId) continue;
+        localOrderReferenceDayIds.add(dayId);
+        if (String(order.status ?? order.order_status ?? '').toLowerCase() === 'cancelled') continue;
         localOrderCounts.set(dayId, (localOrderCounts.get(dayId) || 0) + 1);
         localOrderDay.set(String(order.id), dayId);
       }
@@ -141,11 +144,12 @@ export const BusinessDayIntegrityCard: React.FC<{ locale: string }> = ({ locale 
         for (const day of group) {
           const id = String(day.id);
           const orderCount = localOrderCounts.get(id) || 0;
+          const hasAnyOrderReference = localOrderReferenceDayIds.has(id);
           const serverHasId = remoteIds.has(id);
           const hasPending = outboxReferencesDay(id);
-          const safe = !serverHasId && serverRows.length > 0 && orderCount === 0 && !hasPending;
+          const safe = !serverHasId && serverRows.length > 0 && !hasAnyOrderReference && !hasPending;
           const reason = serverHasId ? 'CANONICAL'
-            : orderCount > 0 ? 'HAS_LOCAL_ORDERS'
+            : hasAnyOrderReference ? 'HAS_LOCAL_ORDERS'
             : hasPending ? 'PENDING_SYNC'
             : serverRows.length > 0 ? 'LOCAL_ONLY_EMPTY_DUPLICATE'
             : 'LOCAL_ONLY_UNCONFIRMED';
