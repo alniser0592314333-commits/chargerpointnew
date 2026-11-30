@@ -71,6 +71,7 @@ export const SARAH_ERROR_MESSAGES: Readonly<Record<string, string>> = {
         ADMIN_PERMISSION_CACHE_INCONSISTENT: "تعذر مطابقة نسخة الصلاحيات الحالية مع سجل الحساب؛ أوقفت سارة التنفيذ لحين تحديث السياق.",
         SMS_RECIPIENT_REQUIRED: "حدد رقم هاتف أو اسم عميل مسجل لإرسال الرسالة.",
         CUSTOMER_LOOKUP_QUERY_INVALID: "صيغة البحث عن العميل غير صحيحة؛ أدخل جزءًا واضحًا من الاسم أو رمز العميل.",
+        CUSTOMER_PHONE_DIRECTORY_INPUT_INVALID: "بيانات صفحة أرقام الهواتف غير صالحة؛ لم يتم تنفيذ القراءة.",
         CUSTOMER_PROFILE_QUERY_INVALID: "تعذر قراءة ملف العميل لأن رمز العميل أو بيانات المطابقة غير صالحة.",
         CUSTOMER_FINANCIAL_HISTORY_INPUT_INVALID: "تعذر قراءة السجل المالي؛ بيانات العميل أو الفترة المطلوبة غير صحيحة.",
         CUSTOMER_FINANCIAL_ADJUSTMENT_INPUT_INVALID: "التسوية المالية تحتوي إجراءً أو مبلغًا أو مرجعًا غير صالح.",
@@ -180,6 +181,10 @@ export const SARAH_ERROR_MESSAGES: Readonly<Record<string, string>> = {
       };;
 
 const metadata: Readonly<Record<string, Omit<SarahErrorDefinition, "code" | "message">>> = {
+  CUSTOMER_PHONE_DIRECTORY_INPUT_INVALID: {
+    category: "INPUT", retryable: false, executionOutcome: "NOT_EXECUTED",
+    nextAction: "لا يلزم تكرار العملية؛ تحقق من بيانات الصفحة المطلوبة.",
+  },
   FRESH_DATABASE_READ_NOT_VERIFIED: {
     category: "DATA_INTEGRITY", retryable: false, executionOutcome: "UNKNOWN",
     nextAction: "راجع تقرير الخطوات والقراءات المؤكدة؛ لا تعِد أي تعديل قبل مطابقة حالته.",
