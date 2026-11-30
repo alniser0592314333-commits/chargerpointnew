@@ -988,9 +988,14 @@ export class SyncEngine {
           const item = info.record;
           const itemPayload = (item.payload || {}) as any;
           const referencedDayId = String(itemPayload.dayId || itemPayload.day_id || '');
+          const hasPendingDayCreator = outboxItems.some((candidate) =>
+            candidate.commandType === 'OPEN_DAY' && candidate.commandId === referencedDayId &&
+            ['pending', 'syncing', 'blocked', 'conflict'].includes(candidate.status)
+          );
           const missingLocalBusinessDay = item.commandType === 'CREATE_ORDER' &&
             Boolean(referencedDayId) &&
             info.unsatisfiedDependencies.includes(referencedDayId) &&
+            !hasPendingDayCreator &&
             !(await localDb.get('businessDays', referencedDayId));
           if (missingLocalBusinessDay) {
             item.status = 'blocked';
@@ -1003,12 +1008,13 @@ export class SyncEngine {
           }
           let hist = await localDb.getHistoryByCommandId(blockedId);
           if (hist) {
+            const previousHistoryState = hist.state;
             hist.state = 'BLOCKED';
             if (missingLocalBusinessDay) {
               hist.errorClass = 'MISSING_BUSINESS_DAY';
               hist.errorMessage = item.lastError;
               hist.retryEligible = false;
-            } else if (hist.state !== 'WAITING_DEPENDENCY') {
+            } else if (previousHistoryState !== 'WAITING_DEPENDENCY') {
               hist.errorMessage = info.reason;
             }
             hist.updatedAt = new Date().toISOString();
