@@ -3,8 +3,10 @@ import { AlertTriangle, ArrowLeft, Loader2, RefreshCw, Search, ShieldAlert, Tras
 import { useI18n } from "../../i18n/i18nContext";
 import { invokeSupabaseRpc, getSupabaseAuthToken } from "../../services/supabase/client";
 import { config } from "../../config/env";
-import { searchCustomersAndOrders, UICustomerListItem } from "./dayOrdersStore";
+import { globalSyncBridge } from "../../infrastructure/sync/syncBridge";
 import { Button } from "../ui/Button";
+
+type CustomerOption = { id: string; name: string; phone?: string | null; status?: string | null; is_active?: boolean; created_at?: string };
 
 type Preview = {
   found: boolean;
@@ -43,8 +45,8 @@ export const DeepCustomerDeletionPage: React.FC<{ onBack: () => void }> = ({ onB
   const { locale } = useI18n();
   const ar = locale === "ar";
   const [query, setQuery] = useState("");
-  const [customers, setCustomers] = useState<UICustomerListItem[]>([]);
-  const [selected, setSelected] = useState<UICustomerListItem | null>(null);
+  const [customers, setCustomers] = useState<CustomerOption[]>([]);
+  const [selected, setSelected] = useState<CustomerOption | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [typedName, setTypedName] = useState("");
   const [bin, setBin] = useState("");
@@ -61,8 +63,11 @@ export const DeepCustomerDeletionPage: React.FC<{ onBack: () => void }> = ({ onB
     setSearching(true);
     setError("");
     try {
-      const result = await searchCustomersAndOrders(value.trim());
-      setCustomers(Array.isArray(result?.customers) ? result.customers : []);
+      const result = await invokeSupabaseRpc<{ customers?: CustomerOption[] }>("admin_search_customers_for_deep_delete", {
+        p_query: value.trim(),
+      });
+      if (result.error) throw new Error(result.error);
+      setCustomers(Array.isArray(result.data?.customers) ? result.data.customers : []);
     } catch (e: any) {
       setCustomers([]);
       setError(e?.message || (ar ? "تعذر تحميل العملاء." : "Could not load customers."));
@@ -73,7 +78,7 @@ export const DeepCustomerDeletionPage: React.FC<{ onBack: () => void }> = ({ onB
 
   useEffect(() => { void loadCustomers(""); }, []);
 
-  const chooseCustomer = (customer: UICustomerListItem) => {
+  const chooseCustomer = (customer: CustomerOption) => {
     setSelected(customer);
     setPreview(null);
     setSuccess(null);
@@ -173,6 +178,9 @@ export const DeepCustomerDeletionPage: React.FC<{ onBack: () => void }> = ({ onB
       setPreview(null);
       setSelected(null);
       setTypedName("");
+      await globalSyncBridge.requestLatestDataReload().catch((syncError) => {
+        console.warn("Deep customer deletion committed; local pull will retry on the next sync cycle.", syncError);
+      });
       await processStorageQueue();
       await loadCustomers(query);
     } catch (e: any) {
@@ -218,7 +226,7 @@ export const DeepCustomerDeletionPage: React.FC<{ onBack: () => void }> = ({ onB
               <UserRound className="w-5 h-5 text-gray-500 shrink-0" />
               <span className="flex-1 min-w-0">
                 <span className="block text-sm font-semibold text-gray-900 dark:text-[#daf1de] truncate">{customer.name}</span>
-                <span className="block text-xs text-gray-500 dark:text-[#8eb698]">{customer.phone || customer.code || ""}</span>
+                <span className="block text-xs text-gray-500 dark:text-[#8eb698]">{customer.phone || (ar ? "دون هاتف" : "No phone")} · {customer.is_active === false ? (ar ? "غير نشط" : "Inactive") : (ar ? "نشط" : "Active")}</span>
               </span>
               {selected?.id === customer.id && <span className="text-xs text-red-600 dark:text-red-300">{ar ? "محدد" : "Selected"}</span>}
             </button>
