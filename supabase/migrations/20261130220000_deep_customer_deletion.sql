@@ -248,12 +248,22 @@ BEGIN
     v_blockers := v_blockers || jsonb_build_array('A payment allocation crosses customer ownership; correct the allocation before deleting this customer.');
   END IF;
 
-  SELECT coalesce(array_agg(DISTINCT a.operation_id ORDER BY a.operation_id),'{}'::uuid[])
+  SELECT coalesce(array_agg(DISTINCT op.operation_id ORDER BY op.operation_id),'{}'::uuid[])
     INTO v_operation_ids
-  FROM public.order_cleanup_archive a
-  WHERE a.customer_id=p_customer_id
-     OR a.original_entity_id=ANY(v_order_ids)
-     OR a.original_entity_id=ANY(v_item_ids);
+  FROM (
+    SELECT a.operation_id FROM public.order_cleanup_archive a
+    WHERE a.customer_id=p_customer_id
+       OR a.original_entity_id=ANY(v_order_ids)
+       OR a.original_entity_id=ANY(v_item_ids)
+    UNION
+    SELECT ga.operation_id FROM public.order_cleanup_goal_adjustments ga
+    WHERE ga.goal_id=ANY(v_goal_ids)
+       OR ga.original_bonus_ledger_id=ANY(v_ledger_ids)
+       OR ga.reversal_ledger_id=ANY(v_ledger_ids)
+    UNION
+    SELECT g.administrative_adjustment_operation_id FROM public.goals g
+    WHERE g.customer_id=p_customer_id AND g.administrative_adjustment_operation_id IS NOT NULL
+  ) op;
 
   IF EXISTS (
     SELECT 1
