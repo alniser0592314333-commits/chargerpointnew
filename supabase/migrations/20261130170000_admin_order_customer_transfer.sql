@@ -231,12 +231,12 @@ BEGIN
     FROM public.goals g
     JOIN public.order_items i ON i.order_id=v_order.id
     WHERE g.customer_id IN (v_source.id,v_target.id)
-      AND g.status='COMPLETED'
+      AND g.status IN ('ACTIVE','COMPLETED')
       AND i.deleted_at IS NULL AND i.status='delivered'
       AND i.operational_status='DELIVERED' AND i.financial_status='RECOGNIZED'
       AND i.delivered_at BETWEEN g.started_at AND g.expires_at
   ) THEN
-    v_blockers:=v_blockers||jsonb_build_array('الطلب يؤثر على هدف مكتمل لدى أحد العميلين؛ لا يمكن نقله آليًا دون مراجعة المكافأة وتاريخ الهدف.');
+    v_blockers:=v_blockers||jsonb_build_array('الطلب يؤثر على هدف نشط أو مكتمل لدى أحد العميلين؛ أوقفنا النقل حتى لا تتغير مكافأة أو نسبة إنجاز دون مراجعة.');
   END IF;
 
   SELECT coalesce(sum(amount_minor),0)::bigint INTO v_source_balance
@@ -376,10 +376,11 @@ BEGIN
     updated_at=now(),version=version+1
   WHERE id=p_order_id AND customer_id=(v_preview->>'source_customer_id')::uuid;
   IF NOT FOUND THEN RAISE EXCEPTION 'Order customer changed during transfer' USING ERRCODE='40001'; END IF;
+  UPDATE public.customers SET updated_at=now(),version=version+1
+  WHERE id IN ((v_preview->>'source_customer_id')::uuid,p_target_customer_id);
 
-  -- Recalculate active goal progress for both accounts after the order moves.
-  PERFORM public.evaluate_customer_active_goal_internal((v_preview->>'source_customer_id')::uuid);
-  PERFORM public.evaluate_customer_active_goal_internal(p_target_customer_id);
+  -- No goal recalculation is needed: the preview blocks any transfer that would
+  -- affect an active or completed goal for either customer.
 
   SELECT coalesce(sum(amount_minor),0)::bigint INTO v_source_balance
   FROM public.financial_ledger WHERE customer_id=(v_preview->>'source_customer_id')::uuid;
