@@ -189,10 +189,11 @@ export function formatSarahFastReadAnswer(route: SarahFastReadRoute, value: unkn
     }
     const generatedAt = safe(data.generatedAt, 40);
     return [
-      "ملخص النظام المالي من قاعدة البيانات:",
+      "ملخص الدفتر المالي الإجمالي من قاعدة البيانات:",
       `عدد قيود الدفتر المالي: ${records}`,
-      `صافي الرصيد المسجل: ${balance}`,
+      `صافي رصيد الدفتر: ${balance}`,
       generatedAt ? `وقت إنشاء الملخص: ${generatedAt}` : null,
+      "هذا إجمالي قيود الدفتر، وليس كشف أرصدة العملاء الفردية.",
     ].filter(Boolean).join("\n");
   }
 
