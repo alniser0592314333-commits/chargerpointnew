@@ -62,6 +62,14 @@ const getSessionStartTime = (): number => {
   return Date.now();
 };
 
+const isMissingBusinessDayRecoveryItem = (item: OutboxRecord): boolean => {
+  const error = String(item.lastError || '');
+  return error.startsWith('MISSING_BUSINESS_DAY:') || (
+    item.commandType === 'CREATE_ORDER' &&
+    /business day not found or closed|orders_day_id_fkey|business_days.*day_id|foreign key.*day_id/i.test(error)
+  );
+};
+
 export const SyncCenter: React.FC = () => {
   const { locale, isRTL } = useI18n();
   const { showToast } = useToast();
@@ -89,7 +97,7 @@ export const SyncCenter: React.FC = () => {
   const missingDayGroups = useMemo(() => {
     const groups = new Map<string, OutboxRecord[]>();
     for (const item of outboxRecords) {
-      if (!String(item.lastError || '').startsWith('MISSING_BUSINESS_DAY:')) continue;
+      if (!isMissingBusinessDayRecoveryItem(item)) continue;
       const payload = (item.payload || {}) as any;
       const dayId = String(payload.dayId || payload.day_id || '');
       if (dayId) groups.set(dayId, [...(groups.get(dayId) || []), item]);
@@ -180,7 +188,7 @@ export const SyncCenter: React.FC = () => {
   ).length;
 
   const failedCount = activeFailedCount;
-  const missingDayRecoveryCount = outboxRecords.filter((item) => String(item.lastError || '').startsWith('MISSING_BUSINESS_DAY:')).length;
+  const missingDayRecoveryCount = outboxRecords.filter(isMissingBusinessDayRecoveryItem).length;
 
   // Includes legacy payment commands rejected by the server without a BIN.
   const binRequiredItems = useMemo(
@@ -301,7 +309,7 @@ export const SyncCenter: React.FC = () => {
     const commands = await localDb.listOutbox();
     const affected = commands.filter((item) => {
       const payload = (item.payload || {}) as any;
-      return item.commandType === 'CREATE_ORDER' && String(payload.dayId || payload.day_id || '') === oldDayId;
+      return item.commandType === 'CREATE_ORDER' && item.status !== 'accepted' && String(payload.dayId || payload.day_id || '') === oldDayId;
     });
     if (affected.length === 0) {
       showToast(locale === 'ar' ? 'لم نعد نجد طلبات معلقة مرتبطة بهذا اليوم.' : 'No queued orders reference this missing day.', 'info');
@@ -413,7 +421,7 @@ export const SyncCenter: React.FC = () => {
     try {
       const outbox = await localDb.listOutbox();
       const target = outbox.find((o) => o.commandId === commandId);
-      if (target && String(target.lastError || '').startsWith('MISSING_BUSINESS_DAY:')) {
+      if (target && isMissingBusinessDayRecoveryItem(target)) {
         showToast(locale === 'ar'
           ? 'هذه العملية تحتاج استعادة اليوم المرتبط بها، وليس إعادة المحاولة العادية. بياناتها ما زالت محفوظة.'
           : 'This operation requires business-day recovery, not a normal retry. Its data is still preserved.', 'error');
@@ -510,7 +518,7 @@ export const SyncCenter: React.FC = () => {
   const handleRemoveSingleOutbox = async (commandId: string) => {
     try {
       const current = (await localDb.listOutbox()).find((item) => item.commandId === commandId);
-      if (current && String(current.lastError || '').startsWith('MISSING_BUSINESS_DAY:')) {
+      if (current && isMissingBusinessDayRecoveryItem(current)) {
         showToast(locale === 'ar'
           ? 'لن نحذف هذا الطلب من طابور المزامنة حتى لا تضيع بياناته. استخدم استعادة اليوم.'
           : 'This order cannot be removed from the sync queue because its data must be preserved. Use day recovery.', 'error');
@@ -534,7 +542,7 @@ export const SyncCenter: React.FC = () => {
       const outbox = await localDb.listOutbox();
       let count = 0;
       for (const item of outbox) {
-        if (item.status === 'blocked' && !String(item.lastError || '').startsWith('MISSING_BUSINESS_DAY:')) {
+        if (item.status === 'blocked' && !isMissingBusinessDayRecoveryItem(item)) {
           item.status = 'pending';
           item.retryCount = 0;
           await localDb.saveOutbox(item);
@@ -865,7 +873,8 @@ export const SyncCenter: React.FC = () => {
         status: st,
         createdAt: item.createdAt,
         updatedAt: item.createdAt,
-        errorMsg: String(item.lastError || '').startsWith('MISSING_BUSINESS_DAY:')
+        requiresBusinessDayRecovery: isMissingBusinessDayRecoveryItem(item),
+        errorMsg: isMissingBusinessDayRecoveryItem(item)
           ? (locale === 'ar' ? 'اليوم المرتبط بهذه العملية محذوف. الطلب محفوظ ويحتاج إلى استعادة ربط اليوم قبل المزامنة.' : 'The referenced business day was deleted. The order is preserved and needs day-link recovery before sync.')
           : item.lastError || (st === 'BLOCKED' ? (locale === 'ar' ? 'عملية محجوزة بانتظار إعادة تقييم التبعيات والمزامنة' : 'Blocked operation waiting for dependency sync') : undefined),
         customerName: p.customerName || p.name || p.customer_name,
@@ -1475,7 +1484,7 @@ export const SyncCenter: React.FC = () => {
                                     </button>
                                   )}
 
-                                  {evt.isOutboxActive && !String(evt.errorMsg || '').includes(locale === 'ar' ? 'اليوم المرتبط بهذه العملية محذوف' : 'referenced business day was deleted') && (
+                                  {evt.isOutboxActive && !evt.requiresBusinessDayRecovery && (
                                     <button
                                       type="button"
                                       onClick={(e) => {
