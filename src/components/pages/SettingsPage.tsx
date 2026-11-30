@@ -12,6 +12,7 @@ import { PWASettingsCard } from "../settings/PWASettingsCard";
 import { AppReleaseSettingsCard } from "../settings/AppReleaseSettingsCard";
 import { BusinessHoursSettingsCard } from "../settings/BusinessHoursSettingsCard";
 import { JawwalPayRecipientSettings } from "../settings/JawwalPayRecipientSettings";
+import { BusinessDayIntegrityCard } from "../settings/BusinessDayIntegrityCard";
 import { authService, UserSession } from "../../services/auth/authService";
 import { getDaysList, setBusinessDayStatusForAdmin, UIDaySummary } from "./dayOrdersStore";
 import {
@@ -1239,6 +1240,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate, onLogout
         {activeSettingsSection === "ai" && hasPermission("ai:manage") && (
           <section className="pb-6 border-b border-gray-200/80 dark:border-[#123832]">
             <AISettingsSection locale={locale} />
+          </section>
+        )}
+
+        {activeSettingsSection === "orders" && isSuperAdmin && (
+          <section className="pb-6 border-b border-gray-200/80 dark:border-[#123832] space-y-3">
+            <div className="text-sm font-bold text-gray-900 dark:text-[#daf1de]">{locale === "ar" ? "سلامة الأيام والمزامنة المحلية" : "Local business-day integrity"}</div>
+            <BusinessDayIntegrityCard locale={locale} />
           </section>
         )}
 
