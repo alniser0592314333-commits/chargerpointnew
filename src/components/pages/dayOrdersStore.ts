@@ -6617,13 +6617,13 @@ export const restoreMissingBusinessDay = async (
   const existingByDate = originalLocalDay || Array.from(daysMap.values()).find((day) => day.businessDate === dateStr);
   const safeOriginalId = existingByDate?.id || (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(originalDayId)
     ? originalDayId : crypto.randomUUID());
-  const pendingCreator = (await localDb.listOutbox()).find((command) => {
+  const dayCreators = (await localDb.listOutbox()).filter((command) => {
     const payload = (command.payload || {}) as any;
     return command.commandType === 'OPEN_DAY'
       && String(payload.id || payload.businessDayId || command.aggregateId || '') === safeOriginalId
-      && ['pending', 'syncing', 'blocked', 'conflict'].includes(command.status)
       && String(payload.businessDate || payload.business_date || '') === dateStr;
   });
+  const pendingCreator = dayCreators.find((command) => ['pending', 'syncing'].includes(command.status));
   if (pendingCreator) {
     if (!daysMap.has(safeOriginalId)) {
       const payload = (pendingCreator.payload || {}) as any;
@@ -6632,6 +6632,14 @@ export const restoreMissingBusinessDay = async (
       await localDb.set('businessDays', safeOriginalId, day);
     }
     return { dayId: safeOriginalId, created: true, commandId: pendingCreator.commandId };
+  }
+  // A stale blocked/conflicting creator must not remain in the dependency graph;
+  // the fresh command below uses a new idempotency key for the same day entity.
+  for (const staleCreator of dayCreators) {
+    if (['blocked', 'conflict', 'rejected'].includes(staleCreator.status)) {
+      await localDb.deleteOutbox(staleCreator.commandId);
+      commandsMap.delete(staleCreator.commandId);
+    }
   }
   // The authoritative server read already confirmed this date is absent. Remove
   // only the stale local day parent so OPEN_DAY recreates it remotely; preserve orders.
