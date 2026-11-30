@@ -988,10 +988,12 @@ export class SyncEngine {
           const item = info.record;
           const itemPayload = (item.payload || {}) as any;
           const referencedDayId = String(itemPayload.dayId || itemPayload.day_id || '');
-          const hasPendingDayCreator = outboxItems.some((candidate) =>
-            candidate.commandType === 'OPEN_DAY' && candidate.commandId === referencedDayId &&
-            ['pending', 'syncing', 'blocked', 'conflict'].includes(candidate.status)
-          );
+          const hasPendingDayCreator = outboxItems.some((candidate) => {
+            const candidatePayload = (candidate.payload || {}) as any;
+            return candidate.commandType === 'OPEN_DAY' &&
+              (candidate.commandId === referencedDayId || candidate.aggregateId === referencedDayId || String(candidatePayload.id || candidatePayload.businessDayId || '') === referencedDayId) &&
+              ['pending', 'syncing', 'blocked', 'conflict'].includes(candidate.status);
+          });
           const missingLocalBusinessDay = item.commandType === 'CREATE_ORDER' &&
             Boolean(referencedDayId) &&
             info.unsatisfiedDependencies.includes(referencedDayId) &&
