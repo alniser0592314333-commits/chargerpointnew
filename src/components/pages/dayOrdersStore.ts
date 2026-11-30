@@ -6595,6 +6595,31 @@ export const createNewBusinessDay = async (
   }
 };
 
+/**
+ * Super Admin-only, online-authoritative business-day state override.
+ * This deliberately bypasses the local outbox: a status change is not shown
+ * as successful until the protected database RPC confirms it.
+ */
+export const setBusinessDayStatusForAdmin = async (
+  dayId: string,
+  isClosed: boolean,
+  bin: string
+): Promise<void> => {
+  await ensureStoreHydrated();
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new Error('DAY_STATUS_CHANGE_REQUIRES_CONNECTION');
+  }
+  const { data, error } = await invokeSupabaseRpc<any>('admin_set_business_day_status', {
+    p_day_id: dayId,
+    p_is_closed: isClosed,
+    p_bin: bin,
+  });
+  if (error) throw new Error(error.message || String(error));
+  if (!data || data.success !== true) throw new Error('DAY_STATUS_CHANGE_NOT_CONFIRMED');
+  await refreshStoreFromRemote();
+  notifyStore('businessDays', dayId);
+};
+
 export interface UIFinancialsOverviewData {
   totalDebtMinor: number;
   totalCreditMinor: number;
