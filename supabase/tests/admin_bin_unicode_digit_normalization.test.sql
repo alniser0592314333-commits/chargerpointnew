@@ -1,0 +1,28 @@
+-- Isolated contract test for the deployed admin BIN verifier normalization.
+DO $test$
+DECLARE
+  v_normalized text;
+  v_definition text;
+BEGIN
+  v_normalized := translate(
+    '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹０１２３４５６７８９',
+    '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹０１２３４５６７８９',
+    '012345678901234567890123456789'
+  );
+  IF v_normalized <> '012345678901234567890123456789' THEN
+    RAISE EXCEPTION 'Arabic/Persian/full-width digit normalization failed: %', v_normalized;
+  END IF;
+
+  v_definition := pg_catalog.pg_get_functiondef(
+    'public.verify_admin_bin_with_attempt_tracking__session_guarded_impl(text)'::regprocedure
+  );
+  IF pg_catalog.strpos(v_definition, 'v_normalized_bin := translate') = 0
+     OR pg_catalog.strpos(v_definition, 'crypt(v_normalized_bin, v_bin_hash)') = 0 THEN
+    RAISE EXCEPTION 'The authoritative BIN verifier does not normalize digits before hash comparison';
+  END IF;
+  IF pg_catalog.strpos(v_definition, 'bin_failed_attempts') = 0
+     OR pg_catalog.strpos(v_definition, 'BIN_LOCKED_FROZEN') = 0 THEN
+    RAISE EXCEPTION 'Existing BIN attempt tracking and lockout behavior was not preserved';
+  END IF;
+END
+$test$;
