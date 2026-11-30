@@ -22,8 +22,8 @@ type Message = {
   status?: "sending" | "sent" | "offline" | "running" | "waiting_confirmation" | "failed";
   queueId?: string;
   statusText?: string;
-  progressSteps?: Array<{ label: string; status: string }>;
 };
+type SarahTaskProgressView = { statusText: string; status: string; steps: Array<{ label: string; status: string }> };
 type PendingBinAction = {
   id: string;
   correlationId: string;
@@ -109,6 +109,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [busyStatus, setBusyStatus] = useState("سارة جاهزة لمساعدتك");
+  const [taskProgressByQueueId, setTaskProgressByQueueId] = useState<Record<string, SarahTaskProgressView>>({});
   const [error, setError] = useState("");
   const [pending, setPending] = useState<SarahInputRecord[]>([]);
   const [pendingBinAction, setPendingBinAction] = useState<PendingBinAction | null>(null);
@@ -156,6 +157,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   useLayoutEffect(() => {
     accountScopeRef.current.switchTo(accountScopeIdentity(session?.userId, session?.authUserId));
     setMessages([]);
+    setTaskProgressByQueueId({});
     setText("");
     setBusy(false);
     setBusyStatus("سارة جاهزة لمساعدتك");
@@ -466,10 +468,15 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
       ? "failed"
       : taskStatus === "WAITING_CONFIRMATION"
         ? "waiting_confirmation"
-        : "running";
+        : taskStatus === "COMPLETED" ? "sent" : "running";
     setBusyStatus(statusText);
+    setTaskProgressByQueueId((previous) => ({
+      ...previous,
+      [queueId]: { statusText, status: taskStatus, steps: progressSteps },
+    }));
+    // Progress is separate presentation state, not part of the user's message.
     setMessages((previous) => previous.map((item) => item.queueId === queueId
-      ? { ...item, status: messageStatus, statusText, progressSteps }
+      ? { ...item, status: messageStatus, statusText: undefined }
       : item));
   };
 
@@ -718,6 +725,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         statusText: navigator.onLine ? "جارٍ الإرسال" : "بانتظار عودة الاتصال",
       }];
       setMessages(optimisticMessages);
+      setTaskProgressByQueueId((previous) => ({ ...previous, [id]: { statusText: "جارٍ إرسال طلبك إلى سارة...", status: "RUNNING", steps: [] } }));
       // Persist the user's message before network work so interrupted uploads
       // remain visible in the conversation after reload.
       await sarahConversationStore.saveDaily(accountId, selectedDate, optimisticMessages, conversationGenerationRef.current, dailyConversationTitle(selectedDate)).catch(() => undefined);
@@ -750,8 +758,12 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
           false,
           () => {
             setBusyStatus("تم استلام طلبك من الخادم؛ سارة تتابع العمل عليه");
+            setTaskProgressByQueueId((previous) => ({
+              ...previous,
+              [id]: { ...(previous[id] || { steps: [], status: "RUNNING" }), statusText: "تم استلام الطلب من الخادم؛ سارة تتابع العمل عليه" },
+            }));
             setMessages((prev) => prev.map((item) => item.queueId === id
-              ? { ...item, status: "sent", statusText: "تم استلام الطلب من الخادم" }
+              ? { ...item, status: "sent", statusText: undefined }
               : item));
           },
           async () => { await sarahInputQueue.renewUploadLease(accountId, id); },
@@ -852,8 +864,9 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     if (!accountId || busy || !navigator.onLine || !isCurrent(accountId) || record.actorAccountId !== accountId || !record.text || hydratedAccount !== accountId) return;
     const operation = accountScopeRef.current.generation;
     setBusy(true); setBusyStatus("سارة تستأنف المهمة من آخر نقطة محفوظة..."); setError("");
+    setTaskProgressByQueueId((previous) => ({ ...previous, [record.id]: { statusText: "سارة تستأنف المهمة من آخر نقطة محفوظة...", status: "RUNNING", steps: previous[record.id]?.steps || [] } }));
     setMessages((prev) => prev.map((item) => item.queueId === record.id
-      ? { ...item, status: "sending", statusText: "جارٍ إعادة الإرسال" }
+      ? { ...item, status: "sending", statusText: undefined }
       : item));
     try {
       if (record.state === "SENT_TO_AI") {
@@ -915,7 +928,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         ? baseMessages
         : [...baseMessages, { role: "user" as const, text: record.text, createdAt: record.createdAt, queueId: record.id }])
         .map((item) => item.queueId === record.id
-          ? { ...item, status: undefined, statusText: undefined, progressSteps: undefined }
+          ? { ...item, status: undefined, statusText: undefined }
           : item);
       const completedMessages = [...retryMessages.filter((item) => !(item.role === "assistant" && item.queueId === record.id)), { role: "assistant" as const, text: response.answer, createdAt: new Date().toISOString(), queueId: record.id }];
       await sarahConversationStore.saveDaily(accountId, selectedDate, completedMessages, conversationGenerationRef.current, dailyConversationTitle(selectedDate));
@@ -1211,7 +1224,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         ...transcriptBeforeAnswer
           .filter((item) => !(item.role === "assistant" && item.queueId === pendingAction.id))
           .map((item) => item.queueId === pendingAction.id
-            ? { ...item, status: undefined, statusText: undefined, progressSteps: undefined }
+            ? { ...item, status: undefined, statusText: undefined }
             : item),
         { role: "assistant" as const, text: continuationResponse.answer, createdAt: new Date().toISOString(), queueId: pendingAction.id },
       ];
@@ -1337,13 +1350,6 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
       </div>}
       <div ref={messagesContainerRef} className="min-h-0 flex-1 flex flex-col gap-3 overflow-y-auto overscroll-contain px-1 py-2">
         {!messages.length && <p className="py-12 text-center text-sm text-gray-500">احكيلي شو بدك، وبساعدك.</p>}
-        {busy && <div role="status" aria-live="polite" className="flex items-center gap-2 px-1">
-          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-[#0c312b] dark:text-emerald-200"><Sparkles className="h-4 w-4" /></span>
-          <div className="flex items-center gap-3 rounded-2xl bg-gray-100 px-4 py-3 text-xs text-gray-600 dark:bg-[#0c312b] dark:text-[#daf1de]">
-            <span>{busyStatus}</span>
-            <span className="flex items-center gap-1" aria-hidden="true"><i className="h-1.5 w-1.5 animate-bounce rounded-full bg-current" /><i className="h-1.5 w-1.5 animate-bounce rounded-full bg-current [animation-delay:120ms]" /><i className="h-1.5 w-1.5 animate-bounce rounded-full bg-current [animation-delay:240ms]" /></span>
-          </div>
-        </div>}
         {error && <div className="flex items-start gap-2 rounded-xl bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950/30 dark:text-red-300"><AlertCircle className="h-4 w-4 shrink-0" /><span>{error}</span></div>}
         {messages.map((message, index) => {
           const identity = messageIdentity(message, index);
@@ -1352,17 +1358,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
           const bubble = <div
             className={`max-w-full whitespace-pre-wrap rounded-2xl px-4 py-3 text-sm leading-7 ${message.role === "user" ? "ms-auto bg-emerald-600 text-white" : "me-auto bg-gray-100 text-gray-900 dark:bg-[#0c312b] dark:text-[#daf1de]"}`}>
             <SarahMessageContent text={message.text} />
-            {message.statusText && <div className="mt-2 border-t border-current/10 pt-2 text-[11px] opacity-80">{message.statusText}</div>}
-            {message.progressSteps && message.progressSteps.length > 0 && <div className="mt-2 space-y-1 border-t border-current/10 pt-2 text-[11px] opacity-90">
-              <div className="font-semibold">خطوات سارة</div>
-              {message.progressSteps.map((step, stepIndex) => <div key={stepIndex} className="flex items-center gap-2">
-                <span aria-hidden="true">{step.status === "succeeded" ? "✓" : step.status === "running" ? "●" : step.status === "failed" ? "!" : step.status === "waiting_confirmation" ? "🔒" : "○"}</span>
-                <span>{step.label}</span>
-                {step.status === "running" && <span className="opacity-70">قيد التنفيذ</span>}
-                {step.status === "succeeded" && <span className="opacity-70">اكتملت</span>}
-                {step.status === "failed" && <span className="opacity-70">تعذّر</span>}
-              </div>)}
-            </div>}
+            {message.role === "assistant" && message.statusText && <div className="mt-2 border-t border-current/10 pt-2 text-[11px] opacity-80">{message.statusText}</div>}
             {message.role === "user" && (message.status === "failed" || message.status === "offline") && message.queueId && pending.find((item) => item.id === message.queueId) && (
               <button type="button" disabled={busy || !navigator.onLine} onClick={() => {
                 const row = pending.find((item) => item.id === message.queueId);
@@ -1371,7 +1367,8 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
             )}
           </div>;
           const timeNode = time ? <time className="shrink-0 text-[10px] tabular-nums text-gray-400">{time}</time> : null;
-          return <div key={identity} ref={(node) => { messageElementRefs.current[identity] = node; }} className={`flex w-full items-end gap-2 rounded-2xl transition ${message.role === "user" ? "justify-end" : "justify-start"} ${isCurrentSearchResult ? "ring-2 ring-amber-400 ring-offset-2 ring-offset-transparent" : ""}`}>
+          const taskProgress = message.role === "user" && message.queueId ? taskProgressByQueueId[message.queueId] : undefined;
+          return <React.Fragment key={identity}><div ref={(node) => { messageElementRefs.current[identity] = node; }} className={`flex w-full items-end gap-2 rounded-2xl transition ${message.role === "user" ? "justify-end" : "justify-start"} ${isCurrentSearchResult ? "ring-2 ring-amber-400 ring-offset-2 ring-offset-transparent" : ""}`}>
             {message.role === "assistant" && <span className="mb-7 grid h-7 w-7 shrink-0 place-items-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-[#0c312b] dark:text-emerald-200"><Sparkles className="h-4 w-4" /></span>}
             <div className={`flex min-w-0 max-w-[92%] flex-col gap-1 ${message.role === "user" ? "items-end" : "items-start"}`}>
               {bubble}
@@ -1383,7 +1380,27 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
                 {timeNode}
               </div>
             </div>
-          </div>;
+          </div>
+          {taskProgress && <div role="status" aria-live="polite" className="flex w-full items-start gap-2 justify-start">
+            <span className="mt-1 grid h-7 w-7 shrink-0 place-items-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-[#0c312b] dark:text-emerald-200"><Sparkles className="h-4 w-4" /></span>
+            <div className="flex min-w-0 max-w-[92%] flex-col gap-2 rounded-2xl border border-emerald-200/70 bg-white px-4 py-3 text-xs text-gray-700 shadow-sm dark:border-[#24554b] dark:bg-[#092923] dark:text-[#daf1de]">
+              <div className="flex items-center gap-2 font-semibold">
+                <span>{taskProgress.statusText || busyStatus}</span>
+                {taskProgress.status !== "COMPLETED" && taskProgress.status !== "FAILED" && <span className="flex items-center gap-1" aria-hidden="true"><i className="h-1.5 w-1.5 animate-bounce rounded-full bg-current" /><i className="h-1.5 w-1.5 animate-bounce rounded-full bg-current [animation-delay:120ms]" /><i className="h-1.5 w-1.5 animate-bounce rounded-full bg-current [animation-delay:240ms]" /></span>}
+              </div>
+              {taskProgress.steps.length > 0 && <div className="space-y-1 border-t border-current/10 pt-2">
+                <div className="font-semibold">خطوات التنفيذ</div>
+                {taskProgress.steps.map((step, stepIndex) => <div key={stepIndex} className="flex items-center gap-2">
+                  <span aria-hidden="true">{step.status === "succeeded" ? "✓" : step.status === "running" ? "●" : step.status === "failed" ? "!" : step.status === "waiting_confirmation" ? "🔒" : "○"}</span>
+                  <span>{step.label}</span>
+                  {step.status === "running" && <span className="opacity-70">قيد التنفيذ</span>}
+                  {step.status === "succeeded" && <span className="opacity-70">اكتملت</span>}
+                  {step.status === "failed" && <span className="opacity-70">تعذّر</span>}
+                </div>)}
+              </div>}
+            </div>
+          </div>}
+          </React.Fragment>;
         })}
       </div>
       {pendingBinAction && <div className="rounded-2xl border border-amber-400/60 bg-amber-50 p-4 text-sm dark:bg-amber-950/20">
