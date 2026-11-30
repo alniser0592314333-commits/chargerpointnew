@@ -62,6 +62,7 @@ const policy = (overrides: Partial<SarahPlanPolicy> = {}): SarahPlanPolicy => ({
   ],
   verifiedPrerequisiteNames: new Set(),
   ...overrides,
+});
 
 describe("Sarah structured execution plans", () => {
   it("orders compound requests as reads first and links mutations to exact prerequisite steps", () => {
