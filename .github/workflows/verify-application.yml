@@ -15,6 +15,7 @@ on:
     branches:
       - main
       - master
+    types: [opened, synchronize, reopened, edited]
 permissions:
   contents: read
 jobs:
@@ -205,6 +206,8 @@ jobs:
         run: deno check --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/customer-history/index.ts
       - name: Type-check native push Edge Function
         run: deno check --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/native-push/index.ts
+      - name: Type-check deep customer receipt cleanup Edge Function
+        run: deno check --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/customer-deep-delete-storage/index.ts
       - name: Test username sign-in request validation
         run: deno test --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/sign-in-by-username/requestValidation_test.ts
       - name: Test username sign-in request-to-Auth boundary
@@ -1704,3 +1707,39 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/deep_order_cleanup_migration_runtime.test.sql
+
+  # Run the isolated destructive-path contract on every PR sync.
+  verify-deep-customer-deletion-migration:
+    name: Verify deep customer deletion and offline tombstones
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Prepare isolated customer deletion schema and auth fixture
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/customer_deep_delete_migration_fixture.sql
+      - name: Apply deep customer deletion migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261130220000_deep_customer_deletion.sql
+      - name: Verify inactive customer search, atomic deletion, privacy-safe tombstones, stale-write guards and grants
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/customer_deep_delete_migration_runtime.test.sql

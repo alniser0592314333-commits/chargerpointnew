@@ -1247,6 +1247,31 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate, onLogout
         {activeSettingsSection === "orders" && isSuperAdmin && (
           <section className="pb-6 border-b border-gray-200/80 dark:border-[#123832] space-y-3">
             <div className="px-0.5 text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-[#8eb698]">
+              {locale === "ar" ? "إدارة الحذف النهائي" : "Permanent Data Deletion"}
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate?.("/app/settings/deep-customer-delete")}
+              className="w-full py-3 px-1 flex items-center justify-between gap-3 text-start hover:bg-red-50/60 dark:hover:bg-red-950/20 rounded-xl transition-colors cursor-pointer group"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 rounded-xl bg-red-50 dark:bg-red-950/30 flex items-center justify-center text-red-700 dark:text-red-300 shrink-0">
+                  <Trash2 className="w-4 h-4" />
+                </div>
+                <div>
+                  <span className="text-sm font-semibold text-gray-900 dark:text-[#daf1de] block">
+                    {locale === "ar" ? "حذف عميق للعملاء" : "Deep customer deletion"}
+                  </span>
+                  <span className="text-xs text-gray-500 dark:text-[#8eb698] block mt-1">
+                    {locale === "ar" ? "حذف العميل وكل طلباته ودفعاته وأرصدةه وحساباته وسجلاته، مع مزامنة الحذف للأجهزة الأخرى." : "Erase the customer's orders, payments, balances, accounts and linked records, then sync deletion to other devices."}
+                  </span>
+                </div>
+              </div>
+              <div className="flex items-center text-gray-400 group-hover:text-red-600 dark:group-hover:text-red-300 transition-colors">
+                {isRTL ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+              </div>
+            </button>
+            <div className="px-0.5 text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-[#8eb698]">
               {locale === "ar" ? "تصحيح ملكية الطلبات" : "Order Ownership Correction"}
             </div>
             <button
