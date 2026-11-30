@@ -6610,7 +6610,7 @@ export const restoreMissingBusinessDay = async (
   originalDayId: string
 ): Promise<{ dayId: string; created: boolean; commandId?: string }> => {
   await ensureStoreHydrated();
-  const existingByDate = Array.from(daysMap.values()).find((day) => day.businessDate === dateStr);
+  const existingByDate = daysMap.get(originalDayId) || Array.from(daysMap.values()).find((day) => day.businessDate === dateStr);
   const safeOriginalId = existingByDate?.id || (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(originalDayId)
     ? originalDayId : crypto.randomUUID());
   const pendingCreator = (await localDb.listOutbox()).find((command) => {
@@ -6672,6 +6672,10 @@ export const relinkLocalOrderBusinessDay = async (orderId: string, newDayId: str
     const updated = { ...order, dayId: newDayId, updatedAt: new Date().toISOString() };
     ordersMap.set(orderId, updated);
     await localDb.set('orders', orderId, updated);
+  }
+  const originalCommand = commandsMap.get(orderId);
+  if (originalCommand?.type === 'CREATE_ORDER') {
+    commandsMap.set(orderId, { type: originalCommand.type, payload: { ...(originalCommand.payload as any), dayId: newDayId } });
   }
   const overlays = await localDb.listOverlays();
   for (const overlay of overlays) {
