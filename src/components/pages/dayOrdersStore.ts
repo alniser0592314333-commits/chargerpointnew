@@ -6608,7 +6608,7 @@ export const getDaysList = async (): Promise<UIDaySummary[]> => {
 export const restoreMissingBusinessDay = async (
   dateStr: string,
   originalDayId: string
-): Promise<{ dayId: string; created: boolean }> => {
+): Promise<{ dayId: string; created: boolean; commandId?: string }> => {
   await ensureStoreHydrated();
   const existingByDate = Array.from(daysMap.values()).find((day) => day.businessDate === dateStr);
   const safeOriginalId = existingByDate?.id || (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(originalDayId)
@@ -6626,7 +6626,7 @@ export const restoreMissingBusinessDay = async (
       daysMap.set(safeOriginalId, day);
       await localDb.set('businessDays', safeOriginalId, day);
     }
-    return { dayId: safeOriginalId, created: true };
+    return { dayId: safeOriginalId, created: true, commandId: pendingCreator.commandId };
   }
   // The authoritative server read already confirmed this date is absent. Remove
   // only the stale local day parent so OPEN_DAY recreates it remotely; preserve orders.
@@ -6634,11 +6634,12 @@ export const restoreMissingBusinessDay = async (
     daysMap.delete(safeOriginalId);
     await localDb.remove('businessDays', safeOriginalId);
   }
-  const result = await phase5UseCases.createBusinessDay(getAuthorizedAdminContext(), dateStr, safeOriginalId);
+  const recoveryCommandId = crypto.randomUUID();
+  const result = await phase5UseCases.createBusinessDay(getAuthorizedAdminContext(), dateStr, safeOriginalId, undefined, recoveryCommandId);
   if (!result.success) {
     throw new Error(presentError(('error' in result ? result.error : undefined) || 'تعذر استعادة اليوم'));
   }
-  return { dayId: result.data.id, created: true };
+  return { dayId: result.data.id, created: true, commandId: recoveryCommandId };
 };
 
 /** Cache a day read from the verified authoritative bootstrap before retrying structural order commands. */
