@@ -1,4 +1,4 @@
-import { isPhoneDirectoryReadIntent } from "./freshReadPolicy";
+import { isPhoneDirectoryReadIntent } from "./freshReadPolicy.ts";
 
 export type SarahFastReadRoute = {
   route: "phone_directory" | "device_catalog" | "today_orders" | "pending_payments" | "business_hours" | "jawwal_pay_recipient";
