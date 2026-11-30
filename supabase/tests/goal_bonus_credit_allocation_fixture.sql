@@ -21,6 +21,7 @@ CREATE TABLE public.order_items (
   financial_status text NOT NULL DEFAULT 'UNRECOGNIZED',
   operational_status text NOT NULL DEFAULT 'CHARGING',
   payment_status text NOT NULL DEFAULT 'UNPAID',
+  created_at timestamptz NOT NULL DEFAULT now(),
   deleted_at timestamptz,
   updated_at timestamptz NOT NULL DEFAULT now(),
   version integer NOT NULL DEFAULT 1
