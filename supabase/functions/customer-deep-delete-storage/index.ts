@@ -51,7 +51,7 @@ Deno.serve(async (req) => {
 
     // This queue intentionally contains no customer ID or customer profile fields.
     const queueResponse = await fetch(
-      `${supabaseUrl}/rest/v1/customer_deep_delete_storage_queue?select=id,bucket_id,object_path&order=queued_at.asc&limit=100`,
+      `${supabaseUrl}/rest/v1/customer_deep_delete_storage_queue?select=id,bucket_id,object_path,attempts&order=queued_at.asc&limit=100`,
       { headers: { apikey: serviceRoleKey, Authorization: `Bearer ${serviceRoleKey}` } },
     );
     if (!queueResponse.ok) return json({ error: "STORAGE_QUEUE_READ_FAILED" }, 502);
