@@ -356,7 +356,7 @@ export const SyncCenter: React.FC = () => {
         if (!confirmed) return;
         const restored = await restoreMissingBusinessDay(businessDate, oldDayId);
         targetDayId = restored.dayId;
-        if (restored.created) createdDayCommandId = targetDayId;
+        if (restored.created) createdDayCommandId = restored.commandId || targetDayId;
       }
       const freshOutbox = await localDb.listOutbox();
       const commandsToRelink = freshOutbox.filter((item) => {
