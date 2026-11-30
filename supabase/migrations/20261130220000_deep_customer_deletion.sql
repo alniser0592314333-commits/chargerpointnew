@@ -732,8 +732,7 @@ BEGIN
 
   -- Remove stale command idempotency payloads and all prior change-feed copies.
   DELETE FROM public.processed_commands
-   WHERE aggregate_id=ANY(v_entity_ids)
-      OR result_payload::text LIKE '%'||p_customer_id::text||'%';
+   WHERE aggregate_id=ANY(v_entity_ids);
   DELETE FROM public.change_log
    WHERE (entity_id=ANY(v_entity_ids) OR payload::text LIKE '%'||p_customer_id::text||'%')
      AND xmin <> pg_current_xact_id()::xid;
