@@ -146,6 +146,69 @@ describe('Phase 4 Offline & Sync Engine Test Suite', () => {
     expect(item?.status).toBe('rejected');
   });
 
+  it('keeps missing-business-day orders recoverable without rolling back local overlays or retrying blindly', async () => {
+    let pushAttempts = 0;
+    const missingDayTransport = {
+      pushCommand: async () => {
+        pushAttempts++;
+        return { success: false, code: 'MISSING_BUSINESS_DAY', error: 'orders_day_id_fkey: Key (day_id) is not present in table business_days', rpcReached: true };
+      },
+      pullChanges: async (cursor: number) => ({ changes: [], latestSequence: cursor, serverResetGeneration: 1 }),
+    };
+    const recoveryEngine = new SyncEngine(missingDayTransport);
+    await localDb.set('businessDays', '11111111-1111-4111-8111-111111111111', { id: '11111111-1111-4111-8111-111111111111', businessDate: '2026-11-29', isClosed: false });
+    const commandId = 'cmd-missing-business-day';
+    await recoveryEngine.queueCommand(commandId, 'CREATE_ORDER', 'orders', '22222222-2222-4222-8222-222222222222', {
+      id: '22222222-2222-4222-8222-222222222222', dayId: '11111111-1111-4111-8111-111111111111', createdAt: '2026-11-29T12:00:00.000Z',
+    }, 'device-1', 'admin-1');
+    await localDb.saveOverlay({
+      commandId, mutationKey: 'order:22222222-2222-4222-8222-222222222222', entityType: 'orders', entityId: '22222222-2222-4222-8222-222222222222',
+      operation: 'CREATE', entityPayload: { id: '22222222-2222-4222-8222-222222222222', dayId: '11111111-1111-4111-8111-111111111111' },
+      sequence: await localDb.getNextSequence(), createdAt: new Date().toISOString(), status: 'PENDING',
+    });
+
+    await recoveryEngine.synchronize();
+    const outbox = (await localDb.listOutbox()).find((item) => item.commandId === commandId);
+    const history = await localDb.getHistoryByCommandId(commandId);
+    expect(outbox?.status).toBe('blocked');
+    expect(outbox?.lastError).toContain('MISSING_BUSINESS_DAY:');
+    expect(history?.errorClass).toBe('MISSING_BUSINESS_DAY');
+    expect(await localDb.getOverlay(commandId)).toBeTruthy();
+
+    await recoveryEngine.synchronize();
+    expect(pushAttempts).toBe(1);
+  });
+
+  it('detects a missing local business-day dependency and preserves the queued order before transport', async () => {
+    let pushAttempts = 0;
+    const transportWithNoDay = {
+      pushCommand: async () => {
+        pushAttempts++;
+        return { success: true, rpcReached: true };
+      },
+      pullChanges: async (cursor: number) => ({ changes: [], latestSequence: cursor, serverResetGeneration: 1 }),
+    };
+    const recoveryEngine = new SyncEngine(transportWithNoDay);
+    const commandId = 'cmd-local-day-missing';
+    await recoveryEngine.queueCommand(commandId, 'CREATE_ORDER', 'orders', '44444444-4444-4444-8444-444444444444', {
+      id: '44444444-4444-4444-8444-444444444444', dayId: '33333333-3333-4333-8333-333333333333', createdAt: '2026-11-29T12:00:00.000Z',
+    }, 'device-1', 'admin-1');
+    await localDb.saveOverlay({
+      commandId, mutationKey: 'order:44444444-4444-4444-8444-444444444444', entityType: 'orders', entityId: '44444444-4444-4444-8444-444444444444',
+      operation: 'CREATE', entityPayload: { id: '44444444-4444-4444-8444-444444444444', dayId: '33333333-3333-4333-8333-333333333333' },
+      sequence: await localDb.getNextSequence(), createdAt: new Date().toISOString(), status: 'PENDING',
+    });
+
+    await recoveryEngine.synchronize();
+    const outbox = (await localDb.listOutbox()).find((item) => item.commandId === commandId);
+    const history = await localDb.getHistoryByCommandId(commandId);
+    expect(pushAttempts).toBe(0);
+    expect(outbox?.status).toBe('blocked');
+    expect(outbox?.lastError).toContain('MISSING_BUSINESS_DAY:');
+    expect(history?.errorClass).toBe('MISSING_BUSINESS_DAY');
+    expect(await localDb.getOverlay(commandId)).toBeTruthy();
+  });
+
   it('6 & 7. Network failure retry and error handling', async () => {
     const failingTransport = {
       pushCommand: async () => { throw new Error('Network timeout'); },

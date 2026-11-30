@@ -6601,6 +6601,126 @@ export const getDaysList = async (): Promise<UIDaySummary[]> => {
   return result.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
 };
 
+/**
+ * Recreates a missing business-day parent with its original UUID after an
+ * administrator confirms that no canonical day exists for the date.
+ */
+export const restoreMissingBusinessDay = async (
+  dateStr: string,
+  originalDayId: string
+): Promise<{ dayId: string; created: boolean; commandId?: string }> => {
+  await ensureStoreHydrated();
+  const originalLocalDay = daysMap.get(originalDayId);
+  if (originalLocalDay && originalLocalDay.businessDate !== dateStr) {
+    throw new Error('RECOVERY_DATE_MISMATCH: the queued order date does not match the locally cached day date.');
+  }
+  const existingByDate = originalLocalDay || Array.from(daysMap.values()).find((day) => day.businessDate === dateStr);
+  const safeOriginalId = existingByDate?.id || (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(originalDayId)
+    ? originalDayId : crypto.randomUUID());
+  const dayCreators = (await localDb.listOutbox()).filter((command) => {
+    const payload = (command.payload || {}) as any;
+    return command.commandType === 'OPEN_DAY'
+      && String(payload.id || payload.businessDayId || command.aggregateId || '') === safeOriginalId
+      && String(payload.businessDate || payload.business_date || '') === dateStr;
+  });
+  const pendingCreator = dayCreators.find((command) => ['pending', 'syncing'].includes(command.status));
+  if (pendingCreator) {
+    if (!daysMap.has(safeOriginalId)) {
+      const payload = (pendingCreator.payload || {}) as any;
+      const day = { ...payload, id: safeOriginalId, businessDate: dateStr } as BusinessDayEntity;
+      daysMap.set(safeOriginalId, day);
+      await localDb.set('businessDays', safeOriginalId, day);
+    }
+    return { dayId: safeOriginalId, created: true, commandId: pendingCreator.commandId };
+  }
+  // A stale blocked/conflicting creator must not remain in the dependency graph;
+  // the fresh command below uses a new idempotency key for the same day entity.
+  for (const staleCreator of dayCreators) {
+    if (['blocked', 'conflict', 'rejected'].includes(staleCreator.status)) {
+      await localDb.deleteOutbox(staleCreator.commandId);
+      commandsMap.delete(staleCreator.commandId);
+    }
+  }
+  // The authoritative server read already confirmed this date is absent. Remove
+  // only the stale local day parent so OPEN_DAY recreates it remotely; preserve orders.
+  if (daysMap.has(safeOriginalId)) {
+    daysMap.delete(safeOriginalId);
+    await localDb.remove('businessDays', safeOriginalId);
+  }
+  const recoveryCommandId = crypto.randomUUID();
+  const result = await phase5UseCases.createBusinessDay(getAuthorizedAdminContext(), dateStr, safeOriginalId, undefined, recoveryCommandId);
+  if (!result.success) {
+    throw new Error(presentError(('error' in result ? result.error : undefined) || 'تعذر استعادة اليوم'));
+  }
+  return { dayId: result.data.id, created: true, commandId: recoveryCommandId };
+};
+
+/** Cache a day read from the verified authoritative bootstrap before retrying structural order commands. */
+export const cacheAuthoritativeBusinessDay = async (row: Record<string, any>): Promise<void> => {
+  await ensureStoreHydrated();
+  const id = String(row?.id || '');
+  const businessDate = String(row?.business_date || row?.businessDate || '');
+  if (!id || !/^\d{4}-\d{2}-\d{2}$/.test(businessDate)) {
+    throw new Error('INVALID_AUTHORITATIVE_BUSINESS_DAY');
+  }
+  const day = {
+    id,
+    businessDate,
+    isClosed: Boolean(row.is_closed ?? row.isClosed ?? String(row.status || '').toUpperCase() === 'CLOSED'),
+    createdAt: String(row.created_at || row.createdAt || new Date().toISOString()),
+    updatedAt: String(row.updated_at || row.updatedAt || new Date().toISOString()),
+    version: Number(row.version || 1),
+  } as BusinessDayEntity;
+  daysMap.set(id, day);
+  await localDb.set('businessDays', id, day);
+  notifyStore('businessDays', id);
+};
+
+/** Repoint a local optimistic order and its overlays without touching money. */
+export const relinkLocalOrderBusinessDay = async (
+  orderId: string,
+  newDayId: string,
+  orderPayload?: Record<string, any>,
+  commandId?: string
+): Promise<void> => {
+  await ensureStoreHydrated();
+  const existingOrder = ordersMap.get(orderId);
+  const sourceOrder = existingOrder || orderPayload;
+  if (sourceOrder) {
+    const updated = { ...sourceOrder, dayId: newDayId, updatedAt: new Date().toISOString() } as OrderEntity;
+    ordersMap.set(orderId, updated);
+    await localDb.set('orders', orderId, updated);
+  }
+  const commandIdentity = commandId || orderId;
+  const originalCommand = commandsMap.get(commandIdentity);
+  if (originalCommand?.type === 'CREATE_ORDER') {
+    commandsMap.set(commandIdentity, { type: originalCommand.type, payload: { ...(originalCommand.payload as any), dayId: newDayId } });
+  }
+  const overlays = await localDb.listOverlays();
+  let restoredOverlay = false;
+  for (const overlay of overlays) {
+    if (overlay.entityType !== 'orders' || overlay.entityId !== orderId || overlay.operation === 'DELETE') continue;
+    const patch = overlay.patch ? { ...overlay.patch, dayId: newDayId } : overlay.patch;
+    const entityPayload = overlay.entityPayload ? { ...overlay.entityPayload, dayId: newDayId } : overlay.entityPayload;
+    await localDb.saveOverlay({ ...overlay, patch, entityPayload });
+    if (!commandId || overlay.commandId === commandId) restoredOverlay = true;
+  }
+  if (!existingOrder && sourceOrder && commandId && !restoredOverlay) {
+    await localDb.saveOverlay({
+      commandId,
+      mutationKey: 'order:' + orderId,
+      entityType: 'orders',
+      entityId: orderId,
+      operation: 'CREATE',
+      entityPayload: { ...sourceOrder, dayId: newDayId },
+      sequence: await localDb.getNextSequence(),
+      createdAt: new Date().toISOString(),
+      status: 'PENDING',
+    });
+  }
+  notifyStore('orders', orderId);
+};
+
 export const createNewBusinessDay = async (
   dateStr: string
 ): Promise<{ success: boolean; dayId?: string; error?: string }> => {

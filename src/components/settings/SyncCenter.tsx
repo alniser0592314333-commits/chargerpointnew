@@ -10,6 +10,9 @@ import { globalSyncBridge } from '../../infrastructure/sync/syncBridge';
 import { downloadSyncFailureBundle } from '../../infrastructure/sync/syncDiagnosticExport';
 import { clearSyncDiagnosticJournal } from '../../infrastructure/sync/syncDiagnosticJournal';
 import { authService } from '../../services/auth/authService';
+import { invokeSupabaseRpc } from '../../services/supabase/client';
+import { getLocalBusinessDateStr } from '../../utils/dateFormatter';
+import { cacheAuthoritativeBusinessDay, relinkLocalOrderBusinessDay, restoreMissingBusinessDay } from '../pages/dayOrdersStore';
 import {
   RefreshCw,
   CheckCircle2,
@@ -59,6 +62,18 @@ const getSessionStartTime = (): number => {
   return Date.now();
 };
 
+const isMissingBusinessDayRecoveryItem = (item: OutboxRecord): boolean => {
+  const error = String(item.lastError || '');
+  const payload = (item.payload || {}) as any;
+  const dayId = String(payload.dayId || payload.day_id || '');
+  return error.startsWith('MISSING_BUSINESS_DAY:') || (
+    item.commandType === 'CREATE_ORDER' && (
+      /business day not found or closed|orders_day_id_fkey|business_days.*day_id|foreign key.*day_id/i.test(error) ||
+      (item.status === 'blocked' && Boolean(dayId) && error.includes(dayId) && /waiting for dependencies/i.test(error))
+    )
+  );
+};
+
 export const SyncCenter: React.FC = () => {
   const { locale, isRTL } = useI18n();
   const { showToast } = useToast();
@@ -83,6 +98,16 @@ export const SyncCenter: React.FC = () => {
   const [binInput, setBinInput] = useState<string>('');
 
   const sessionStartTime = useMemo(() => getSessionStartTime(), []);
+  const missingDayGroups = useMemo(() => {
+    const groups = new Map<string, OutboxRecord[]>();
+    for (const item of outboxRecords) {
+      if (!isMissingBusinessDayRecoveryItem(item)) continue;
+      const payload = (item.payload || {}) as any;
+      const dayId = String(payload.dayId || payload.day_id || '');
+      if (dayId) groups.set(dayId, [...(groups.get(dayId) || []), item]);
+    }
+    return Array.from(groups.entries()).map(([dayId, commands]) => ({ dayId, commands }));
+  }, [outboxRecords]);
 
   // Load active session to determine Super Admin diagnostic authorization
   useEffect(() => {
@@ -163,10 +188,11 @@ export const SyncCenter: React.FC = () => {
   const blockedCount = outboxRecords.filter((i) => i.status === 'blocked').length;
 
   const activeFailedCount = outboxRecords.filter(
-    (i) => i.status === 'rejected' || i.status === 'conflict'
+    (i) => (i.status === 'rejected' || i.status === 'conflict') && !isMissingBusinessDayRecoveryItem(i)
   ).length;
 
   const failedCount = activeFailedCount;
+  const missingDayRecoveryCount = outboxRecords.filter(isMissingBusinessDayRecoveryItem).length;
 
   // Includes legacy payment commands rejected by the server without a BIN.
   const binRequiredItems = useMemo(
@@ -179,7 +205,7 @@ export const SyncCenter: React.FC = () => {
   const deriveMainState = (): MainSyncState => {
     if (!isOnline) return 'OFFLINE';
     if (isSyncing) return 'SYNCING';
-    if (blockedCount > 0) return 'BLOCKED';
+    if (blockedCount > 0 || missingDayRecoveryCount > 0) return 'BLOCKED';
     if (activeFailedCount > 0) return 'FAILED';
     if (pendingCount > 0) {
       const sortedHistory = [...historyRecords].sort(
@@ -246,11 +272,165 @@ export const SyncCenter: React.FC = () => {
     }
   };
 
+  const readAuthoritativeBusinessDays = async (): Promise<any[]> => {
+    const unwrap = (value: any) => Array.isArray(value) ? value[0] : value;
+    const { data: manifestData, error: manifestError } = await invokeSupabaseRpc<any>('begin_sync_bootstrap', {});
+    if (manifestError) throw new Error('تعذر قراءة الأيام من قاعدة البيانات الأصلية.');
+    const manifest = unwrap(manifestData);
+    if (Number(manifest?.schema_version) !== 2 || typeof manifest?.admin_id !== 'string' || !manifest.admin_id) {
+      throw new Error('استجابة قاعدة البيانات الأصلية غير صالحة.');
+    }
+    const session = await authService.getCurrentSession();
+    const activeAdminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
+    if (!activeAdminId || activeAdminId !== manifest.admin_id) {
+      throw new Error('هوية الحساب لا تطابق قاعدة البيانات الأصلية؛ أوقفنا الاستعادة حمايةً للبيانات.');
+    }
+    const rows: any[] = [];
+    let cursor: string | null = null;
+    for (let pageNo = 0; pageNo < 10000; pageNo++) {
+      const { data, error } = await invokeSupabaseRpc<any>('read_sync_bootstrap_page', {
+        p_entity_type: 'business_days', p_after_id: cursor, p_limit: 500,
+      });
+      if (error) throw new Error('تعذرت قراءة الأيام من قاعدة البيانات الأصلية.');
+      const page = unwrap(data);
+      if (!page || page.entity_type !== 'business_days' || !Array.isArray(page.rows) || typeof page.has_more !== 'boolean') {
+        throw new Error('استجابة الأيام من قاعدة البيانات الأصلية غير مكتملة.');
+      }
+      rows.push(...page.rows);
+      if (!page.has_more) return rows;
+      const next = typeof page.next_cursor === 'string' ? page.next_cursor : null;
+      if (!next || next === cursor || page.rows.length !== 500) throw new Error('توقف ترقيم صفحات الأيام بشكل غير آمن.');
+      cursor = next;
+    }
+    throw new Error('تجاوزت قراءة الأيام الحد الآمن للصفحات.');
+  };
+
+  const handleRecoverMissingBusinessDay = async (oldDayId: string) => {
+    if (!isOnline || isSyncing) {
+      showToast(locale === 'ar' ? 'يلزم الاتصال بالإنترنت لإصلاح ربط اليوم.' : 'An internet connection is required to recover the day.', 'error');
+      return;
+    }
+    const commands = await localDb.listOutbox();
+    const affected = commands.filter((item) => {
+      const payload = (item.payload || {}) as any;
+      return item.commandType === 'CREATE_ORDER' && item.status !== 'accepted' && String(payload.dayId || payload.day_id || '') === oldDayId;
+    });
+    if (affected.length === 0) {
+      showToast(locale === 'ar' ? 'لم نعد نجد طلبات معلقة مرتبطة بهذا اليوم.' : 'No queued orders reference this missing day.', 'info');
+      await refreshSyncData();
+      return;
+    }
+    const firstPayload = (affected[0].payload || {}) as any;
+    const explicitDate = String(firstPayload.businessDate || firstPayload.business_date || firstPayload.date || '');
+    const createdAt = String(firstPayload.createdAt || firstPayload.created_at || '');
+    let businessDate = /^\d{4}-\d{2}-\d{2}$/.test(explicitDate)
+      ? explicitDate
+      : createdAt && Number.isFinite(Date.parse(createdAt))
+        ? getLocalBusinessDateStr(new Date(createdAt)) : '';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(businessDate)) {
+      const manualDate = window.prompt(locale === 'ar'
+        ? 'لم نستطع تحديد التاريخ تلقائياً. أدخل تاريخ اليوم الأصلي بصيغة YYYY-MM-DD:'
+        : 'The date could not be inferred. Enter the original business date as YYYY-MM-DD:');
+      if (!manualDate || !/^\d{4}-\d{2}-\d{2}$/.test(manualDate.trim())) return;
+      businessDate = manualDate.trim();
+    }
+    setIsSyncing(true);
+    try {
+      const remoteDays = await readAuthoritativeBusinessDays();
+      const originalRemoteDay = remoteDays.find((day) => String(day.id) === oldDayId);
+      if (originalRemoteDay) {
+        const originalDayClosed = Boolean(originalRemoteDay.is_closed ?? originalRemoteDay.isClosed ?? String(originalRemoteDay.status || '').toUpperCase() === 'CLOSED');
+        if (originalDayClosed) {
+          showToast(locale === 'ar'
+            ? 'اليوم الأصلي موجود على الخادم لكنه مغلق، وليس محذوفاً. لم نغيّر الطلبات؛ افتح اليوم من إعدادات الأيام ثم أعد المزامنة.'
+            : 'The original day still exists on the server but is closed, not deleted. No orders were changed; reopen the day in settings before syncing.', 'error');
+          return;
+        }
+        showToast(locale === 'ar'
+          ? 'اليوم الأصلي موجود ومفتوح على الخادم. لم نغيّر شيئاً لأن سبب الرفض ليس حذف اليوم؛ صدّر ملف تشخيص المزامنة للمراجعة.'
+          : 'The original day exists and is open on the server. No changes were made because the rejection is not caused by a deleted day; export sync diagnostics for review.', 'error');
+        return;
+      }
+      const matchingDay = remoteDays.find((day) => String(day.business_date || day.businessDate || '') === businessDate);
+      let targetDayId = '';
+      let createdDayCommandId: string | null = null;
+      if (matchingDay) {
+        const matchingDayClosed = Boolean(matchingDay.is_closed ?? matchingDay.isClosed ?? String(matchingDay.status || '').toUpperCase() === 'CLOSED');
+        if (matchingDayClosed) {
+          showToast(locale === 'ar'
+            ? 'وجدت يوماً بنفس التاريخ لكنه مغلق. لم نربط الطلبات به؛ أعد فتح اليوم أولاً ثم أعد الاستعادة.'
+            : 'A day with the same date exists, but it is closed. Orders were not reattached; reopen that day first, then retry recovery.', 'error');
+          return;
+        }
+        const confirmed = window.confirm(locale === 'ar'
+          ? 'وجدت يوماً موجوداً على الخادم بتاريخ ' + businessDate + '. سيتم ربط ' + affected.length + ' طلباً به دون تغيير أي مبالغ أو دفعات. هل توافق؟'
+          : 'A canonical day already exists for ' + businessDate + '. Reattach ' + affected.length + ' queued orders without changing payments or balances?');
+        if (!confirmed) return;
+        targetDayId = String(matchingDay.id);
+        await cacheAuthoritativeBusinessDay(matchingDay);
+      } else {
+        const confirmed = window.confirm(locale === 'ar'
+          ? 'لم أجد يوماً على الخادم بتاريخ ' + businessDate + '. هل أنشئ اليوم بنفس معرّف اليوم الأصلي ثم أستعيد ' + affected.length + ' طلباً؟'
+          : 'No canonical day exists for ' + businessDate + '. Create it using the original day ID, then restore ' + affected.length + ' queued orders?');
+        if (!confirmed) return;
+        const restored = await restoreMissingBusinessDay(businessDate, oldDayId);
+        targetDayId = restored.dayId;
+        if (restored.created) createdDayCommandId = restored.commandId || targetDayId;
+      }
+      const freshOutbox = await localDb.listOutbox();
+      const commandsToRelink = freshOutbox.filter((item) => {
+        const payload = (item.payload || {}) as any;
+        return item.commandType === 'CREATE_ORDER' && item.status !== 'accepted' && String(payload.dayId || payload.day_id || '') === oldDayId;
+      });
+      for (const item of commandsToRelink) {
+        const payload = (item.payload || {}) as any;
+        item.payload = { ...payload, dayId: targetDayId, ...(payload.day_id ? { day_id: targetDayId } : {}) };
+        item.status = 'pending';
+        item.retryCount = 0;
+        item.lastError = undefined;
+        item.nextRetryAt = undefined;
+        if (createdDayCommandId && item.commandId !== createdDayCommandId) {
+          item.dependencyCommandIds = Array.from(new Set([...(item.dependencyCommandIds || []), createdDayCommandId]));
+          item.dependencies = Array.from(new Set([...(item.dependencies || []), createdDayCommandId]));
+          item.dependencyCommandId = item.dependencyCommandId || createdDayCommandId;
+        }
+        await localDb.saveOutbox(item);
+        const orderId = String(payload.id || payload.orderId || item.aggregateId);
+        await relinkLocalOrderBusinessDay(orderId, targetDayId, payload, item.commandId);
+        const history = await localDb.getHistoryByCommandId(item.commandId);
+        if (history) {
+          history.state = 'PENDING';
+          history.errorClass = undefined;
+          history.errorMessage = undefined;
+          history.errorDetails = undefined;
+          history.errorHint = undefined;
+          history.retryEligible = undefined;
+          history.updatedAt = new Date().toISOString();
+          await localDb.saveHistory(history);
+        }
+      }
+      await refreshSyncData();
+      showToast(locale === 'ar' ? 'تم تجهيز ' + commandsToRelink.length + ' طلباً للاستعادة. جارٍ التحقق من المزامنة.' : 'Prepared ' + commandsToRelink.length + ' orders for recovery. Verifying sync now.', 'success');
+      await globalSyncBridge.requestManualSync();
+    } catch (err: any) {
+      showToast(err?.message || (locale === 'ar' ? 'تعذرت استعادة اليوم والطلبات.' : 'Could not recover the day and queued orders.'), 'error');
+    } finally {
+      await refreshSyncData();
+      setIsSyncing(false);
+    }
+  };
+
   // Unblock & Retry single outbox item
   const handleUnblockSingle = async (commandId: string) => {
     try {
       const outbox = await localDb.listOutbox();
       const target = outbox.find((o) => o.commandId === commandId);
+      if (target && isMissingBusinessDayRecoveryItem(target)) {
+        showToast(locale === 'ar'
+          ? 'هذه العملية تحتاج استعادة اليوم المرتبط بها، وليس إعادة المحاولة العادية. بياناتها ما زالت محفوظة.'
+          : 'This operation requires business-day recovery, not a normal retry. Its data is still preserved.', 'error');
+        return;
+      }
       if (target) {
         target.status = 'pending';
         target.retryCount = 0;
@@ -341,6 +521,13 @@ export const SyncCenter: React.FC = () => {
   // Remove single outbox item from queue
   const handleRemoveSingleOutbox = async (commandId: string) => {
     try {
+      const current = (await localDb.listOutbox()).find((item) => item.commandId === commandId);
+      if (current && isMissingBusinessDayRecoveryItem(current)) {
+        showToast(locale === 'ar'
+          ? 'لن نحذف هذا الطلب من طابور المزامنة حتى لا تضيع بياناته. استخدم استعادة اليوم.'
+          : 'This order cannot be removed from the sync queue because its data must be preserved. Use day recovery.', 'error');
+        return;
+      }
       await localDb.deleteOutbox(commandId);
       await refreshSyncData();
       showToast(
@@ -359,7 +546,7 @@ export const SyncCenter: React.FC = () => {
       const outbox = await localDb.listOutbox();
       let count = 0;
       for (const item of outbox) {
-        if (item.status === 'blocked') {
+        if (item.status === 'blocked' && !isMissingBusinessDayRecoveryItem(item)) {
           item.status = 'pending';
           item.retryCount = 0;
           await localDb.saveOutbox(item);
@@ -609,10 +796,16 @@ export const SyncCenter: React.FC = () => {
         };
       case 'BLOCKED':
         return {
-          title: locale === 'ar' ? 'عمليات محجوزة (تعتمد على أمر)' : 'Blocked Operations (Dependency)',
+          title: locale === 'ar'
+            ? (missingDayRecoveryCount > 0 ? 'طلبات تحتاج استعادة اليوم' : 'عمليات محجوزة (تعتمد على أمر)')
+            : (missingDayRecoveryCount > 0 ? 'Orders need business-day recovery' : 'Blocked Operations (Dependency)'),
           desc: locale === 'ar'
-            ? `توجد ${blockedCount} عمليات محجوزة بانتظار المزامنة. يمكن تحريرها ومزامنتها الآن.`
-            : `${blockedCount} operations blocked pending prerequisite commands.`,
+            ? (missingDayRecoveryCount > 0
+              ? `توجد ${missingDayRecoveryCount} عمليات مرتبطة بيوم محذوف. بياناتها محفوظة ولن نعيد إرسالها قبل معالجة ربط اليوم.`
+              : `توجد ${blockedCount} عمليات محجوزة بانتظار المزامنة. يمكن تحريرها ومزامنتها الآن.`)
+            : (missingDayRecoveryCount > 0
+              ? `${missingDayRecoveryCount} operations reference a deleted business day. Their data is preserved and will not be retried until the day link is repaired.`
+              : `${blockedCount} operations blocked pending prerequisite commands.`),
           badgeBg: 'bg-amber-500/10 text-amber-700 dark:text-amber-300',
           icon: <Lock className="w-5 h-5 text-amber-600 dark:text-amber-400" />,
         };
@@ -665,6 +858,7 @@ export const SyncCenter: React.FC = () => {
       customerName?: string;
       customerId?: string;
       dayId?: string;
+      requiresBusinessDayRecovery?: boolean;
       isOutboxActive: boolean;
     }>();
 
@@ -672,7 +866,7 @@ export const SyncCenter: React.FC = () => {
     for (const item of outboxRecords) {
       const p = (item.payload as any) || {};
       let st: 'PENDING' | 'BLOCKED' | 'FAILED' = 'PENDING';
-      if (item.status === 'blocked') st = 'BLOCKED';
+      if (item.status === 'blocked' || isMissingBusinessDayRecoveryItem(item)) st = 'BLOCKED';
       else if (item.status === 'rejected' || item.status === 'conflict') st = 'FAILED';
 
       combinedMap.set(item.commandId, {
@@ -684,7 +878,10 @@ export const SyncCenter: React.FC = () => {
         status: st,
         createdAt: item.createdAt,
         updatedAt: item.createdAt,
-        errorMsg: item.lastError || (st === 'BLOCKED' ? (locale === 'ar' ? 'عملية محجوزة بانتظار إعادة تقييم التبعيات والمزامنة' : 'Blocked operation waiting for dependency sync') : undefined),
+        requiresBusinessDayRecovery: isMissingBusinessDayRecoveryItem(item),
+        errorMsg: isMissingBusinessDayRecoveryItem(item)
+          ? (locale === 'ar' ? 'اليوم المرتبط بهذه العملية محذوف. الطلب محفوظ ويحتاج إلى استعادة ربط اليوم قبل المزامنة.' : 'The referenced business day was deleted. The order is preserved and needs day-link recovery before sync.')
+          : item.lastError || (st === 'BLOCKED' ? (locale === 'ar' ? 'عملية محجوزة بانتظار إعادة تقييم التبعيات والمزامنة' : 'Blocked operation waiting for dependency sync') : undefined),
         customerName: p.customerName || p.name || p.customer_name,
         customerId: p.customerId || (item.aggregateType === 'customers' ? item.aggregateId : undefined),
         dayId: p.dayId,
@@ -913,6 +1110,47 @@ export const SyncCenter: React.FC = () => {
               </Button>
             </div>
           </div>
+
+          {missingDayGroups.length > 0 && (
+            <section className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/20 p-3 space-y-3">
+              <div className="flex items-start gap-2">
+                <ShieldAlert className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                <div>
+                  <h4 className="text-sm font-bold text-amber-900 dark:text-amber-200">
+                    {locale === 'ar' ? 'استعادة الطلبات المرتبطة بيوم محذوف' : 'Recover orders linked to a deleted day'}
+                  </h4>
+                  <p className="text-xs text-amber-800 dark:text-amber-300 mt-1">
+                    {locale === 'ar'
+                      ? 'هذه الطلبات محفوظة على هذا الجهاز. افحص التاريخ أولاً؛ سنربطها بيوم موجود إن وجد، أو ننشئ اليوم المفقود بعد موافقتك. لن نكرر الدفعات أو القيود المالية.'
+                      : 'These orders are preserved on this device. We will look for an existing day by date, or create the missing day after your confirmation. Payments and ledger entries will not be replayed.'}
+                  </p>
+                </div>
+              </div>
+              {missingDayGroups.map((group) => (
+                <div key={group.dayId} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg bg-white/80 dark:bg-[#071f1b] border border-amber-200 dark:border-amber-900/60 p-3">
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-gray-900 dark:text-[#daf1de]">
+                      {locale === 'ar' ? group.commands.length + ' طلب بانتظار استعادة اليوم' : group.commands.length + ' order(s) waiting for day recovery'}
+                    </div>
+                    <div className="text-[10px] text-gray-500 dark:text-[#8eb698] truncate" dir="ltr">
+                      {group.dayId}
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={isSyncing || !isOnline}
+                    onClick={() => handleRecoverMissingBusinessDay(group.dayId)}
+                    className="text-xs h-8 shrink-0 border-amber-400 dark:border-amber-700 text-amber-900 dark:text-amber-200"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
+                    {locale === 'ar' ? 'فحص واستعادة الطلبات' : 'Check & Recover Orders'}
+                  </Button>
+                </div>
+              ))}
+            </section>
+          )}
 
           {/* Compact, flat status metrics */}
           <div className="grid grid-cols-2 sm:grid-cols-4 border-y border-gray-200/80 dark:border-[#123832] divide-x divide-gray-200/80 dark:divide-[#123832]">
@@ -1251,7 +1489,7 @@ export const SyncCenter: React.FC = () => {
                                     </button>
                                   )}
 
-                                  {evt.isOutboxActive && (
+                                  {evt.isOutboxActive && !evt.requiresBusinessDayRecovery && (
                                     <button
                                       type="button"
                                       onClick={(e) => {

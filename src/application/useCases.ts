@@ -1857,7 +1857,8 @@ export class FinalUseCases {
     auth: AuthorizationContext,
     businessDate: string,
     dayId?: ID,
-    groupId?: string
+    groupId?: string,
+    commandId?: ID
   ): Promise<Result<BusinessDayEntity>> {
     const actor = auth.requireAuth();
     auth.assertPermission('settings:manage');
@@ -1880,7 +1881,7 @@ export class FinalUseCases {
 
     return this.deps.transactionManager.runInTransaction((ctx) => {
       ctx.dayRepo.save(day);
-      ctx.commandRepo.record(day.id, 'OPEN_DAY', {
+      ctx.commandRepo.record(commandId || day.id, 'OPEN_DAY', {
         ...day,
         ...(groupId ? { groupId } : {})
       });
