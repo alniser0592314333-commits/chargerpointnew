@@ -288,6 +288,37 @@ CREATE TABLE public.sarah_ai_task_history (
   pending_count integer DEFAULT 0,
   created_at timestamptz DEFAULT now()
 );
+CREATE TABLE public.sarah_ai_action_idempotency (
+  auth_user_id uuid NOT NULL,
+  auth_session_id uuid NOT NULL,
+  request_id uuid NOT NULL,
+  action_name text NOT NULL,
+  request_payload jsonb NOT NULL,
+  result jsonb,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (auth_user_id,auth_session_id,request_id)
+);
+CREATE TABLE public.sarah_ai_tasks (
+  auth_user_id uuid NOT NULL,
+  auth_session_id uuid NOT NULL,
+  request_id uuid NOT NULL,
+  request_hash text NOT NULL,
+  status text NOT NULL,
+  state jsonb NOT NULL DEFAULT '{}',
+  version bigint NOT NULL DEFAULT 1,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  expires_at timestamptz NOT NULL,
+  PRIMARY KEY (auth_user_id,auth_session_id,request_id)
+);
+CREATE TABLE public.sarah_ai_usage_windows (
+  actor_auth_user_id uuid NOT NULL,
+  quota_type text NOT NULL,
+  window_seconds integer NOT NULL,
+  window_started_at timestamptz NOT NULL,
+  request_count integer NOT NULL DEFAULT 0,
+  PRIMARY KEY (actor_auth_user_id,quota_type,window_seconds,window_started_at)
+);
 
 CREATE TABLE public.wallet_accounts (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
