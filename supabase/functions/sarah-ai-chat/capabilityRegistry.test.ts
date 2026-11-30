@@ -22,6 +22,13 @@ describe("Sarah capability registry contracts", () => {
     expect(missing).toEqual([]);
   });
 
+  it("registers a dedicated bounded phone-directory read with customer-view permission", () => {
+    const phones = capabilityRegistry.find((entry) => entry.name === "list_customers_with_phone");
+    expect(phones?.requiredPermissionGroups).toEqual([["customers:view", "customers:read"]]);
+    expect(readOnlyCapabilityNames.has("list_customers_with_phone")).toBe(true);
+    expect(phones?.declaration.description).toContain("up to 200 rows");
+  });
+
   it("filters credit adjustments by the requested financial operation", () => {
     expect(requiredArgumentPermissions("adjust_customer_finances", { action: "ADD_CREDIT" }))
       .toEqual(["finance:credit-adjustment"]);
