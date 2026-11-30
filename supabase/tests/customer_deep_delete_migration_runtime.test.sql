@@ -9,6 +9,7 @@ DECLARE
   v_customer_id uuid := '24000000-0000-4000-8000-000000000001';
   v_activity_id uuid := '25000000-0000-4000-8000-000000000001';
   v_preview jsonb;
+  v_search jsonb;
   v_result jsonb;
   v_payload jsonb;
 BEGIN
@@ -17,8 +18,16 @@ BEGIN
   VALUES (v_session_id,v_user_id,now(),now()+interval '1 day');
   INSERT INTO public.admins(id,auth_user_id,role,is_active,disabled_at)
   VALUES (v_admin_id,v_user_id,'SUPER_ADMIN',true,NULL);
-  INSERT INTO public.customers(id,name,phone)
-  VALUES (v_customer_id,'DEEP_DELETE_PRIVATE_NAME','0599000000');
+  INSERT INTO public.customers(id,name,phone,is_active)
+  VALUES (v_customer_id,'DEEP_DELETE_PRIVATE_NAME','0599000000',false);
+
+  v_search := public.admin_search_customers_for_deep_delete('DEEP_DELETE_PRIVATE_NAME');
+  IF NOT EXISTS (
+    SELECT 1 FROM jsonb_array_elements(v_search->'customers') c
+    WHERE c->>'id'=v_customer_id::text AND (c->>'is_active')::boolean IS FALSE
+  ) THEN
+    RAISE EXCEPTION 'Deep deletion search did not include the inactive customer';
+  END IF;
 
   INSERT INTO public.customer_activity(id,customer_id,activity_type,entity_id,metadata)
   VALUES (
@@ -91,6 +100,11 @@ BEGIN
      OR NOT has_function_privilege('authenticated','public.admin_execute_customer_deep_delete(uuid,text)','EXECUTE')
      OR has_function_privilege('anon','public.admin_execute_customer_deep_delete(uuid,text)','EXECUTE') THEN
     RAISE EXCEPTION 'Deep deletion RPC grants are not restricted correctly';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='trg_reject_deleted_customer_recreation' AND NOT tgisinternal)
+     OR NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='trg_guard_wallet_account_customer' AND NOT tgisinternal)
+     OR NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='trg_guard_qr_token_target' AND NOT tgisinternal) THEN
+    RAISE EXCEPTION 'Offline stale-write protection triggers are missing';
   END IF;
   IF has_table_privilege('authenticated','public.customer_deep_delete_storage_queue','SELECT')
      OR has_table_privilege('anon','public.customer_deep_delete_storage_queue','SELECT')
