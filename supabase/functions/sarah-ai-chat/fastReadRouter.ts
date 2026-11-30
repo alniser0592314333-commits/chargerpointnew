@@ -107,7 +107,9 @@ export function formatSarahFastReadAnswer(route: SarahFastReadRoute, value: unkn
       const price = money(row.base_price_minor);
       return `${index + 1}. ${name}${price ? ` — السعر الأساسي ${price}` : ""}`;
     });
-    return `الأجهزة المسجلة (${count(data.count) || devices.length}):\n${lines.join("\n")}`;
+    let answer = `الأجهزة التي ظهرت في القراءة الحالية (${count(data.count) || devices.length}):\n${lines.join("\n")}`;
+    if (devices.length >= 100) answer += "\n\nهذه القراءة محدودة بأول 100 جهاز؛ قد توجد سجلات إضافية.";
+    return answer;
   }
 
   if (route.route === "today_orders") {
@@ -119,7 +121,9 @@ export function formatSarahFastReadAnswer(route: SarahFastReadRoute, value: unkn
     if (!orders.length) return `يوم ${safe(data.business_date, 10)} مسجل، ولا توجد فيه طلبات.`;
     const lines = orders.map((item, index) => {
       const row = record(item) || {};
-      const number = safe(row.display_number, 24) || String(index + 1);
+      const number = typeof row.display_number === "number" && Number.isSafeInteger(row.display_number)
+        ? String(row.display_number)
+        : safe(row.display_number, 24) || String(index + 1);
       const customer = safe(row.customer_name, 80) || "اسم غير متوفر";
       const status = safe(row.status, 32);
       return `${number}. ${customer} — ${count(row.item_count)} عناصر${status ? ` — ${status}` : ""}`;
@@ -139,7 +143,9 @@ export function formatSarahFastReadAnswer(route: SarahFastReadRoute, value: unkn
       const method = safe(row.payment_method, 40);
       return `${index + 1}. ${customer} — ${amount}${method ? ` — ${method}` : ""}`;
     });
-    return `الدفعات التي تنتظر المراجعة (${value.length}):\n${lines.join("\n")}`;
+    let answer = `الدفعات التي ظهرت في القراءة الحالية (${value.length}):\n${lines.join("\n")}`;
+    if (value.length >= 20) answer += "\n\nهذه القراءة تعرض بحد أقصى 20 دفعة، ولا تؤكد وجود دفعات أخرى أو عدم وجودها.";
+    return answer;
   }
 
   if (route.route === "business_hours") {
