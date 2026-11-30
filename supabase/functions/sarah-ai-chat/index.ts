@@ -2386,7 +2386,7 @@ Deno.serve(async (req) => {
   const localActionPrompt = localSyncActionResult
     ? `\n\nClient-reported result of the requested manual sync (not independently verified): \${JSON.stringify(localSyncActionResult)}. Do not request another manual sync in this response. If current device status is needed, call get_local_sync_status.`
     : "";
-  const currentDatePrompt = `\\n\\nAuthoritative Palestine local date (Asia/Gaza): ${palestineBusinessDate}. For any request referring to today/اليوم, use this exact date for business-day tools; never infer today's date from conversation history or model knowledge. An explicit date stated in the current user message takes precedence.`;
+  const currentDatePrompt = `\n\nAuthoritative Palestine local date (Asia/Gaza): ${palestineBusinessDate}. For any request referring to today/اليوم, use this exact date for business-day tools; never infer today's date from conversation history or model knowledge. An explicit date stated in the current user message takes precedence.`;
   const paymentReconciliationPolicy = "FINANCIAL PAYMENT RECONCILIATION: For ADD_CREDIT, USE_CREDIT, REFUND, record_and_approve_customer_payment, and approve_payment_submission, report postcondition_verified only when the database result explicitly returns true. For payment approval, report allocated_minor and unallocated_minor only from the verified result; allocation_verified=true means the FIFO distribution and affected payment statuses were checked inside the same database transaction. If postcondition_verified or allocation_verified is absent/false, do not claim the ledger or allocation was independently verified. Never invoke repair_customer_payment_allocations unless the user explicitly asks for repair. When asked to inspect customer balances, payments, or unpaid orders, call audit_customer_payment_allocations before any financial change. Prefer a full scan for all customers. Treat every tool result as the only source of facts: never invent customer codes, UUIDs, payment IDs, order IDs, dates, amounts, or status values. For a global scan, use only each row exact unallocated_payments and due_items arrays for payment/order details; do not claim full history was returned. If details_available is not true, an array is null, or details_truncated is true, disclose that limitation and never fill gaps with examples or guesses. If a single customer needs full history, call lookup_customers first and then a customer-scoped audit with the exact returned code. Explain authoritative balance, total payments, allocated amount, unallocated remainder, and outstanding recognized order items. Negative authoritative balance means the customer owes; positive means customer credit. AUTO_REPAIRABLE is the only class eligible for automatic repair; retain CREDIT_REMAINDER and never force it onto a nonexistent due item. Do not repair NEEDS_MANUAL_REVIEW or integrity errors. When asked to repair, call repair_customer_payment_allocations and let the database independently re-check all invariants. One secure BIN confirmation authorizes only the database-validated safe batch. Report actual allocation details returned by the repair, status corrections, retained credit, skipped/manual-review cases, and that the authoritative ledger balance was unchanged. Disclose findings_truncated/customers_truncated. Never claim success without the database result.";
   // Let Gemini interpret the administrator's natural language and decide which
   // registered capabilities are useful. The server validates every proposed call;
@@ -2394,13 +2394,16 @@ Deno.serve(async (req) => {
   const autonomyInstruction = "AUTONOMOUS REASONING CONTRACT: You are a capable general-purpose reasoning model operating with deep ChargerPoint domain context. Interpret the administrator's intent semantically, including colloquial Palestinian Arabic, typos, paraphrases, implied references, multi-part requests, corrections, and natural follow-up language. Do not require fixed command phrases and do not assume that a request must match a predefined script. Independently reason about what the user is trying to achieve, identify the relevant ChargerPoint entities and business rules, choose the most appropriate available capabilities from their descriptions, and create a coherent multi-step plan. You may combine, sequence, or parallelize independent reads as appropriate; use tool results to refine your plan and select further tools dynamically. If a needed capability is unavailable or denied, explain the actual limitation and offer the closest safe alternative; never pretend the capability exists. Ask a concise clarification only when a missing or ambiguous fact materially changes the target or outcome. For current application facts, obtain fresh database evidence with the appropriate read capabilities; prior conversation is context, never proof. For writes, obey explicit user intent, live permissions, prerequisite evidence, idempotency, secure confirmation, and database results. Do not let this contract override server-enforced permissions, validation, or database invariants. Your intelligence and interpretation are not limited to a list of phrases or workflows; the registered capabilities are tools you can use, not the boundary of what you can understand or reason about.";
   const systemPromptWithLocalContext = phoneDirectoryRead
     ? systemPrompt
-    : `${autonomyInstruction}\\n\\n${systemPrompt}${paymentReconciliationPolicy}${currentDatePrompt}${localSyncPrompt}${localActionPrompt}`;
+    : `${autonomyInstruction}\n\n${systemPrompt}${paymentReconciliationPolicy}${currentDatePrompt}${localSyncPrompt}${localActionPrompt}`;
 
   // Keep simple directory reads lightweight: Gemini sees only the one relevant tool.
   // The complete enabled set remains the server authorization allowlist.
   const providerCapabilities = phoneDirectoryRead
     ? enabledCapabilities.filter((capability) => capability.name === "list_customers_with_phone")
     : enabledCapabilities;
+  if (phoneDirectoryRead) {
+    console.info("[SarahTiming]", { requestId, stage: "deterministic_route", route: "phone_directory", geminiCalls: 0, historyCount: 0, capabilityCount: 1 });
+  }
   const tools = providerCapabilities.length > 0
     ? [{ functionDeclarations: providerCapabilities.map((capability) => capability.declaration) }]
     : undefined;
@@ -3073,9 +3076,9 @@ Deno.serve(async (req) => {
               const phone = safeText(row.phone, 32) || "رقم غير متوفر";
               return `${index + 1}. ${name} — ${phone}`;
             });
-            answer = `أرقام الهواتف المسجلة (${rows.length} من ${totalCount}):\\n${formattedRows.join("\\n")}`;
+            answer = `أرقام الهواتف المسجلة (${rows.length} من ${totalCount}):\n${formattedRows.join("\n")}`;
             if (directory.has_more === true) {
-              answer += `\\n\\nهذه الصفحة الأولى فقط؛ ما زال هناك ${Math.max(0, totalCount - rows.length)} رقم إضافي. أستطيع إكمال القائمة.`;
+              answer += `\n\nهذه الصفحة الأولى فقط؛ ما زال هناك ${Math.max(0, totalCount - rows.length)} رقم إضافي. أستطيع إكمال القائمة.`;
             }
           }
           completed = true;
