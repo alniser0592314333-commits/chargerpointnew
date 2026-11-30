@@ -320,8 +320,13 @@ BEGIN
     LEFT JOIN public.orders o ON o.id=pa.order_id
     LEFT JOIN public.order_items i ON i.id=pa.order_item_id
     LEFT JOIN public.orders io ON io.id=i.order_id
-    WHERE (pa.payment_id=ANY(v_payment_ids) OR pa.order_id=ANY(v_order_ids) OR pa.order_item_id=ANY(v_item_ids))
-      AND coalesce(o.customer_id,io.customer_id,p.customer_id) IS DISTINCT FROM p_customer_id
+    WHERE
+      (pa.payment_id=ANY(v_payment_ids)
+        AND (pa.order_id IS NOT NULL OR pa.order_item_id IS NOT NULL)
+        AND coalesce(o.customer_id,io.customer_id) IS DISTINCT FROM p_customer_id)
+      OR
+      ((pa.order_id=ANY(v_order_ids) OR pa.order_item_id=ANY(v_item_ids))
+        AND p.customer_id IS DISTINCT FROM p_customer_id)
   ) THEN
     v_blockers := v_blockers || jsonb_build_array('A payment allocation crosses customer ownership; correct the allocation before deleting this customer.');
   END IF;
