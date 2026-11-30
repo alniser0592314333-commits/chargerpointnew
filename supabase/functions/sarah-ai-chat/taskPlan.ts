@@ -88,8 +88,8 @@ export function selectIndependentReadBatch(
   const selected: number[] = [];
   for (const index of executionOrder) {
     const step = steps[index];
-    if (!step || !readOnlyCapabilityNames.has(step.capability)) continue;
-    if (step.dependsOnStepIds.length > 0 || step.missingPrerequisites.length > 0) continue;
+    if (!step || !readOnlyCapabilityNames.has(step.capability)) break;
+    if (step.dependsOnStepIds.length > 0 || step.missingPrerequisites.length > 0) break;
     selected.push(index);
     if (selected.length >= limit) break;
   }
