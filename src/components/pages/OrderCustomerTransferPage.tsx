@@ -39,10 +39,10 @@ export const OrderCustomerTransferPage:React.FC<{onBack:()=>void}>=({onBack})=>{
  const [operationId,setOperationId]=useState<string|null>(null);
  const selectedOrder=orders.find(o=>o.order_id===selectedOrderId)||null;
 
- const lookupOrders=async()=>{
+ const lookupOrders=async(preserveSuccess=false)=>{
   const n=Number(orderNumber);
   if(!Number.isSafeInteger(n)||n<1){setError(ar?"أدخل رقم طلب صحيحًا.":"Enter a valid order number.");return;}
-  setLoading(true);setError("");setSuccess(null);setOrders([]);setSelectedOrderId("");setPreview(null);setTarget(null);setCustomers([]);
+  setLoading(true);setError("");if(!preserveSuccess)setSuccess(null);setOrders([]);setSelectedOrderId("");setPreview(null);setTarget(null);setCustomers([]);
   try{
    const r=await invokeSupabaseRpc<any>("admin_lookup_orders_for_customer_transfer",{p_order_number:n});
    if(r.error)throw new Error(r.error);
@@ -92,7 +92,7 @@ export const OrderCustomerTransferPage:React.FC<{onBack:()=>void}>=({onBack})=>{
    if(r.error)throw new Error(r.error);
    if(!r.data?.ok||r.data?.status!=="COMPLETED")throw new Error(r.data?.message||"TRANSFER_NOT_CONFIRMED");
    setSuccess(r.data);setPreview(null);setOperationId(null);setReason("");setTarget(null);setCustomers([]);
-   await lookupOrders();
+   await lookupOrders(true);
   }catch(e:any){setError(e?.message||"تعذر إتمام نقل الطلب. أعد التحقق من BIN قبل المحاولة مجددًا.");}
   finally{setBin("");setExecuting(false);}
  };
