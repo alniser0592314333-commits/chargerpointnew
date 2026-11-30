@@ -31,6 +31,7 @@ BEGIN
   );
   IF pg_catalog.strpos(v_review_definition, 'verify_admin_bin_with_attempt_tracking__session_guarded_impl') = 0
      OR pg_catalog.strpos(v_review_definition, 'remaining_attempts') = 0
+     OR pg_catalog.strpos(v_review_definition, 'assert_my_account_session_active') = 0
      OR pg_catalog.strpos(v_review_definition, 'COALESCE(v_bin_result->>''status''') = 0 THEN
     RAISE EXCEPTION 'Manual payment approval does not preserve authoritative BIN lockout details';
   END IF;
