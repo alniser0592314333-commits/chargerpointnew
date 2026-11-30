@@ -401,7 +401,7 @@ BEGIN
     DELETE FROM auth.users WHERE id=v_auth_user_id;
   END IF;
 
-  SELECT count(*)::integer INTO v_pending_storage FROM public.customer_deep_delete_storage_queue;
+  SELECT greatest(count(*)::integer-v_storage_before,0) INTO v_pending_storage\n  FROM public.customer_deep_delete_storage_queue;
   v_deleted := jsonb_build_object(
     'ok',true,'deleted',true,
     'customer_id',p_customer_id,
