@@ -1,0 +1,54 @@
+import { describe, expect, it } from "vitest";
+import { formatSarahFastReadAnswer, resolveSarahFastReadRoute } from "./fastReadRouter";
+
+describe("Sarah deterministic fast-read router", () => {
+  it("routes only the known phone directory request to its bounded read", () => {
+    expect(resolveSarahFastReadRoute("هاتي كل أرقام الهواتف الموجودة عندي في النظام")?.capability)
+      .toBe("list_customers_with_phone");
+  });
+
+  it("routes an explicit device catalog read without sending all tools to Gemini", () => {
+    expect(resolveSarahFastReadRoute("اعرض قائمة الأجهزة الموجودة عندي")?.capability).toBe("get_device_catalog");
+  });
+
+  it("routes an explicit today-orders read using a trusted-date placeholder", () => {
+    expect(resolveSarahFastReadRoute("اعرض طلبات اليوم")).toEqual({
+      route: "today_orders",
+      capability: "get_business_day_orders",
+      args: { business_date: "__TRUSTED_TODAY__" },
+    });
+  });
+
+  it("routes pending-payment, business-hours, and recipient reads", () => {
+    expect(resolveSarahFastReadRoute("اعرض الدفعات المعلقة")?.capability).toBe("list_pending_payments");
+    expect(resolveSarahFastReadRoute("شو ساعات العمل الحالية؟")?.capability).toBe("get_business_hours_settings");
+    expect(resolveSarahFastReadRoute("هات رقم مستلم جوال باي")?.capability).toBe("get_jawwal_pay_recipient");
+  });
+
+  it("falls back to Gemini for writes, compound requests, and ambiguous requests", () => {
+    expect(resolveSarahFastReadRoute("اعرض الأجهزة وعدل سعر شاومي")).toBeNull();
+    expect(resolveSarahFastReadRoute("أضف طلباً لأحمد")).toBeNull();
+    expect(resolveSarahFastReadRoute("احكيلي عن الأجهزة")).toBeNull();
+    expect(resolveSarahFastReadRoute("اعرض طلبات اليوم ودفعات اليوم")).toBeNull();
+  });
+
+  it("formats device data only from the returned database rows", () => {
+    const route = resolveSarahFastReadRoute("اعرض قائمة الأجهزة الموجودة")!;
+    const answer = formatSarahFastReadAnswer(route, {
+      ok: true,
+      count: 1,
+      devices: [{ name_ar: "شاومي", base_price_minor: 500, device_type_id: "internal-id" }],
+    });
+    expect(answer).toContain("شاومي");
+    expect(answer).toContain("₪5.00");
+    expect(answer).not.toContain("internal-id");
+  });
+
+  it("formats missing days and empty pending-payment lists truthfully", () => {
+    const orders = resolveSarahFastReadRoute("اعرض طلبات اليوم")!;
+    expect(formatSarahFastReadAnswer(orders, { found: false, business_date: "2026-11-30", orders: [] }))
+      .toContain("لا يوجد يوم عمل مسجل");
+    const payments = resolveSarahFastReadRoute("اعرض الدفعات المعلقة")!;
+    expect(formatSarahFastReadAnswer(payments, [])).toContain("لا توجد دفعات معلقة");
+  });
+});
