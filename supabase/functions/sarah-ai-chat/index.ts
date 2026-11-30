@@ -2908,7 +2908,7 @@ Deno.serve(async (req) => {
           await checkpointTask("RUNNING", {
             ...taskState,
             phase: "EXECUTING_TOOLS",
-            currentCapability: parallelReadExecutions.has(requestedCall.index) ? null : requestedCall.name,
+            currentCapability: requestedCall.name,
             currentCandidate,
             currentContentsTail: currentContents.slice(baseContentsLength),
             requestedCalls,
