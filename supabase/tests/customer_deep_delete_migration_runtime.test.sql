@@ -26,6 +26,18 @@ BEGIN
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('role','authenticated','session_id',v_session_id)::text,false);
 
+  INSERT INTO public.sarah_ai_task_history(auth_user_id,auth_session_id,request_id,status,steps)
+  VALUES (v_user_id,v_session_id,'28000000-0000-4000-8000-000000000001','completed',
+    jsonb_build_array(jsonb_build_object('customer_id',v_customer_id)));
+  INSERT INTO public.sarah_ai_action_idempotency(auth_user_id,auth_session_id,request_id,action_name,request_payload,result)
+  VALUES (v_user_id,v_session_id,'26000000-0000-4000-8000-000000000001','lookup_customer',
+    jsonb_build_object('customer_id',v_customer_id),jsonb_build_object('ok',true));
+  INSERT INTO public.sarah_ai_tasks(auth_user_id,auth_session_id,request_id,request_hash,status,state,expires_at)
+  VALUES (v_user_id,v_session_id,'27000000-0000-4000-8000-000000000001','test-hash','completed',
+    jsonb_build_object('customer_id',v_customer_id),now()+interval '1 day');
+  INSERT INTO public.sarah_ai_usage_windows(actor_auth_user_id,quota_type,window_seconds,window_started_at,request_count)
+  VALUES (v_user_id,'test',3600,date_trunc('hour',now()),1);
+
   v_search := public.admin_search_customers_for_deep_delete('DEEP_DELETE_PRIVATE_NAME');
   IF NOT EXISTS (
     SELECT 1 FROM jsonb_array_elements(v_search->'customers') c
@@ -63,6 +75,13 @@ BEGIN
   IF EXISTS (SELECT 1 FROM public.customers WHERE id=v_customer_id)
      OR EXISTS (SELECT 1 FROM public.customer_activity WHERE customer_id=v_customer_id) THEN
     RAISE EXCEPTION 'Customer or customer activity remained after deep deletion';
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM public.sarah_ai_task_history WHERE auth_user_id=v_user_id)
+     OR EXISTS (SELECT 1 FROM public.sarah_ai_action_idempotency WHERE auth_user_id=v_user_id)
+     OR EXISTS (SELECT 1 FROM public.sarah_ai_tasks WHERE auth_user_id=v_user_id)
+     OR EXISTS (SELECT 1 FROM public.sarah_ai_usage_windows WHERE actor_auth_user_id=v_user_id) THEN
+    RAISE EXCEPTION 'Customer account Sarah AI task, idempotency, or usage records remained after deletion';
   END IF;
 
   IF EXISTS (
