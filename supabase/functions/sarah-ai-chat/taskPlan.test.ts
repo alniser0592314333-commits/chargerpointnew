@@ -236,6 +236,23 @@ describe("Sarah structured execution plans", () => {
     )).toEqual([0, 1]);
   });
 
+  it("skips dependent reads to batch later independent reads without crossing mutations", () => {
+    const result = buildSarahExecutionPlan([
+      { name: "get_customer_orders", args: {}, stepId: id("38") },
+      { name: "lookup_customers", args: {}, stepId: id("39") },
+      { name: "get_device_catalog", args: {}, stepId: id("40") },
+      { name: "get_customer_financial_history", args: {}, stepId: id("41") },
+    ], policy());
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.plan.executionOrder).toEqual([1, 0, 2, 3]);
+    expect(selectIndependentReadBatch(
+      result.plan.executionOrder,
+      result.plan.steps,
+      policy().readOnlyCapabilityNames,
+    )).toEqual([1, 2, 3]);
+  });
+
   it("never batches dependent reads or any mutation", () => {
     const result = buildSarahExecutionPlan([
       { name: "get_customer_orders", args: {}, stepId: id("35") },
