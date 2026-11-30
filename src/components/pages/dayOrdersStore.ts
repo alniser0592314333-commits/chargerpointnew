@@ -6614,7 +6614,7 @@ export const setBusinessDayStatusForAdmin = async (
     p_is_closed: isClosed,
     p_bin: bin,
   });
-  if (error) throw new Error(error.message || String(error));
+  if (error) throw new Error(String(error));
   if (!data || data.success !== true) throw new Error('DAY_STATUS_CHANGE_NOT_CONFIRMED');
   await refreshStoreFromRemote();
   notifyStore('businessDays', dayId);
