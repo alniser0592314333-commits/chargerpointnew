@@ -60,7 +60,7 @@ export const DeepCustomerDeletionPage: React.FC<{ onBack: () => void }> = ({ onB
   const [error, setError] = useState("");
   const [success, setSuccess] = useState<DeleteResult | null>(null);
 
-  const loadCustomers = useCallback(async (value = query) => {
+  const loadCustomers = useCallback(async (value = "") => {
     setSearching(true);
     setError("");
     try {
@@ -75,9 +75,9 @@ export const DeepCustomerDeletionPage: React.FC<{ onBack: () => void }> = ({ onB
     } finally {
       setSearching(false);
     }
-  }, [query, ar]);
+  }, [ar]);
 
-  useEffect(() => { void loadCustomers(""); }, []);
+  useEffect(() => { void loadCustomers(""); }, [loadCustomers]);
 
   const chooseCustomer = (customer: CustomerOption) => {
     setSelected(customer);
@@ -174,8 +174,9 @@ export const DeepCustomerDeletionPage: React.FC<{ onBack: () => void }> = ({ onB
         p_preview_hash: preview.preview_hash,
       });
       if (result.error) throw new Error(result.error);
-      if (!result.data?.ok) throw new Error("CUSTOMER_DEEP_DELETE_NOT_CONFIRMED");
-      setSuccess(result.data);
+      const deleteResult = result.data;
+      if (!deleteResult || deleteResult.ok !== true) throw new Error("CUSTOMER_DEEP_DELETE_NOT_CONFIRMED");
+      setSuccess(deleteResult);
       setPreview(null);
       setSelected(null);
       setTypedName("");
