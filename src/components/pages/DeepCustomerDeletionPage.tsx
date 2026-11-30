@@ -38,6 +38,8 @@ const labels: Record<string, [string, string]> = {
   activity_and_notifications: ["النشاط والإشعارات والطلبات", "Activity, notifications and requests"],
   wallet_accounts: ["المحافظ", "Wallet accounts"],
   wallet_transactions: ["حركات المحافظ", "Wallet transactions"],
+  sarah_ai_records: ["سجلات سارة المرتبطة", "Linked Sarah AI records"],
+  transfer_and_cleanup_history: ["سجلات النقل والتنظيف", "Transfer and cleanup history"],
   receipt_files: ["ملفات إيصالات الدفع", "Payment receipt files"],
 };
 
