@@ -18,7 +18,7 @@ const hasReadIntent = (value: string) =>
   /(?:هات|هاتي|اعطيني|اعطني|اعرض|اظهر|جيب|جيبي|قائمة|كل|جميع|شو|ما\s+هي|ماهو|ما\s+هو|كم|عدد|show|list|get|what|how\s+many)/iu.test(value);
 
 const hasMutationIntent = (value: string) =>
-  /(?:اضف|ضيف|زيد|انشئ|انشي|سجل|اعتمد|وافق|ارفض|عدل|غير|احذف|الغ|سلم|وصل|حدث|حدّث|انقل|حول|حوّل|ادفع|اصرف|create|add|update|edit|delete|cancel|deliver|approve|reject|change|set)/iu.test(value);
+  /(?:اضف|ضيف|زيد|انشئ|انشي|سجل|اعتمد|وافق|ارفض|عدل|غير|احذف|الغ|سلم|وصل|حدث|حدّث|انقل|حول|حوّل|ادفع|اصرف|سدد|سدّد|سداد|اخصم|خصم|حسم|اعمل|نفذ|نفّذ|اغلق|افتح|شغل|فعل|فعّل|عطل|عطّل|ارسل|أرسل|ابعث|رحل|استرجع|create|add|update|edit|delete|cancel|deliver|approve|reject|change|set|pay|settle|transfer|send|mark|execute|run|close|open|activate|deactivate|refund)/iu.test(value);
 
 /**
  * High-confidence, single-domain read routing only. Any write intent, compound
