@@ -29,6 +29,16 @@ export function resolveSarahFastReadRoute(text: string): SarahFastReadRoute | nu
   const value = normalize(text);
   if (!value || hasMutationIntent(value)) return null;
 
+  const domainMentions = [
+    /(?:هواتف|جوالات|موبايلات|phone)/iu,
+    /(?:طلبات|طلب|orders?|order)/iu,
+    /(?:دفعات|مدفوعات|الدفع|payment)/iu,
+    /(?:اجهزة|جهاز|device)/iu,
+    /(?:ساعات\\s*العمل|الدوام|business\\s+hours)/iu,
+    /(?:جوال\\s*باي|jawwal\\s*pay)/iu,
+  ].filter((pattern) => pattern.test(value)).length;
+  if (domainMentions !== 1) return null;
+
   if (isPhoneDirectoryReadIntent(text)) {
     return { route: "phone_directory", capability: "list_customers_with_phone", args: { limit: 200, offset: 0 } };
   }
