@@ -116,7 +116,7 @@ BEGIN
     v_blockers := v_blockers || jsonb_build_array('A change-feed record contains multiple customers; review the shared record before deletion.');
   END IF;$old$;
   v_new := $new$  IF coalesce((public.admin_deep_delete_change_feed_assessment(p_customer_id,v_ledger_ids)->>'blocked_records')::integer,0)>0 THEN
-    v_blockers := v_blockers || jsonb_build_array('Some shared change-feed records have an unknown or unsafe ownership pattern. The page identified them but will not alter another customer\'s history.');
+    v_blockers := v_blockers || jsonb_build_array('Some shared change-feed records have an unknown or unsafe ownership pattern. The page identified them but will not alter another customer''s history.');
   END IF;$new$;
   IF position(v_old IN v_preview)=0 THEN
     RAISE EXCEPTION 'Shared change-feed blocker anchor not found; refusing to patch preview';
