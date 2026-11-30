@@ -655,7 +655,7 @@ describe("Sarah chat gateway security contract", () => {
     expect(binPaymentIntentMigration.indexOf("Order target does not belong to the verified customer")).toBeLessThan(binPaymentIntentMigration.indexOf("IF p_bin IS NULL OR p_bin !~"));
     expect(binPaymentIntentMigration).toContain("public.sarah_ai_execute_order_action");
     expect(source).toContain("actionResult.requires_bin === true");
-    expect(source).toContain("if (!confirmationMode)");
+    expect(source).toContain("if (!confirmationMode && !fastReadRoute)");
     expect(source).toContain("BIN_MUST_USE_SECURE_PROMPT");
     expect(source).toContain("name: \"HMAC\"");
     expect(source).toContain("expiresAt: Date.now() + 15 * 60 * 1000");
@@ -1073,8 +1073,10 @@ describe("Sarah bounded phone-directory capability", () => {
     expect(phoneDirectoryMigration).not.toContain("'balance'");
     expect(source).toContain('caller.rpc("sarah_ai_list_customers_with_phone"');
     expect(source).toContain("skip Gemini entirely");
+    expect(source).toContain("if (!confirmationMode && !fastReadRoute)");
+    expect(source).toContain('fastReadRoute ? "deterministic-read"');
     expect(source).toContain('stage: "deterministic_route"');
-    expect(source).toContain('capability.name === "list_customers_with_phone"');
+    expect(source).toContain("capability.name === fastReadRoute.capability");
     expect(capabilityRegistrySource).toContain('name: "list_customers_with_phone"');
     expect(freshReadPolicy).toContain("isPhoneDirectoryReadIntent");
   });
