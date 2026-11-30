@@ -618,7 +618,7 @@ export class FinalUseCases {
         unitPriceMinor: pricing.unitPriceMinor,
         totalPriceMinor: pricing.totalPriceMinor,
         finalChargeSnapshotMinor: pricing.totalPriceMinor,
-        deliveredAt: initialStatus === 'delivered' ? now : undefined,
+        deliveredAt: undefined,
         createdAt: now,
         updatedAt: now,
         version: 1,
