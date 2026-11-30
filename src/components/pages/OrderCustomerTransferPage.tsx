@@ -110,7 +110,7 @@ export const OrderCustomerTransferPage:React.FC<{onBack:()=>void}>=({onBack})=>{
    <label className="block text-sm font-semibold">{ar?"1. رقم الطلب":"1. Order number"}</label>
    <div className="flex gap-2">
     <input inputMode="numeric" value={orderNumber} onChange={e=>setOrderNumber(e.target.value.replace(/[^0-9]/g,""))} placeholder={ar?"مثال: 16":"e.g. 16"} className="min-w-0 flex-1 rounded-xl border border-gray-200 dark:border-[#17463e] bg-transparent px-3 py-2 text-sm outline-none"/>
-    <Button type="button" onClick={lookupOrders} disabled={loading||!orderNumber}><Search className="w-4 h-4"/> {ar?"بحث":"Search"}</Button>
+    <Button type="button" onClick={()=>void lookupOrders()} disabled={loading||!orderNumber}><Search className="w-4 h-4"/> {ar?"بحث":"Search"}</Button>
    </div>
    {orders.length>0&&<div className="space-y-2">
     <p className="text-xs text-gray-500 dark:text-[#8eb698]">{ar?"اختر الطلب الصحيح؛ قد يتكرر الرقم في أيام مختلفة.":"Select the correct order; numbers can repeat on different days."}</p>
@@ -132,7 +132,7 @@ export const OrderCustomerTransferPage:React.FC<{onBack:()=>void}>=({onBack})=>{
     <div className="text-xs text-gray-500 mt-1">{c.phone||"—"} · {ar?"الرصيد":"Balance"}: {money(c.balance_minor)} · {c.orders_count} {ar?"طلب":"orders"}</div>
    </button>)}
    {target&&<div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900 p-3 text-sm">{ar?"العميل المستهدف: ":"Target customer: "}<b>{target.name}</b></div>}
-   <Button type="button" block onClick={makePreview} disabled={!target||loading}>{loading?<Loader2 className="w-4 h-4 animate-spin"/>:<ClipboardCheck className="w-4 h-4"/>}{ar?"معاينة النقل":"Preview transfer"}</Button>
+   <Button type="button" className="w-full" onClick={makePreview} disabled={!target||loading}>{loading?<Loader2 className="w-4 h-4 animate-spin"/>:<ClipboardCheck className="w-4 h-4"/>}{ar?"معاينة النقل":"Preview transfer"}</Button>
   </section>}
   {preview&&<section className="rounded-2xl border border-gray-200 dark:border-[#17463e] bg-white dark:bg-[#08231f] p-4 space-y-3">
    <h2 className="font-bold text-sm">{ar?"3. مراجعة قبل التنفيذ":"3. Review before execution"}</h2>
@@ -148,7 +148,7 @@ export const OrderCustomerTransferPage:React.FC<{onBack:()=>void}>=({onBack})=>{
     <label className="block text-xs font-semibold">{ar?"رمز BIN للتأكيد الأمني":"Security BIN confirmation"}</label>
     <input type="password" inputMode="numeric" autoComplete="off" value={bin} onChange={e=>setBin(e.target.value)} placeholder="••••" className="w-full rounded-xl border border-gray-200 dark:border-[#17463e] bg-transparent px-3 py-2 text-sm outline-none"/>
     <p className="text-[11px] text-gray-500">{ar?"سيتم التحقق من BIN على الخادم، ولن يُحفظ في سجل العملية.":"BIN is verified server-side and is never stored in the operation audit."}</p>
-    <Button type="button" block onClick={execute} disabled={executing||reason.trim().length<3||bin.trim().length<4}>{executing?<Loader2 className="w-4 h-4 animate-spin"/>:<ShieldCheck className="w-4 h-4"/>}{ar?"تأكيد نقل الطلب":"Confirm order transfer"}</Button>
+    <Button type="button" className="w-full" onClick={execute} disabled={executing||reason.trim().length<3||bin.trim().length<4}>{executing?<Loader2 className="w-4 h-4 animate-spin"/>:<ShieldCheck className="w-4 h-4"/>}{ar?"تأكيد نقل الطلب":"Confirm order transfer"}</Button>
    </>}
   </section>}
   {error&&<div role="alert" className="rounded-xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/30 p-3 text-xs text-red-700 dark:text-red-300">{error}</div>}
