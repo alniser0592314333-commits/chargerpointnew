@@ -54,6 +54,7 @@ import { CustomerAccountNotificationsPanel } from './components/pages/CustomerAc
 import { SettingsPage } from './components/pages/SettingsPage';
 import { RenumberDayPage } from './components/pages/RenumberDayPage';
 import { DeepOrderCleanupPage } from './components/pages/DeepOrderCleanupPage';
+import { OrderCustomerTransferPage } from './components/pages/OrderCustomerTransferPage';
 import { QrDesignSettingsPage } from './components/pages/QrDesignSettingsPage';
 import { DeviceTypesPage } from './components/pages/DeviceTypesPage';
 import { NotFoundPage } from './components/pages/NotFoundPage';
@@ -881,6 +882,11 @@ export default function App() {
           setIsSuspended(false);
           navigate("/login", true);
         }} />;
+      case '/app/settings/order-transfer': {
+        const isSuperAdmin = Boolean(userSession && String(userSession.role || '').toUpperCase().replace(/\\s+/g, '_') === 'SUPER_ADMIN');
+        if (!userSession || !isSuperAdmin) return <UnauthorizedPage />;
+        return <OrderCustomerTransferPage onBack={() => goBack('/app/settings')} />;
+      }
       case '/app/settings/deep-cleanup': {
         const isSuperAdmin = Boolean(userSession && String(userSession.role || '').toUpperCase().replace(/\s+/g, '_') === 'SUPER_ADMIN');
         if (!userSession || !isSuperAdmin) return <UnauthorizedPage />;
