@@ -376,7 +376,7 @@ export const SyncCenter: React.FC = () => {
       const freshOutbox = await localDb.listOutbox();
       const commandsToRelink = freshOutbox.filter((item) => {
         const payload = (item.payload || {}) as any;
-        return item.commandType === 'CREATE_ORDER' && String(payload.dayId || payload.day_id || '') === oldDayId;
+        return item.commandType === 'CREATE_ORDER' && item.status !== 'accepted' && String(payload.dayId || payload.day_id || '') === oldDayId;
       });
       for (const item of commandsToRelink) {
         const payload = (item.payload || {}) as any;
@@ -392,7 +392,7 @@ export const SyncCenter: React.FC = () => {
         }
         await localDb.saveOutbox(item);
         const orderId = String(payload.id || payload.orderId || item.aggregateId);
-        await relinkLocalOrderBusinessDay(orderId, targetDayId);
+        await relinkLocalOrderBusinessDay(orderId, targetDayId, payload, item.commandId);
         const history = await localDb.getHistoryByCommandId(item.commandId);
         if (history) {
           history.state = 'PENDING';
