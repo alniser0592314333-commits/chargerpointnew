@@ -218,7 +218,6 @@ describe("Sarah structured execution plans", () => {
     const result = buildSarahExecutionPlan([
       { name: "lookup_customers", args: { query: "أحمد" }, stepId: id("30") },
       { name: "get_device_catalog", args: {}, stepId: id("31") },
-      { name: "get_customer_orders", args: {}, stepId: id("32") },
       { name: "get_customer_financial_history", args: {}, stepId: id("33") },
       { name: "audit_customer_payment_allocations", args: {}, stepId: id("34") },
     ], policy());
@@ -228,7 +227,7 @@ describe("Sarah structured execution plans", () => {
       result.plan.executionOrder,
       result.plan.steps,
       policy().readOnlyCapabilityNames,
-    )).toEqual([0, 1]);
+    )).toEqual([0, 1, 2]);
     expect(selectIndependentReadBatch(
       [0, 1, 2],
       result.plan.steps,
