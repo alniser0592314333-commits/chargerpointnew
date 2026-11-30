@@ -862,7 +862,7 @@ Deno.serve(async (req) => {
   let apiKey = "";
   // Hour/day quota RPCs currently return unlimited=true and repeat the live
   // ai:use assertion already performed above. Skip these two serial round trips.
-  if (!confirmationMode) {
+  if (!confirmationMode && !fastReadRoute) {
     const providerConfigStartedAt = Date.now();
     const [runtimeResult, secretResult] = await Promise.all([
       admin.rpc("sarah_ai_get_runtime_config"),
@@ -885,8 +885,8 @@ Deno.serve(async (req) => {
 
   const generation = (config.generation_config as Record<string, unknown>) || {};
   const timeoutMs = Math.min(Math.max(Number(generation.timeoutMs || 30000), 5000), 120000);
-  const modelId = confirmationMode ? "secure-bin-confirmation" : safeText(config.model_id, 128);
-  if (!confirmationMode && !/^[A-Za-z0-9._:-]{1,128}$/.test(modelId)) {
+  const modelId = confirmationMode ? "secure-bin-confirmation" : fastReadRoute ? "deterministic-read" : safeText(config.model_id, 128);
+  if (!confirmationMode && !fastReadRoute && !/^[A-Za-z0-9._:-]{1,128}$/.test(modelId)) {
     return respond(503, { ok: false, error: "AI_PROVIDER_CONFIGURATION_INVALID" });
   }
 
