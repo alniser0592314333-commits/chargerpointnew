@@ -65,7 +65,7 @@ export function resolveSarahFastReadRoute(text: string): SarahFastReadRoute | nu
     candidates.push({ route: "jawwal_pay_recipient", capability: "get_jawwal_pay_recipient", args: {} });
   }
 
-  if (/(?:ملخص\s*مالي|التقرير\s*المالي|financial\s+summary|finance\s+summary)/iu.test(value)
+  if (/(?:الملخص\s*المالي|ملخص\s*مالي|التقرير\s*المالي|financial\s+summary|finance\s+summary)/iu.test(value)
     && hasReadIntent(value)) {
     candidates.push({ route: "financial_summary", capability: "get_financial_summary", args: {} });
   }
