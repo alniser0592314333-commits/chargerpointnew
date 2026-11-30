@@ -761,7 +761,7 @@ BEGIN
    WHERE aggregate_id=ANY(v_entity_ids);
   DELETE FROM public.change_log
    WHERE (entity_id=ANY(v_entity_ids) OR payload::text LIKE '%'||p_customer_id::text||'%')
-     AND xmin <> pg_current_xact_id()::xid;
+     AND NOT (xmin=pg_current_xact_id()::xid AND action='DELETE');
 
   -- Delete the customer Auth identity only when it was exclusively linked to this
   -- customer. The preview blocks any identity also used by an administrator.
