@@ -73,7 +73,6 @@ declare
   v_insert text := $insert$
         WHEN 'OPEN_DAY' THEN
             v_day_uuid := COALESCE((p_payload->>'id')::UUID, p_command_id);
-            v_expected_version := NULL;
             IF NULLIF(COALESCE(p_payload->>'businessDate', p_payload->>'business_date'), '') IS NULL THEN
                 RAISE EXCEPTION 'Business date is required' USING ERRCODE = '22023';
             END IF;
