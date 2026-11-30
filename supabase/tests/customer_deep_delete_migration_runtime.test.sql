@@ -4,6 +4,8 @@ BEGIN;
 DO $deep_customer_delete_runtime$
 DECLARE
   v_user_id uuid := '21000000-0000-4000-8000-000000000001';
+  v_customer_user_id uuid := '21100000-0000-4000-8000-000000000001';
+  v_customer_session_id uuid := '23100000-0000-4000-8000-000000000001';
   v_admin_id uuid := '22000000-0000-4000-8000-000000000001';
   v_session_id uuid := '23000000-0000-4000-8000-000000000001';
   v_customer_id uuid := '24000000-0000-4000-8000-000000000001';
@@ -13,7 +15,7 @@ DECLARE
   v_result jsonb;
   v_payload jsonb;
 BEGIN
-  INSERT INTO auth.users(id) VALUES (v_user_id);
+  INSERT INTO auth.users(id) VALUES (v_user_id),(v_customer_user_id);
   INSERT INTO auth.sessions(id,user_id,created_at,not_after)
   VALUES (v_session_id,v_user_id,now(),now()+interval '1 day');
   INSERT INTO public.admins(id,auth_user_id,role,is_active,disabled_at)
@@ -21,22 +23,29 @@ BEGIN
   INSERT INTO public.customers(id,name,phone,is_active)
   VALUES (v_customer_id,'DEEP_DELETE_PRIVATE_NAME','0599000000',false);
 
+  INSERT INTO public.customer_account_links(customer_id,auth_user_id,login_email)
+  VALUES (v_customer_id,v_customer_user_id,'deep-delete-customer@example.invalid');
+  INSERT INTO auth.sessions(id,user_id,created_at,not_after)
+  VALUES (v_customer_session_id,v_customer_user_id,now(),now()+interval '1 day');
+  INSERT INTO public.customer_account_sessions(customer_id,auth_user_id,session_id,created_at,expires_at)
+  VALUES (v_customer_id,v_customer_user_id,v_customer_session_id,now(),now()+interval '1 day');
+
   PERFORM set_config('request.jwt.claim.sub',v_user_id::text,false);
   PERFORM set_config('request.jwt.claim.role','authenticated',false);
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('role','authenticated','session_id',v_session_id)::text,false);
 
   INSERT INTO public.sarah_ai_task_history(auth_user_id,auth_session_id,request_id,status,steps)
-  VALUES (v_user_id,v_session_id,'28000000-0000-4000-8000-000000000001','completed',
+  VALUES (v_customer_user_id,v_customer_session_id,'28000000-0000-4000-8000-000000000001','completed',
     jsonb_build_array(jsonb_build_object('customer_id',v_customer_id)));
   INSERT INTO public.sarah_ai_action_idempotency(auth_user_id,auth_session_id,request_id,action_name,request_payload,result)
-  VALUES (v_user_id,v_session_id,'26000000-0000-4000-8000-000000000001','lookup_customer',
+  VALUES (v_customer_user_id,v_customer_session_id,'26000000-0000-4000-8000-000000000001','lookup_customer',
     jsonb_build_object('customer_id',v_customer_id),jsonb_build_object('ok',true));
   INSERT INTO public.sarah_ai_tasks(auth_user_id,auth_session_id,request_id,request_hash,status,state,expires_at)
-  VALUES (v_user_id,v_session_id,'27000000-0000-4000-8000-000000000001','test-hash','completed',
+  VALUES (v_customer_user_id,v_customer_session_id,'27000000-0000-4000-8000-000000000001','test-hash','completed',
     jsonb_build_object('customer_id',v_customer_id),now()+interval '1 day');
   INSERT INTO public.sarah_ai_usage_windows(actor_auth_user_id,quota_type,window_seconds,window_started_at,request_count)
-  VALUES (v_user_id,'test',3600,date_trunc('hour',now()),1);
+  VALUES (v_customer_user_id,'test',3600,date_trunc('hour',now()),1);
 
   v_search := public.admin_search_customers_for_deep_delete('DEEP_DELETE_PRIVATE_NAME');
   IF NOT EXISTS (
@@ -77,10 +86,10 @@ BEGIN
     RAISE EXCEPTION 'Customer or customer activity remained after deep deletion';
   END IF;
 
-  IF EXISTS (SELECT 1 FROM public.sarah_ai_task_history WHERE auth_user_id=v_user_id)
-     OR EXISTS (SELECT 1 FROM public.sarah_ai_action_idempotency WHERE auth_user_id=v_user_id)
-     OR EXISTS (SELECT 1 FROM public.sarah_ai_tasks WHERE auth_user_id=v_user_id)
-     OR EXISTS (SELECT 1 FROM public.sarah_ai_usage_windows WHERE actor_auth_user_id=v_user_id) THEN
+  IF EXISTS (SELECT 1 FROM public.sarah_ai_task_history WHERE auth_user_id=v_customer_user_id)
+     OR EXISTS (SELECT 1 FROM public.sarah_ai_action_idempotency WHERE auth_user_id=v_customer_user_id)
+     OR EXISTS (SELECT 1 FROM public.sarah_ai_tasks WHERE auth_user_id=v_customer_user_id)
+     OR EXISTS (SELECT 1 FROM public.sarah_ai_usage_windows WHERE actor_auth_user_id=v_customer_user_id) THEN
     RAISE EXCEPTION 'Customer account Sarah AI task, idempotency, or usage records remained after deletion';
   END IF;
 
