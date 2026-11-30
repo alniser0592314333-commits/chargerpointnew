@@ -117,6 +117,7 @@ export const SARAH_ERROR_MESSAGES: Readonly<Record<string, string>> = {
         ACCOUNT_CHANGED: "تغير الحساب أثناء تنفيذ العملية؛ أوقفت سارة الطلب لمنع استخدام جلسة حساب آخر.",
         SYNC_MANAGE_PERMISSION_REQUIRED: "حسابك لا يملك صلاحية إدارة المزامنة.",
 
+        CAPABILITY_EXECUTION_INTERRUPTED: "انقطع تنفيذ قراءة مستقلة قبل اكتمال نتيجتها. لم تُعتبر القراءة ناجحة؛ يمكن استكمال المهمة من آخر نقطة محفوظة.",
         AI_CAPABILITY_NOT_FOUND: "لم يتم العثور على السجل أو العنصر المطلوب، أو أن مرجعه لم يعد صالحًا.",
         AI_CAPABILITY_UNAVAILABLE: "تعذر على قاعدة البيانات إكمال العملية بسبب خطأ داخلي. لم تعتبر سارة العملية ناجحة.",
         AI_DEVICE_DEFAULT_UNAVAILABLE: "تعذر العثور على نوع الهاتف الافتراضي (شاومي) في قائمة الأجهزة النشطة.",

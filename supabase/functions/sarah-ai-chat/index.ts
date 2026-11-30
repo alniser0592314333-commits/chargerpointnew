@@ -4,7 +4,7 @@ import { buildSarahConversationContext } from "./conversationContext.ts";
 import { buildSarahGeminiGenerationConfig } from "./generationConfig.ts";
 import { capabilityRegistry, readOnlyCapabilityNames, readPrerequisites, deferredMutationPrerequisites, binProtectedCapabilityNames, capabilitySuccessModes, requiredArgumentPermissions, shouldPreflightBin } from "./capabilityRegistry.ts";
 import { asksAboutActionOutcome, asksAboutPreviousTaskStatus, hasPriorFinancialMutationAttempt, providerRetryDelayMs, hasExplicitCustomerCreationIntent, buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, type SarahStepRecord, type SarahStepStatus } from "./taskState.ts";
-import { buildSarahExecutionPlan } from "./taskPlan.ts";
+import { buildSarahExecutionPlan, selectIndependentReadBatch } from "./taskPlan.ts";
 import { resolveSarahFastReadRoute, formatSarahFastReadAnswer } from "./fastReadRouter.ts";
 
 const MAX_BODY_BYTES = 160 * 1024;
@@ -2804,9 +2804,83 @@ Deno.serve(async (req) => {
             .map(([key, value]) => [Number(key), value]),
         );
         executionCalls = executionCalls.filter((call) => !resultsByIndex.has(call.index));
+
+        // Run a small wave of independent, prerequisite-free reads concurrently.
+        // Dependent reads and every mutation stay in the existing ordered executor.
+        // This reduces round trips for compound requests without increasing write risk.
+        const parallelReadIndices = Date.now() < requestDeadline - 30_000
+          && toolExecutionsThisRequest < MAX_TOOL_EXECUTIONS_PER_REQUEST
+          ? selectIndependentReadBatch(
+            executionCalls.map((call) => call.index),
+            executionPlan.steps,
+            readOnlyCapabilityNames,
+            Math.min(3, MAX_TOOL_EXECUTIONS_PER_REQUEST - toolExecutionsThisRequest),
+          )
+          : [];
+        const parallelReadExecutions = new Map<number, { result?: unknown; response?: Response }>();
+        if (parallelReadIndices.length > 1) {
+          const parallelCalls = parallelReadIndices
+            .map((index) => executionCalls.find((call) => call.index === index))
+            .filter((call) => Boolean(call));
+          for (const call of parallelCalls) {
+            const stepId = await deriveActionRequestId(call!.name, call!.args);
+            if (requestedCalls[call!.index]) requestedCalls[call!.index].stepId = stepId;
+            appendStepOutcome(stepId, call!.name, "pending");
+            executedCapabilityNames.add(call!.name);
+          }
+          toolExecutionsThisRequest += parallelCalls.length;
+          await checkpointTask("RUNNING", {
+            ...taskState,
+            phase: "EXECUTING_TOOLS",
+            currentCapability: parallelCalls[0]?.name || null,
+            currentCandidate,
+            currentContentsTail: currentContents.slice(baseContentsLength),
+            requestedCalls,
+            resultsByIndex: Object.fromEntries(resultsByIndex),
+            verifiedPrerequisiteNames: [...verifiedPrerequisiteNames],
+            executedCapabilityNames: [...executedCapabilityNames],
+            stepLedger: readStepLedger(),
+          });
+          const parallelStartedAt = Date.now();
+          const settled = await Promise.allSettled(parallelCalls.map(async (call) => {
+            const startedAt = Date.now();
+            const execution = await executeCapability(call!.name, call!.args);
+            console.info("[SarahTiming]", {
+              requestId,
+              stage: "capability_execution",
+              capability: call!.name,
+              durationMs: Date.now() - startedAt,
+              executionMode: "parallel_read",
+            });
+            return { index: call!.index, execution };
+          }));
+          for (let index = 0; index < settled.length; index++) {
+            const item = settled[index];
+            const call = parallelCalls[index]!;
+            if (item.status === "fulfilled") {
+              parallelReadExecutions.set(item.value.index, item.value.execution);
+            } else {
+              parallelReadExecutions.set(call.index, {
+                response: respond(503, {
+                  ok: false,
+                  error: "CAPABILITY_EXECUTION_INTERRUPTED",
+                  reasonCode: "CAPABILITY_EXECUTION_INTERRUPTED",
+                }),
+              });
+            }
+          }
+          console.info("[SarahTiming]", {
+            requestId,
+            stage: "parallel_read_batch",
+            count: parallelCalls.length,
+            durationMs: Date.now() - parallelStartedAt,
+          });
+        }
+
         for (const requestedCall of executionCalls) {
-          if (toolExecutionsThisRequest >= MAX_TOOL_EXECUTIONS_PER_REQUEST
-            || Date.now() >= requestDeadline - 15_000) {
+          if (!parallelReadExecutions.has(requestedCall.index)
+            && (toolExecutionsThisRequest >= MAX_TOOL_EXECUTIONS_PER_REQUEST
+              || Date.now() >= requestDeadline - 15_000)) {
             for (const pendingCall of executionCalls) {
               if (resultsByIndex.has(pendingCall.index)) continue;
               const pendingStepId = safeText(pendingCall.stepId, 80)
@@ -2828,7 +2902,6 @@ Deno.serve(async (req) => {
             });
             return pendingTaskResponse();
           }
-          toolExecutionsThisRequest += 1;
           executedCapabilityNames.add(requestedCall.name);
           const stepId = await deriveActionRequestId(requestedCall.name, requestedCall.args);
           if (requestedCalls[requestedCall.index]) requestedCalls[requestedCall.index].stepId = stepId;
@@ -2844,9 +2917,16 @@ Deno.serve(async (req) => {
             executedCapabilityNames: [...executedCapabilityNames],
             stepLedger: readStepLedger(),
           });
-          const toolStartedAt = Date.now();
-          const execution = await executeCapability(requestedCall.name, requestedCall.args);
-          console.info("[SarahTiming]", { requestId, stage: "capability_execution", capability: requestedCall.name, durationMs: Date.now() - toolStartedAt });
+          const prefetchedExecution = parallelReadExecutions.get(requestedCall.index);
+          let execution: { result?: unknown; response?: Response };
+          if (prefetchedExecution) {
+            execution = prefetchedExecution;
+          } else {
+            toolExecutionsThisRequest += 1;
+            const toolStartedAt = Date.now();
+            execution = await executeCapability(requestedCall.name, requestedCall.args);
+            console.info("[SarahTiming]", { requestId, stage: "capability_execution", capability: requestedCall.name, durationMs: Date.now() - toolStartedAt });
+          }
           if (execution.response) {
             if (requestedCall.name === "audit_customer_payment_allocations") {
               paymentAuditAttempted = true;

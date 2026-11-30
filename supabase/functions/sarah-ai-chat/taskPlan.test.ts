@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSarahExecutionPlan, type SarahPlanPolicy } from "./taskPlan";
+import { buildSarahExecutionPlan, selectIndependentReadBatch, type SarahPlanPolicy } from "./taskPlan";
 
 const id = (n: string) => `71000000-0000-4000-8000-${n.padStart(12, "0")}`;
 const policy = (overrides: Partial<SarahPlanPolicy> = {}): SarahPlanPolicy => ({
@@ -213,4 +213,42 @@ describe("Sarah structured execution plans", () => {
     expect(mutations.ok).toBe(true);
     if (mutations.ok) expect(mutations.plan.executionOrder).toEqual([0, 1]);
   });
+
+  it("batches only independent prerequisite-free reads and caps concurrency at three", () => {
+    const result = buildSarahExecutionPlan([
+      { name: "lookup_customers", args: { query: "أحمد" }, stepId: id("30") },
+      { name: "get_device_catalog", args: {}, stepId: id("31") },
+      { name: "get_customer_financial_history", args: {}, stepId: id("33") },
+      { name: "audit_customer_payment_allocations", args: {}, stepId: id("34") },
+    ], policy());
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(selectIndependentReadBatch(
+      result.plan.executionOrder,
+      result.plan.steps,
+      policy().readOnlyCapabilityNames,
+    )).toEqual([0, 1, 2]);
+    expect(selectIndependentReadBatch(
+      [0, 1, 2],
+      result.plan.steps,
+      policy().readOnlyCapabilityNames,
+      2,
+    )).toEqual([0, 1]);
+  });
+
+  it("never batches dependent reads or any mutation", () => {
+    const result = buildSarahExecutionPlan([
+      { name: "get_customer_orders", args: {}, stepId: id("35") },
+      { name: "lookup_customers", args: {}, stepId: id("36") },
+      { name: "create_order_with_items", args: {}, stepId: id("37") },
+    ], policy());
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(selectIndependentReadBatch(
+      result.plan.executionOrder,
+      result.plan.steps,
+      policy().readOnlyCapabilityNames,
+    )).toEqual([]);
+  });
+
 });
