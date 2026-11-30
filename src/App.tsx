@@ -889,7 +889,7 @@ export default function App() {
         return <OrderCustomerTransferPage onBack={() => goBack('/app/settings')} />;
       }
       case '/app/settings/deep-customer-delete': {
-        const isSuperAdmin = Boolean(userSession && String(userSession.role || '').toUpperCase().replace(/\\s+/g, '_') === 'SUPER_ADMIN');
+        const isSuperAdmin = Boolean(userSession && String(userSession.role || '').toUpperCase().replace(/\s+/g, '_') === 'SUPER_ADMIN');
         if (!userSession || !isSuperAdmin) return <UnauthorizedPage />;
         return <DeepCustomerDeletionPage onBack={() => goBack('/app/settings')} />;
       }
