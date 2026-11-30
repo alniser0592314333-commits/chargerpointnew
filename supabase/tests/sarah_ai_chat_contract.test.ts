@@ -1072,6 +1072,8 @@ describe("Sarah bounded phone-directory capability", () => {
     expect(phoneDirectoryMigration).toContain("'phone'");
     expect(phoneDirectoryMigration).not.toContain("'balance'");
     expect(source).toContain('caller.rpc("sarah_ai_list_customers_with_phone"');
+    expect(source).toContain("skip Gemini entirely");
+    expect(source).toContain('stage: "deterministic_route"');
     expect(source).toContain('capability.name === "list_customers_with_phone"');
     expect(capabilityRegistrySource).toContain('name: "list_customers_with_phone"');
     expect(freshReadPolicy).toContain("isPhoneDirectoryReadIntent");
