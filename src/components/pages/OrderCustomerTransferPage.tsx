@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, ArrowRightLeft, Search, ShieldCheck, UserRound, Loader2, CheckCircle2, AlertTriangle } from "lucide-react";
 import { useI18n } from "../../i18n/i18nContext";
 import { invokeSupabaseRpc } from "../../services/supabase/client";
