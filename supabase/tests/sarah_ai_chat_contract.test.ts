@@ -199,7 +199,7 @@ describe("Sarah chat gateway security contract", () => {
     expect(capabilityRegistrySource).toContain("requiredPermissionGroups: [[\"customers:view\", \"customers:read\"]]");
     expect(source).toContain("const enabledCapabilities = capabilityRegistry.filter(");
     expect(source).toContain("isSuperAdmin || capability.requiredPermissionGroups.every(");
-    expect(source).toContain("enabledCapabilities.map((capability) => capability.declaration)");
+    expect(source).toContain("providerCapabilities.map((capability) => capability.declaration)");
     expect(source).toContain("const hasEnabledCapabilities = enabledCapabilities.length > 0");
     expect(source).not.toContain("canLookupCustomers");
     expect(source).toContain("enabledCapabilityNames.has(call.name)");
