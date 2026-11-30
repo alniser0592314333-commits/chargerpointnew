@@ -11,9 +11,11 @@ $function$;
 
 CREATE OR REPLACE FUNCTION public.assert_my_account_session_active()
 RETURNS void
-LANGUAGE sql
+LANGUAGE plpgsql
 AS $function$
-  SELECT;
+BEGIN
+  RETURN;
+END;
 $function$;
 
 CREATE OR REPLACE FUNCTION public.verify_admin_bin_with_attempt_tracking__session_guarded_impl(p_bin text)
