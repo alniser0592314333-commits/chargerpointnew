@@ -30,6 +30,9 @@ describe("Sarah deterministic fast-read router", () => {
     expect(resolveSarahFastReadRoute("أضف طلباً لأحمد")).toBeNull();
     expect(resolveSarahFastReadRoute("احكيلي عن الأجهزة")).toBeNull();
     expect(resolveSarahFastReadRoute("اعرض طلبات اليوم ودفعات اليوم")).toBeNull();
+    expect(resolveSarahFastReadRoute("اعرض الدفعات المعلقة وسددها")).toBeNull();
+    expect(resolveSarahFastReadRoute("اعرض الملخص المالي وحوّل 20")).toBeNull();
+    expect(resolveSarahFastReadRoute("show pending payments and pay them")).toBeNull();
   });
 
   it("formats the aggregate financial summary with its actual sign and database timestamp", () => {
