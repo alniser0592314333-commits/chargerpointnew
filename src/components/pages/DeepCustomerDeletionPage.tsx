@@ -16,6 +16,7 @@ type Preview = {
   counts?: Record<string, number>;
   blockers?: string[];
   preview_hash?: string;
+  shared_change_feed?: { shared_records?: number; safely_separable?: number; blocked_records?: number; strategy?: string };
 };
 
 type DeleteResult = {
@@ -269,6 +270,17 @@ export const DeepCustomerDeletionPage: React.FC<{ onBack: () => void }> = ({ onB
               </div>
             ))}
           </div>
+          {preview.shared_change_feed && Number(preview.shared_change_feed.shared_records || 0) > 0 && (
+            <div className="rounded-xl border border-amber-300 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/20 p-3 text-sm text-amber-900 dark:text-amber-200 space-y-1">
+              <div className="font-bold">{ar ? "تحليل سجلات المزامنة المشتركة" : "Shared sync-record analysis"}</div>
+              <p>{ar
+                ? `سجلات مشتركة: ${preview.shared_change_feed.shared_records} · يمكن عزلها بأمان: ${preview.shared_change_feed.safely_separable || 0} · تحتاج مراجعة: ${preview.shared_change_feed.blocked_records || 0}`
+                : `Shared records: ${preview.shared_change_feed.shared_records} · Safe to separate: ${preview.shared_change_feed.safely_separable || 0} · Require review: ${preview.shared_change_feed.blocked_records || 0}`}</p>
+              <p className="text-xs opacity-80">{ar
+                ? "سيُحذف سجل العميل المحدد فقط، وتُحفظ أحداث العميل الآخر بعد إزالة الإشارات التي تكشف هوية العميل المحذوف. أي نمط غير معروف يوقف العملية."
+                : "Only the selected customer's events are removed. The other customer's events are retained after scrubbing references to the deleted customer. Unknown patterns block deletion."}</p>
+            </div>
+          )}
           {preview.blockers?.length ? (
             <div className="rounded-xl border border-red-300 dark:border-red-900 bg-red-50 dark:bg-red-950/30 p-3 text-sm text-red-700 dark:text-red-300 space-y-1">
               <div className="font-bold flex items-center gap-2"><AlertTriangle className="w-4 h-4" />{ar ? "الحذف متوقف لحماية البيانات" : "Deletion blocked to protect data"}</div>
