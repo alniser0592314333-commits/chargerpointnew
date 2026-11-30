@@ -86,6 +86,11 @@ BEGIN
     RAISE EXCEPTION 'Customer or customer activity remained after deep deletion';
   END IF;
 
+  IF EXISTS (SELECT 1 FROM public.customer_account_links WHERE customer_id=v_customer_id)
+     OR EXISTS (SELECT 1 FROM auth.users WHERE id=v_customer_user_id) THEN
+    RAISE EXCEPTION 'Customer account link or dedicated Auth identity remained after deep deletion';
+  END IF;
+
   IF EXISTS (SELECT 1 FROM public.sarah_ai_task_history WHERE auth_user_id=v_customer_user_id)
      OR EXISTS (SELECT 1 FROM public.sarah_ai_action_idempotency WHERE auth_user_id=v_customer_user_id)
      OR EXISTS (SELECT 1 FROM public.sarah_ai_tasks WHERE auth_user_id=v_customer_user_id)
