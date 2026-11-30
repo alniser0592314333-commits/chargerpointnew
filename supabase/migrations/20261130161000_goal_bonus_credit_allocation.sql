@@ -82,7 +82,6 @@ DECLARE
   v_source_remaining bigint;
   v_item_due bigint;
   v_apply bigint;
-  v_allocation_id uuid;
   v_applied_total bigint := 0;
 BEGIN
   -- Serialize every credit allocation for one customer, including concurrent
@@ -149,21 +148,8 @@ BEGIN
         updated_at = now()
       RETURNING id INTO v_allocation_id;
 
-      INSERT INTO public.financial_ledger(
-        id, event_type, amount_minor, customer_id, order_id, order_item_id,
-        reference_id, linked_ledger_id, metadata
-      )
-      VALUES (
-        gen_random_uuid(), 'CREDIT_USED', -v_apply, p_customer_id, v_item.order_id,
-        v_item.id, v_source.id, v_source.id,
-        jsonb_build_object(
-          'source', 'GOAL_BONUS',
-          'bonusLedgerId', v_source.id,
-          'allocationId', v_allocation_id,
-          'orderItemId', v_item.id
-        )
-      );
-
+      -- Allocation is a settlement annotation, not a second financial movement:
+      -- BONUS and ORDER_ITEM_CHARGE are already represented in the ledger.
       PERFORM public.refresh_item_payment_status_with_goal_bonus(v_item.id);
       v_source_remaining := v_source_remaining - v_apply;
       v_applied_total := v_applied_total + v_apply;
@@ -210,20 +196,6 @@ BEGIN
     SET released_amount_minor = allocated_amount_minor,
         updated_at = now()
     WHERE id = v_allocation.id;
-
-    INSERT INTO public.financial_ledger(
-      event_type, amount_minor, customer_id, order_id, order_item_id,
-      reference_id, linked_ledger_id, metadata
-    )
-    VALUES (
-      'CREDIT_RELEASED', v_release, v_item.customer_id, v_item.order_id,
-      p_item_id, v_allocation.bonus_ledger_id, v_allocation.bonus_ledger_id,
-      jsonb_build_object(
-        'source', 'GOAL_BONUS',
-        'reason', left(coalesce(p_reason, 'ITEM_NO_LONGER_ELIGIBLE'), 80),
-        'allocationId', v_allocation.id
-      )
-    );
 
     v_total := v_total + v_release;
   END LOOP;
