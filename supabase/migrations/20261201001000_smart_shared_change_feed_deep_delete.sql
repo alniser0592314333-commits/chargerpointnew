@@ -28,7 +28,6 @@ AS $function$
       (
         entity_type='financial_ledger'
         AND owner_customer_id IS NOT NULL
-        AND owner_customer_id<>p_customer_id::text
         AND (source_customer_id=p_customer_id::text OR target_customer_id=p_customer_id::text)
         AND EXISTS (SELECT 1 FROM public.customers owner WHERE owner.id::text=owner_customer_id)
         AND (
@@ -121,6 +120,14 @@ BEGIN
   END IF;$new$;
   IF position(v_old IN v_preview)=0 THEN
     RAISE EXCEPTION 'Shared change-feed blocker anchor not found; refusing to patch preview';
+  END IF;
+  v_preview := replace(v_preview,v_old,v_new);
+
+  v_old := $old$    'related_entity_ids',v_entity_ids,$old$;
+  v_new := $new$    'related_entity_ids',v_entity_ids,
+    'change_feed_assessment',public.admin_deep_delete_change_feed_assessment(p_customer_id,v_ledger_ids),$new$;
+  IF position(v_old IN v_preview)=0 THEN
+    RAISE EXCEPTION 'Preview fingerprint anchor not found; refusing to patch';
   END IF;
   v_preview := replace(v_preview,v_old,v_new);
 
