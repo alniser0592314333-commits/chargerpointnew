@@ -75,11 +75,16 @@ BEGIN
   IF (SELECT count(*) FROM public.financial_ledger WHERE event_type IN ('CREDIT_USED','CREDIT_RELEASED')) <> 0 THEN
     RAISE EXCEPTION 'Releasing bonus allocation must not create a second financial movement';
   END IF;
-  IF (SELECT sum(allocated_amount_minor-released_amount_minor) FROM public.goal_bonus_allocations) <> 90 THEN
-    RAISE EXCEPTION 'Released credit was not available for the subsequent item';
+  -- FIFO reuses released credit on the oldest remaining due item first:
+  -- 30 completes item 2, and the remaining 30 partially covers item 3.
+  IF (SELECT sum(allocated_amount_minor-released_amount_minor) FROM public.goal_bonus_allocations) <> 100 THEN
+    RAISE EXCEPTION 'Released credit was not fully reused across remaining due items';
   END IF;
-  IF (SELECT payment_status FROM public.order_items WHERE id='30000000-0000-4000-8000-000000000003') <> 'PAID' THEN
-    RAISE EXCEPTION 'Subsequent item was not paid from released bonus credit';
+  IF (SELECT payment_status FROM public.order_items WHERE id='30000000-0000-4000-8000-000000000002') <> 'PAID' THEN
+    RAISE EXCEPTION 'FIFO did not finish the older partially-paid item';
+  END IF;
+  IF (SELECT payment_status FROM public.order_items WHERE id='30000000-0000-4000-8000-000000000003') <> 'PARTIALLY_PAID' THEN
+    RAISE EXCEPTION 'Remaining released credit was not applied to the subsequent item';
   END IF;
 END $$;
 
