@@ -6610,7 +6610,11 @@ export const restoreMissingBusinessDay = async (
   originalDayId: string
 ): Promise<{ dayId: string; created: boolean; commandId?: string }> => {
   await ensureStoreHydrated();
-  const existingByDate = daysMap.get(originalDayId) || Array.from(daysMap.values()).find((day) => day.businessDate === dateStr);
+  const originalLocalDay = daysMap.get(originalDayId);
+  if (originalLocalDay && originalLocalDay.businessDate !== dateStr) {
+    throw new Error('RECOVERY_DATE_MISMATCH: the queued order date does not match the locally cached day date.');
+  }
+  const existingByDate = originalLocalDay || Array.from(daysMap.values()).find((day) => day.businessDate === dateStr);
   const safeOriginalId = existingByDate?.id || (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(originalDayId)
     ? originalDayId : crypto.randomUUID());
   const pendingCreator = (await localDb.listOutbox()).find((command) => {
