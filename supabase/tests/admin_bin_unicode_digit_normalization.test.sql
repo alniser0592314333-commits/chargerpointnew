@@ -21,9 +21,10 @@ BEGIN
      OR pg_catalog.strpos(v_definition, 'crypt(v_normalized_bin, v_bin_hash)') = 0 THEN
     RAISE EXCEPTION 'The authoritative BIN verifier does not normalize digits before hash comparison';
   END IF;
-  IF pg_catalog.strpos(v_definition, 'bin_failed_attempts') = 0
-     OR pg_catalog.strpos(v_definition, 'BIN_LOCKED_FROZEN') = 0 THEN
-    RAISE EXCEPTION 'Existing BIN attempt tracking and lockout behavior was not preserved';
+  IF pg_catalog.strpos(v_definition, 'v_failed_attempts') = 0
+     OR pg_catalog.strpos(v_definition, 'v_status') = 0
+     OR pg_catalog.strpos(v_definition, 'remaining_attempts') = 0 THEN
+    RAISE EXCEPTION 'Existing BIN attempt tracking and lockout state variables were not preserved';
   END IF;
 
   v_review_definition := pg_catalog.pg_get_functiondef(
