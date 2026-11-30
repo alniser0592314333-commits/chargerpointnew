@@ -6613,6 +6613,21 @@ export const restoreMissingBusinessDay = async (
   const existingByDate = Array.from(daysMap.values()).find((day) => day.businessDate === dateStr);
   const safeOriginalId = existingByDate?.id || (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(originalDayId)
     ? originalDayId : crypto.randomUUID());
+  const pendingCreator = (await localDb.listOutbox()).find((command) => {
+    const payload = (command.payload || {}) as any;
+    return command.commandType === 'OPEN_DAY' && command.commandId === safeOriginalId
+      && ['pending', 'syncing', 'blocked', 'conflict'].includes(command.status)
+      && String(payload.businessDate || payload.business_date || '') === dateStr;
+  });
+  if (pendingCreator) {
+    if (!daysMap.has(safeOriginalId)) {
+      const payload = (pendingCreator.payload || {}) as any;
+      const day = { ...payload, id: safeOriginalId, businessDate: dateStr } as BusinessDayEntity;
+      daysMap.set(safeOriginalId, day);
+      await localDb.set('businessDays', safeOriginalId, day);
+    }
+    return { dayId: safeOriginalId, created: true };
+  }
   // The authoritative server read already confirmed this date is absent. Remove
   // only the stale local day parent so OPEN_DAY recreates it remotely; preserve orders.
   if (daysMap.has(safeOriginalId)) {
