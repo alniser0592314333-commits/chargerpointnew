@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS public.customer_deep_delete_storage_queue (
   UNIQUE(bucket_id, object_path)
 );
 ALTER TABLE public.customer_deep_delete_storage_queue ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.customer_deep_delete_storage_queue FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON public.customer_deep_delete_storage_queue FROM PUBLIC, anon, authenticated;\nGRANT SELECT, INSERT, UPDATE, DELETE ON public.customer_deep_delete_storage_queue TO service_role;
 
 CREATE OR REPLACE FUNCTION public.trg_change_capture()
 RETURNS trigger
@@ -52,6 +52,33 @@ $function$;
 -- The existing financial-ledger immutability guard remains in force for every
 -- normal operation. Only the private, Super-Admin-checked deep-delete RPC may
 -- set this transaction-local flag while physically purging one customer's data.
+-- A stale offline CREATE_CUSTOMER command must not recreate a customer whose
+-- opaque DELETE tombstone is still in the canonical feed.
+CREATE OR REPLACE FUNCTION public.reject_recreation_of_deleted_customer()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM public.change_log cl
+    WHERE cl.entity_type='customers'
+      AND cl.entity_id=NEW.id
+      AND cl.action='DELETE'
+  ) THEN
+    RAISE EXCEPTION 'CUSTOMER_ID_TOMBSTONED: this customer identity was permanently deleted'
+      USING ERRCODE='P0001';
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+
+DROP TRIGGER IF EXISTS trg_reject_deleted_customer_recreation ON public.customers;
+CREATE TRIGGER trg_reject_deleted_customer_recreation
+BEFORE INSERT ON public.customers
+FOR EACH ROW EXECUTE FUNCTION public.reject_recreation_of_deleted_customer();
+
 CREATE OR REPLACE FUNCTION public.prevent_goal_bonus_ledger_mutation()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -137,6 +164,14 @@ BEGIN
   FROM public.goals WHERE customer_id=p_customer_id;
   SELECT coalesce(array_agg(id ORDER BY id),'{}'::uuid[]) INTO v_goal_request_ids
   FROM public.goal_requests WHERE customer_id=p_customer_id;
+  IF EXISTS (
+    SELECT 1 FROM public.qr_payment_submissions q
+    WHERE q.customer_id=p_customer_id AND nullif(q.receipt_url,'') IS NOT NULL
+      AND q.receipt_url !~ '/storage/v1/object/(public|sign|authenticated)/[^/]+/[^?]+'
+  ) THEN
+    v_blockers := v_blockers || jsonb_build_array('One or more receipt URLs are not recognized as Supabase Storage objects; delete those files manually before deep deletion.');
+  END IF;
+
   SELECT coalesce(array_agg(id ORDER BY id),'{}'::uuid[]) INTO v_qr_ids
   FROM public.qr_tokens
   WHERE target_id=p_customer_id OR id IN (
