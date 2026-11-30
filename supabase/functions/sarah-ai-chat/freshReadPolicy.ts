@@ -64,8 +64,8 @@ export const hasSuccessfulFreshReads = (groups: string[][], successfulNames: Rea
 
 /** Narrow routing for explicit customer phone-directory requests only. */
 export const isPhoneDirectoryReadIntent = (value: string): boolean => {
-  const hasPhoneField = /(?:أرقام?\\s*(?:ال)?هواتف|أرقام?\\s*(?:ال)?جوالات|أرقام?\\s*(?:ال)?موبايلات|هواتف\\s*(?:ال)?عملاء|أرقام?\\s*التواصل|phone\\s*numbers?|customer\\s*phones?)/iu.test(value);
-  const hasListIntent = /(?:هات|هاتي|اعطيني|أعطيني|اعطني|أعطني|اعرض|أعرض|أظهر|اظهر|جيب|جيبي|قائمة|كل|جميع|كافة|اعرضلي|show|list|get|give\\s+me|fetch)/iu.test(value);
-  const asksForOneTarget = /(?:رقم\\s+(?:هاتف|جوال|موبايل)\\s+(?:العميل|الزبون)|رقم\\s+فلان|لمن\\s+هذا\\s+الرقم|who\\s+owns|lookup\\s+phone)/iu.test(value);
+  const hasPhoneField = /(?:أرقام?\s*(?:ال)?هواتف|أرقام?\s*(?:ال)?جوالات|أرقام?\s*(?:ال)?موبايلات|هواتف\s*(?:ال)?عملاء|أرقام?\s*التواصل|phone\s*numbers?|customer\s*phones?)/iu.test(value);
+  const hasListIntent = /(?:هات|هاتي|اعطيني|أعطيني|اعطني|أعطني|اعرض|أعرض|أظهر|اظهر|جيب|جيبي|قائمة|كل|جميع|كافة|اعرضلي|show|list|get|give\s+me|fetch)/iu.test(value);
+  const asksForOneTarget = /(?:رقم\s+(?:هاتف|جوال|موبايل)\s+(?:العميل|الزبون)|رقم\s+فلان|لمن\s+هذا\s+الرقم|who\s+owns|lookup\s+phone)/iu.test(value);
   return hasPhoneField && hasListIntent && !asksForOneTarget;
 };
