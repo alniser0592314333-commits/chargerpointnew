@@ -13,6 +13,7 @@ import { AppReleaseSettingsCard } from "../settings/AppReleaseSettingsCard";
 import { BusinessHoursSettingsCard } from "../settings/BusinessHoursSettingsCard";
 import { JawwalPayRecipientSettings } from "../settings/JawwalPayRecipientSettings";
 import { authService, UserSession } from "../../services/auth/authService";
+import { getDaysList, setBusinessDayStatusForAdmin, UIDaySummary } from "./dayOrdersStore";
 import {
   getSavedLogos,
   getActiveLogo,
@@ -70,6 +71,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate, onLogout
   const [showLogoutOptions, setShowLogoutOptions] = useState(false);
   const [logoutBusy, setLogoutBusy] = useState(false);
   const [logoutError, setLogoutError] = useState("");
+  const [businessDaysForOverride, setBusinessDaysForOverride] = useState<UIDaySummary[]>([]);
+  const [dayOverrideBin, setDayOverrideBin] = useState("");
+  const [dayOverrideBusyId, setDayOverrideBusyId] = useState<string | null>(null);
+  const [dayOverrideMessage, setDayOverrideMessage] = useState("");
+  const [dayOverrideError, setDayOverrideError] = useState("");
 
   const completeLogout = async (mode: "save" | "forget") => {
     if (logoutBusy) return;
@@ -98,6 +104,43 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate, onLogout
       isMounted = false;
     };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    if (activeSettingsSection === "orders" && session?.role === "SUPER_ADMIN") {
+      getDaysList().then((days) => { if (active) setBusinessDaysForOverride(days); })
+        .catch((error) => { if (active) setDayOverrideError(error?.message || "تعذر تحميل الأيام"); });
+    }
+    return () => { active = false; };
+  }, [activeSettingsSection, session?.role]);
+
+  const handleBusinessDayOverride = async (day: UIDaySummary) => {
+    const nextClosed = !day.isClosed;
+    const confirmed = window.confirm(locale === "ar"
+      ? (nextClosed
+        ? `تأكيد إغلاق يوم ${day.date}؟ لن تتغير الطلبات أو الدفعات أو الأرصدة.`
+        : `تأكيد إعادة فتح يوم ${day.date}؟ لن تتغير الطلبات أو الدفعات أو الأرصدة.`)
+      : (nextClosed
+        ? `Close business day ${day.date}? Orders and financial records will remain unchanged.`
+        : `Reopen business day ${day.date}? Orders and financial records will remain unchanged.`));
+    if (!confirmed) return;
+    setDayOverrideBusyId(day.id);
+    setDayOverrideError("");
+    setDayOverrideMessage("");
+    try {
+      await setBusinessDayStatusForAdmin(day.id, nextClosed, dayOverrideBin);
+      setDayOverrideBin("");
+      const freshDays = await getDaysList();
+      setBusinessDaysForOverride(freshDays);
+      setDayOverrideMessage(locale === "ar" ? "تم تحديث حالة اليوم وتسجيل العملية." : "Business day status updated and audited.");
+    } catch (error: any) {
+      setDayOverrideError(error?.message === "DAY_STATUS_CHANGE_REQUIRES_CONNECTION"
+        ? (locale === "ar" ? "يلزم الاتصال بالإنترنت لتغيير حالة اليوم." : "An internet connection is required.")
+        : (error?.message || (locale === "ar" ? "تعذر تغيير حالة اليوم." : "Could not change business day status.")));
+    } finally {
+      setDayOverrideBusyId(null);
+    }
+  };
 
   const isSuperAdmin = session?.role === "SUPER_ADMIN";
   const hasPermission = (perm: string) => {
@@ -516,7 +559,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate, onLogout
                   <span className="text-gray-400 group-hover:text-emerald-600 dark:group-hover:text-[#daf1de]">{isRTL ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}</span>
                 </button>
               )}
-              {(hasPermission("orders:renumber-day") || hasPermission("devices:manage") || hasPermission("settings:manage")) && (
+              {(isSuperAdmin || hasPermission("orders:renumber-day") || hasPermission("devices:manage") || hasPermission("settings:manage")) && (
                 <button type="button" onClick={() => setActiveSettingsSection("orders")} className="w-full py-4 flex items-center gap-3 text-start transition-colors group">
                   <span className="w-5 h-5 flex items-center justify-center text-emerald-700 dark:text-[#8eb698] shrink-0"><ListOrdered className="w-5 h-5" /></span>
                   <span className="flex-1 min-w-0"><span className="block text-sm font-bold text-gray-900 dark:text-[#daf1de]">{locale === "ar" ? "إدارة الطلبات والأجهزة" : "Orders & Devices"}</span><span className="block mt-1 text-xs text-gray-500 dark:text-[#8eb698]">{locale === "ar" ? "أرقام الطلبات وترتيبها وأنواع الأجهزة وتصميم QR" : "Order numbering, device types and QR design"}</span></span>
@@ -1196,6 +1239,57 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate, onLogout
         {activeSettingsSection === "ai" && hasPermission("ai:manage") && (
           <section className="pb-6 border-b border-gray-200/80 dark:border-[#123832]">
             <AISettingsSection locale={locale} />
+          </section>
+        )}
+
+        {activeSettingsSection === "orders" && isSuperAdmin && (
+          <section className="pb-6 border-b border-gray-200/80 dark:border-[#123832] space-y-4">
+            <div>
+              <div className="text-sm font-bold text-gray-900 dark:text-[#daf1de]">
+                {locale === "ar" ? "التحكم الاستثنائي بحالة الأيام" : "Business Day Status Override"}
+              </div>
+              <p className="mt-1 text-xs text-gray-500 dark:text-[#8eb698]">
+                {locale === "ar"
+                  ? "فتح أو إغلاق أي يوم. التغيير يخص حالة اليوم فقط ولا يعدّل الطلبات أو التسليم أو الدفعات أو الأرصدة أو السجل المالي. يتطلب BIN واتصالاً بالإنترنت."
+                  : "Open or close a day. Only the day state changes; orders, delivery, payments, balances and ledger remain untouched. BIN and internet connection required."}
+              </p>
+            </div>
+            <input
+              type="password"
+              inputMode="numeric"
+              autoComplete="off"
+              value={dayOverrideBin}
+              onChange={(event) => setDayOverrideBin(event.target.value)}
+              placeholder={locale === "ar" ? "أدخل رمز BIN للتأكيد" : "Enter BIN to authorize"}
+              className="w-full rounded-xl border border-gray-300 dark:border-[#245047] bg-white dark:bg-[#09231f] px-3 py-3 text-sm text-gray-900 dark:text-[#daf1de]"
+            />
+            {dayOverrideMessage && <p className="text-sm text-emerald-700 dark:text-emerald-300">{dayOverrideMessage}</p>}
+            {dayOverrideError && <p className="text-sm text-red-600 dark:text-red-300">{dayOverrideError}</p>}
+            <div className="space-y-2">
+              {businessDaysForOverride.map((day) => (
+                <div key={day.id} className="flex items-center justify-between gap-3 rounded-xl border border-gray-200 dark:border-[#19463e] p-3">
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-gray-900 dark:text-[#daf1de]">{day.date}</div>
+                    <div className="text-xs text-gray-500 dark:text-[#8eb698]">{day.isClosed ? (locale === "ar" ? "مغلق" : "Closed") : (locale === "ar" ? "مفتوح" : "Open")}</div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!dayOverrideBin.trim() || dayOverrideBusyId !== null}
+                    onClick={() => handleBusinessDayOverride(day)}
+                    className="shrink-0 rounded-lg px-3 py-2 text-xs font-bold bg-emerald-700 text-white disabled:opacity-40"
+                  >
+                    {dayOverrideBusyId === day.id
+                      ? (locale === "ar" ? "جارٍ التنفيذ..." : "Working...")
+                      : day.isClosed
+                        ? (locale === "ar" ? "إعادة فتح" : "Reopen")
+                        : (locale === "ar" ? "إغلاق اليوم" : "Close day")}
+                  </button>
+                </div>
+              ))}
+              {businessDaysForOverride.length === 0 && !dayOverrideError && (
+                <p className="text-xs text-gray-500 dark:text-[#8eb698]">{locale === "ar" ? "لا توجد أيام محمّلة." : "No business days loaded."}</p>
+              )}
+            </div>
           </section>
         )}
 

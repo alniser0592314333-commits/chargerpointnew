@@ -38,14 +38,13 @@ export const DaysOrdersPage: React.FC<DaysOrdersPageProps> = ({ onSelectDay }) =
 
   const sortedDays = [...days].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
 
-  // Helper to get today's YYYY-MM-DD
-  const getTodayDateString = () => {
-    const now = new Date();
-    const y = now.getFullYear();
-    const m = String(now.getMonth() + 1).padStart(2, '0');
-    const d = String(now.getDate()).padStart(2, '0');
-    return `${y}-${m}-${d}`;
-  };
+  // Business-day boundaries follow Gaza time, not the device's timezone.
+  const getTodayDateString = () => new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Gaza',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
 
   const handleCreateDaySubmit = async (targetDate: string) => {
     setErrorMessage('');
@@ -112,6 +111,12 @@ export const DaysOrdersPage: React.FC<DaysOrdersPageProps> = ({ onSelectDay }) =
           {sortedDays.map((day) => {
             const weekday = formatWeekday(day.date);
             const formattedDate = formatDate(day.date);
+            const isGazaToday = day.date === getTodayDateString();
+            const dayStatus = day.isClosed
+              ? (isRTL ? 'مغلق' : 'Closed')
+              : isGazaToday
+                ? (isRTL ? 'اليوم الحالي' : 'Current day')
+                : (isRTL ? 'مفتوح' : 'Open');
 
             return (
               <button
@@ -128,6 +133,9 @@ export const DaysOrdersPage: React.FC<DaysOrdersPageProps> = ({ onSelectDay }) =
                   <p className="text-xs text-gray-500 dark:text-[#8eb698]">
                     {formattedDate}
                   </p>
+                  <span className={`inline-flex mt-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${day.isClosed ? 'bg-gray-200 text-gray-700 dark:bg-[#263b35] dark:text-[#c4d5cb]' : isGazaToday ? 'bg-emerald-100 text-emerald-800 dark:bg-[#123d32] dark:text-[#a8e5c0]' : 'bg-blue-100 text-blue-800 dark:bg-[#142f46] dark:text-[#a8d3f0]'}`}>
+                    {dayStatus}
+                  </span>
                 </div>
 
                 {/* Right Side: Order Count, Total Amount & Arrow */}
