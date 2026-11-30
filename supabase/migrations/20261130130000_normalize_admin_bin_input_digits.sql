@@ -49,3 +49,56 @@ $new$;
   EXECUTE v_def;
 END
 $migration$;
+
+-- Preserve the authoritative verifier's lockout status in the manual-payment
+-- approval response. The old boolean wrapper collapsed LOCKED and WRONG_BIN
+-- into the same UI error, so an already-locked account looked like a bad PIN.
+DO $migration$
+DECLARE
+  v_def text;
+  v_old text;
+  v_new text;
+BEGIN
+  v_def := pg_catalog.pg_get_functiondef(
+    'public.review_qr_payment_submission(uuid,text,text,text,bigint)'::regprocedure
+  );
+
+  IF pg_catalog.strpos(v_def, 'v_bin_result jsonb;') = 0 THEN
+    v_old := '  v_invalid_allocations integer := 0;';
+    v_new := v_old || E'\n' || '  v_bin_result jsonb;';
+    IF pg_catalog.strpos(v_def, v_old) = 0 THEN
+      RAISE EXCEPTION 'Manual payment BIN result declaration patch did not match';
+    END IF;
+    v_def := pg_catalog.replace(v_def, v_old, v_new);
+  END IF;
+
+  IF pg_catalog.strpos(v_def, 'v_bin_result := public.verify_admin_bin_with_attempt_tracking__session_guarded_impl') = 0 THEN
+    v_old := $old$
+  IF v_action = 'APPROVE' AND public.verify_admin_bin(p_bin) IS NOT TRUE THEN
+    RETURN jsonb_build_object('success', false, 'status', 'BIN_INVALID', 'error', 'BIN_INVALID');
+  END IF;
+$old$;
+    v_new := $new$
+  IF v_action = 'APPROVE' THEN
+    -- The caller has already established an active admin session above.
+    -- Read the verifier result rather than collapsing lockout into WRONG_BIN.
+    v_bin_result := public.verify_admin_bin_with_attempt_tracking__session_guarded_impl(p_bin);
+    IF COALESCE((v_bin_result->>'success')::boolean, false) IS NOT TRUE THEN
+      RETURN jsonb_build_object(
+        'success', false,
+        'status', COALESCE(v_bin_result->>'status', 'INVALID'),
+        'error', COALESCE(v_bin_result->>'error', 'BIN_INVALID'),
+        'remaining_attempts', v_bin_result->'remaining_attempts'
+      );
+    END IF;
+  END IF;
+$new$;
+    IF pg_catalog.strpos(v_def, v_old) = 0 THEN
+      RAISE EXCEPTION 'Manual payment BIN status propagation patch did not match';
+    END IF;
+    v_def := pg_catalog.replace(v_def, v_old, v_new);
+  END IF;
+
+  EXECUTE v_def;
+END
+$migration$;
