@@ -2601,6 +2601,15 @@ Deno.serve(async (req) => {
     let firstCandidate: Record<string, unknown> | undefined;
     if (savedCandidate) {
       firstCandidate = savedCandidate;
+    } else if (phoneDirectoryRead) {
+      // This intent is narrow and deterministic: skip Gemini entirely and enter
+      // the same validated, checkpointed capability executor directly.
+      firstCandidate = {
+        content: {
+          role: "model",
+          parts: [{ functionCall: { name: "list_customers_with_phone", args: { limit: 200, offset: 0 } } }],
+        },
+      };
     } else {
       const firstPayload: Record<string, unknown> = {
         ...basePayload,
@@ -3043,6 +3052,34 @@ Deno.serve(async (req) => {
             });
             appendStepOutcome(stepId, call.name, "not_executed", "MUTATION_DEFERRED_UNTIL_READS_COMPLETE");
           }
+        }
+        if (phoneDirectoryRead) {
+          const rawDirectory = resultsByIndex.get(0);
+          const directory = rawDirectory && typeof rawDirectory === "object" && !Array.isArray(rawDirectory)
+            ? rawDirectory as Record<string, unknown>
+            : {};
+          const rows = Array.isArray(directory.customers) ? directory.customers : [];
+          const totalCount = boundedCount(directory.total_count);
+          if (directory.error || directory.ok === false) {
+            answer = "تعذر جلب أرقام الهواتف من قاعدة البيانات. لم يتم عرض بيانات غير مؤكدة.";
+          } else if (rows.length === 0) {
+            answer = "لا يوجد حالياً عملاء غير محذوفين لديهم أرقام هواتف مسجلة.";
+          } else {
+            const formattedRows = rows.map((value, index) => {
+              const row = value && typeof value === "object" && !Array.isArray(value)
+                ? value as Record<string, unknown>
+                : {};
+              const name = safeText(row.customer_name, 80) || "اسم غير متوفر";
+              const phone = safeText(row.phone, 32) || "رقم غير متوفر";
+              return `${index + 1}. ${name} — ${phone}`;
+            });
+            answer = `أرقام الهواتف المسجلة (${rows.length} من ${totalCount}):\\n${formattedRows.join("\\n")}`;
+            if (directory.has_more === true) {
+              answer += `\\n\\nهذه الصفحة الأولى فقط؛ ما زال هناك ${Math.max(0, totalCount - rows.length)} رقم إضافي. أستطيع إكمال القائمة.`;
+            }
+          }
+          completed = true;
+          break;
         }
         if (geminiCallsThisRequest >= MAX_GEMINI_CALLS_PER_REQUEST) {
           await checkpointTask("RUNNING", {
