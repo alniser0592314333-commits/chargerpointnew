@@ -6611,10 +6611,10 @@ export const restoreMissingBusinessDay = async (
 ): Promise<{ dayId: string; created: boolean }> => {
   await ensureStoreHydrated();
   const existingByDate = Array.from(daysMap.values()).find((day) => day.businessDate === dateStr);
-  if (existingByDate) return { dayId: existingByDate.id, created: false };
-  const safeOriginalId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(originalDayId)
-    ? originalDayId : crypto.randomUUID();
-  // Remove only a stale local day parent; never remove its orders or money.
+  const safeOriginalId = existingByDate?.id || (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(originalDayId)
+    ? originalDayId : crypto.randomUUID());
+  // The authoritative server read already confirmed this date is absent. Remove
+  // only the stale local day parent so OPEN_DAY recreates it remotely; preserve orders.
   if (daysMap.has(safeOriginalId)) {
     daysMap.delete(safeOriginalId);
     await localDb.remove('businessDays', safeOriginalId);
