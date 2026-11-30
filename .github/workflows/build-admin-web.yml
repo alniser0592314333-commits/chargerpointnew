@@ -1,0 +1,60 @@
+name: Build Admin Web App
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/deep-customer-deletion-2026-11-30
+    paths:
+      - "src/**"
+      - "public/**"
+      - "app/**"
+      - "index.html"
+      - "package.json"
+      - "package-lock.json"
+      - "vite.config.ts"
+      - ".github/workflows/build-admin-web.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-admin-web-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-admin-web:
+    name: Build Admin Website
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build admin-only website
+        run: npm run build:admin
+        env:
+          CI: true
+
+      - name: Verify admin website output
+        run: |
+          test -s dist/admin/index.html
+          echo "Admin website output verified."
+          find dist/admin -maxdepth 2 -type f | head -40
+
+      - name: Upload admin website artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: chargerpoint-admin-web
+          path: dist/admin/
+          if-no-files-found: error
+          retention-days: 14
