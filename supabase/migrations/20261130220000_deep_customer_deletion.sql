@@ -471,7 +471,7 @@ BEGIN
     'notifications',coalesce((SELECT array_agg(id ORDER BY id) FROM public.notifications WHERE customer_id=p_customer_id),'{}'::uuid[]),
     'sarah_reconciliation',coalesce((SELECT array_agg(id ORDER BY id) FROM public.sarah_ai_financial_reconciliation_runs WHERE customer_id=p_customer_id),'{}'::uuid[]),
     'sarah_lookup',coalesce((SELECT array_agg(auth_user_id::text||':'||auth_session_id::text||':'||customer_code ORDER BY auth_user_id,auth_session_id) FROM public.sarah_ai_customer_lookup_proofs WHERE customer_id=p_customer_id),'{}'::text[]),
-    'sarah_task_requests',coalesce((SELECT array_agg(request_id ORDER BY request_id) FROM public.sarah_ai_task_history WHERE steps::text LIKE '%'||p_customer_id::text||'%'),'{}'::uuid[]),
+    'sarah_task_requests',coalesce((SELECT array_agg(request_id ORDER BY request_id) FROM public.sarah_ai_task_history WHERE steps::text LIKE '%'||p_customer_id::text||'%' OR auth_user_id=v_auth_user_id),'{}'::uuid[]),
     'wallet_activation',coalesce((SELECT array_agg(id ORDER BY id) FROM public.wallet_activation_requests WHERE customer_id=p_customer_id),'{}'::uuid[]),
     'wallet_entitlements',coalesce((SELECT array_agg(service_key ORDER BY service_key) FROM public.wallet_service_entitlements WHERE customer_id=p_customer_id),'{}'::text[]),
     'transfer_operations',coalesce((SELECT array_agg(id ORDER BY id) FROM public.order_customer_transfer_operations WHERE source_customer_id=p_customer_id OR target_customer_id=p_customer_id),'{}'::uuid[]),
@@ -512,7 +512,7 @@ BEGIN
         +(SELECT count(*) FROM public.native_push_devices WHERE customer_id=p_customer_id),
       'sarah_ai_records',(SELECT count(*) FROM public.sarah_ai_customer_lookup_proofs WHERE customer_id=p_customer_id)
         +(SELECT count(*) FROM public.sarah_ai_financial_reconciliation_runs WHERE customer_id=p_customer_id)
-        +(SELECT count(*) FROM public.sarah_ai_task_history WHERE steps::text LIKE '%'||p_customer_id::text||'%'),
+        +(SELECT count(*) FROM public.sarah_ai_task_history WHERE steps::text LIKE '%'||p_customer_id::text||'%' OR auth_user_id=v_auth_user_id),
       'transfer_and_cleanup_history',(SELECT count(*) FROM public.order_customer_transfer_operations WHERE source_customer_id=p_customer_id OR target_customer_id=p_customer_id)
         +(SELECT count(*) FROM public.order_cleanup_archive WHERE customer_id=p_customer_id OR original_entity_id=ANY(v_order_ids) OR original_entity_id=ANY(v_item_ids))
         +(SELECT count(*) FROM public.order_cleanup_goal_adjustments WHERE goal_id=ANY(v_goal_ids) OR operation_id=ANY(v_operation_ids)),
@@ -656,9 +656,9 @@ BEGIN
   DELETE FROM public.customer_requests WHERE customer_id=p_customer_id;
   DELETE FROM public.native_push_devices WHERE customer_id=p_customer_id;
   DELETE FROM public.notifications WHERE customer_id=p_customer_id;
-  DELETE FROM public.sarah_ai_customer_lookup_proofs WHERE customer_id=p_customer_id;
+  DELETE FROM public.sarah_ai_customer_lookup_proofs WHERE customer_id=p_customer_id OR auth_user_id=v_auth_user_id;
   DELETE FROM public.sarah_ai_financial_reconciliation_runs WHERE customer_id=p_customer_id;
-  DELETE FROM public.sarah_ai_task_history WHERE steps::text LIKE '%'||p_customer_id::text||'%';
+  DELETE FROM public.sarah_ai_task_history WHERE steps::text LIKE '%'||p_customer_id::text||'%' OR auth_user_id=v_auth_user_id;
 
   -- Remove wallet transfers that touch this customer's wallet, then the wallets.
   DELETE FROM public.wallet_transactions
