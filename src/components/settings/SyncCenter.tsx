@@ -854,6 +854,7 @@ export const SyncCenter: React.FC = () => {
       customerName?: string;
       customerId?: string;
       dayId?: string;
+      requiresBusinessDayRecovery?: boolean;
       isOutboxActive: boolean;
     }>();
 
@@ -861,7 +862,7 @@ export const SyncCenter: React.FC = () => {
     for (const item of outboxRecords) {
       const p = (item.payload as any) || {};
       let st: 'PENDING' | 'BLOCKED' | 'FAILED' = 'PENDING';
-      if (item.status === 'blocked') st = 'BLOCKED';
+      if (item.status === 'blocked' || isMissingBusinessDayRecoveryItem(item)) st = 'BLOCKED';
       else if (item.status === 'rejected' || item.status === 'conflict') st = 'FAILED';
 
       combinedMap.set(item.commandId, {
