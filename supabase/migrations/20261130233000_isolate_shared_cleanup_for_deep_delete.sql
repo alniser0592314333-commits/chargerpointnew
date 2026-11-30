@@ -152,10 +152,28 @@ BEGIN
   v_order_ids := ARRAY(SELECT DISTINCT x FROM unnest(v_order_ids || v_archived_order_ids) x);
   v_item_ids := ARRAY(SELECT DISTINCT x FROM unnest(v_item_ids || v_archived_item_ids) x);
   SELECT coalesce(array_agg(id ORDER BY id),'{}'::uuid[]) INTO v_payment_ids$new$;
-  IF position(v_old in v_preview)=0 OR position(v_old in v_execute)=0 THEN
-    RAISE EXCEPTION 'Deep-delete archived-ID insertion anchor not found; refusing partial patch';
+  IF position(v_old in v_preview)=0 THEN
+    RAISE EXCEPTION 'Preview archived-ID insertion anchor not found; refusing partial patch';
   END IF;
   v_preview := replace(v_preview,v_old,v_new);
+
+  v_old := $old$  SELECT coalesce(array_agg(i.id ORDER BY i.id),'{}'::uuid[]) INTO v_item_ids
+    FROM public.order_items i JOIN public.orders o ON o.id=i.order_id WHERE o.customer_id=p_customer_id;
+  SELECT coalesce(array_agg(id ORDER BY id),'{}'::uuid[]) INTO v_payment_ids FROM public.payments WHERE customer_id=p_customer_id;$old$;
+  v_new := $new$  SELECT coalesce(array_agg(i.id ORDER BY i.id),'{}'::uuid[]) INTO v_item_ids
+    FROM public.order_items i JOIN public.orders o ON o.id=i.order_id WHERE o.customer_id=p_customer_id;
+  SELECT coalesce(array_agg(DISTINCT a.original_entity_id),'{}'::uuid[]) INTO v_archived_order_ids
+  FROM public.order_cleanup_archive a
+  WHERE a.customer_id=p_customer_id AND a.entity_type='orders';
+  SELECT coalesce(array_agg(DISTINCT a.original_entity_id),'{}'::uuid[]) INTO v_archived_item_ids
+  FROM public.order_cleanup_archive a
+  WHERE a.customer_id=p_customer_id AND a.entity_type='order_items';
+  v_order_ids := ARRAY(SELECT DISTINCT x FROM unnest(v_order_ids || v_archived_order_ids) x);
+  v_item_ids := ARRAY(SELECT DISTINCT x FROM unnest(v_item_ids || v_archived_item_ids) x);
+  SELECT coalesce(array_agg(id ORDER BY id),'{}'::uuid[]) INTO v_payment_ids FROM public.payments WHERE customer_id=p_customer_id;$new$;
+  IF position(v_old in v_execute)=0 THEN
+    RAISE EXCEPTION 'Execution archived-ID insertion anchor not found; refusing partial patch';
+  END IF;
   v_execute := replace(v_execute,v_old,v_new);
 
   -- Track archived orders/items plus operations referenced only by target goal adjustments.
