@@ -70,13 +70,13 @@ BEGIN
   v_snapshot := jsonb_set(v_snapshot,'{items}',v_items,true);
   v_snapshot := jsonb_set(v_snapshot,'{charge_reversals}',v_reversals,true);
   IF v_snapshot ? 'order_ids' THEN
-    SELECT coalesce(jsonb_agg(to_jsonb(x)),'[]'::jsonb) INTO v_orders
+    SELECT coalesce(jsonb_agg(to_jsonb(x.value)),'[]'::jsonb) INTO v_orders
     FROM jsonb_array_elements_text(v_snapshot->'order_ids') AS x(value)
     WHERE x.value <> ALL(coalesce(p_order_ids,'{}'::uuid[])::text[]);
     v_snapshot := jsonb_set(v_snapshot,'{order_ids}',v_orders,true);
   END IF;
   IF v_snapshot ? 'item_ids' THEN
-    SELECT coalesce(jsonb_agg(to_jsonb(x)),'[]'::jsonb) INTO v_items
+    SELECT coalesce(jsonb_agg(to_jsonb(x.value)),'[]'::jsonb) INTO v_items
     FROM jsonb_array_elements_text(v_snapshot->'item_ids') AS x(value)
     WHERE x.value <> ALL(coalesce(p_item_ids,'{}'::uuid[])::text[]);
     v_snapshot := jsonb_set(v_snapshot,'{item_ids}',v_items,true);
