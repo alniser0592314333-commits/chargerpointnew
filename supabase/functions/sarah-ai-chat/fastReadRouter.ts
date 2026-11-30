@@ -1,7 +1,7 @@
 import { isPhoneDirectoryReadIntent } from "./freshReadPolicy.ts";
 
 export type SarahFastReadRoute = {
-  route: "phone_directory" | "device_catalog" | "today_orders" | "pending_payments" | "business_hours" | "jawwal_pay_recipient";
+  route: "phone_directory" | "device_catalog" | "today_orders" | "pending_payments" | "business_hours" | "jawwal_pay_recipient" | "financial_summary";
   capability: string;
   args: Record<string, unknown>;
 };
@@ -35,7 +35,8 @@ export function resolveSarahFastReadRoute(text: string): SarahFastReadRoute | nu
     /(?:دفعات|مدفوعات|الدفع|payment)/iu,
     /(?:اجهزة|جهاز|device)/iu,
     /(?:ساعات\s*العمل|الدوام|business\s+hours)/iu,
-    /(?:جوال\s*باي|jawwal\s+pay)/iu
+    /(?:جوال\s*باي|jawwal\s+pay)/iu,
+    /(?:ملخص\s*مالي|التقرير\s*المالي|مالية|مالي|financial\s+summary|finance\s+summary)/iu
   ].filter((pattern) => pattern.test(value)).length;
   if (domainMentions !== 1) return null;
 
@@ -64,6 +65,11 @@ export function resolveSarahFastReadRoute(text: string): SarahFastReadRoute | nu
     candidates.push({ route: "jawwal_pay_recipient", capability: "get_jawwal_pay_recipient", args: {} });
   }
 
+  if (/(?:ملخص\s*مالي|التقرير\s*المالي|financial\s+summary|finance\s+summary)/iu.test(value)
+    && hasReadIntent(value)) {
+    candidates.push({ route: "financial_summary", capability: "get_financial_summary", args: {} });
+  }
+
   return candidates.length === 1 ? candidates[0] : null;
 }
 
@@ -77,6 +83,11 @@ const money = (value: unknown) => {
   if (typeof value !== "number" || !Number.isSafeInteger(value)) return null;
   const amount = Math.abs(value);
   return `₪${Math.floor(amount / 100)}.${String(amount % 100).padStart(2, "0")}`;
+};
+const signedMoney = (value: unknown) => {
+  if (typeof value !== "number" || !Number.isSafeInteger(value)) return null;
+  const amount = Math.abs(value);
+  return `${value < 0 ? "-" : ""}₪${Math.floor(amount / 100)}.${String(amount % 100).padStart(2, "0")}`;
 };
 
 /** Format only fields explicitly returned by the matching read capability. */
@@ -167,6 +178,22 @@ export function formatSarahFastReadAnswer(route: SarahFastReadRoute, value: unkn
     const data = record(value) || {};
     const phone = safe(data.recipient_phone, 32);
     return phone ? `رقم مستلم جوال باي المسجل حالياً: ${phone}` : "لم أجد رقم مستلم جوال باي في نتيجة قاعدة البيانات.";
+  }
+
+  if (route.route === "financial_summary") {
+    const data = record(value) || {};
+    const records = count(data.totalLedgerRecords);
+    const balance = signedMoney(data.netBalanceMinor);
+    if (typeof data.totalLedgerRecords !== "number" || balance === null) {
+      return "تعذر الحصول على ملخص مالي مكتمل وموثوق من قاعدة البيانات.";
+    }
+    const generatedAt = safe(data.generatedAt, 40);
+    return [
+      "ملخص النظام المالي من قاعدة البيانات:",
+      \`عدد قيود الدفتر المالي: \${records}\`,
+      \`صافي الرصيد المسجل: \${balance}\`,
+      generatedAt ? \`وقت إنشاء الملخص: \${generatedAt}\` : null,
+    ].filter(Boolean).join("\\n");
   }
 
   return "لم أتمكن من تنسيق نتيجة القراءة بشكل موثوق.";
