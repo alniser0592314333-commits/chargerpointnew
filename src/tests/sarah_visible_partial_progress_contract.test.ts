@@ -41,7 +41,7 @@ describe("Sarah visible partial execution reports", () => {
     expect(page).toContain("taskProgressByQueueId");
     expect(page).toContain('const taskProgress = message.role === "user" && message.queueId');
     expect(page).toContain('<div role="status" aria-live="polite"');
-    expect(page).toContain("خطوات التنفيذ");
+    expect(page).toContain("خطوات سارة");
     expect(page).not.toContain("progressSteps?:");
     expect(page).not.toContain("message.progressSteps");
     expect(page).not.toContain("{busy && <div role=\"status\"");
