@@ -1,0 +1,421 @@
+BEGIN;
+
+-- Deep customer deletion. The normal sync feed is retained as the device
+-- invalidation mechanism, but DELETE events created by this operation carry
+-- only opaque row IDs and versions, never the deleted row's old payload.
+CREATE TABLE IF NOT EXISTS public.customer_deep_delete_storage_queue (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  bucket_id text NOT NULL,
+  object_path text NOT NULL,
+  queued_at timestamptz NOT NULL DEFAULT now(),
+  attempts integer NOT NULL DEFAULT 0,
+  last_error text,
+  UNIQUE(bucket_id, object_path)
+);
+ALTER TABLE public.customer_deep_delete_storage_queue ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.customer_deep_delete_storage_queue FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.trg_change_capture()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_payload jsonb;
+  v_id uuid;
+  v_version integer;
+  v_action text;
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    v_id := OLD.id;
+    v_version := NULLIF(to_jsonb(OLD)->>'version','')::integer;
+    v_action := 'DELETE';
+    IF current_setting('app.customer_deep_delete', true) = 'on' THEN
+      v_payload := jsonb_build_object('id',v_id,'version',v_version);
+    ELSE
+      v_payload := to_jsonb(OLD);
+    END IF;
+  ELSE
+    v_payload := to_jsonb(NEW);
+    v_id := NEW.id;
+    v_version := NULLIF(v_payload->>'version','')::integer;
+    v_action := CASE WHEN TG_OP='INSERT' THEN 'INSERT' ELSE 'UPDATE' END;
+  END IF;
+
+  PERFORM public.record_canonical_change(TG_TABLE_NAME,v_id,v_action,v_payload,v_version);
+  IF TG_OP='DELETE' THEN RETURN OLD; END IF;
+  RETURN NEW;
+END;
+$function$;
+
+-- The existing financial-ledger immutability guard remains in force for every
+-- normal operation. Only the private, Super-Admin-checked deep-delete RPC may
+-- set this transaction-local flag while physically purging one customer's data.
+CREATE OR REPLACE FUNCTION public.prevent_goal_bonus_ledger_mutation()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'pg_catalog', 'public'
+AS $function$
+BEGIN
+  IF current_setting('app.customer_deep_delete', true) = 'on'
+     AND current_user = 'postgres'
+     AND TG_OP = 'DELETE' THEN
+    RETURN OLD;
+  END IF;
+
+  IF OLD.event_type = 'BONUS' THEN
+    RAISE EXCEPTION 'Goal BONUS ledger entries are immutable; post a reversal entry instead'
+      USING ERRCODE = 'P0001';
+  END IF;
+
+  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+  RETURN NEW;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.admin_preview_customer_deep_delete(
+  p_customer_id uuid
+) RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_admin_id uuid;
+  v_role text;
+  v_customer public.customers%ROWTYPE;
+  v_auth_user_id uuid;
+  v_login_email text;
+  v_order_ids uuid[] := '{}'::uuid[];
+  v_item_ids uuid[] := '{}'::uuid[];
+  v_payment_ids uuid[] := '{}'::uuid[];
+  v_ledger_ids uuid[] := '{}'::uuid[];
+  v_goal_ids uuid[] := '{}'::uuid[];
+  v_goal_request_ids uuid[] := '{}'::uuid[];
+  v_qr_ids uuid[] := '{}'::uuid[];
+  v_wallet_ids uuid[] := '{}'::uuid[];
+  v_entity_ids uuid[] := '{}'::uuid[];
+  v_operation_ids uuid[] := '{}'::uuid[];
+  v_fingerprint jsonb;
+  v_result jsonb;
+  v_blockers jsonb := '[]'::jsonb;
+BEGIN
+  v_admin_id := public._cp_assert_active_admin_permission(NULL);
+  SELECT a.role INTO v_role FROM public.admins a
+   WHERE a.id=v_admin_id AND a.is_active IS TRUE AND a.disabled_at IS NULL;
+  IF upper(replace(trim(coalesce(v_role,'')), ' ', '_')) <> 'SUPER_ADMIN' THEN
+    RAISE EXCEPTION 'Super Admin only' USING ERRCODE='42501';
+  END IF;
+  IF p_customer_id IS NULL THEN RAISE EXCEPTION 'Customer ID is required' USING ERRCODE='22023'; END IF;
+
+  SELECT * INTO v_customer FROM public.customers WHERE id=p_customer_id;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('found',false,'already_deleted',true,'customer_id',p_customer_id);
+  END IF;
+
+  SELECT l.auth_user_id,l.login_email INTO v_auth_user_id,v_login_email
+  FROM public.customer_account_links l WHERE l.customer_id=p_customer_id LIMIT 1;
+
+  IF v_auth_user_id IS NOT NULL AND EXISTS (
+    SELECT 1 FROM public.admins a WHERE a.auth_user_id=v_auth_user_id
+  ) THEN
+    v_blockers := v_blockers || jsonb_build_array('The linked Auth identity is also assigned to an admin account; it cannot be safely removed.');
+  END IF;
+
+  SELECT coalesce(array_agg(id ORDER BY id),'{}'::uuid[]) INTO v_order_ids
+  FROM public.orders WHERE customer_id=p_customer_id;
+  SELECT coalesce(array_agg(i.id ORDER BY i.id),'{}'::uuid[]) INTO v_item_ids
+  FROM public.order_items i JOIN public.orders o ON o.id=i.order_id
+  WHERE o.customer_id=p_customer_id;
+  SELECT coalesce(array_agg(id ORDER BY id),'{}'::uuid[]) INTO v_payment_ids
+  FROM public.payments WHERE customer_id=p_customer_id;
+  SELECT coalesce(array_agg(id ORDER BY id),'{}'::uuid[]) INTO v_ledger_ids
+  FROM public.financial_ledger WHERE customer_id=p_customer_id;
+  SELECT coalesce(array_agg(id ORDER BY id),'{}'::uuid[]) INTO v_goal_ids
+  FROM public.goals WHERE customer_id=p_customer_id;
+  SELECT coalesce(array_agg(id ORDER BY id),'{}'::uuid[]) INTO v_goal_request_ids
+  FROM public.goal_requests WHERE customer_id=p_customer_id;
+  SELECT coalesce(array_agg(id ORDER BY id),'{}'::uuid[]) INTO v_qr_ids
+  FROM public.qr_tokens
+  WHERE target_id=p_customer_id OR id IN (
+    SELECT qr_token_id FROM public.orders WHERE customer_id=p_customer_id AND qr_token_id IS NOT NULL
+  );
+  SELECT coalesce(array_agg(id ORDER BY id),'{}'::uuid[]) INTO v_wallet_ids
+  FROM public.wallet_accounts WHERE customer_id=p_customer_id;
+
+  IF EXISTS (
+    SELECT 1 FROM public.financial_ledger x
+    WHERE x.linked_ledger_id = ANY(v_ledger_ids)
+      AND x.customer_id IS DISTINCT FROM p_customer_id
+  ) THEN
+    v_blockers := v_blockers || jsonb_build_array('A financial ledger entry belonging to another customer references this customer ledger; financial integrity review is required.');
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM public.payment_allocations pa
+    LEFT JOIN public.payments p ON p.id=pa.payment_id
+    LEFT JOIN public.orders o ON o.id=pa.order_id
+    LEFT JOIN public.order_items i ON i.id=pa.order_item_id
+    LEFT JOIN public.orders io ON io.id=i.order_id
+    WHERE (pa.payment_id=ANY(v_payment_ids) OR pa.order_id=ANY(v_order_ids) OR pa.order_item_id=ANY(v_item_ids))
+      AND coalesce(o.customer_id,io.customer_id,p.customer_id) IS DISTINCT FROM p_customer_id
+  ) THEN
+    v_blockers := v_blockers || jsonb_build_array('A payment allocation crosses customer ownership; correct the allocation before deleting this customer.');
+  END IF;
+
+  SELECT coalesce(array_agg(DISTINCT a.operation_id ORDER BY a.operation_id),'{}'::uuid[])
+    INTO v_operation_ids
+  FROM public.order_cleanup_archive a
+  WHERE a.customer_id=p_customer_id
+     OR a.original_entity_id=ANY(v_order_ids)
+     OR a.original_entity_id=ANY(v_item_ids);
+
+  v_entity_ids := ARRAY(
+    SELECT DISTINCT x FROM unnest(
+      ARRAY[p_customer_id] || v_order_ids || v_item_ids || v_payment_ids ||
+      v_ledger_ids || v_goal_ids || v_goal_request_ids || v_qr_ids
+    ) x WHERE x IS NOT NULL
+  );
+
+  v_fingerprint := jsonb_build_object(
+    'customer_id',p_customer_id,
+    'orders',v_order_ids,'items',v_item_ids,'payments',v_payment_ids,
+    'ledger',v_ledger_ids,'goals',v_goal_ids,'goal_requests',v_goal_request_ids,
+    'qr_tokens',v_qr_ids,'wallets',v_wallet_ids,'cleanup_operations',v_operation_ids,
+    'allocations',coalesce((SELECT array_agg(id ORDER BY id) FROM public.payment_allocations
+      WHERE payment_id=ANY(v_payment_ids) OR order_id=ANY(v_order_ids) OR order_item_id=ANY(v_item_ids)),'{}'::uuid[]),
+    'receipt_submissions',coalesce((SELECT array_agg(id ORDER BY id) FROM public.qr_payment_submissions WHERE customer_id=p_customer_id),'{}'::uuid[]),
+    'wallet_transactions',coalesce((SELECT array_agg(id ORDER BY id) FROM public.wallet_transactions
+      WHERE customer_id=p_customer_id OR source_wallet_id=ANY(v_wallet_ids) OR destination_wallet_id=ANY(v_wallet_ids)),'{}'::uuid[]),
+    'blockers',v_blockers
+  );
+
+  v_result := jsonb_build_object(
+    'found',true,
+    'customer',jsonb_build_object('id',v_customer.id,'name',v_customer.name,'phone',v_customer.phone,'status',v_customer.status),
+    'counts',jsonb_build_object(
+      'orders',cardinality(v_order_ids),
+      'order_items',cardinality(v_item_ids),
+      'payments',cardinality(v_payment_ids),
+      'financial_ledger',cardinality(v_ledger_ids),
+      'goals',cardinality(v_goal_ids),
+      'goal_requests',cardinality(v_goal_request_ids),
+      'qr_tokens',cardinality(v_qr_ids),
+      'payment_allocations',(SELECT count(*) FROM public.payment_allocations WHERE payment_id=ANY(v_payment_ids) OR order_id=ANY(v_order_ids) OR order_item_id=ANY(v_item_ids)),
+      'account_records',(SELECT count(*) FROM public.customer_account_links WHERE customer_id=p_customer_id)
+        +(SELECT count(*) FROM public.customer_account_sessions WHERE customer_id=p_customer_id)
+        +(SELECT count(*) FROM public.customer_account_events WHERE customer_id=p_customer_id)
+        +(SELECT count(*) FROM public.customer_account_reset_requests WHERE customer_id=p_customer_id),
+      'activity_and_notifications',(SELECT count(*) FROM public.customer_activity WHERE customer_id=p_customer_id)
+        +(SELECT count(*) FROM public.notifications WHERE customer_id=p_customer_id)
+        +(SELECT count(*) FROM public.customer_requests WHERE customer_id=p_customer_id),
+      'wallet_accounts',cardinality(v_wallet_ids),
+      'wallet_transactions',(SELECT count(*) FROM public.wallet_transactions WHERE customer_id=p_customer_id OR source_wallet_id=ANY(v_wallet_ids) OR destination_wallet_id=ANY(v_wallet_ids)),
+      'receipt_files',(SELECT count(*) FROM public.qr_payment_submissions WHERE customer_id=p_customer_id AND nullif(receipt_url,'') IS NOT NULL)
+    ),
+    'blockers',v_blockers
+  );
+  RETURN v_result || jsonb_build_object('preview_hash',encode(digest(v_fingerprint::text,'sha256'),'hex'));
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.admin_execute_customer_deep_delete(
+  p_customer_id uuid,
+  p_preview_hash text
+) RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_admin_id uuid;
+  v_role text;
+  v_session_id uuid;
+  v_customer public.customers%ROWTYPE;
+  v_auth_user_id uuid;
+  v_login_email text;
+  v_preview jsonb;
+  v_hash text;
+  v_order_ids uuid[] := '{}'::uuid[];
+  v_item_ids uuid[] := '{}'::uuid[];
+  v_payment_ids uuid[] := '{}'::uuid[];
+  v_ledger_ids uuid[] := '{}'::uuid[];
+  v_goal_ids uuid[] := '{}'::uuid[];
+  v_goal_request_ids uuid[] := '{}'::uuid[];
+  v_qr_ids uuid[] := '{}'::uuid[];
+  v_wallet_ids uuid[] := '{}'::uuid[];
+  v_entity_ids uuid[] := '{}'::uuid[];
+  v_operation_ids uuid[] := '{}'::uuid[];
+  v_receipt_url text;
+  v_match text[];
+  v_deleted jsonb;
+  v_pending_storage integer := 0;
+BEGIN
+  v_admin_id := public._cp_assert_active_admin_permission(NULL);
+  SELECT a.role INTO v_role FROM public.admins a
+   WHERE a.id=v_admin_id AND a.is_active IS TRUE AND a.disabled_at IS NULL;
+  IF upper(replace(trim(coalesce(v_role,'')), ' ', '_')) <> 'SUPER_ADMIN' THEN
+    RAISE EXCEPTION 'Super Admin only' USING ERRCODE='42501';
+  END IF;
+  IF p_customer_id IS NULL OR nullif(trim(p_preview_hash),'') IS NULL THEN
+    RAISE EXCEPTION 'Customer ID and preview hash are required' USING ERRCODE='22023';
+  END IF;
+
+  v_session_id := nullif(auth.jwt()->>'session_id','')::uuid;
+  IF v_session_id IS NULL THEN RAISE EXCEPTION 'Authenticated session id required' USING ERRCODE='28000'; END IF;
+  PERFORM 1 FROM public.admin_bin_session_proofs proof
+   WHERE proof.auth_session_id=v_session_id AND proof.auth_user_id=auth.uid()
+     AND proof.expires_at>now() AND proof.verified_at>=now()-interval '5 minutes'
+     AND proof.consumed_at IS NULL
+   FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Fresh BIN verification is required' USING ERRCODE='P0003'; END IF;
+  UPDATE public.admin_bin_session_proofs SET consumed_at=now()
+   WHERE auth_session_id=v_session_id AND auth_user_id=auth.uid()
+     AND consumed_at IS NULL AND expires_at>now();
+
+  SELECT * INTO v_customer FROM public.customers WHERE id=p_customer_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok',true,'already_deleted',true,'customer_id',p_customer_id);
+  END IF;
+
+  v_preview := public.admin_preview_customer_deep_delete(p_customer_id);
+  IF v_preview->>'preview_hash' IS DISTINCT FROM p_preview_hash THEN
+    RAISE EXCEPTION 'Customer data changed after preview; refresh before confirming' USING ERRCODE='P0409';
+  END IF;
+  IF jsonb_array_length(coalesce(v_preview->'blockers','[]'::jsonb))>0 THEN
+    RAISE EXCEPTION 'Deep deletion blocked: %',v_preview->'blockers' USING ERRCODE='P0001';
+  END IF;
+
+  SELECT l.auth_user_id,l.login_email INTO v_auth_user_id,v_login_email
+    FROM public.customer_account_links l WHERE l.customer_id=p_customer_id LIMIT 1;
+  SELECT coalesce(array_agg(id ORDER BY id),'{}'::uuid[]) INTO v_order_ids FROM public.orders WHERE customer_id=p_customer_id;
+  SELECT coalesce(array_agg(i.id ORDER BY i.id),'{}'::uuid[]) INTO v_item_ids
+    FROM public.order_items i JOIN public.orders o ON o.id=i.order_id WHERE o.customer_id=p_customer_id;
+  SELECT coalesce(array_agg(id ORDER BY id),'{}'::uuid[]) INTO v_payment_ids FROM public.payments WHERE customer_id=p_customer_id;
+  SELECT coalesce(array_agg(id ORDER BY id),'{}'::uuid[]) INTO v_ledger_ids FROM public.financial_ledger WHERE customer_id=p_customer_id;
+  SELECT coalesce(array_agg(id ORDER BY id),'{}'::uuid[]) INTO v_goal_ids FROM public.goals WHERE customer_id=p_customer_id;
+  SELECT coalesce(array_agg(id ORDER BY id),'{}'::uuid[]) INTO v_goal_request_ids FROM public.goal_requests WHERE customer_id=p_customer_id;
+  SELECT coalesce(array_agg(id ORDER BY id),'{}'::uuid[]) INTO v_qr_ids FROM public.qr_tokens
+    WHERE target_id=p_customer_id OR id IN (SELECT qr_token_id FROM public.orders WHERE customer_id=p_customer_id AND qr_token_id IS NOT NULL);
+  SELECT coalesce(array_agg(id ORDER BY id),'{}'::uuid[]) INTO v_wallet_ids FROM public.wallet_accounts WHERE customer_id=p_customer_id;
+  SELECT coalesce(array_agg(DISTINCT a.operation_id ORDER BY a.operation_id),'{}'::uuid[])
+    INTO v_operation_ids FROM public.order_cleanup_archive a
+    WHERE a.customer_id=p_customer_id OR a.original_entity_id=ANY(v_order_ids) OR a.original_entity_id=ANY(v_item_ids);
+
+  v_entity_ids := ARRAY(
+    SELECT DISTINCT x FROM unnest(
+      ARRAY[p_customer_id] || v_order_ids || v_item_ids || v_payment_ids ||
+      v_ledger_ids || v_goal_ids || v_goal_request_ids || v_qr_ids
+    ) x WHERE x IS NOT NULL
+  );
+
+  -- All writes below are one PostgreSQL transaction. The flag is transaction-local
+  -- and changes only the payload of DELETE events / the immutable-ledger guard.
+  PERFORM set_config('app.customer_deep_delete','on',true);
+
+  -- Preserve only storage object locations in a server-only queue; no customer ID,
+  -- name, phone, payment amount, or receipt metadata is retained in the queue.
+  FOR v_receipt_url IN
+    SELECT receipt_url FROM public.qr_payment_submissions
+    WHERE customer_id=p_customer_id AND nullif(receipt_url,'') IS NOT NULL
+  LOOP
+    v_match := regexp_match(v_receipt_url,'/storage/v1/object/(?:public|sign|authenticated)/([^/]+)/([^?]+)');
+    IF v_match IS NOT NULL THEN
+      INSERT INTO public.customer_deep_delete_storage_queue(bucket_id,object_path)
+      VALUES(v_match[1],replace(v_match[2],'%2F','/'))
+      ON CONFLICT(bucket_id,object_path) DO NOTHING;
+    END IF;
+  END LOOP;
+
+  -- Remove all customer-owned request, access, device, and notification records.
+  DELETE FROM public.customer_account_events WHERE customer_id=p_customer_id;
+  DELETE FROM public.customer_account_reset_requests WHERE customer_id=p_customer_id;
+  DELETE FROM public.customer_account_sessions WHERE customer_id=p_customer_id;
+  DELETE FROM public.customer_activity WHERE customer_id=p_customer_id;
+  DELETE FROM public.customer_delivery_push_logs WHERE customer_id=p_customer_id;
+  DELETE FROM public.customer_history_access_requests WHERE customer_id=p_customer_id;
+  DELETE FROM public.customer_jawwal_biometric_authorizations WHERE customer_id=p_customer_id;
+  DELETE FROM public.customer_jawwal_biometric_guard WHERE customer_id=p_customer_id;
+  DELETE FROM public.customer_push_subscriptions WHERE customer_id=p_customer_id;
+  DELETE FROM public.customer_requests WHERE customer_id=p_customer_id;
+  DELETE FROM public.native_push_devices WHERE customer_id=p_customer_id;
+  DELETE FROM public.notifications WHERE customer_id=p_customer_id;
+  DELETE FROM public.sarah_ai_customer_lookup_proofs WHERE customer_id=p_customer_id;
+  DELETE FROM public.sarah_ai_financial_reconciliation_runs WHERE customer_id=p_customer_id;
+  DELETE FROM public.sarah_ai_task_history WHERE steps::text LIKE '%'||p_customer_id::text||'%';
+
+  -- Remove wallet transfers that touch this customer's wallet, then the wallets.
+  DELETE FROM public.wallet_transactions
+   WHERE customer_id=p_customer_id OR source_wallet_id=ANY(v_wallet_ids) OR destination_wallet_id=ANY(v_wallet_ids);
+  DELETE FROM public.wallet_activation_requests WHERE customer_id=p_customer_id;
+  DELETE FROM public.wallet_service_entitlements WHERE customer_id=p_customer_id;
+  DELETE FROM public.wallet_accounts WHERE customer_id=p_customer_id;
+
+  -- Remove stored operational/audit copies that embed the customer's identity.
+  DELETE FROM public.order_cleanup_goal_adjustments
+   WHERE goal_id=ANY(v_goal_ids) OR operation_id=ANY(v_operation_ids)
+      OR original_bonus_ledger_id=ANY(v_ledger_ids) OR reversal_ledger_id=ANY(v_ledger_ids);
+  DELETE FROM public.order_cleanup_archive
+   WHERE customer_id=p_customer_id OR original_entity_id=ANY(v_order_ids) OR original_entity_id=ANY(v_item_ids);
+  DELETE FROM public.order_cleanup_operations WHERE id=ANY(v_operation_ids);
+  DELETE FROM public.order_customer_transfer_operations
+   WHERE source_customer_id=p_customer_id OR target_customer_id=p_customer_id;
+
+  DELETE FROM public.customer_account_links WHERE customer_id=p_customer_id;
+  DELETE FROM public.customer_account_rate_limits
+   WHERE rate_key IN (p_customer_id::text,coalesce(v_login_email,''),coalesce(v_customer.phone,''));
+
+  DELETE FROM public.qr_payment_submissions WHERE customer_id=p_customer_id;
+  DELETE FROM public.payment_allocations
+   WHERE payment_id=ANY(v_payment_ids) OR order_id=ANY(v_order_ids) OR order_item_id=ANY(v_item_ids);
+  DELETE FROM public.goal_requests WHERE customer_id=p_customer_id;
+  DELETE FROM public.goals WHERE customer_id=p_customer_id;
+
+  -- A surviving customer's replacement item must not retain a dangling link
+  -- to an item belonging to the customer being erased.
+  UPDATE public.order_items SET replacement_of_item_id=NULL
+   WHERE replacement_of_item_id=ANY(v_item_ids) AND NOT (id=ANY(v_item_ids));
+
+  DELETE FROM public.order_items WHERE id=ANY(v_item_ids);
+  DELETE FROM public.orders WHERE id=ANY(v_order_ids);
+  DELETE FROM public.qr_tokens WHERE id=ANY(v_qr_ids) OR target_id=p_customer_id;
+  DELETE FROM public.payments WHERE customer_id=p_customer_id;
+  DELETE FROM public.financial_ledger WHERE customer_id=p_customer_id;
+  DELETE FROM public.customers WHERE id=p_customer_id;
+
+  -- Remove stale command idempotency payloads and all prior change-feed copies.
+  DELETE FROM public.processed_commands
+   WHERE aggregate_id=ANY(v_entity_ids)
+      OR result_payload::text LIKE '%'||p_customer_id::text||'%';
+  DELETE FROM public.change_log
+   WHERE (entity_id=ANY(v_entity_ids) OR payload::text LIKE '%'||p_customer_id::text||'%')
+     AND xmin <> pg_current_xact_id()::xid;
+
+  -- Delete the customer Auth identity only when it was exclusively linked to this
+  -- customer. The preview blocks any identity also used by an administrator.
+  IF v_auth_user_id IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM public.admins WHERE auth_user_id=v_auth_user_id) THEN
+    DELETE FROM auth.users WHERE id=v_auth_user_id;
+  END IF;
+
+  SELECT count(*)::integer INTO v_pending_storage FROM public.customer_deep_delete_storage_queue;
+  v_deleted := jsonb_build_object(
+    'ok',true,'deleted',true,
+    'customer_id',p_customer_id,
+    'deleted_counts',v_preview->'counts',
+    'pending_storage_cleanup',v_pending_storage,
+    'sync_tombstones_retained',true
+  );
+  RETURN v_deleted;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.admin_preview_customer_deep_delete(uuid) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.admin_execute_customer_deep_delete(uuid,text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_preview_customer_deep_delete(uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_execute_customer_deep_delete(uuid,text) TO authenticated;
+
+COMMIT;
