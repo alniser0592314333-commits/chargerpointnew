@@ -6504,6 +6504,41 @@ export const getFullyDeliveredDayIds = (
   return fullyDeliveredDays;
 };
 
+export const removeVerifiedLocalPhantomBusinessDay = async (
+  dayId: string,
+  authoritativeDayIds: string[],
+): Promise<{ removed: boolean; reason?: string }> => {
+  await ensureStoreHydrated();
+  const authoritativeIds = new Set(authoritativeDayIds);
+  if (authoritativeIds.has(dayId)) return { removed: false, reason: 'DAY_EXISTS_ON_SERVER' };
+  const day = daysMap.get(dayId);
+  if (!day) return { removed: false, reason: 'LOCAL_DAY_NOT_FOUND' };
+
+  // Never remove a day that owns orders, including optimistic order overlays.
+  const effectiveOrders = getEffectiveOrderItemReadModel().orders;
+  if (Array.from(effectiveOrders.values()).some((order) => order.dayId === dayId && order.status !== 'cancelled')) {
+    return { removed: false, reason: 'DAY_HAS_ORDERS' };
+  }
+
+  // A queued create/open/order command may still be waiting to reach the server.
+  const outbox = await localDb.listOutbox();
+  const hasPendingReference = outbox.some((command) => {
+    if (['accepted', 'rejected', 'conflict'].includes(command.status)) return false;
+    const payload = command.payload as Record<string, unknown> | null;
+    return command.aggregateId === dayId
+      || payload?.dayId === dayId
+      || payload?.day_id === dayId
+      || payload?.businessDayId === dayId
+      || payload?.business_day_id === dayId;
+  });
+  if (hasPendingReference) return { removed: false, reason: 'DAY_HAS_PENDING_SYNC' };
+
+  daysMap.delete(dayId);
+  await localDb.remove('businessDays', dayId);
+  notifyStore('businessDays', dayId);
+  return { removed: true };
+};
+
 export const getDaysList = async (): Promise<UIDaySummary[]> => {
   await ensureStoreHydrated();
 
