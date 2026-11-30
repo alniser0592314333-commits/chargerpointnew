@@ -1707,6 +1707,7 @@ jobs:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/deep_order_cleanup_migration_runtime.test.sql
 
+  # Run the isolated destructive-path contract on every PR sync.
   verify-deep-customer-deletion-migration:
     name: Verify deep customer deletion and offline tombstones
     runs-on: ubuntu-latest
