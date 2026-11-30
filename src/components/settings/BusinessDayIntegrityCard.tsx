@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { AlertTriangle, CheckCircle2, RefreshCw, Search, Trash2, Cloud, ShieldCheck } from 'lucide-react';
+import { RefreshCw, Search, Trash2, ShieldCheck } from 'lucide-react';
 import { invokeSupabaseRpc } from '../../services/supabase/client';
 import { authService } from '../../services/auth/authService';
 import { localDb } from '../../infrastructure/localDb/localDb';
