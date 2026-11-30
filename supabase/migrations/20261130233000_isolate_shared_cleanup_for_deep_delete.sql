@@ -124,6 +124,14 @@ BEGIN
   v_preview := pg_get_functiondef('public.admin_preview_customer_deep_delete(uuid)'::regprocedure);
   v_execute := pg_get_functiondef('public.admin_execute_customer_deep_delete(uuid,text)'::regprocedure);
 
+  -- The migration may already have been applied through the database console.
+  -- In that case, record it without trying to patch the functions a second time.
+  IF position('v_archived_order_ids' in v_preview)>0
+     AND position('admin_scrub_shared_cleanup_operation' in v_execute)>0
+     AND position('NOT EXISTS (SELECT 1 FROM public.order_cleanup_archive' in v_execute)>0 THEN
+    RETURN;
+  END IF;
+
   -- Add local arrays for already-archived rows to both RPC declarations.
   v_old := $decl$v_operation_ids uuid[] := '{}'::uuid[];$decl$;
   v_new := $decl$v_operation_ids uuid[] := '{}'::uuid[];
