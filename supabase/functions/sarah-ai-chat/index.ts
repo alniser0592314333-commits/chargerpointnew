@@ -2414,9 +2414,7 @@ Deno.serve(async (req) => {
   // provider call bounded and split long orchestrations into durable chunks.
   const requestDeadline = Date.now() + 120_000;
   const MAX_GEMINI_CALLS_PER_REQUEST = 2;
-  const MAX_TOOL_EXECUTIONS_PER_REQUEST = 8;
   let geminiCallsThisRequest = 0;
-  let toolExecutionsThisRequest = 0;
   const basePayload: Record<string, unknown> = {
     systemInstruction: { parts: [{ text: systemPromptWithLocalContext }] },
     generationConfig: buildSarahGeminiGenerationConfig(modelId, generation),
@@ -2808,13 +2806,15 @@ Deno.serve(async (req) => {
         // Run a small wave of independent, prerequisite-free reads concurrently.
         // Dependent reads and every mutation stay in the existing ordered executor.
         // This reduces round trips for compound requests without increasing write risk.
+        // Bound execution by the Edge Function's remaining wall-clock budget,
+        // not an arbitrary per-request tool count. Reads remain capped at three
+        // concurrent calls; mutations continue through the sequential executor.
         const parallelReadIndices = Date.now() < requestDeadline - 30_000
-          && toolExecutionsThisRequest < MAX_TOOL_EXECUTIONS_PER_REQUEST
           ? selectIndependentReadBatch(
             executionCalls.map((call) => call.index),
             executionPlan.steps,
             readOnlyCapabilityNames,
-            Math.min(3, MAX_TOOL_EXECUTIONS_PER_REQUEST - toolExecutionsThisRequest),
+            3,
           )
           : [];
         const parallelReadExecutions = new Map<number, { result?: unknown; response?: Response }>();
@@ -2828,7 +2828,6 @@ Deno.serve(async (req) => {
             appendStepOutcome(stepId, call!.name, "pending");
             executedCapabilityNames.add(call!.name);
           }
-          toolExecutionsThisRequest += parallelCalls.length;
           await checkpointTask("RUNNING", {
             ...taskState,
             phase: "EXECUTING_TOOLS",
@@ -2879,8 +2878,7 @@ Deno.serve(async (req) => {
 
         for (const requestedCall of executionCalls) {
           if (!parallelReadExecutions.has(requestedCall.index)
-            && (toolExecutionsThisRequest >= MAX_TOOL_EXECUTIONS_PER_REQUEST
-              || Date.now() >= requestDeadline - 15_000)) {
+            && Date.now() >= requestDeadline - 15_000) {
             for (const pendingCall of executionCalls) {
               if (resultsByIndex.has(pendingCall.index)) continue;
               const pendingStepId = safeText(pendingCall.stepId, 80)
@@ -2922,7 +2920,6 @@ Deno.serve(async (req) => {
           if (prefetchedExecution) {
             execution = prefetchedExecution;
           } else {
-            toolExecutionsThisRequest += 1;
             const toolStartedAt = Date.now();
             execution = await executeCapability(requestedCall.name, requestedCall.args);
             console.info("[SarahTiming]", { requestId, stage: "capability_execution", capability: requestedCall.name, durationMs: Date.now() - toolStartedAt });

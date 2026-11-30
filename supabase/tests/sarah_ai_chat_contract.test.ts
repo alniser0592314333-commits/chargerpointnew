@@ -851,7 +851,9 @@ describe("Sarah chat gateway security contract", () => {
 describe("Sarah durable orchestration checkpoint contract", () => {
   it("chunks large tasks without imposing a total tool-call ceiling", () => {
     expect(source).toContain("MAX_GEMINI_CALLS_PER_REQUEST = 2");
-    expect(source).toContain("MAX_TOOL_EXECUTIONS_PER_REQUEST = 8");
+    expect(source).not.toContain("MAX_TOOL_EXECUTIONS_PER_REQUEST");
+    expect(source).toContain("Date.now() >= requestDeadline - 15_000");
+    expect(source).toContain("selectIndependentReadBatch");
     expect(source).toContain("return pendingTaskResponse()");
     expect(source).toContain("providerRetryCount");
     expect(source).toContain("executedCapabilityNames: []");
