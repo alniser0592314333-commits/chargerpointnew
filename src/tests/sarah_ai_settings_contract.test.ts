@@ -76,7 +76,7 @@ describe("Sarah AI provider settings security contract", () => {
     expect(chatFunction).toContain("executed: false");
     expect(chatFunction).toContain("verifyPendingActionToken");
     expect(chatFunction).toContain("signedAction.actorId !== userData.user.id");
-    expect(chatFunction).toContain("if (!confirmationMode)");
+    expect(chatFunction).toContain("if (!confirmationMode && !fastReadRoute)");
     expect(chatFunction).not.toContain("for (let toolStep = 0; toolStep < 4; toolStep++)");
     expect(chatFunction).toContain('toolConfig: { functionCallingConfig: { mode: "AUTO" } }');
     expect(chatFunction).not.toContain("AI_TOOL_CALL_LIMIT_REACHED");
