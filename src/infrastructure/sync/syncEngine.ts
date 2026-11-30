@@ -25,6 +25,7 @@ export type SyncErrorClass =
   | 'CONFLICT'
   | 'DATABASE_CONSTRAINT'
   | 'NOT_FOUND'
+  | 'MISSING_BUSINESS_DAY'
   | 'BUSINESS_RULE'
   | 'SERVER'
   | 'RPC'
@@ -124,6 +125,10 @@ export function classifySyncError(response: Partial<SyncCommandResponse>): Struc
       postgresSqlstate: sqlstate,
       constraintName: response.constraintName,
     };
+  }
+
+  if (code === 'MISSING_BUSINESS_DAY') {
+    return { errorClass: 'MISSING_BUSINESS_DAY', failureStage: 'REMOTE_EXECUTION', retryEligible: false, httpStatus: status, postgresSqlstate: sqlstate };
   }
 
   if (code === 'NOT_FOUND') {
@@ -510,7 +515,7 @@ export class SyncEngine {
       if (
         item.status === 'syncing' ||
         item.status === 'conflict' ||
-        item.status === 'blocked' ||
+        (item.status === 'blocked' && !String(item.lastError || '').startsWith('MISSING_BUSINESS_DAY:')) ||
         (item.status === 'rejected' && (
           isAuthOrNetworkError(item.lastError) ||
           isRejectedPurchaseCommandFromMissingDispatcher(item)
@@ -927,7 +932,7 @@ export class SyncEngine {
             !processedInCycle.has(i.commandId) &&
             !((i.payload as any)?.deferBinVerification === true && (!((i.payload as any)?.bin) || String((i.payload as any)?.bin).trim().length < 4)) &&
             (i.status === 'pending' ||
-              i.status === 'blocked' ||
+              (i.status === 'blocked' && !String(i.lastError || '').startsWith('MISSING_BUSINESS_DAY:')) ||
               i.status === 'conflict' ||
               i.status === 'syncing' ||
               (i.status === 'rejected' && isAuthOrNetworkError(i.lastError)))
@@ -1178,7 +1183,19 @@ export class SyncEngine {
             history.retryEligible = classification.retryEligible;
             await localDb.saveHistory(history);
 
-            if (res.code === 'IDEMPOTENCY_CONFLICT') {
+            if (res.code === 'MISSING_BUSINESS_DAY' || classification.errorClass === 'MISSING_BUSINESS_DAY') {
+              // A deleted/missing business-day parent is a recoverable data-link conflict,
+              // not a failed order. Keep the outbox payload and optimistic overlay intact
+              // until an administrator explicitly reattaches or recreates the day.
+              item.status = 'blocked';
+              item.lastError = `MISSING_BUSINESS_DAY: ${res.error || 'Referenced business day no longer exists'}`;
+              history.state = 'BLOCKED';
+              history.errorClass = 'MISSING_BUSINESS_DAY';
+              history.errorMessage = item.lastError;
+              history.retryEligible = false;
+              history.updatedAt = new Date().toISOString();
+              await localDb.saveHistory(history);
+            } else if (res.code === 'IDEMPOTENCY_CONFLICT') {
               item.status = 'rejected';
             } else if (classification.errorClass === 'CONFLICT' || isAuthOrNetworkError(res.error) || res.code === 'AUTH_REQUIRED') {
               item.status = 'conflict';
@@ -1190,7 +1207,7 @@ export class SyncEngine {
             item.retryCount = history.attemptCount;
             item.lastError = res.error;
 
-            if (!classification.retryEligible) {
+            if (!classification.retryEligible && classification.errorClass !== 'MISSING_BUSINESS_DAY') {
               await localDb.runTransaction(['kvStore', 'mutationSnapshots', 'optimisticOverlays'], 'readwrite', (tx) => {
                 localDb.rollbackMutationSnapshotWithTx(tx, item.commandId);
                 localDb.removeOverlaysForCommandWithTx(tx, item.commandId);
