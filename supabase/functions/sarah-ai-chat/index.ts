@@ -5,7 +5,7 @@ import { buildSarahGeminiGenerationConfig } from "./generationConfig.ts";
 import { capabilityRegistry, readOnlyCapabilityNames, readPrerequisites, deferredMutationPrerequisites, binProtectedCapabilityNames, capabilitySuccessModes, requiredArgumentPermissions, shouldPreflightBin } from "./capabilityRegistry.ts";
 import { asksAboutActionOutcome, asksAboutPreviousTaskStatus, hasPriorFinancialMutationAttempt, providerRetryDelayMs, hasExplicitCustomerCreationIntent, buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, type SarahStepRecord, type SarahStepStatus } from "./taskState.ts";
 import { buildSarahExecutionPlan } from "./taskPlan.ts";
-import { isPhoneDirectoryReadIntent } from "./freshReadPolicy.ts";
+import { resolveSarahFastReadRoute, formatSarahFastReadAnswer } from "./fastReadRouter.ts";
 
 const MAX_BODY_BYTES = 160 * 1024;
 const MAX_PROVIDER_RESPONSE_BYTES = 128 * 1024;
@@ -209,9 +209,10 @@ Deno.serve(async (req) => {
     }
   }
   // Conversation is semantic context only; the current message defines this task.
-  const phoneDirectoryRead = !progressOnly && isPhoneDirectoryReadIntent(text);
-  // A deterministic one-purpose read does not need conversation history.
-  const providerUserText = progressOnly ? "" : phoneDirectoryRead ? text : buildSarahConversationContext(
+  const fastReadRoute = !progressOnly ? resolveSarahFastReadRoute(text) : null;
+  const phoneDirectoryRead = fastReadRoute?.route === "phone_directory";
+  // Deterministic single-capability reads do not need conversation history.
+  const providerUserText = progressOnly ? "" : fastReadRoute ? text : buildSarahConversationContext(
     history as Array<{ role: "user" | "assistant"; text: string }>,
     text,
   );
@@ -2398,11 +2399,11 @@ Deno.serve(async (req) => {
 
   // Keep simple directory reads lightweight: Gemini sees only the one relevant tool.
   // The complete enabled set remains the server authorization allowlist.
-  const providerCapabilities = phoneDirectoryRead
-    ? enabledCapabilities.filter((capability) => capability.name === "list_customers_with_phone")
+  const providerCapabilities = fastReadRoute
+    ? enabledCapabilities.filter((capability) => capability.name === fastReadRoute.capability)
     : enabledCapabilities;
-  if (phoneDirectoryRead) {
-    console.info("[SarahTiming]", { requestId, stage: "deterministic_route", route: "phone_directory", geminiCalls: 0, historyCount: 0, capabilityCount: 1 });
+  if (fastReadRoute) {
+    console.info("[SarahTiming]", { requestId, stage: "deterministic_route", route: fastReadRoute.route, capability: fastReadRoute.capability, geminiCalls: 0, historyCount: 0, capabilityCount: 1 });
   }
   const tools = providerCapabilities.length > 0
     ? [{ functionDeclarations: providerCapabilities.map((capability) => capability.declaration) }]
@@ -2604,13 +2605,16 @@ Deno.serve(async (req) => {
     let firstCandidate: Record<string, unknown> | undefined;
     if (savedCandidate) {
       firstCandidate = savedCandidate;
-    } else if (phoneDirectoryRead) {
-      // This intent is narrow and deterministic: skip Gemini entirely and enter
-      // the same validated, checkpointed capability executor directly.
+    } else if (fastReadRoute) {
+      // A high-confidence single read skips Gemini entirely and enters the same
+      // permission-checked, checkpointed capability executor as model-selected tools.
+      const routeArgs = fastReadRoute.capability === "get_business_day_orders"
+        ? { ...fastReadRoute.args, business_date: palestineBusinessDate }
+        : fastReadRoute.args;
       firstCandidate = {
         content: {
           role: "model",
-          parts: [{ functionCall: { name: "list_customers_with_phone", args: { limit: 200, offset: 0 } } }],
+          parts: [{ functionCall: { name: fastReadRoute.capability, args: routeArgs } }],
         },
       };
     } else {
@@ -3056,31 +3060,8 @@ Deno.serve(async (req) => {
             appendStepOutcome(stepId, call.name, "not_executed", "MUTATION_DEFERRED_UNTIL_READS_COMPLETE");
           }
         }
-        if (phoneDirectoryRead) {
-          const rawDirectory = resultsByIndex.get(0);
-          const directory = rawDirectory && typeof rawDirectory === "object" && !Array.isArray(rawDirectory)
-            ? rawDirectory as Record<string, unknown>
-            : {};
-          const rows = Array.isArray(directory.customers) ? directory.customers : [];
-          const totalCount = boundedCount(directory.total_count);
-          if (directory.error || directory.ok === false) {
-            answer = "تعذر جلب أرقام الهواتف من قاعدة البيانات. لم يتم عرض بيانات غير مؤكدة.";
-          } else if (rows.length === 0) {
-            answer = "لا يوجد حالياً عملاء غير محذوفين لديهم أرقام هواتف مسجلة.";
-          } else {
-            const formattedRows = rows.map((value, index) => {
-              const row = value && typeof value === "object" && !Array.isArray(value)
-                ? value as Record<string, unknown>
-                : {};
-              const name = safeText(row.customer_name, 80) || "اسم غير متوفر";
-              const phone = safeText(row.phone, 32) || "رقم غير متوفر";
-              return `${index + 1}. ${name} — ${phone}`;
-            });
-            answer = `أرقام الهواتف المسجلة (${rows.length} من ${totalCount}):\n${formattedRows.join("\n")}`;
-            if (directory.has_more === true) {
-              answer += `\n\nهذه الصفحة الأولى فقط؛ ما زال هناك ${Math.max(0, totalCount - rows.length)} رقم إضافي. أستطيع إكمال القائمة.`;
-            }
-          }
+        if (fastReadRoute) {
+          answer = formatSarahFastReadAnswer(fastReadRoute, resultsByIndex.get(0));
           completed = true;
           break;
         }
