@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, ArrowLeft, Loader2, RefreshCw, Search, ShieldAlert, Trash2, UserRound, X } from "lucide-react";
 import { useI18n } from "../../i18n/i18nContext";
-import { invokeSupabaseRpc, getSupabaseAuthToken } from "../../services/supabase/client";
+import { invokeSupabaseRpc, getFreshSupabaseAuthToken } from "../../services/supabase/client";
 import { config } from "../../config/env";
 import { globalSyncBridge } from "../../infrastructure/sync/syncBridge";
 import { Button } from "../ui/Button";
@@ -113,7 +113,8 @@ export const DeepCustomerDeletionPage: React.FC<{ onBack: () => void }> = ({ onB
   };
 
   const processStorageQueue = async () => {
-    const token = getSupabaseAuthToken();
+    const auth = await getFreshSupabaseAuthToken();
+    const token = auth.token;
     if (!token || !config.supabaseUrl || !config.supabaseAnonKey) {
       setStorageMessage(ar ? "تعذر الاتصال بخدمة تنظيف الملفات؛ بقيت الملفات في قائمة التنظيف الآمنة." : "Storage cleanup is not reachable; files remain in the secure cleanup queue.");
       return;
