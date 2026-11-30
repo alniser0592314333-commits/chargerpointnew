@@ -17,6 +17,11 @@ on:
           - customer
           - admin
           - both
+      source_branch:
+        description: "Source branch to build (choose the feature branch to include unmerged changes)"
+        required: true
+        default: feature/deep-customer-deletion-2026-11-30
+        type: string
 
 permissions:
   contents: write
@@ -39,10 +44,10 @@ jobs:
       matrix:
         variant: ${{ fromJSON(inputs.release_target == 'both' && '["customer","admin"]' || format('["{0}"]', inputs.release_target)) }}
     steps:
-      - name: Check out latest merged production source
+      - name: Check out selected source branch
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ inputs.source_branch }}
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
