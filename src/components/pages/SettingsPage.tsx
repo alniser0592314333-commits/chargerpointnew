@@ -107,12 +107,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate, onLogout
 
   useEffect(() => {
     let active = true;
-    if (activeSettingsSection === "orders" && isSuperAdmin) {
+    if (activeSettingsSection === "orders" && session?.role === "SUPER_ADMIN") {
       getDaysList().then((days) => { if (active) setBusinessDaysForOverride(days); })
         .catch((error) => { if (active) setDayOverrideError(error?.message || "تعذر تحميل الأيام"); });
     }
     return () => { active = false; };
-  }, [activeSettingsSection, isSuperAdmin]);
+  }, [activeSettingsSection, session?.role]);
 
   const handleBusinessDayOverride = async (day: UIDaySummary) => {
     const nextClosed = !day.isClosed;
