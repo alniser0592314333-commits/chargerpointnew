@@ -35,7 +35,7 @@ jobs:
           # These tests use local repositories and mocked BIN verifiers only.
           VITE_SUPABASE_URL: ''
           VITE_SUPABASE_ANON_KEY: ''
-        run: npx vitest run src/tests/offline_payment_bin_enforcement.test.ts src/tests/bin_authorization_queue.test.ts src/tests/payment_bin_sql_contract.test.ts src/tests/fifo_payment_status_allocation.test.ts
+        run: npx vitest run src/tests/offline_payment_bin_enforcement.test.ts src/tests/bin_authorization_queue.test.ts src/tests/payment_bin_sql_contract.test.ts src/tests/fifo_payment_status_allocation.test.ts src/tests/manual_payment_bin_normalization.test.ts
       - name: Run admin/customer origin routing regressions
         env:
           VITE_SUPABASE_URL: ''
@@ -1652,6 +1652,19 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/sarah_ai_phone_directory.test.sql
+
+      - name: Prepare isolated admin BIN normalization fixture
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/admin_bin_unicode_digit_normalization_fixture.sql
+      - name: Apply localized admin BIN digit normalization migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261130130000_normalize_admin_bin_input_digits.sql
+      - name: Verify localized admin BIN digit normalization and preserved lockout
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/admin_bin_unicode_digit_normalization.test.sql
 
   verify-deep-order-cleanup-migration:
     name: Verify deep order cleanup migration and transaction

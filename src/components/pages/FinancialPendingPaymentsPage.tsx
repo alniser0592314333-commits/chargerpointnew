@@ -6,6 +6,7 @@ import { searchFinancialCustomers, UIFinancialCustomerItem } from './dayOrdersSt
 import { localDb } from '../../infrastructure/localDb/localDb';
 import { isBinRequiredOutboxCommand } from '../../infrastructure/sync/binAuthorization';
 import { globalSyncBridge } from '../../infrastructure/sync/syncBridge';
+import { normalizeBinDigits } from '../../utils/normalizeBinDigits';
 
 type ManualPayment = {
   id: string;
@@ -184,7 +185,7 @@ export const FinancialPendingPaymentsPage: React.FC<{ onBack?: () => void }> = (
   const review = async (row: ManualPayment, action: 'APPROVE' | 'REJECT') => {
     if (processingId) return;
     setError(''); setMessage('');
-    const bin = (bins[row.id] || '').trim();
+    const bin = normalizeBinDigits(bins[row.id] || '').trim();
     const rejectionReason = (reasons[row.id] || '').trim();
     if (action === 'APPROVE' && !bin) {
       setError(isAr ? 'أدخل BIN لاعتماد الدفعة.' : 'Enter your BIN to approve this payment.');
@@ -205,7 +206,9 @@ export const FinancialPendingPaymentsPage: React.FC<{ onBack?: () => void }> = (
         },
       );
       if (rpcError) throw new Error(rpcError);
-      if (!data || data.success !== true) throw new Error('PAYMENT_REVIEW_FAILED');
+      if (!data || data.success !== true) {
+        throw new Error(String(data?.error || data?.status || 'PAYMENT_REVIEW_FAILED'));
+      }
       setBins((prev) => ({ ...prev, [row.id]: '' }));
       setMessage(action === 'APPROVE'
         ? (isAr ? 'تم اعتماد الدفعة وتحديث الحساب.' : 'Payment approved and account updated.')
@@ -213,15 +216,28 @@ export const FinancialPendingPaymentsPage: React.FC<{ onBack?: () => void }> = (
       await loadRows(true);
     } catch (e) {
       console.error('Could not review pending customer payment', e);
-      setError(action === 'APPROVE'
-        ? (isAr ? 'تعذّر اعتماد الدفعة. تحقق من BIN وصلاحياتك وحالة الدفعة.' : 'Could not approve the payment. Check the BIN, permissions and payment status.')
-        : (isAr ? 'تعذّر رفض الدفعة. حدّث القائمة وحاول مجددًا.' : 'Could not reject the payment. Refresh and try again.'));
+      const reason = String((e as Error)?.message || e || '');
+      if (action === 'APPROVE' && /BIN_INVALID|WRONG_BIN|Invalid BIN/i.test(reason)) {
+        setError(isAr
+          ? 'رمز BIN لم يتم قبوله. تم توحيد الأرقام العربية تلقائياً؛ تأكد من الرمز وحالة الحساب.'
+          : 'The BIN was not accepted. Arabic and Persian digits are normalized automatically; check the code and account status.');
+      } else if (action === 'APPROVE' && /BIN_LOCKED_FROZEN|LOCKED/i.test(reason)) {
+        setError(isAr ? 'تم إيقاف التحقق من BIN بسبب محاولات سابقة. استخدم استعادة BIN من إعدادات الحساب.' : 'BIN verification is locked after previous attempts. Use BIN recovery in account settings.');
+      } else if (/session|28000|revoked|expired/i.test(reason)) {
+        setError(isAr ? 'انتهت جلسة الإدارة أو لم تعد صالحة. سجّل الدخول من جديد ثم أعد المحاولة.' : 'The admin session expired or is no longer valid. Sign in again and retry.');
+      } else if (/permission|P4003|Missing payment/i.test(reason)) {
+        setError(isAr ? 'حسابك لا يملك صلاحية اعتماد الدفعات. راجع صلاحيات المالية.' : 'Your account does not have permission to approve payments. Check finance permissions.');
+      } else {
+        setError(action === 'APPROVE'
+          ? (isAr ? 'تعذّر اعتماد الدفعة. لم يتغير رصيد الزبون؛ حدّث القائمة وحاول مجدداً.' : 'Could not approve the payment. The customer balance was not changed; refresh and retry.')
+          : (isAr ? 'تعذّر رفض الدفعة. حدّث القائمة وحاول مجددًا.' : 'Could not reject the payment. Refresh and try again.'));
+      }
     } finally { setProcessingId(null); }
   };
 
   const approveOfflinePayment = async (row: OfflinePendingPayment) => {
     const binKey = `offline:${row.commandId}`;
-    const bin = (bins[binKey] || '').trim();
+    const bin = normalizeBinDigits(bins[binKey] || '').trim();
     if (!/^\d{4,}$/.test(bin)) {
       setError(isAr ? 'أدخل BIN صحيحاً (4 أرقام على الأقل) لاعتماد الدفعة.' : 'Enter a valid BIN (at least 4 digits) to approve this payment.');
       return;
@@ -326,7 +342,7 @@ export const FinancialPendingPaymentsPage: React.FC<{ onBack?: () => void }> = (
               </div>
               <div className="space-y-2 border-s-2 border-amber-400 ps-3">
                 <label className="block text-xs font-semibold">{isAr ? 'رمز BIN لاعتماد الدفعة' : 'BIN to approve payment'}</label>
-                <input type="password" inputMode="numeric" autoComplete="off" value={bins[binKey] || ''} onChange={(e) => setBins((prev) => ({ ...prev, [binKey]: e.target.value }))} className="w-full border-b border-gray-300 bg-transparent py-2 text-sm outline-none focus:border-emerald-500 dark:border-[#28584c]" placeholder={isAr ? 'أدخل BIN' : 'Enter BIN'} disabled={awaitingNetwork} />
+                <input type="password" inputMode="numeric" autoComplete="off" maxLength={16} value={bins[binKey] || ''} onChange={(e) => setBins((prev) => ({ ...prev, [binKey]: normalizeBinDigits(e.target.value) }))} className="w-full border-b border-gray-300 bg-transparent py-2 text-sm outline-none focus:border-emerald-500 dark:border-[#28584c]" placeholder={isAr ? 'أدخل BIN' : 'Enter BIN'} disabled={awaitingNetwork} />
                 <button type="button" disabled={processingId !== null || awaitingNetwork} onClick={() => void approveOfflinePayment(row)} className="inline-flex items-center gap-1.5 py-2 text-xs font-bold text-emerald-700 disabled:opacity-50 dark:text-emerald-300"><ShieldCheck size={15} />{awaitingNetwork ? (isAr ? 'بانتظار تأكيد المزامنة' : 'Waiting for sync confirmation') : (isAr ? 'اعتماد ومزامنة الدفعة' : 'Approve and sync payment')}</button>
                 {row.last_error && <p className="text-[11px] text-rose-600 dark:text-rose-300">{row.last_error}</p>}
               </div>
@@ -349,7 +365,7 @@ export const FinancialPendingPaymentsPage: React.FC<{ onBack?: () => void }> = (
             </div>
             {row.status === 'PENDING' && <div className="space-y-3 border-s-2 border-amber-400 ps-3">
               <label className="block text-xs font-semibold">{isAr ? 'رمز BIN لاعتماد الدفعة' : 'BIN to approve payment'}</label>
-              <input type="password" inputMode="numeric" autoComplete="off" value={bins[row.id] || ''} onChange={(e) => setBins((prev) => ({ ...prev, [row.id]: e.target.value }))} className="w-full border-b border-gray-300 bg-transparent py-2 text-sm outline-none focus:border-emerald-500 dark:border-[#28584c]" placeholder={isAr ? 'أدخل BIN' : 'Enter BIN'} />
+              <input type="password" inputMode="numeric" autoComplete="off" maxLength={16} value={bins[row.id] || ''} onChange={(e) => setBins((prev) => ({ ...prev, [row.id]: normalizeBinDigits(e.target.value) }))} className="w-full border-b border-gray-300 bg-transparent py-2 text-sm outline-none focus:border-emerald-500 dark:border-[#28584c]" placeholder={isAr ? 'أدخل BIN' : 'Enter BIN'} />
               <label className="block text-xs font-semibold">{isAr ? 'ملاحظة الرفض (اختياري)' : 'Rejection note (optional)'}</label>
               <input value={reasons[row.id] || ''} onChange={(e) => setReasons((prev) => ({ ...prev, [row.id]: e.target.value }))} maxLength={500} className="w-full border-b border-gray-300 bg-transparent py-2 text-sm outline-none focus:border-rose-500 dark:border-[#28584c]" placeholder={isAr ? 'سبب الرفض إن وجد' : 'Reason for rejection, if any'} />
               <div className="flex flex-wrap items-center gap-4 pt-1">
