@@ -6516,7 +6516,7 @@ export const removeVerifiedLocalPhantomBusinessDay = async (
 
   // Never remove a day that owns orders, including optimistic order overlays.
   const effectiveOrders = getEffectiveOrderItemReadModel().orders;
-  if (Array.from(effectiveOrders.values()).some((order) => order.dayId === dayId && order.status !== 'cancelled')) {
+  if (Array.from(effectiveOrders.values()).some((order) => order.dayId === dayId)) {
     return { removed: false, reason: 'DAY_HAS_ORDERS' };
   }
 
