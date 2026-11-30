@@ -6669,11 +6669,17 @@ export const cacheAuthoritativeBusinessDay = async (row: Record<string, any>): P
 };
 
 /** Repoint a local optimistic order and its overlays without touching money. */
-export const relinkLocalOrderBusinessDay = async (orderId: string, newDayId: string): Promise<void> => {
+export const relinkLocalOrderBusinessDay = async (
+  orderId: string,
+  newDayId: string,
+  orderPayload?: Record<string, any>,
+  commandId?: string
+): Promise<void> => {
   await ensureStoreHydrated();
-  const order = ordersMap.get(orderId);
-  if (order) {
-    const updated = { ...order, dayId: newDayId, updatedAt: new Date().toISOString() };
+  const existingOrder = ordersMap.get(orderId);
+  const sourceOrder = existingOrder || orderPayload;
+  if (sourceOrder) {
+    const updated = { ...sourceOrder, dayId: newDayId, updatedAt: new Date().toISOString() } as OrderEntity;
     ordersMap.set(orderId, updated);
     await localDb.set('orders', orderId, updated);
   }
@@ -6682,11 +6688,26 @@ export const relinkLocalOrderBusinessDay = async (orderId: string, newDayId: str
     commandsMap.set(orderId, { type: originalCommand.type, payload: { ...(originalCommand.payload as any), dayId: newDayId } });
   }
   const overlays = await localDb.listOverlays();
+  let restoredOverlay = false;
   for (const overlay of overlays) {
     if (overlay.entityType !== 'orders' || overlay.entityId !== orderId || overlay.operation === 'DELETE') continue;
     const patch = overlay.patch ? { ...overlay.patch, dayId: newDayId } : overlay.patch;
     const entityPayload = overlay.entityPayload ? { ...overlay.entityPayload, dayId: newDayId } : overlay.entityPayload;
     await localDb.saveOverlay({ ...overlay, patch, entityPayload });
+    if (!commandId || overlay.commandId === commandId) restoredOverlay = true;
+  }
+  if (!existingOrder && sourceOrder && commandId && !restoredOverlay) {
+    await localDb.saveOverlay({
+      commandId,
+      mutationKey: 'order:' + orderId,
+      entityType: 'orders',
+      entityId: orderId,
+      operation: 'CREATE',
+      entityPayload: { ...sourceOrder, dayId: newDayId },
+      sequence: await localDb.getNextSequence(),
+      createdAt: new Date().toISOString(),
+      status: 'PENDING',
+    });
   }
   notifyStore('orders', orderId);
 };
