@@ -849,7 +849,7 @@ export default function App() {
         return <GoalsPage />;
       }
       case '/app/events': {
-        const isSuperAdmin = Boolean(userSession && String(userSession.role || '').toUpperCase().replace(/\s+/g, '_') === 'SUPER_ADMIN');
+        const isSuperAdmin = Boolean(userSession && String(userSession.role || '').toUpperCase().replace(/\\s+/g, '_') === 'SUPER_ADMIN');
         const canManageEvents = isSuperAdmin || Boolean(userSession?.permissions?.includes('admin:manage'));
         if (!userSession || !canManageEvents) return <UnauthorizedPage />;
         return <CustomerPortalEventsAdminPage />;
