@@ -1,6 +1,6 @@
 -- Track goal-bonus consumption separately from cash payments.
--- BONUS remains an immutable credit source; CREDIT_USED/CREDIT_RELEASED are
--- explicit ledger movements and the allocation table links that source to items.
+-- BONUS remains an immutable credit source; allocation rows annotate how that
+-- existing ledger credit settles recognized items without double-counting it.
 
 CREATE TABLE IF NOT EXISTS public.goal_bonus_allocations (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -146,7 +146,7 @@ BEGIN
       DO UPDATE SET
         allocated_amount_minor = public.goal_bonus_allocations.allocated_amount_minor + EXCLUDED.allocated_amount_minor,
         updated_at = now()
-      RETURNING id INTO v_allocation_id;
+;
 
       -- Allocation is a settlement annotation, not a second financial movement:
       -- BONUS and ORDER_ITEM_CHARGE are already represented in the ledger.
@@ -160,7 +160,7 @@ BEGIN
 END;
 $function$;
 
-CREATE OR REPLACE FUNCTION public.release_goal_bonus_credit_for_item(p_item_id uuid, p_reason text)
+CREATE OR REPLACE FUNCTION public.release_goal_bonus_credit_for_item(p_item_id uuid)
 RETURNS bigint
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -227,14 +227,7 @@ BEGIN
   IF NEW.deleted_at IS NOT NULL
      OR NEW.operational_status = 'CANCELLED'
      OR NEW.financial_status = 'REVERSED' THEN
-    PERFORM public.release_goal_bonus_credit_for_item(
-      NEW.id,
-      CASE
-        WHEN NEW.deleted_at IS NOT NULL THEN 'ITEM_SOFT_DELETED'
-        WHEN NEW.operational_status = 'CANCELLED' THEN 'ITEM_CANCELLED'
-        ELSE 'ITEM_FINANCIAL_REVERSAL'
-      END
-    );
+    PERFORM public.release_goal_bonus_credit_for_item(NEW.id);
   ELSIF NEW.deleted_at IS NULL
      AND NEW.financial_status = 'RECOGNIZED'
      AND NEW.operational_status <> 'CANCELLED' THEN
@@ -264,7 +257,7 @@ WHEN (
 EXECUTE FUNCTION public.trg_apply_goal_bonus_credit();
 
 REVOKE ALL ON FUNCTION public.apply_customer_goal_bonus_credit(uuid) FROM PUBLIC, anon, authenticated, service_role;
-REVOKE ALL ON FUNCTION public.release_goal_bonus_credit_for_item(uuid, text) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.release_goal_bonus_credit_for_item(uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.refresh_item_payment_status_with_goal_bonus(uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.trg_apply_goal_bonus_credit() FROM PUBLIC, anon, authenticated, service_role;
 
