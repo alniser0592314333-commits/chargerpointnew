@@ -21,6 +21,11 @@ BEGIN
   INSERT INTO public.customers(id,name,phone,is_active)
   VALUES (v_customer_id,'DEEP_DELETE_PRIVATE_NAME','0599000000',false);
 
+  PERFORM set_config('request.jwt.claim.sub',v_user_id::text,false);
+  PERFORM set_config('request.jwt.claim.role','authenticated',false);
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('role','authenticated','session_id',v_session_id)::text,false);
+
   v_search := public.admin_search_customers_for_deep_delete('DEEP_DELETE_PRIVATE_NAME');
   IF NOT EXISTS (
     SELECT 1 FROM jsonb_array_elements(v_search->'customers') c
@@ -34,11 +39,6 @@ BEGIN
     v_activity_id,v_customer_id,'TEST_EVENT',NULL,
     jsonb_build_object('private_name','DEEP_DELETE_PRIVATE_NAME','private_phone','0599000000')
   );
-
-  PERFORM set_config('request.jwt.claim.sub',v_user_id::text,false);
-  PERFORM set_config('request.jwt.claim.role','authenticated',false);
-  PERFORM set_config('request.jwt.claims',
-    jsonb_build_object('role','authenticated','session_id',v_session_id)::text,false);
 
   INSERT INTO public.admin_bin_session_proofs(auth_session_id,auth_user_id,verified_at,expires_at,consumed_at)
   VALUES (v_session_id,v_user_id,now(),now()+interval '5 minutes',NULL);
