@@ -509,6 +509,13 @@ export const SyncCenter: React.FC = () => {
   // Remove single outbox item from queue
   const handleRemoveSingleOutbox = async (commandId: string) => {
     try {
+      const current = (await localDb.listOutbox()).find((item) => item.commandId === commandId);
+      if (current && String(current.lastError || '').startsWith('MISSING_BUSINESS_DAY:')) {
+        showToast(locale === 'ar'
+          ? 'لن نحذف هذا الطلب من طابور المزامنة حتى لا تضيع بياناته. استخدم استعادة اليوم.'
+          : 'This order cannot be removed from the sync queue because its data must be preserved. Use day recovery.', 'error');
+        return;
+      }
       await localDb.deleteOutbox(commandId);
       await refreshSyncData();
       showToast(
@@ -1468,7 +1475,7 @@ export const SyncCenter: React.FC = () => {
                                     </button>
                                   )}
 
-                                  {evt.isOutboxActive && (
+                                  {evt.isOutboxActive && !String(evt.errorMsg || '').includes(locale === 'ar' ? 'اليوم المرتبط بهذه العملية محذوف' : 'referenced business day was deleted') && (
                                     <button
                                       type="button"
                                       onClick={(e) => {
