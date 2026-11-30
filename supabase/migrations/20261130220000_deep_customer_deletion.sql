@@ -421,26 +421,6 @@ BEGIN
     ) x WHERE x IS NOT NULL
   );
  
-  IF EXISTS (
-    SELECT 1 FROM public.processed_commands pc
-    WHERE pc.result_payload::text LIKE '%'||p_customer_id::text||'%'
-      AND (pc.aggregate_id IS NULL OR NOT (pc.aggregate_id=ANY(v_entity_ids)))
-  ) THEN
-    v_blockers := v_blockers || jsonb_build_array('A command result combines this customer with another aggregate; review the shared operation before deletion.');
-  END IF;
-
-  IF EXISTS (
-    SELECT 1
-    FROM public.sarah_ai_task_history h
-    WHERE (h.steps::text LIKE '%'||p_customer_id::text||'%' OR h.auth_user_id=v_auth_user_id)
-      AND EXISTS (
-        SELECT 1 FROM public.customers other_customer
-        WHERE other_customer.id<>p_customer_id
-          AND h.steps::text LIKE '%'||other_customer.id::text||'%'
-      )
-  ) THEN
-    v_blockers := v_blockers || jsonb_build_array('A Sarah AI task history contains multiple customers; separate the task record before deletion.');
-  END IF;
   v_entity_ids := v_entity_ids || ARRAY(
     SELECT DISTINCT x FROM unnest(
       coalesce((SELECT array_agg(id) FROM public.payment_allocations
@@ -473,6 +453,27 @@ BEGIN
       || v_operation_ids
     ) x WHERE x IS NOT NULL
   );
+
+  IF EXISTS (
+    SELECT 1 FROM public.processed_commands pc
+    WHERE pc.result_payload::text LIKE '%'||p_customer_id::text||'%'
+      AND (pc.aggregate_id IS NULL OR NOT (pc.aggregate_id=ANY(v_entity_ids)))
+  ) THEN
+    v_blockers := v_blockers || jsonb_build_array('A command result combines this customer with another aggregate; review the shared operation before deletion.');
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM public.sarah_ai_task_history h
+    WHERE (h.steps::text LIKE '%'||p_customer_id::text||'%' OR h.auth_user_id=v_auth_user_id)
+      AND EXISTS (
+        SELECT 1 FROM public.customers other_customer
+        WHERE other_customer.id<>p_customer_id
+          AND h.steps::text LIKE '%'||other_customer.id::text||'%'
+      )
+  ) THEN
+    v_blockers := v_blockers || jsonb_build_array('A Sarah AI task history contains multiple customers; separate the task record before deletion.');
+  END IF;
 
   v_fingerprint := jsonb_build_object(
     'customer_id',p_customer_id,
