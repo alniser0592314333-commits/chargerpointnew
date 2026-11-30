@@ -146,6 +146,38 @@ describe('Phase 4 Offline & Sync Engine Test Suite', () => {
     expect(item?.status).toBe('rejected');
   });
 
+  it('keeps missing-business-day orders recoverable without rolling back local overlays or retrying blindly', async () => {
+    let pushAttempts = 0;
+    const missingDayTransport = {
+      pushCommand: async () => {
+        pushAttempts++;
+        return { success: false, code: 'MISSING_BUSINESS_DAY', error: 'orders_day_id_fkey: Key (day_id) is not present in table business_days', rpcReached: true };
+      },
+      pullChanges: async (cursor: number) => ({ changes: [], latestSequence: cursor, serverResetGeneration: 1 }),
+    };
+    const recoveryEngine = new SyncEngine(missingDayTransport);
+    const commandId = 'cmd-missing-business-day';
+    await recoveryEngine.queueCommand(commandId, 'CREATE_ORDER', 'orders', 'order-missing-day', {
+      id: 'order-missing-day', dayId: 'deleted-day-id', createdAt: '2026-11-29T12:00:00.000Z',
+    }, 'device-1', 'admin-1');
+    await localDb.saveOverlay({
+      commandId, mutationKey: 'order:order-missing-day', entityType: 'orders', entityId: 'order-missing-day',
+      operation: 'CREATE', entityPayload: { id: 'order-missing-day', dayId: 'deleted-day-id' },
+      sequence: await localDb.getNextSequence(), createdAt: new Date().toISOString(), status: 'PENDING',
+    });
+
+    await recoveryEngine.synchronize();
+    const outbox = (await localDb.listOutbox()).find((item) => item.commandId === commandId);
+    const history = await localDb.getHistoryByCommandId(commandId);
+    expect(outbox?.status).toBe('blocked');
+    expect(outbox?.lastError).toContain('MISSING_BUSINESS_DAY:');
+    expect(history?.errorClass).toBe('MISSING_BUSINESS_DAY');
+    expect(await localDb.getOverlay(commandId)).toBeTruthy();
+
+    await recoveryEngine.synchronize();
+    expect(pushAttempts).toBe(1);
+  });
+
   it('6 & 7. Network failure retry and error handling', async () => {
     const failingTransport = {
       pushCommand: async () => { throw new Error('Network timeout'); },
