@@ -271,7 +271,28 @@ BEGIN
       WHERE payment_id=ANY(v_payment_ids) OR order_id=ANY(v_order_ids) OR order_item_id=ANY(v_item_ids)),'{}'::uuid[]),
     'receipt_submissions',coalesce((SELECT array_agg(id ORDER BY id) FROM public.qr_payment_submissions WHERE customer_id=p_customer_id),'{}'::uuid[]),
     'wallet_transactions',coalesce((SELECT array_agg(id ORDER BY id) FROM public.wallet_transactions
-      WHERE customer_id=p_customer_id OR source_wallet_id=ANY(v_wallet_ids) OR destination_wallet_id=ANY(v_wallet_ids)),'{}'::uuid[]),
+      WHERE customer_id=p_customer_id OR source_wallet_id=ANY(v_wallet_ids) OR destination_wallet_id=ANY(v_wallet_ids)
+         OR created_by_auth_user_id=v_auth_user_id),'{}'::uuid[]),
+    'account_events',coalesce((SELECT array_agg(id ORDER BY id) FROM public.customer_account_events WHERE customer_id=p_customer_id),'{}'::uuid[]),
+    'account_resets',coalesce((SELECT array_agg(id ORDER BY id) FROM public.customer_account_reset_requests WHERE customer_id=p_customer_id),'{}'::uuid[]),
+    'account_sessions',coalesce((SELECT array_agg(session_id ORDER BY session_id) FROM public.customer_account_sessions WHERE customer_id=p_customer_id),'{}'::uuid[]),
+    'customer_activity',coalesce((SELECT array_agg(id ORDER BY id) FROM public.customer_activity WHERE customer_id=p_customer_id),'{}'::uuid[]),
+    'delivery_logs',coalesce((SELECT array_agg(id ORDER BY id) FROM public.customer_delivery_push_logs WHERE customer_id=p_customer_id),'{}'::uuid[]),
+    'history_requests',coalesce((SELECT array_agg(id ORDER BY id) FROM public.customer_history_access_requests WHERE customer_id=p_customer_id),'{}'::uuid[]),
+    'biometric_authorizations',coalesce((SELECT array_agg(id ORDER BY id) FROM public.customer_jawwal_biometric_authorizations WHERE customer_id=p_customer_id),'{}'::uuid[]),
+    'push_subscriptions',coalesce((SELECT array_agg(id ORDER BY id) FROM public.customer_push_subscriptions WHERE customer_id=p_customer_id),'{}'::uuid[]),
+    'customer_requests',coalesce((SELECT array_agg(id ORDER BY id) FROM public.customer_requests WHERE customer_id=p_customer_id),'{}'::uuid[]),
+    'native_push_devices',coalesce((SELECT array_agg(id ORDER BY id) FROM public.native_push_devices WHERE customer_id=p_customer_id),'{}'::uuid[]),
+    'notifications',coalesce((SELECT array_agg(id ORDER BY id) FROM public.notifications WHERE customer_id=p_customer_id),'{}'::uuid[]),
+    'sarah_reconciliation',coalesce((SELECT array_agg(id ORDER BY id) FROM public.sarah_ai_financial_reconciliation_runs WHERE customer_id=p_customer_id),'{}'::uuid[]),
+    'sarah_lookup',coalesce((SELECT array_agg(auth_user_id::text||':'||auth_session_id::text||':'||customer_code ORDER BY auth_user_id,auth_session_id) FROM public.sarah_ai_customer_lookup_proofs WHERE customer_id=p_customer_id),'{}'::text[]),
+    'sarah_task_requests',coalesce((SELECT array_agg(request_id ORDER BY request_id) FROM public.sarah_ai_task_history WHERE steps::text LIKE '%'||p_customer_id::text||'%'),'{}'::uuid[]),
+    'wallet_activation',coalesce((SELECT array_agg(id ORDER BY id) FROM public.wallet_activation_requests WHERE customer_id=p_customer_id),'{}'::uuid[]),
+    'wallet_entitlements',coalesce((SELECT array_agg(service_key ORDER BY service_key) FROM public.wallet_service_entitlements WHERE customer_id=p_customer_id),'{}'::text[]),
+    'transfer_operations',coalesce((SELECT array_agg(id ORDER BY id) FROM public.order_customer_transfer_operations WHERE source_customer_id=p_customer_id OR target_customer_id=p_customer_id),'{}'::uuid[]),
+    'cleanup_archive',coalesce((SELECT array_agg(id ORDER BY id) FROM public.order_cleanup_archive WHERE customer_id=p_customer_id OR original_entity_id=ANY(v_order_ids) OR original_entity_id=ANY(v_item_ids)),'{}'::uuid[]),
+    'processed_commands',coalesce((SELECT array_agg(command_id ORDER BY command_id) FROM public.processed_commands WHERE aggregate_id=ANY(v_entity_ids) OR result_payload::text LIKE '%'||p_customer_id::text||'%'),'{}'::uuid[]),
+    'rate_limit_keys',coalesce((SELECT array_agg(rate_key ORDER BY rate_key) FROM public.customer_account_rate_limits WHERE rate_key IN (p_customer_id::text,coalesce(v_login_email,''),coalesce(v_customer.phone,''))),'{}'::text[]),
     'blockers',v_blockers
   );
 
@@ -293,9 +314,23 @@ BEGIN
         +(SELECT count(*) FROM public.customer_account_reset_requests WHERE customer_id=p_customer_id),
       'activity_and_notifications',(SELECT count(*) FROM public.customer_activity WHERE customer_id=p_customer_id)
         +(SELECT count(*) FROM public.notifications WHERE customer_id=p_customer_id)
-        +(SELECT count(*) FROM public.customer_requests WHERE customer_id=p_customer_id),
-      'wallet_accounts',cardinality(v_wallet_ids),
-      'wallet_transactions',(SELECT count(*) FROM public.wallet_transactions WHERE customer_id=p_customer_id OR source_wallet_id=ANY(v_wallet_ids) OR destination_wallet_id=ANY(v_wallet_ids)),
+        +(SELECT count(*) FROM public.customer_requests WHERE customer_id=p_customer_id)
+        +(SELECT count(*) FROM public.customer_delivery_push_logs WHERE customer_id=p_customer_id)
+        +(SELECT count(*) FROM public.customer_history_access_requests WHERE customer_id=p_customer_id)
+        +(SELECT count(*) FROM public.customer_jawwal_biometric_authorizations WHERE customer_id=p_customer_id)
+        +(SELECT count(*) FROM public.customer_jawwal_biometric_guard WHERE customer_id=p_customer_id)
+        +(SELECT count(*) FROM public.customer_push_subscriptions WHERE customer_id=p_customer_id)
+        +(SELECT count(*) FROM public.native_push_devices WHERE customer_id=p_customer_id),
+      'sarah_ai_records',(SELECT count(*) FROM public.sarah_ai_customer_lookup_proofs WHERE customer_id=p_customer_id)
+        +(SELECT count(*) FROM public.sarah_ai_financial_reconciliation_runs WHERE customer_id=p_customer_id)
+        +(SELECT count(*) FROM public.sarah_ai_task_history WHERE steps::text LIKE '%'||p_customer_id::text||'%'),
+      'transfer_and_cleanup_history',(SELECT count(*) FROM public.order_customer_transfer_operations WHERE source_customer_id=p_customer_id OR target_customer_id=p_customer_id)
+        +(SELECT count(*) FROM public.order_cleanup_archive WHERE customer_id=p_customer_id OR original_entity_id=ANY(v_order_ids) OR original_entity_id=ANY(v_item_ids))
+        +(SELECT count(*) FROM public.order_cleanup_goal_adjustments WHERE goal_id=ANY(v_goal_ids) OR operation_id=ANY(v_operation_ids)),
+      'wallet_accounts',cardinality(v_wallet_ids)
+        +(SELECT count(*) FROM public.wallet_activation_requests WHERE customer_id=p_customer_id)
+        +(SELECT count(*) FROM public.wallet_service_entitlements WHERE customer_id=p_customer_id),
+      'wallet_transactions',(SELECT count(*) FROM public.wallet_transactions WHERE customer_id=p_customer_id OR source_wallet_id=ANY(v_wallet_ids) OR destination_wallet_id=ANY(v_wallet_ids) OR created_by_auth_user_id=v_auth_user_id),
       'receipt_files',(SELECT count(*) FROM public.qr_payment_submissions WHERE customer_id=p_customer_id AND nullif(receipt_url,'') IS NOT NULL)
     ),
     'blockers',v_blockers
