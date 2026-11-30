@@ -3,6 +3,7 @@ DO $test$
 DECLARE
   v_normalized text;
   v_definition text;
+  v_review_definition text;
 BEGIN
   v_normalized := translate(
     '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹０１２３４５６７８９',
@@ -23,6 +24,15 @@ BEGIN
   IF pg_catalog.strpos(v_definition, 'bin_failed_attempts') = 0
      OR pg_catalog.strpos(v_definition, 'BIN_LOCKED_FROZEN') = 0 THEN
     RAISE EXCEPTION 'Existing BIN attempt tracking and lockout behavior was not preserved';
+  END IF;
+
+  v_review_definition := pg_catalog.pg_get_functiondef(
+    'public.review_qr_payment_submission(uuid,text,text,text,bigint)'::regprocedure
+  );
+  IF pg_catalog.strpos(v_review_definition, 'verify_admin_bin_with_attempt_tracking__session_guarded_impl') = 0
+     OR pg_catalog.strpos(v_review_definition, 'remaining_attempts') = 0
+     OR pg_catalog.strpos(v_review_definition, 'BIN_LOCKED_FROZEN') = 0 THEN
+    RAISE EXCEPTION 'Manual payment approval does not preserve authoritative BIN lockout details';
   END IF;
 END
 $test$;
