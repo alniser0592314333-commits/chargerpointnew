@@ -98,6 +98,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   const messageElementRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
   const lastObservedTodayRef = useRef(gazaDateKey());
+  const [taskProgressByQueueId, setTaskProgressByQueueId] = useState<Record<string, SarahTaskProgressView>>({});
 
   // Keep the newest message and its live activity card visible as Sarah works.
   useLayoutEffect(() => {
@@ -108,7 +109,6 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [busyStatus, setBusyStatus] = useState("سارة جاهزة لمساعدتك");
-  const [taskProgressByQueueId, setTaskProgressByQueueId] = useState<Record<string, SarahTaskProgressView>>({});
   const [error, setError] = useState("");
   const [pending, setPending] = useState<SarahInputRecord[]>([]);
   const [pendingBinAction, setPendingBinAction] = useState<PendingBinAction | null>(null);
