@@ -13,6 +13,9 @@ declare
   v_previous_closed boolean;
   v_now timestamptz := now();
 begin
+  if p_day_id is null or p_is_closed is null then
+    raise exception 'Day and target status are required' using errcode = '22023';
+  end if;
   v_actor_id := public.authorize_super_admin_admin_management(p_bin);
 
   select * into v_day
