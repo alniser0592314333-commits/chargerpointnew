@@ -167,6 +167,7 @@ export const SyncCenter: React.FC = () => {
   ).length;
 
   const failedCount = activeFailedCount;
+  const missingDayRecoveryCount = outboxRecords.filter((item) => String(item.lastError || '').startsWith('MISSING_BUSINESS_DAY:')).length;
 
   // Includes legacy payment commands rejected by the server without a BIN.
   const binRequiredItems = useMemo(
@@ -251,6 +252,12 @@ export const SyncCenter: React.FC = () => {
     try {
       const outbox = await localDb.listOutbox();
       const target = outbox.find((o) => o.commandId === commandId);
+      if (target && String(target.lastError || '').startsWith('MISSING_BUSINESS_DAY:')) {
+        showToast(locale === 'ar'
+          ? 'هذه العملية تحتاج استعادة اليوم المرتبط بها، وليس إعادة المحاولة العادية. بياناتها ما زالت محفوظة.'
+          : 'This operation requires business-day recovery, not a normal retry. Its data is still preserved.', 'error');
+        return;
+      }
       if (target) {
         target.status = 'pending';
         target.retryCount = 0;
@@ -359,7 +366,7 @@ export const SyncCenter: React.FC = () => {
       const outbox = await localDb.listOutbox();
       let count = 0;
       for (const item of outbox) {
-        if (item.status === 'blocked') {
+        if (item.status === 'blocked' && !String(item.lastError || '').startsWith('MISSING_BUSINESS_DAY:')) {
           item.status = 'pending';
           item.retryCount = 0;
           await localDb.saveOutbox(item);
@@ -611,8 +618,12 @@ export const SyncCenter: React.FC = () => {
         return {
           title: locale === 'ar' ? 'عمليات محجوزة (تعتمد على أمر)' : 'Blocked Operations (Dependency)',
           desc: locale === 'ar'
-            ? `توجد ${blockedCount} عمليات محجوزة بانتظار المزامنة. يمكن تحريرها ومزامنتها الآن.`
-            : `${blockedCount} operations blocked pending prerequisite commands.`,
+            ? (missingDayRecoveryCount > 0
+              ? `توجد ${missingDayRecoveryCount} عمليات مرتبطة بيوم محذوف. بياناتها محفوظة ولن نعيد إرسالها قبل معالجة ربط اليوم.`
+              : `توجد ${blockedCount} عمليات محجوزة بانتظار المزامنة. يمكن تحريرها ومزامنتها الآن.`)
+            : (missingDayRecoveryCount > 0
+              ? `${missingDayRecoveryCount} operations reference a deleted business day. Their data is preserved and will not be retried until the day link is repaired.`
+              : `${blockedCount} operations blocked pending prerequisite commands.`),
           badgeBg: 'bg-amber-500/10 text-amber-700 dark:text-amber-300',
           icon: <Lock className="w-5 h-5 text-amber-600 dark:text-amber-400" />,
         };
@@ -684,7 +695,9 @@ export const SyncCenter: React.FC = () => {
         status: st,
         createdAt: item.createdAt,
         updatedAt: item.createdAt,
-        errorMsg: item.lastError || (st === 'BLOCKED' ? (locale === 'ar' ? 'عملية محجوزة بانتظار إعادة تقييم التبعيات والمزامنة' : 'Blocked operation waiting for dependency sync') : undefined),
+        errorMsg: String(item.lastError || '').startsWith('MISSING_BUSINESS_DAY:')
+          ? (locale === 'ar' ? 'اليوم المرتبط بهذه العملية محذوف. الطلب محفوظ ويحتاج إلى استعادة ربط اليوم قبل المزامنة.' : 'The referenced business day was deleted. The order is preserved and needs day-link recovery before sync.')
+          : item.lastError || (st === 'BLOCKED' ? (locale === 'ar' ? 'عملية محجوزة بانتظار إعادة تقييم التبعيات والمزامنة' : 'Blocked operation waiting for dependency sync') : undefined),
         customerName: p.customerName || p.name || p.customer_name,
         customerId: p.customerId || (item.aggregateType === 'customers' ? item.aggregateId : undefined),
         dayId: p.dayId,
