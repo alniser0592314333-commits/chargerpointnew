@@ -315,8 +315,14 @@ BEGIN
   FROM public.order_customer_transfer_operations WHERE id=p_operation_id;
   IF FOUND THEN RETURN coalesce(v_existing,jsonb_build_object('ok',false,'status','IN_PROGRESS')); END IF;
 
+  PERFORM pg_advisory_xact_lock(hashtextextended('order_customer_transfer:'||p_order_id::text,0));
   SELECT * INTO v_order FROM public.orders WHERE id=p_order_id AND deleted_at IS NULL FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'Active order not found' USING ERRCODE='P0002'; END IF;
+  PERFORM 1 FROM public.customers
+    WHERE id IN (v_order.customer_id,p_target_customer_id)
+    ORDER BY id FOR UPDATE;
+  PERFORM 1 FROM public.order_items
+    WHERE order_id=p_order_id ORDER BY id FOR UPDATE;
 
   v_preview:=public.admin_preview_order_customer_transfer(p_order_id,p_target_customer_id);
   IF v_preview->>'preview_hash' IS DISTINCT FROM p_preview_hash THEN
