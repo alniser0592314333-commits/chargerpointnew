@@ -343,6 +343,13 @@ export const SyncCenter: React.FC = () => {
       let targetDayId = '';
       let createdDayCommandId: string | null = null;
       if (matchingDay) {
+        const matchingDayClosed = Boolean(matchingDay.is_closed ?? matchingDay.isClosed ?? String(matchingDay.status || '').toUpperCase() === 'CLOSED');
+        if (matchingDayClosed) {
+          showToast(locale === 'ar'
+            ? 'وجدت يوماً بنفس التاريخ لكنه مغلق. لم نربط الطلبات به؛ أعد فتح اليوم أولاً ثم أعد الاستعادة.'
+            : 'A day with the same date exists, but it is closed. Orders were not reattached; reopen that day first, then retry recovery.', 'error');
+          return;
+        }
         const confirmed = window.confirm(locale === 'ar'
           ? 'وجدت يوماً موجوداً على الخادم بتاريخ ' + businessDate + '. سيتم ربط ' + affected.length + ' طلباً به دون تغيير أي مبالغ أو دفعات. هل توافق؟'
           : 'A canonical day already exists for ' + businessDate + '. Reattach ' + affected.length + ' queued orders without changing payments or balances?');
