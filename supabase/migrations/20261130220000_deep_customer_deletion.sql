@@ -268,8 +268,12 @@ BEGIN
     JOIN public.goals other_goal ON other_goal.id=ga.goal_id
     WHERE ga.operation_id=ANY(v_operation_ids)
       AND other_goal.customer_id<>p_customer_id
+  ) OR EXISTS (
+    SELECT 1 FROM public.goals other_goal
+    WHERE other_goal.administrative_adjustment_operation_id=ANY(v_operation_ids)
+      AND other_goal.customer_id<>p_customer_id
   ) THEN
-    v_blockers := v_blockers || jsonb_build_array('A previous cleanup operation also contains another customer\'s archived data; it must be separated before this customer can be erased.');
+    v_blockers := v_blockers || jsonb_build_array('A previous cleanup operation also contains another customer''s archived data; it must be separated before this customer can be erased.');
   END IF;
 
   IF EXISTS (
@@ -280,7 +284,7 @@ BEGIN
     WHERE (source_wallet.customer_id=p_customer_id AND destination_wallet.customer_id IS DISTINCT FROM p_customer_id)
        OR (destination_wallet.customer_id=p_customer_id AND source_wallet.customer_id IS DISTINCT FROM p_customer_id)
   ) THEN
-    v_blockers := v_blockers || jsonb_build_array('A wallet transfer connects this customer to another customer; resolve it first so the other customer\'s wallet history and balance are not changed.');
+    v_blockers := v_blockers || jsonb_build_array('A wallet transfer connects this customer to another customer; resolve it first so the other customer''s wallet history and balance are not changed.');
   END IF;
 
 
