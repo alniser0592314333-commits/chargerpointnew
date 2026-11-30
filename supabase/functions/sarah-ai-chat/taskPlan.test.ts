@@ -228,7 +228,7 @@ describe("Sarah structured execution plans", () => {
       result.plan.executionOrder,
       result.plan.steps,
       policy().readOnlyCapabilityNames,
-    )).toEqual([0, 1, 3]);
+    )).toEqual([0, 1]);
     expect(selectIndependentReadBatch(
       [0, 1, 2],
       result.plan.steps,
