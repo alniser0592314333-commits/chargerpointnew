@@ -101,6 +101,84 @@ BEGIN
 END;
 $function$;
 
+-- Some customer-owned support tables intentionally have no direct FK.
+-- This guard prevents stale/offline operations from recreating their rows
+-- after the parent customer (or order for QR tokens) has been deleted.
+CREATE OR REPLACE FUNCTION public.guard_customer_linked_reference()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_row jsonb := to_jsonb(NEW);
+  v_customer_id uuid;
+  v_order_id uuid;
+  v_kind text;
+BEGIN
+  IF TG_TABLE_NAME='qr_tokens' THEN
+    v_kind := upper(coalesce(v_row->>'token_type',''));
+    IF v_kind='CUSTOMER' THEN
+      v_customer_id := nullif(v_row->>'target_id','')::uuid;
+    ELSIF v_kind='ORDER' THEN
+      v_order_id := nullif(v_row->>'target_id','')::uuid;
+    END IF;
+  ELSIF TG_TABLE_NAME IN ('account_biometric_credentials','account_biometric_challenges') THEN
+    IF lower(coalesce(v_row->>'account_type',''))='customer' THEN
+      v_customer_id := nullif(v_row->>'subject_id','')::uuid;
+    END IF;
+  ELSE
+    v_customer_id := nullif(v_row->>'customer_id','')::uuid;
+  END IF;
+
+  IF v_customer_id IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM public.customers c WHERE c.id=v_customer_id
+  ) THEN
+    RAISE EXCEPTION 'CUSTOMER_NOT_FOUND: linked customer was deleted'
+      USING ERRCODE='23503';
+  END IF;
+  IF v_order_id IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM public.orders o WHERE o.id=v_order_id
+  ) THEN
+    RAISE EXCEPTION 'ORDER_NOT_FOUND: linked order was deleted'
+      USING ERRCODE='23503';
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+
+DROP TRIGGER IF EXISTS trg_guard_wallet_account_customer ON public.wallet_accounts;
+CREATE TRIGGER trg_guard_wallet_account_customer
+BEFORE INSERT OR UPDATE OF customer_id ON public.wallet_accounts
+FOR EACH ROW EXECUTE FUNCTION public.guard_customer_linked_reference();
+
+DROP TRIGGER IF EXISTS trg_guard_wallet_activation_customer ON public.wallet_activation_requests;
+CREATE TRIGGER trg_guard_wallet_activation_customer
+BEFORE INSERT OR UPDATE OF customer_id ON public.wallet_activation_requests
+FOR EACH ROW EXECUTE FUNCTION public.guard_customer_linked_reference();
+
+DROP TRIGGER IF EXISTS trg_guard_wallet_entitlement_customer ON public.wallet_service_entitlements;
+CREATE TRIGGER trg_guard_wallet_entitlement_customer
+BEFORE INSERT OR UPDATE OF customer_id ON public.wallet_service_entitlements
+FOR EACH ROW EXECUTE FUNCTION public.guard_customer_linked_reference();
+
+DROP TRIGGER IF EXISTS trg_guard_customer_biometric_credentials ON public.account_biometric_credentials;
+CREATE TRIGGER trg_guard_customer_biometric_credentials
+BEFORE INSERT OR UPDATE OF account_type,subject_id ON public.account_biometric_credentials
+FOR EACH ROW EXECUTE FUNCTION public.guard_customer_linked_reference();
+
+DROP TRIGGER IF EXISTS trg_guard_customer_biometric_challenges ON public.account_biometric_challenges;
+CREATE TRIGGER trg_guard_customer_biometric_challenges
+BEFORE INSERT OR UPDATE OF account_type,subject_id ON public.account_biometric_challenges
+FOR EACH ROW EXECUTE FUNCTION public.guard_customer_linked_reference();
+
+DROP TRIGGER IF EXISTS trg_guard_qr_token_target ON public.qr_tokens;
+CREATE TRIGGER trg_guard_qr_token_target
+BEFORE INSERT OR UPDATE OF token_type,target_id ON public.qr_tokens
+FOR EACH ROW EXECUTE FUNCTION public.guard_customer_linked_reference();
+
+REVOKE ALL ON FUNCTION public.guard_customer_linked_reference() FROM PUBLIC, anon, authenticated, service_role;
+
 CREATE OR REPLACE FUNCTION public.reject_recreation_of_deleted_customer()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -221,7 +299,7 @@ BEGIN
 
   SELECT coalesce(array_agg(id ORDER BY id),'{}'::uuid[]) INTO v_qr_ids
   FROM public.qr_tokens
-  WHERE target_id=p_customer_id OR id IN (
+  WHERE (token_type='CUSTOMER' AND target_id=p_customer_id) OR id IN (
     SELECT qr_token_id FROM public.orders WHERE customer_id=p_customer_id AND qr_token_id IS NOT NULL
   );
   SELECT coalesce(array_agg(id ORDER BY id),'{}'::uuid[]) INTO v_wallet_ids
@@ -617,7 +695,7 @@ BEGIN
 
   DELETE FROM public.order_items WHERE id=ANY(v_item_ids);
   DELETE FROM public.orders WHERE id=ANY(v_order_ids);
-  DELETE FROM public.qr_tokens WHERE id=ANY(v_qr_ids) OR target_id=p_customer_id;
+  DELETE FROM public.qr_tokens WHERE id=ANY(v_qr_ids) OR (token_type='CUSTOMER' AND target_id=p_customer_id);
   DELETE FROM public.payments WHERE customer_id=p_customer_id;
   DELETE FROM public.financial_ledger WHERE customer_id=p_customer_id;
   DELETE FROM public.customers WHERE id=p_customer_id;
