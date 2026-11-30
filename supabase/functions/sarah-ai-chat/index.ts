@@ -2606,7 +2606,7 @@ Deno.serve(async (req) => {
     if (savedCandidate) {
       firstCandidate = savedCandidate;
     } else if (fastReadRoute) {
-      // A high-confidence single read skips Gemini entirely and enters the same
+      // Deterministic single-capability reads skip Gemini entirely and enter the same
       // permission-checked, checkpointed capability executor as model-selected tools.
       const routeArgs = fastReadRoute.capability === "get_business_day_orders"
         ? { ...fastReadRoute.args, business_date: palestineBusinessDate }
