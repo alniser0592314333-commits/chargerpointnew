@@ -6601,6 +6601,50 @@ export const getDaysList = async (): Promise<UIDaySummary[]> => {
   return result.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
 };
 
+/**
+ * Recreates a missing business-day parent with its original UUID after an
+ * administrator confirms that no canonical day exists for the date.
+ */
+export const restoreMissingBusinessDay = async (
+  dateStr: string,
+  originalDayId: string
+): Promise<{ dayId: string; created: boolean }> => {
+  await ensureStoreHydrated();
+  const existingByDate = Array.from(daysMap.values()).find((day) => day.businessDate === dateStr);
+  if (existingByDate) return { dayId: existingByDate.id, created: false };
+  const safeOriginalId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(originalDayId)
+    ? originalDayId : crypto.randomUUID();
+  // Remove only a stale local day parent; never remove its orders or money.
+  if (daysMap.has(safeOriginalId)) {
+    daysMap.delete(safeOriginalId);
+    await localDb.remove('businessDays', safeOriginalId);
+  }
+  const result = await phase5UseCases.createBusinessDay(getAuthorizedAdminContext(), dateStr, safeOriginalId);
+  if (!result.success) {
+    throw new Error(presentError(('error' in result ? result.error : undefined) || 'تعذر استعادة اليوم'));
+  }
+  return { dayId: result.data.id, created: true };
+};
+
+/** Repoint a local optimistic order and its overlays without touching money. */
+export const relinkLocalOrderBusinessDay = async (orderId: string, newDayId: string): Promise<void> => {
+  await ensureStoreHydrated();
+  const order = ordersMap.get(orderId);
+  if (order) {
+    const updated = { ...order, dayId: newDayId, updatedAt: new Date().toISOString() };
+    ordersMap.set(orderId, updated);
+    await localDb.set('orders', orderId, updated);
+  }
+  const overlays = await localDb.listOverlays();
+  for (const overlay of overlays) {
+    if (overlay.entityType !== 'orders' || overlay.entityId !== orderId || overlay.operation === 'DELETE') continue;
+    const patch = overlay.patch ? { ...overlay.patch, dayId: newDayId } : overlay.patch;
+    const entityPayload = overlay.entityPayload ? { ...overlay.entityPayload, dayId: newDayId } : overlay.entityPayload;
+    await localDb.saveOverlay({ ...overlay, patch, entityPayload });
+  }
+  notifyStore('orders', orderId);
+};
+
 export const createNewBusinessDay = async (
   dateStr: string
 ): Promise<{ success: boolean; dayId?: string; error?: string }> => {
