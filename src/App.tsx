@@ -849,7 +849,7 @@ export default function App() {
         return <GoalsPage />;
       }
       case '/app/events': {
-        const isSuperAdmin = Boolean(userSession && String(userSession.role || '').toUpperCase().replaceAll(' ', '_') === 'SUPER_ADMIN');
+        const isSuperAdmin = Boolean(userSession && String(userSession.role || '').toUpperCase().replace(/\s+/g, '_') === 'SUPER_ADMIN');
         const canManageEvents = isSuperAdmin || Boolean(userSession?.permissions?.includes('admin:manage'));
         if (!userSession || !canManageEvents) return <UnauthorizedPage />;
         return <CustomerPortalEventsAdminPage />;
@@ -883,7 +883,7 @@ export default function App() {
           navigate("/login", true);
         }} />;
       case '/app/settings/order-transfer': {
-        const isSuperAdmin = Boolean(userSession && String(userSession.role || '').toUpperCase().replace(/\\s+/g, '_') === 'SUPER_ADMIN');
+        const isSuperAdmin = Boolean(userSession && String(userSession.role || '').toUpperCase().replaceAll(' ', '_') === 'SUPER_ADMIN');
         if (!userSession || !isSuperAdmin) return <UnauthorizedPage />;
         return <OrderCustomerTransferPage onBack={() => goBack('/app/settings')} />;
       }
