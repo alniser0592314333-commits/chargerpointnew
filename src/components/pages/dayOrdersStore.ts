@@ -6626,6 +6626,27 @@ export const restoreMissingBusinessDay = async (
   return { dayId: result.data.id, created: true };
 };
 
+/** Cache a day read from the verified authoritative bootstrap before retrying structural order commands. */
+export const cacheAuthoritativeBusinessDay = async (row: Record<string, any>): Promise<void> => {
+  await ensureStoreHydrated();
+  const id = String(row?.id || '');
+  const businessDate = String(row?.business_date || row?.businessDate || '');
+  if (!id || !/^\d{4}-\d{2}-\d{2}$/.test(businessDate)) {
+    throw new Error('INVALID_AUTHORITATIVE_BUSINESS_DAY');
+  }
+  const day = {
+    id,
+    businessDate,
+    isClosed: Boolean(row.is_closed ?? row.isClosed ?? String(row.status || '').toUpperCase() === 'CLOSED'),
+    createdAt: String(row.created_at || row.createdAt || new Date().toISOString()),
+    updatedAt: String(row.updated_at || row.updatedAt || new Date().toISOString()),
+    version: Number(row.version || 1),
+  } as BusinessDayEntity;
+  daysMap.set(id, day);
+  await localDb.set('businessDays', id, day);
+  notifyStore('businessDays', id);
+};
+
 /** Repoint a local optimistic order and its overlays without touching money. */
 export const relinkLocalOrderBusinessDay = async (orderId: string, newDayId: string): Promise<void> => {
   await ensureStoreHydrated();
