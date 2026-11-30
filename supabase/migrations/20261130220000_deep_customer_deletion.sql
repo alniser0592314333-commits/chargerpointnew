@@ -54,6 +54,52 @@ $function$;
 -- set this transaction-local flag while physically purging one customer's data.
 -- A stale offline CREATE_CUSTOMER command must not recreate a customer whose
 -- opaque DELETE tombstone is still in the canonical feed.
+CREATE OR REPLACE FUNCTION public.admin_search_customers_for_deep_delete(
+  p_query text DEFAULT NULL
+) RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_admin_id uuid;
+  v_role text;
+  v_query text := lower(trim(coalesce(p_query,'')));
+  v_rows jsonb;
+  v_total integer;
+BEGIN
+  v_admin_id := public._cp_assert_active_admin_permission(NULL);
+  SELECT a.role INTO v_role FROM public.admins a
+   WHERE a.id=v_admin_id AND a.is_active IS TRUE AND a.disabled_at IS NULL;
+  IF upper(replace(trim(coalesce(v_role,'')), ' ', '_')) <> 'SUPER_ADMIN' THEN
+    RAISE EXCEPTION 'Super Admin only' USING ERRCODE='42501';
+  END IF;
+
+  SELECT count(*)::integer INTO v_total
+  FROM public.customers c
+  WHERE v_query='' OR lower(c.name) LIKE '%'||v_query||'%'
+     OR lower(coalesce(c.phone,'')) LIKE '%'||v_query||'%'
+     OR c.id::text ILIKE '%'||v_query||'%';
+
+  SELECT coalesce(jsonb_agg(jsonb_build_object(
+    'id',q.id,'name',q.name,'phone',q.phone,'status',q.status,
+    'is_active',q.is_active,'created_at',q.created_at
+  ) ORDER BY q.created_at DESC,q.id),'[]'::jsonb)
+  INTO v_rows
+  FROM (
+    SELECT c.id,c.name,c.phone,c.status,c.is_active,c.created_at
+    FROM public.customers c
+    WHERE v_query='' OR lower(c.name) LIKE '%'||v_query||'%'
+       OR lower(coalesce(c.phone,'')) LIKE '%'||v_query||'%'
+       OR c.id::text ILIKE '%'||v_query||'%'
+    ORDER BY c.created_at DESC,c.id
+    LIMIT 100
+  ) q;
+
+  RETURN jsonb_build_object('customers',v_rows,'total',v_total,'limit',100);
+END;
+$function$;
+
 CREATE OR REPLACE FUNCTION public.reject_recreation_of_deleted_customer()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -448,9 +494,9 @@ BEGIN
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION public.admin_preview_customer_deep_delete(uuid) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.admin_search_customers_for_deep_delete(text) FROM PUBLIC, anon;\nREVOKE ALL ON FUNCTION public.admin_preview_customer_deep_delete(uuid) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.admin_execute_customer_deep_delete(uuid,text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.admin_preview_customer_deep_delete(uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_search_customers_for_deep_delete(text) TO authenticated;\nGRANT EXECUTE ON FUNCTION public.admin_preview_customer_deep_delete(uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_execute_customer_deep_delete(uuid,text) TO authenticated;
 
 COMMIT;
