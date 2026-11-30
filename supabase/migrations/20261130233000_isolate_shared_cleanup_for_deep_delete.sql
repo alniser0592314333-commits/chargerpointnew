@@ -71,14 +71,14 @@ BEGIN
   v_snapshot := jsonb_set(v_snapshot,'{charge_reversals}',v_reversals,true);
   IF v_snapshot ? 'order_ids' THEN
     SELECT coalesce(jsonb_agg(to_jsonb(x)),'[]'::jsonb) INTO v_orders
-    FROM jsonb_array_elements_text(v_snapshot->'order_ids') x
-    WHERE x #>> '{}' <> ALL(coalesce(p_order_ids,'{}'::uuid[])::text[]);
+    FROM jsonb_array_elements_text(v_snapshot->'order_ids') AS x(value)
+    WHERE x.value <> ALL(coalesce(p_order_ids,'{}'::uuid[])::text[]);
     v_snapshot := jsonb_set(v_snapshot,'{order_ids}',v_orders,true);
   END IF;
   IF v_snapshot ? 'item_ids' THEN
     SELECT coalesce(jsonb_agg(to_jsonb(x)),'[]'::jsonb) INTO v_items
-    FROM jsonb_array_elements_text(v_snapshot->'item_ids') x
-    WHERE x #>> '{}' <> ALL(coalesce(p_item_ids,'{}'::uuid[])::text[]);
+    FROM jsonb_array_elements_text(v_snapshot->'item_ids') AS x(value)
+    WHERE x.value <> ALL(coalesce(p_item_ids,'{}'::uuid[])::text[]);
     v_snapshot := jsonb_set(v_snapshot,'{item_ids}',v_items,true);
   END IF;
 
@@ -124,6 +124,17 @@ BEGIN
   v_preview := pg_get_functiondef('public.admin_preview_customer_deep_delete(uuid)'::regprocedure);
   v_execute := pg_get_functiondef('public.admin_execute_customer_deep_delete(uuid,text)'::regprocedure);
 
+  -- Add local arrays for already-archived rows to both RPC declarations.
+  v_old := $decl$v_operation_ids uuid[] := '{}'::uuid[];$decl$;
+  v_new := $decl$v_operation_ids uuid[] := '{}'::uuid[];
+  v_archived_order_ids uuid[] := '{}'::uuid[];
+  v_archived_item_ids uuid[] := '{}'::uuid[];$decl$;
+  IF position(v_old in v_preview)=0 OR position(v_old in v_execute)=0 THEN
+    RAISE EXCEPTION 'Deep-delete declaration anchor not found; refusing partial patch';
+  END IF;
+  v_preview := replace(v_preview,v_old,v_new);
+  v_execute := replace(v_execute,v_old,v_new);
+
   -- Both preview and execution must include archived (already non-live) order/item IDs.
   v_old := $old$  SELECT coalesce(array_agg(i.id ORDER BY i.id),'{}'::uuid[]) INTO v_item_ids
   FROM public.order_items i JOIN public.orders o ON o.id=i.order_id
@@ -140,7 +151,7 @@ BEGIN
   WHERE a.customer_id=p_customer_id AND a.entity_type='order_items';
   v_order_ids := ARRAY(SELECT DISTINCT x FROM unnest(v_order_ids || v_archived_order_ids) x);
   v_item_ids := ARRAY(SELECT DISTINCT x FROM unnest(v_item_ids || v_archived_item_ids) x);
-  SELECT coalesce(array_agg(id ORDER BY id),'{}'::uuid[]) INTO v_payment_ids$ new$;
+  SELECT coalesce(array_agg(id ORDER BY id),'{}'::uuid[]) INTO v_payment_ids$new$;
   IF position(v_old in v_preview)=0 OR position(v_old in v_execute)=0 THEN
     RAISE EXCEPTION 'Deep-delete archived-ID insertion anchor not found; refusing partial patch';
   END IF;
