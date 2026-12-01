@@ -208,7 +208,7 @@ Deno.serve(async (request: Request) => {
           }],
           generationConfig: {
             responseModalities: ["AUDIO"],
-            speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Aoede" } } },
+            speechConfig: { languageCode: "ar", voiceConfig: { prebuiltVoiceConfig: { voiceName: "Aoede" } } },
           },
         }),
         signal: AbortSignal.timeout(45000),
