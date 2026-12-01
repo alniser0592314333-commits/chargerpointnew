@@ -17,7 +17,7 @@ select public.sarah_conversation_save_messages(
       )
       order by i
     )
-    from generate_series(1, 30) as i
+    from generate_series(1, 30) as series(i)
   )
 );
 
