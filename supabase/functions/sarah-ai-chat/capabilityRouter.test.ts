@@ -69,4 +69,32 @@ describe("Sarah model-visible capability routing", () => {
     const permitted = enabled.filter((item) => item.name === "lookup_customers");
     expect(resolveSarahProviderCapabilities("اعطيني كشف حساب عميل", permitted)).toEqual(permitted);
   });
+
+  it("keeps admin permission lookups read-only unless a change is requested", () => {
+    const selected = resolveSarahProviderCapabilities("اعرض صلاحيات المدير وسجل تدقيقه", enabled).map((item) => item.name);
+    expect(selected).toContain("get_admin_custom_permissions");
+    expect(selected).toContain("get_admin_audit_logs");
+    expect(selected).not.toContain("set_admin_permission");
+    expect(selected).not.toContain("suspend_admin");
+  });
+
+  it("keeps goal overview requests read-only", () => {
+    const selected = resolveSarahProviderCapabilities("اعرض أهداف العميل", enabled).map((item) => item.name);
+    expect(selected).toContain("get_customer_goal_proposal");
+    expect(selected).toContain("get_goals_overview");
+    expect(selected).not.toContain("create_customer_goal");
+    expect(selected).not.toContain("update_customer_goal");
+  });
+
+  it("selects phone-directory tools without exposing SMS sending unless requested", () => {
+    const selected = resolveSarahProviderCapabilities("اعطيني ارقام جوالات العملاء", enabled).map((item) => item.name);
+    expect(selected).toContain("list_customers_with_phone");
+    expect(selected).not.toContain("send_sms");
+  });
+
+  it("selects sync tools for an explicit synchronization request", () => {
+    const selected = resolveSarahProviderCapabilities("نفذي مزامنة الآن", enabled).map((item) => item.name);
+    expect(selected).toContain("get_local_sync_status");
+    expect(selected).toContain("request_manual_sync");
+  });
 });
