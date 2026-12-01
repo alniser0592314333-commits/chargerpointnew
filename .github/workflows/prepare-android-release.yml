@@ -6,7 +6,7 @@ on:
       release_version:
         description: "Version to build (X.Y.Z; must be newer than the installed app)"
         required: true
-        default: "1.5.1"
+        default: "1.5.2"
         type: string
       release_target:
         description: "Which APK to release"
@@ -321,12 +321,17 @@ jobs:
           from pathlib import Path
           manifest = Path('android/app/src/main/AndroidManifest.xml')
           content = manifest.read_text()
-          for permission in ('android.permission.POST_NOTIFICATIONS', 'android.permission.CAMERA', 'android.permission.USE_BIOMETRIC'):
+          for permission in ('android.permission.POST_NOTIFICATIONS', 'android.permission.CAMERA', 'android.permission.USE_BIOMETRIC', 'android.permission.RECORD_AUDIO', 'android.permission.MODIFY_AUDIO_SETTINGS'):
               if permission not in content:
                   content = content.replace('<application', '    <uses-permission android:name="' + permission + '" />\n    <application', 1)
           if 'android.hardware.camera.any' not in content:
               content = content.replace('<application', '    <uses-feature android:name="android.hardware.camera.any" android:required="false" />\n    <application', 1)
           manifest.write_text(content)
+          required = ('android.permission.RECORD_AUDIO', 'android.permission.MODIFY_AUDIO_SETTINGS')
+          missing = [permission for permission in required if permission not in manifest.read_text()]
+          if missing:
+              raise SystemExit('Required microphone permissions missing from Android manifest: ' + ', '.join(missing))
+          print('Verified Android microphone capture permissions in manifest.')
           PY
 
       - name: Apply official mountain-and-moon launcher icon and localized app name
