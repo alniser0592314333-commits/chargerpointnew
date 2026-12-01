@@ -37,6 +37,8 @@ export const SARAH_ERROR_MESSAGES: Readonly<Record<string, string>> = {
         AI_PROVIDER_CONFIGURATION_INVALID: "إعدادات النموذج تحتوي قيمة غير صالحة.",
         AI_REQUEST_TIMEOUT: "انتهت مهلة استجابة مزود الذكاء الاصطناعي. تم حفظ التقدم المؤكد.",
         AI_TASK_INTERRUPTED: "انقطع تنفيذ المهمة. تحقّق التقدم المحفوظ قبل استكمال الخطوات غير المنفذة.",
+        AI_TASK_OUTCOME_UNKNOWN: "توقفت سارة أثناء خطوة لا يمكن إعادة تنفيذها بأمان تلقائيًا. قد تكون العملية نُفذت؛ لا تكررها الآن. افحص سجل المهمة والسجل المستهدف أولًا.",
+        AI_TASK_INTERRUPTED_RETRY_LIMIT: "توقفت سارة بعد عدة محاولات استكمال آمنة دون اكتمال المهمة. التقدم المحفوظ لم يُحذف؛ افحص الخطوات قبل إعادة المتابعة.",
         AI_TASK_PLAN_INVALID: "تعذر اعتماد خطة التنفيذ الآمنة؛ لم تبدأ الخطوات. أعد صياغة الطلب أو اطلب توضيحًا.",
         AI_TASK_HISTORY_UNAVAILABLE: "تعذر قراءة سجل المهام السابقة؛ لم يتم تنفيذ أي إجراء بناءً على سجل غير متاح.",
         AI_TASK_HISTORY_READ_ONLY: "هذا الطلب مخصص للتحقق من نتيجة عملية سابقة فقط؛ لم تُنفذ أي عملية جديدة.",
@@ -217,6 +219,14 @@ const metadata: Readonly<Record<string, Omit<SarahErrorDefinition, "code" | "mes
   AI_TASK_INTERRUPTED: {
     category: "TRANSPORT", retryable: true, executionOutcome: "UNKNOWN",
     nextAction: "استكمل المهمة نفسها من آخر نقطة محفوظة بعد فحص نتائج الخطوات السابقة.",
+  },
+  AI_TASK_OUTCOME_UNKNOWN: {
+    category: "DATA_INTEGRITY", retryable: false, executionOutcome: "UNKNOWN",
+    nextAction: "لا تعِد العملية. طابق سجل المهمة مع السجل المستهدف يدويًا قبل أي متابعة.",
+  },
+  AI_TASK_INTERRUPTED_RETRY_LIMIT: {
+    category: "TRANSPORT", retryable: false, executionOutcome: "UNKNOWN",
+    nextAction: "افحص الخطوات المحفوظة وحدد أول خطوة غير مكتملة قبل طلب استكمال جديد.",
   },
   AI_TASK_HISTORY_READ_ONLY: {
     category: "DATA_INTEGRITY", retryable: false, executionOutcome: "NOT_EXECUTED",
