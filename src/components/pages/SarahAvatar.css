@@ -83,3 +83,19 @@
 @media (prefers-reduced-motion: reduce) {
   .sarah-avatar__aura, .sarah-avatar__mist, .sarah-avatar__ring { animation: none !important; }
 }
+
+.sarah-send-shimmer {
+  display: inline-block;
+  color: transparent;
+  background-image: linear-gradient(100deg, rgba(107,114,128,.55) 0%, rgba(107,114,128,.55) 38%, rgba(255,255,255,.98) 50%, rgba(107,114,128,.55) 62%, rgba(107,114,128,.55) 100%);
+  background-size: 220% 100%;
+  background-position: 100% 0;
+  background-clip: text;
+  -webkit-background-clip: text;
+  animation: sarah-send-shimmer 1.7s linear infinite;
+}
+@keyframes sarah-send-shimmer { to { background-position: -120% 0; } }
+html.dark .sarah-send-shimmer {
+  background-image: linear-gradient(100deg, rgba(174,194,185,.62) 0%, rgba(174,194,185,.62) 38%, rgba(255,255,255,1) 50%, rgba(174,194,185,.62) 62%, rgba(174,194,185,.62) 100%);
+}
+@media (prefers-reduced-motion: reduce) { .sarah-send-shimmer { animation: none; color: inherit; } }
