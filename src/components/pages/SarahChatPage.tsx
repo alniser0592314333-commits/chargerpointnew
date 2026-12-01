@@ -178,6 +178,21 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   const [uploadedAudioPath, setUploadedAudioPath] = useState<string | null>(null);
   const [voiceCallOpen, setVoiceCallOpen] = useState(false);
   const [voicePresenceState, setVoicePresenceState] = useState<SarahPresenceState>("idle");
+  const initialLaunchHandledRef = useRef(false);
+  useEffect(() => {
+    if (initialLaunchHandledRef.current) return;
+    initialLaunchHandledRef.current = true;
+    const url = new URL(window.location.href);
+    const initialDraft = url.searchParams.get("sarahDraft");
+    const openVoice = url.searchParams.get("sarahVoice") === "1";
+    if (initialDraft) setText((current) => current.trim() ? current.trimEnd() + "\n" + initialDraft : initialDraft);
+    if (openVoice) setVoiceCallOpen(true);
+    if (initialDraft || openVoice) {
+      url.searchParams.delete("sarahDraft");
+      url.searchParams.delete("sarahVoice");
+      window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+    }
+  }, []);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recordingStreamRef = useRef<MediaStream | null>(null);
   const recordingChunksRef = useRef<Blob[]>([]);
