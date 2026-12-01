@@ -209,7 +209,7 @@ export const sarahVoiceService = {
     const bytes = new Uint8Array(binary.length);
     for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
     const mimeType = typeof result.mimeType === "string" ? result.mimeType : "audio/pcm;rate=24000";
-    return mimeType.startsWith("audio/pcm") ? pcm16ToWav(bytes) : new Blob([bytes], { type: mimeType });
+    return /audio\\/(?:pcm|l16)/i.test(mimeType) ? pcm16ToWav(bytes) : new Blob([bytes], { type: mimeType });
   },
 
   async requestLiveToken(expectedAuthUserId: string): Promise<{ token: string; model: string; expiresAt: string }> {
