@@ -97,6 +97,7 @@ $function$;
 create or replace function public.sarah_conversation_save_messages(
   p_conversation_date date,
   p_title text,
+  p_generation bigint,
   p_messages jsonb
 )
 returns jsonb
@@ -107,6 +108,7 @@ as $function$
 declare
   v_actor uuid;
   v_conversation_id uuid;
+  v_generation bigint;
   v_item jsonb;
   v_message_key text;
   v_role text;
@@ -119,7 +121,7 @@ declare
   v_saved integer := 0;
 begin
   v_actor := public.sarah_ai_assert_use_permission();
-  if p_conversation_date is null
+  if p_conversation_date is null or p_generation is null or p_generation < 0
      or pg_catalog.jsonb_typeof(p_messages) is distinct from 'array'
      or pg_catalog.jsonb_array_length(p_messages) > 50 then
     raise exception 'INVALID_CONVERSATION_BATCH' using errcode = '22023';
@@ -129,10 +131,15 @@ begin
   values (v_actor, p_conversation_date, left(coalesce(p_title, ''), 160))
   on conflict (owner_auth_user_id, conversation_date) do nothing;
 
-  select id into v_conversation_id
+  select id, generation into v_conversation_id, v_generation
   from public.sarah_conversations
   where owner_auth_user_id = v_actor
-    and conversation_date = p_conversation_date;
+    and conversation_date = p_conversation_date
+  for update;
+
+  if v_generation is distinct from p_generation then
+    raise exception 'CONVERSATION_GENERATION_CONFLICT' using errcode = '40001';
+  end if;
 
   for v_item in select value from pg_catalog.jsonb_array_elements(p_messages)
   loop
@@ -360,14 +367,14 @@ end;
 $function$;
 
 revoke all on function public.sarah_conversation_get_daily(date, text) from public, anon;
-revoke all on function public.sarah_conversation_save_messages(date, text, jsonb) from public, anon;
+revoke all on function public.sarah_conversation_save_messages(date, text, bigint, jsonb) from public, anon;
 revoke all on function public.sarah_conversation_list_daily(integer) from public, anon;
 revoke all on function public.sarah_conversation_load_page(date, timestamptz, uuid, integer) from public, anon;
 revoke all on function public.sarah_conversation_search(text, integer) from public, anon;
 revoke all on function public.sarah_conversation_clear_daily(date, text) from public, anon;
 
 grant execute on function public.sarah_conversation_get_daily(date, text) to authenticated;
-grant execute on function public.sarah_conversation_save_messages(date, text, jsonb) to authenticated;
+grant execute on function public.sarah_conversation_save_messages(date, text, bigint, jsonb) to authenticated;
 grant execute on function public.sarah_conversation_list_daily(integer) to authenticated;
 grant execute on function public.sarah_conversation_load_page(date, timestamptz, uuid, integer) to authenticated;
 grant execute on function public.sarah_conversation_search(text, integer) to authenticated;
