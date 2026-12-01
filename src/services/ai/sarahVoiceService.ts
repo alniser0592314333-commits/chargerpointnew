@@ -90,16 +90,16 @@ const invokeVoiceFunction = async <T>(
   const fetchStartedAt = performance.now();
   let response: Response;
   try {
-    response = await fetch(`${cleanBase()}/functions/v1/sarah-ai-voice`, {
-    method: "POST",
-    headers: {
-      apikey: config.supabaseAnonKey,
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(payload),
-    cache: "no-store",
-    });
+      response = await fetch(`${cleanBase()}/functions/v1/sarah-ai-voice`, {
+        method: "POST",
+        headers: {
+          apikey: config.supabaseAnonKey,
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(payload),
+        cache: "no-store",
+      });
   } catch (error) {
     recordSarahDiagnostic("voice_edge", "transport_failed", `action=${action}; fetchMs=${Math.round(performance.now() - fetchStartedAt)}; totalMs=${Math.round(performance.now() - requestStartedAt)}; error=${error instanceof Error ? error.name : "UNKNOWN"}`);
     throw error;
@@ -181,7 +181,8 @@ export const sarahVoiceService = {
       recordSarahDiagnostic("voice_transcription", "completed", `durationMs=${Math.round(performance.now() - startedAt)}; transcriptChars=${transcript.length}`);
       return transcript;
     } catch (error) {
-      const code = error instanceof Error ? error.message.slice(0, 80) : "UNKNOWN";
+      const rawCode = error instanceof Error ? error.message : "";
+      const code = /^[A-Z0-9_]{1,80}$/.test(rawCode) ? rawCode : "UNKNOWN";
       recordSarahDiagnostic("voice_transcription", "failed", `durationMs=${Math.round(performance.now() - startedAt)}; code=${code}`);
       throw error;
     }
