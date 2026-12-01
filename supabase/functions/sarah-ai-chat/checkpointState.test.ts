@@ -7,7 +7,7 @@ describe("Sarah durable checkpoint sanitization", () => {
       phase: "EXECUTING_TOOLS",
       currentCandidate: {
         content: {
-          parts: [{ functionCall: { name: "record_payment", args: { amount_minor: 1000, bin: "123456" } } }],
+          parts: [{ functionCall: { name: "record_payment", args: { amount_minor: 1000, bin: "123456", pin: "1111", password: "hidden", secret: "hidden", service_role_key: "hidden", supabase_service_role_key: "hidden" } } }],
         },
       },
       resultsByIndex: {
@@ -18,7 +18,7 @@ describe("Sarah durable checkpoint sanitization", () => {
 
     const result = sanitizeSarahCheckpointState(input);
 
-    expect(result.removedSensitiveKeyCount).toBe(3);
+    expect(result.removedSensitiveKeyCount).toBe(8);
     expect(result.state).toEqual({
       phase: "EXECUTING_TOOLS",
       currentCandidate: {
