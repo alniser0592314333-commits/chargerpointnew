@@ -60,4 +60,14 @@ describe("Sarah interrupted task recovery safety", () => {
     })).toBe(true);
   });
 
+
+  it("allows safely replaying idempotent existing-order item batches", () => {
+    expect(canSafelyResumeSarahInterruptedTask({
+      currentCapability: "add_order_items_batch",
+      requestedCalls: [{ name: "add_order_items_batch", stepId }],
+      resultsByIndex: {},
+      readOnlyCapabilities: readOnly,
+    })).toBe(true);
+  });
+
 });
