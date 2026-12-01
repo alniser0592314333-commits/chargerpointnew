@@ -169,6 +169,43 @@ export interface SarahTaskProgress {
   updatedAt: string | null;
 }
 
+export function normalizeSarahTaskProgressBroadcast(
+  message: unknown,
+  expectedRequestId: string,
+  previousVersion = 0,
+): { version: number; progress: SarahTaskProgress } | null {
+  if (!message || typeof message !== "object" || Array.isArray(message)) return null;
+  const wrapper = message as Record<string, unknown>;
+  const raw = wrapper.payload && typeof wrapper.payload === "object" && !Array.isArray(wrapper.payload)
+    ? wrapper.payload as Record<string, unknown>
+    : null;
+  if (!raw || raw.request_id !== expectedRequestId) return null;
+  const version = Number(raw.version);
+  if (!Number.isSafeInteger(version) || version <= previousVersion) return null;
+  const ledger = Array.isArray(raw.step_ledger) ? raw.step_ledger : [];
+  const steps = ledger.slice(-24).flatMap((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return [];
+    const step = item as Record<string, unknown>;
+    if (typeof step.capability !== "string" || typeof step.status !== "string") return [];
+    return [{ capability: step.capability.slice(0, 80), status: step.status.slice(0, 32) }];
+  });
+  return {
+    version,
+    progress: {
+      status: typeof raw.status === "string" ? raw.status : "RUNNING",
+      phase: typeof raw.phase === "string" ? raw.phase : "INITIAL",
+      currentCapability: typeof raw.current_capability === "string" ? raw.current_capability : "",
+      steps,
+      failureCode: typeof raw.failure_code === "string" ? raw.failure_code : "",
+      providerError: typeof raw.last_provider_error === "string" ? raw.last_provider_error : "",
+      providerRetryCount: typeof raw.provider_retry_count === "number"
+        ? Math.max(0, Math.min(10, Math.trunc(raw.provider_retry_count))) : 0,
+      updatedAt: typeof raw.updated_at === "string" ? raw.updated_at : null,
+    },
+  };
+}
+
+
 export interface SarahChatResponse {
   answer: string;
   modelId: string;
@@ -261,31 +298,10 @@ export const sarahChatService = {
     const channel = client.channel(topic, { config: { private: true } });
     channel.on("broadcast", { event: "task_progress" }, (message) => {
       if (closed || getStoredSupabaseAuthSession()?.user?.id !== expectedAuthUserId) return;
-      const raw = message?.payload && typeof message.payload === "object" && !Array.isArray(message.payload)
-        ? message.payload as Record<string, unknown>
-        : null;
-      if (!raw || raw.request_id !== requestId) return;
-      const version = Number(raw.version);
-      if (!Number.isSafeInteger(version) || version <= lastVersion) return;
-      lastVersion = version;
-      const ledger = Array.isArray(raw.step_ledger) ? raw.step_ledger : [];
-      const steps = ledger.slice(-24).flatMap((item) => {
-        if (!item || typeof item !== "object" || Array.isArray(item)) return [];
-        const step = item as Record<string, unknown>;
-        if (typeof step.capability !== "string" || typeof step.status !== "string") return [];
-        return [{ capability: step.capability.slice(0, 80), status: step.status.slice(0, 32) }];
-      });
-      onProgress({
-        status: typeof raw.status === "string" ? raw.status : "RUNNING",
-        phase: typeof raw.phase === "string" ? raw.phase : "INITIAL",
-        currentCapability: typeof raw.current_capability === "string" ? raw.current_capability : "",
-        steps,
-        failureCode: typeof raw.failure_code === "string" ? raw.failure_code : "",
-        providerError: typeof raw.last_provider_error === "string" ? raw.last_provider_error : "",
-        providerRetryCount: typeof raw.provider_retry_count === "number"
-          ? Math.max(0, Math.min(10, Math.trunc(raw.provider_retry_count))) : 0,
-        updatedAt: typeof raw.updated_at === "string" ? raw.updated_at : null,
-      });
+      const normalized = normalizeSarahTaskProgressBroadcast(message, requestId, lastVersion);
+      if (!normalized) return;
+      lastVersion = normalized.version;
+      onProgress(normalized.progress);
     });
     channel.subscribe((status) => {
       if (readySettled) return;
