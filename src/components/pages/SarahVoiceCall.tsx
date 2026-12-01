@@ -127,9 +127,13 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
     try {
       await onSendTranscript(value, async (answer) => {
         try { await playAnswer(answer); }
-        catch { setError("وصل رد سارة، لكن تعذر تشغيله صوتياً. يمكنك قراءة الرد المكتوب في المحادثة."); }
+        catch (playbackError) {
+          recordSarahDiagnostic("voice-playback", playbackError instanceof Error ? playbackError.name : "VOICE_PLAYBACK_FAILED");
+          setError("وصل رد سارة، لكن تعذر تشغيله صوتياً. يمكنك قراءة الرد المكتوب في المحادثة.");
+        }
       });
-    } catch {
+    } catch (turnError) {
+      recordSarahDiagnostic("voice-transcript-submit", turnError instanceof Error ? turnError.name : "VOICE_TURN_FAILED");
       setError("تعذر إرسال الكلام إلى سارة. يمكنك إعادة المحاولة أو إغلاق الاتصال.");
     } finally {
       transcriptRef.current = "";
@@ -175,7 +179,10 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
         const channel = event.inputBuffer.getChannelData(0);
         const audio = pcm16Audio(channel, context.sampleRate);
         try { sessionRef.current.sendRealtimeInput({ audio }); }
-        catch { setError("تعذر إرسال الصوت. تحقق من الاتصال بالإنترنت."); }
+        catch (streamError) {
+          setVoiceFailure(streamError);
+          setError("تعذر إرسال الصوت إلى جلسة سارة. افتح التفاصيل الفنية لمعرفة السبب.");
+        }
       };
       source.connect(processor);
       processor.connect(mute);
