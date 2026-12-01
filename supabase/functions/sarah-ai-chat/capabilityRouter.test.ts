@@ -12,6 +12,7 @@ const names = [
   "get_customer_financial_summary",
   "get_customer_financial_history",
   "audit_customer_payment_allocations",
+  "get_customer_account_statement",
   "list_pending_payments",
   "record_and_approve_customer_payment",
   "adjust_customer_finances",
@@ -54,6 +55,17 @@ describe("Sarah model-visible capability routing", () => {
     expect(selectedNames).not.toContain("record_and_approve_customer_payment");
     expect(selectedNames).not.toContain("adjust_customer_finances");
     expect(selected.length).toBeLessThan(12);
+  });
+
+  it("routes a single-customer account statement through one financial read", () => {
+    const selectedNames = resolveSarahProviderCapabilities("اعمل كشف حساب لمحمد", enabled)
+      .map((item) => item.name);
+    expect(selectedNames).toContain("lookup_customers");
+    expect(selectedNames).toContain("get_customer_account_statement");
+    expect(selectedNames).not.toContain("get_customer_financial_summary");
+    expect(selectedNames).not.toContain("get_customer_financial_history");
+    expect(selectedNames).not.toContain("audit_customer_payment_allocations");
+    expect(selectedNames).not.toContain("list_pending_payments");
   });
 
   it("combines order and finance tools for a multi-part request", () => {
