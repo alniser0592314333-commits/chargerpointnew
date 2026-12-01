@@ -338,3 +338,33 @@ describe("Sarah single-call account statement planning", () => {
     expect(result.plan.steps[1].missingPrerequisites).toEqual([]);
   });
 });
+
+
+describe("Sarah existing-order item batch planning", () => {
+  it("waits for customer, order and catalog reads before the batch edit", () => {
+    const result = buildSarahExecutionPlan([
+      { name: "add_order_items_batch", args: { items: [] }, stepId: id("91") },
+    ], policy());
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.plan.executionOrder).toEqual([]);
+    expect(result.plan.deferredMutationIndices).toEqual([0]);
+    expect(result.plan.steps[0].missingPrerequisites).toEqual([
+      "lookup_customers",
+      "get_customer_orders",
+      "get_device_catalog",
+    ]);
+  });
+
+  it("unblocks the batch only after all three prerequisite reads are verified", () => {
+    const result = buildSarahExecutionPlan([
+      { name: "add_order_items_batch", args: { items: [] }, stepId: id("92") },
+    ], policy({
+      verifiedPrerequisiteNames: new Set(["lookup_customers", "get_customer_orders", "get_device_catalog"]),
+    }));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.plan.executionOrder).toEqual([0]);
+    expect(result.plan.steps[0].missingPrerequisites).toEqual([]);
+  });
+});
