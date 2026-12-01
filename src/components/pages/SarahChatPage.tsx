@@ -176,6 +176,8 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   const recordingStreamRef = useRef<MediaStream | null>(null);
   const recordingChunksRef = useRef<Blob[]>([]);
   const recordingStartedAtRef = useRef(0);
+  const recordingStopTimerRef = useRef<number | null>(null);
+  const audioPreviewUrlRef = useRef<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [busyStatus, setBusyStatus] = useState("سارة جاهزة لمساعدتك");
   const [error, setError] = useState("");
@@ -732,6 +734,148 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
       await progressLoop.catch(() => undefined);
     }
   };
+
+  const discardAudioDraft = async (deleteUploaded = true) => {
+    const accountId = session?.authUserId || null;
+    if (deleteUploaded && uploadedAudioPath && accountId) {
+      await sarahVoiceService.remove(accountId, [uploadedAudioPath]).catch(() => undefined);
+    }
+    if (audioPreviewUrlRef.current) {
+      URL.revokeObjectURL(audioPreviewUrlRef.current);
+      audioPreviewUrlRef.current = null;
+    }
+    setAudioPreviewUrl(null);
+    setAudioBlob(null);
+    setAudioDurationMs(0);
+    setAudioMimeType("");
+    setUploadedAudioPath(null);
+    recordingChunksRef.current = [];
+  };
+
+  const stopAudioRecording = () => {
+    const recorder = recorderRef.current;
+    if (recorder && recorder.state === "recording") recorder.stop();
+  };
+
+  const startAudioRecording = async () => {
+    const accountId = session?.authUserId || null;
+    if (!accountId || busy || audioUploading || isRecording || hydratedAccount !== accountId
+      || hydratedDate !== selectedDate || pendingBinAction) return;
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      setError("تسجيل الصوت غير مدعوم في هذا المتصفح. جرّب متصفحاً أحدث أو استخدم الكتابة.");
+      return;
+    }
+    setError("");
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+      const preferred = ["audio/mp4", "audio/webm;codecs=opus", "audio/ogg;codecs=opus"];
+      const mimeType = preferred.find((item) => MediaRecorder.isTypeSupported(item));
+      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+      recordingStreamRef.current = stream;
+      recordingChunksRef.current = [];
+      recordingStartedAtRef.current = Date.now();
+      recorder.ondataavailable = (event) => {
+        if (event.data && event.data.size > 0) recordingChunksRef.current.push(event.data);
+      };
+      recorder.onerror = () => {
+        setError("حدث خطأ أثناء تسجيل الصوت. تأكد من إذن المايك وحاول مرة أخرى.");
+        setIsRecording(false);
+        stream.getTracks().forEach((track) => track.stop());
+      };
+      recorder.onstop = () => {
+        const elapsed = Math.max(1, Math.min(120000, Date.now() - recordingStartedAtRef.current));
+        const actualMime = (recorder.mimeType || recordingChunksRef.current[0]?.type || "audio/webm").split(";")[0].toLowerCase();
+        const blob = new Blob(recordingChunksRef.current, { type: actualMime });
+        stream.getTracks().forEach((track) => track.stop());
+        recordingStreamRef.current = null;
+        recorderRef.current = null;
+        setIsRecording(false);
+        if (!blob.size) {
+          setError("التسجيل فارغ. حاول تسجيل الرسالة مرة أخرى.");
+          return;
+        }
+        if (blob.size > 8 * 1024 * 1024) {
+          setError("حجم التسجيل أكبر من الحد المسموح (8 ميغابايت). سجّل رسالة أقصر.");
+          return;
+        }
+        setAudioBlob(blob);
+        setAudioDurationMs(elapsed);
+        setAudioMimeType(actualMime);
+        const preview = URL.createObjectURL(blob);
+        audioPreviewUrlRef.current = preview;
+        setAudioPreviewUrl(preview);
+      };
+      recorderRef.current = recorder;
+      recorder.start(250);
+      setIsRecording(true);
+      recordingStopTimerRef.current = window.setTimeout(() => {
+        if (recorder.state === "recording") recorder.stop();
+      }, 120000);
+    } catch (recordError) {
+      recordingStreamRef.current?.getTracks().forEach((track) => track.stop());
+      recordingStreamRef.current = null;
+      setIsRecording(false);
+      const name = recordError instanceof DOMException ? recordError.name : "";
+      setError(name === "NotAllowedError" || name === "SecurityError"
+        ? "لم يُسمح بالوصول إلى المايك. فعّل إذن المايك للموقع ثم حاول مرة أخرى."
+        : "تعذر تشغيل المايك على هذا الجهاز.");
+    }
+  };
+
+  const sendAudioMessage = async () => {
+    const accountId = session?.authUserId || null;
+    if (!audioBlob || !accountId || busy || audioUploading || isRecording || !navigator.onLine
+      || hydratedAccount !== accountId || hydratedDate !== selectedDate || !isCurrent(accountId)) {
+      if (!navigator.onLine) setError("يلزم الاتصال بالإنترنت لإرسال التسجيل. سيبقى التسجيل هنا حتى يعود الاتصال.");
+      return;
+    }
+    const blob = audioBlob;
+    const durationMs = audioDurationMs;
+    const mimeType = audioMimeType;
+    setAudioUploading(true);
+    setError("");
+    setBusyStatus("جارٍ رفع التسجيل وتحويله إلى نص...");
+    try {
+      let path = uploadedAudioPath;
+      if (!path) {
+        const uploaded = await sarahVoiceService.upload(accountId, selectedDate, blob, durationMs);
+        if (!isCurrent(accountId)) return;
+        path = uploaded.path;
+        setUploadedAudioPath(path);
+      }
+      const transcript = await sarahVoiceService.transcribe(accountId, path, mimeType);
+      if (!isCurrent(accountId)) return;
+      setAudioUploading(false);
+      await send(transcript, {
+        audioObjectPath: path,
+        audioMimeType: mimeType,
+        audioDurationMs: durationMs,
+      });
+      await discardAudioDraft(false);
+    } catch (audioError) {
+      if (isCurrent(accountId)) {
+        const code = audioError instanceof Error ? audioError.message : "";
+        setError(code === "AUDIO_TRANSCRIPTION_EMPTY"
+          ? "لم أستطع تمييز كلام واضح في التسجيل. جرّب تسجيله مرة أخرى."
+          : code === "GEMINI_QUOTA_OR_RATE_LIMIT"
+            ? "وصلنا إلى حد طلبات تحويل الصوت مؤقتاً. التسجيل محفوظ؛ حاول بعد قليل."
+            : "تعذر رفع التسجيل أو تحويله إلى نص. التسجيل ما زال محفوظاً هنا ويمكنك إعادة المحاولة.");
+      }
+    } finally {
+      setAudioUploading(false);
+      if (isCurrent(accountId)) setBusyStatus("سارة جاهزة لمساعدتك");
+    }
+  };
+
+  useEffect(() => () => {
+    if (recordingStopTimerRef.current) window.clearTimeout(recordingStopTimerRef.current);
+    const recorder = recorderRef.current;
+    if (recorder && recorder.state === "recording") recorder.stop();
+    recordingStreamRef.current?.getTracks().forEach((track) => track.stop());
+    if (audioPreviewUrlRef.current) URL.revokeObjectURL(audioPreviewUrlRef.current);
+  }, []);
 
   const send = async (
     textOverride?: string,
