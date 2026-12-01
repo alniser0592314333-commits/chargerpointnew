@@ -171,11 +171,9 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
           onopen: () => {
             if (activeRef.current) setConnected(true);
           },
-          onmessage: (event) => {
-            if (!activeRef.current || typeof event.data !== "string") return;
-            let payload: Record<string, unknown>;
-            try { payload = JSON.parse(event.data) as Record<string, unknown>; }
-            catch { return; }
+          onmessage: (message) => {
+            if (!activeRef.current || !message || typeof message !== "object") return;
+            const payload = message as unknown as Record<string, unknown>;
             const serverContent = (payload.serverContent || payload.server_content) as Record<string, unknown> | undefined;
             if (!serverContent) return;
             const interim = (serverContent.interimInputTranscription || serverContent.interim_input_transcription) as Record<string, unknown> | undefined;
