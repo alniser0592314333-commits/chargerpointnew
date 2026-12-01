@@ -230,7 +230,10 @@ describe("Sarah explicit customer creation intent", () => {
     expect(hasExplicitCustomerCreationIntent("ضيفلي زبون جديد اسمه إبراهيم")).toBe(true);
     expect(hasExplicitCustomerCreationIntent("بدي أضيف إبراهيم الدعور كعميل جديد")).toBe(true);
     expect(hasExplicitCustomerCreationIntent("افتح حساب جديد لزبون اسمه إبراهيم")).toBe(true);
-    expect(hasExplicitCustomerCreationIntent("أريد إضافة عميل جديد")).toBe(true);
+    expect(hasExplicitCustomerCreationIntent("أريد إضافة عميل جديد")).toBe(false);
+    expect(hasExplicitCustomerCreationIntent("أضيفي حساب جديد باسم ختام أبو سلامة")).toBe(true);
+    expect(hasExplicitCustomerCreationIntent("نعم، أنشئي عميل جديد باسم ختام أبو سلامة")).toBe(true);
+    expect(hasExplicitCustomerCreationIntent("سوي زبون جديد اسمه أحمد")).toBe(true);
   });
 
   it("does not infer creation from a customer name or another operation", () => {
@@ -239,5 +242,9 @@ describe("Sarah explicit customer creation intent", () => {
     expect(hasExplicitCustomerCreationIntent("ابحث عن الزبون إبراهيم")).toBe(false);
     expect(hasExplicitCustomerCreationIntent("إبراهيم الدعور")).toBe(false);
     expect(hasExplicitCustomerCreationIntent("سجل دفعة لإبراهيم")).toBe(false);
+    expect(hasExplicitCustomerCreationIntent("أضيفي طلباً لعميل اسمه ختام")).toBe(false);
+    expect(hasExplicitCustomerCreationIntent("ابحث عن ختام، وإذا ما لقيتيها اعملي حساب")).toBe(false);
+    expect(hasExplicitCustomerCreationIntent("ختام أبو سلامة")).toBe(false);
+    expect(hasExplicitCustomerCreationIntent("هل تريد إضافة عميل جديد؟")).toBe(false);
   });
 });
