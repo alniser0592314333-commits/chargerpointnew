@@ -8,6 +8,8 @@ import {
 import { useI18n } from '../../i18n/i18nContext';
 import { invokeSupabaseRpc, getSupabaseAuthToken, supabaseRefreshToken } from '../../services/supabase/client';
 import { config } from '../../config/env';
+import { getCustomerDetail } from './dayOrdersStore';
+import { sendSmsUsingSystemDefaultSim } from '../../services/nativeSms';
 
 type PaymentMethod = 'JAWAL_PAY' | 'PALPAY' | 'BANK_OF_PALESTINE' | string;
 
@@ -217,9 +219,60 @@ export const NotificationsRequestsPage: React.FC = () => {
       );
       if (rpcError) throw new Error(rpcError);
       if (!data || data.success !== true) throw new Error('REVIEW_FAILED');
+      let smsNotice = '';
+      if (action === 'APPROVE') {
+        try {
+          if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') {
+            smsNotice = isAr
+              ? '، لكن إرسال SMS متاح من تطبيق الأدمن APK على Android فقط'
+              : ', but SMS is available only from the Android Admin APK';
+          } else {
+            const customer = await getCustomerDetail(item.customer_id);
+            const smsPhone = String(customer?.phone || '').trim();
+            if (!smsPhone) {
+              smsNotice = isAr ? '، ولا يوجد رقم هاتف مسجل للزبون' : ', and the customer has no phone number';
+            } else {
+              const balanceBeforeMinor = Number(data.balance_before_minor);
+              const balanceAfterMinor = Number(data.balance_after_minor);
+              if (!Number.isSafeInteger(balanceBeforeMinor) || !Number.isSafeInteger(balanceAfterMinor)) {
+                throw new Error('APPROVED_PAYMENT_BALANCE_SNAPSHOT_MISSING');
+              }
+              const smsKey = String(data.payment_id || data.submission_id || item.id);
+              const sentKey = 'chargerpoint.balanceTopUpSmsSent.v1';
+              const sentMap = JSON.parse(localStorage.getItem(sentKey) || '{}') as Record<string, string>;
+              if (!sentMap[smsKey]) {
+                const storedTemplate = localStorage.getItem('chargerpoint.balanceTopUpSmsTemplate.v1');
+                const template = !storedTemplate || storedTemplate === 'عزيزنا المشترك {customer_name}، تم إضافة رصيد إلى حسابك بقيمة {amount}. رصيدك الحالي بعد الإضافة: {current_balance}. شكراً لثقتك بنا.'
+                  ? 'عزيزنا المشترك {customer_name}، تم إضافة رصيد إلى حسابك بقيمة {amount}. رصيدك قبل العملية: {previous_balance}. رصيدك الحالي بعد الإضافة: {current_balance}. شكراً لثقتك بنا.'
+                  : storedTemplate;
+                const money = (minor: number) => (minor / 100).toLocaleString(locale === 'ar' ? 'ar-PS' : 'en-GB', {
+                  minimumFractionDigits: 2, maximumFractionDigits: 2,
+                }) + (locale === 'ar' ? ' شيكل' : ' ILS');
+                const smsMessage = template
+                  .replace(/\{customer_name\}/g, customer?.name || item.customer_name || '')
+                  .replace(/\{amount\}/g, money(approvedAmountMinor!))
+                  .replace(/\{previous_balance\}/g, money(balanceBeforeMinor))
+                  .replace(/\{current_balance\}/g, money(balanceAfterMinor));
+                await sendSmsUsingSystemDefaultSim(smsPhone, smsMessage);
+                sentMap[smsKey] = new Date().toISOString();
+                const entries = Object.entries(sentMap).slice(-300);
+                localStorage.setItem(sentKey, JSON.stringify(Object.fromEntries(entries)));
+                smsNotice = isAr
+                  ? ' وتم إرسال رسالة SMS إلى نظام Android للإرسال'
+                  : ' and the SMS was submitted to Android';
+              } else {
+                smsNotice = isAr ? ' (سبق إرسال SMS لهذه الدفعة)' : ' (SMS was already submitted for this payment)';
+              }
+            }
+          }
+        } catch (smsError) {
+          console.warn('QR payment was approved, but confirmation SMS was not submitted:', smsError);
+          smsNotice = isAr ? '، لكن تعذّر إرسال رسالة SMS' : ', but the SMS could not be submitted';
+        }
+      }
       setItems((current) => current.filter((row) => row.id !== item.id));
       setMessage(action === 'APPROVE'
-        ? (isAr ? 'تم اعتماد الدفعة وتسجيلها عبر المسار المالي الحالي.' : 'Payment approved and recorded through the existing financial flow.')
+        ? (isAr ? 'تم اعتماد الدفعة وتحديث الحساب.' + smsNotice : 'Payment approved and account updated.' + smsNotice)
         : (isAr ? 'تم رفض الإشعار دون تسجيل دفعة أو تغيير الرصيد.' : 'Notification rejected without recording a payment or changing the balance.'));
       setRejectionReason('');
       setApprovalAmounts((current) => { const next = { ...current }; delete next[item.id]; return next; });

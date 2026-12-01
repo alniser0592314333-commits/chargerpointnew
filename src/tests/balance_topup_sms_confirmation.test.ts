@@ -13,9 +13,24 @@ describe('balance top-up confirmation channels', () => {
     expect(handler).toContain('customer.phone');
     expect(handler).toContain('customer.name');
     expect(handler).toContain('money(amountMinor)');
+    expect(handler).toContain('money(res.newBalanceMinor - amountMinor)');
     expect(handler).toContain('money(res.newBalanceMinor)');
     expect(handler).toContain('chargerpoint.balanceTopUpSmsSent.v1');
     expect(handler).toContain('sendSmsUsingSystemDefaultSim(smsPhone, smsMessage)');
+  });
+
+  it('sends the configured SMS after QR payment approval using authoritative balance snapshots', () => {
+    const page = read('src/components/pages/NotificationsRequestsPage.tsx');
+    const handler = page.slice(page.indexOf('const review = async'), page.indexOf('const formatDate'));
+    expect(handler).toContain("if (action === 'APPROVE')");
+    expect(handler).toContain('getCustomerDetail(item.customer_id)');
+    expect(handler).toContain('sendSmsUsingSystemDefaultSim(smsPhone, smsMessage)');
+    expect(handler).toContain('chargerpoint.balanceTopUpSmsTemplate.v1');
+    expect(handler).toContain('chargerpoint.balanceTopUpSmsSent.v1');
+    expect(handler).toContain('data.balance_before_minor');
+    expect(handler).toContain('data.balance_after_minor');
+    expect(handler).toContain('{previous_balance}');
+    expect(handler).toContain('{current_balance}');
   });
 
   it('keeps the existing default Android SMS SIM implementation', () => {
@@ -35,6 +50,7 @@ describe('balance top-up confirmation channels', () => {
     expect(settings).toContain('chargerpoint.balanceTopUpSmsTemplate.v1');
     expect(settings).toContain('{customer_name}');
     expect(settings).toContain('{amount}');
+    expect(settings).toContain('{previous_balance}');
     expect(settings).toContain('{current_balance}');
     expect(home).toContain("id: 'payment-template'");
     expect(app).toContain("'/app/messages/payment-template'");

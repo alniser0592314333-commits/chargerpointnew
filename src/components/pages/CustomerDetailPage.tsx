@@ -231,14 +231,17 @@ const [isLoading, setIsLoading] = useState(true);
         try {
           const sentMap = JSON.parse(localStorage.getItem(sentKey) || '{}') as Record<string, string>;
           if (!sentMap[smsKey]) {
-            const template = localStorage.getItem('chargerpoint.balanceTopUpSmsTemplate.v1')
-              || 'عزيزنا المشترك {customer_name}، تم إضافة رصيد إلى حسابك بقيمة {amount}. رصيدك الحالي بعد الإضافة: {current_balance}. شكراً لثقتك بنا.';
+            const storedTemplate = localStorage.getItem('chargerpoint.balanceTopUpSmsTemplate.v1');
+            const template = !storedTemplate || storedTemplate === 'عزيزنا المشترك {customer_name}، تم إضافة رصيد إلى حسابك بقيمة {amount}. رصيدك الحالي بعد الإضافة: {current_balance}. شكراً لثقتك بنا.'
+              ? 'عزيزنا المشترك {customer_name}، تم إضافة رصيد إلى حسابك بقيمة {amount}. رصيدك قبل العملية: {previous_balance}. رصيدك الحالي بعد الإضافة: {current_balance}. شكراً لثقتك بنا.'
+              : storedTemplate;
             const money = (minor: number) => (minor / 100).toLocaleString(locale === 'ar' ? 'ar-PS' : 'en-GB', {
               minimumFractionDigits: 2, maximumFractionDigits: 2,
             }) + (locale === 'ar' ? ' شيكل' : ' ILS');
             const smsMessage = template
               .replace(/\{customer_name\}/g, customer.name || '')
               .replace(/\{amount\}/g, money(amountMinor))
+              .replace(/\{previous_balance\}/g, money(res.newBalanceMinor - amountMinor))
               .replace(/\{current_balance\}/g, money(res.newBalanceMinor));
             await sendSmsUsingSystemDefaultSim(smsPhone, smsMessage);
             sentMap[smsKey] = new Date().toISOString();
