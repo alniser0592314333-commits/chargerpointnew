@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { GoogleGenAI, Modality } from "@google/genai";
-import { LoaderCircle, Mic, MicOff, PhoneOff, Volume2, X } from "lucide-react";
+import { LoaderCircle, Mic, MicOff, PhoneOff, Volume2, X, Square } from "lucide-react";
 import { sarahVoiceService } from "../../services/ai/sarahVoiceService";
 
 type LiveSession = {
@@ -72,6 +72,7 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
   const lastFinalTranscriptRef = useRef("");
   const resumeMicAfterDisabledRef = useRef(false);
   const processingRef = useRef(false);
+  const interruptSpeechRef = useRef(false);
   const micEnabledRef = useRef(true);
   const playbackSourceRef = useRef<AudioBufferSourceNode | null>(null);
   const activeRef = useRef(false);
@@ -79,12 +80,13 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
   const playAnswer = async (answer: string) => {
     const chunks = splitForSpeech(answer);
     if (!chunks.length) return;
+    interruptSpeechRef.current = false;
     setSpeaking(true);
     try {
       for (const chunk of chunks) {
-        if (!activeRef.current) break;
+        if (!activeRef.current || interruptSpeechRef.current) break;
         const blob = await sarahVoiceService.speak(accountId, chunk);
-        if (!activeRef.current) break;
+        if (!activeRef.current || interruptSpeechRef.current) break;
         const context = contextRef.current;
         if (!context) throw new Error("VOICE_PLAYBACK_CONTEXT_UNAVAILABLE");
         if (context.state === "suspended") await context.resume();
@@ -234,12 +236,15 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
     }
   };
 
+  const interruptSpeech = () => {
+    interruptSpeechRef.current = true;
+    try { playbackSourceRef.current?.stop(); } catch {}
+  };
+
   const toggleMic = () => {
     const next = !micEnabledRef.current;
     micEnabledRef.current = next;
     setMicEnabled(next);
-    if (!next) {
-    }
   };
 
   const stopCall = async () => {
@@ -319,6 +324,7 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
               {micEnabled ? <Mic className="h-4 w-4" /> : <MicOff className="h-4 w-4" />}
               {micEnabled ? "إغلاق المايك" : "تشغيل المايك"}
             </button>}
+        {speaking && <button type="button" onClick={interruptSpeech} className="inline-flex items-center gap-2 rounded-xl border border-amber-300 px-4 py-2.5 text-sm font-semibold text-amber-800 dark:border-amber-800 dark:text-amber-200"><Square className="h-4 w-4" /> إيقاف صوت سارة</button>}
         {connected && <button type="button" onClick={() => void stopCall()} className="inline-flex items-center gap-2 rounded-xl border border-red-300 px-4 py-2.5 text-sm font-semibold text-red-700 dark:border-red-900/60 dark:text-red-300"><PhoneOff className="h-4 w-4" /> إنهاء الاتصال</button>}
         {speaking && <span className="inline-flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-300"><Volume2 className="h-4 w-4 animate-pulse" /> سارة تتحدث</span>}
       </div>
