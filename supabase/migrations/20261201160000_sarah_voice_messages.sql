@@ -18,6 +18,8 @@ alter table public.sarah_conversation_messages
     (message_type = 'audio'
       and role = 'user'
       and audio_object_path is not null
+      and audio_mime_type is not null
+      and audio_duration_ms is not null
       and audio_mime_type in ('audio/webm', 'audio/mp4', 'audio/ogg', 'audio/wav', 'audio/mpeg', 'audio/aac', 'audio/3gpp')
       and audio_duration_ms between 1 and 120000)
   );
