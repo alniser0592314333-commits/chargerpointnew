@@ -133,7 +133,7 @@ export const sarahVoiceService = {
           Authorization: `Bearer ${token}`,
           "Content-Type": base,
           "x-upsert": "false",
-          "cache-control": "private, max-age=0",
+          "cache-control": "0",
         },
         body: blob,
         cache: "no-store",
