@@ -970,6 +970,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         if (recorder.state === "recording") recorder.stop();
       }, 120000);
     } catch (recordError) {
+      recordSarahDiagnostic("voice-recording", recordError instanceof Error ? recordError.name : "RECORDING_START_FAILED");
       recordingStreamRef.current?.getTracks().forEach((track) => track.stop());
       recordingStreamRef.current = null;
       recorderRef.current = null;
@@ -1038,6 +1039,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         setText((current) => current.trim() ? current.trimEnd() + "\n" + transcript : transcript);
       }
     } catch (audioError) {
+      recordSarahDiagnostic("voice-dictation", audioError instanceof Error ? audioError.name : "TRANSCRIPTION_FAILED");
       if (isCurrent(accountId)) {
         const code = audioError instanceof Error ? audioError.message : "";
         setError(code === "AUDIO_TRANSCRIPTION_EMPTY"
@@ -1231,6 +1233,10 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         throw err;
       }
     } catch (err) {
+      const diagnosticCode = err instanceof SarahServiceError ? err.code
+        : err instanceof SarahPartialTaskError ? err.errorCode
+          : err instanceof Error ? err.name : "UNKNOWN_ERROR";
+      recordSarahDiagnostic("chat-operation", diagnosticCode);
       if (isCurrent(accountId, operation)) {
         const offline = typeof navigator !== "undefined" && !navigator.onLine;
         const partialSummary = err instanceof SarahPartialTaskError ? err.partialSummary : null;
@@ -1365,6 +1371,10 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
       if (!isCurrent(accountId, operation)) return;
       setMessages(completedMessages);
     } catch (err) {
+      const diagnosticCode = err instanceof SarahServiceError ? err.code
+        : err instanceof SarahPartialTaskError ? err.errorCode
+          : err instanceof Error ? err.name : "UNKNOWN_ERROR";
+      recordSarahDiagnostic("chat-operation", diagnosticCode);
       if (isCurrent(accountId, operation)) {
         const offline = typeof navigator !== "undefined" && !navigator.onLine;
         try { await sarahInputQueue.transition(accountId, record.id, offline ? "QUEUED_OFFLINE" : "NEEDS_ATTENTION", { lastErrorCode: err instanceof Error ? err.message.slice(0, 80) : "AI_REQUEST_FAILED" }); } catch {}
@@ -1717,6 +1727,10 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
       setPendingBinAction(null);
       setBinError("");
     } catch (err) {
+      const diagnosticCode = err instanceof SarahServiceError ? err.code
+        : err instanceof SarahPartialTaskError ? err.errorCode
+          : err instanceof Error ? err.name : "UNKNOWN_ERROR";
+      recordSarahDiagnostic("chat-operation", diagnosticCode);
       if (isCurrent(accountId, operation)) {
         const offline = typeof navigator !== "undefined" && !navigator.onLine;
         try {
