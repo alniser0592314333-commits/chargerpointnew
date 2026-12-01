@@ -475,6 +475,45 @@ export const capabilityRegistry = [
       },
     },
     {
+      name: "create_orders_batch",
+      requiredPermissionGroups: [["customers:view", "customers:read"], ["orders:create"], ["orders:edit", "orders:write"]],
+      declaration: {
+        name: "create_orders_batch",
+        description: "Create orders for multiple DIFFERENT customers in one database batch. Use this when one user message explicitly requests new orders for two or more customers. First resolve every customer with lookup_customers and fetch the active device catalog; pass each exact customer_code and the matching name_hint when needed. Group all requested items for each customer into that customer's single order. Do not include the same customer twice, do not use this for editing existing orders, and do not use it if any customer is ambiguous or unresolved. For generic phones without a specified brand/model, use Xiaomi (هاتف شاومي); for non-phone devices use exact active catalog names. Set has_charger=true only when explicitly requested, otherwise false. The database returns a separate confirmed result for each customer; partial failures do not imply other customers failed. Supports 2 to 10 customers per batch.",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            orders: {
+              type: "ARRAY",
+              description: "Two to ten distinct customer orders. One object per customer.",
+              items: {
+                type: "OBJECT",
+                properties: {
+                  customer_code: { type: "STRING", description: "Exact four-character code returned by lookup_customers." },
+                  name_hint: { type: "STRING", description: "Optional customer name fragment to disambiguate a code collision." },
+                  items: {
+                    type: "ARRAY",
+                    items: {
+                      type: "OBJECT",
+                      properties: {
+                        device_name: { type: "STRING", description: "Exact active catalog type for non-phone devices. Generic phone defaults to Xiaomi." },
+                        has_charger: { type: "BOOLEAN", description: "True only when the user explicitly says the device has a charger; otherwise false." },
+                        manual_price_minor: { type: "INTEGER", description: "Optional positive ILS minor units, only for the catalog's Other device type." },
+                      },
+                      required: [],
+                    },
+                  },
+                  notes: { type: "STRING", description: "Optional order notes, up to 500 characters." },
+                },
+                required: ["customer_code", "items"],
+              },
+            },
+          },
+          required: ["orders"],
+        },
+      },
+    },
+    {
       name: "add_item_to_existing_order",
       requiredPermissionGroups: [["customers:view", "customers:read"], ["orders:view", "orders:read"], ["orders:edit", "orders:write"], ["devices:view"]],
       declaration: {
@@ -922,6 +961,7 @@ export const readOnlyCapabilityNames = new Set<string>([
   };
   export const deferredMutationPrerequisites: Record<string, string[]> = {
     create_order_with_items: ["lookup_customers", "get_device_catalog"],
+    create_orders_batch: ["lookup_customers", "get_device_catalog"],
     add_item_to_existing_order: ["lookup_customers", "get_customer_orders", "get_device_catalog"],
     record_and_approve_customer_payment: ["lookup_customers"],
     approve_payment_submission: ["list_pending_payments"],
