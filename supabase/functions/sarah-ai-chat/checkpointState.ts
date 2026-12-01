@@ -80,7 +80,6 @@ export const compactSarahPaymentAuditForCheckpoint = (
     entry_id: boundedText(entry.entry_id, 36),
     event_type: boundedText(entry.event_type, 48),
     amount_minor: finiteNumber(entry.amount_minor),
-    reference_id: boundedText(entry.reference_id, 80),
     order_id: boundedText(entry.order_id, 36),
     order_item_id: boundedText(entry.order_item_id, 36),
     created_at: boundedText(entry.created_at, 40),
