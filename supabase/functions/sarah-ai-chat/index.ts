@@ -2916,7 +2916,7 @@ Deno.serve(async (req) => {
         const readExecutionOrder = [
           "list_customers_with_phone", "lookup_customers", "lookup_customer_accounts", "get_customer_orders",
           "get_device_catalog", "list_pending_payments", "get_customer_financial_history",
-          "audit_customer_payment_allocations", "get_customer_account_statement", "get_business_day_orders", "list_customer_history_requests", "get_goals_overview",
+          "audit_customer_payment_allocations", "get_business_day_orders", "get_customer_account_statement", "list_customer_history_requests", "get_goals_overview",
           "list_subordinate_admins", "get_admin_custom_permissions", "get_business_hours_settings",
           "get_jawwal_pay_recipient", "get_sarah_ai_provider_settings",
         ];
