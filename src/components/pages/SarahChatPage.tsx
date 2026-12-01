@@ -1226,7 +1226,11 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         return;
       }
       await sarahInputQueue.transition(accountId, id, "UPLOADING");
-      console.info("[SarahClientTiming]", { requestId: correlationId, stage: "local_queue_preflight", durationMs: Math.round(performance.now() - localQueueStartedAt) });
+      const localQueuePreflightMs = Math.round(performance.now() - localQueueStartedAt);
+      console.info("[SarahClientTiming]", { requestId: correlationId, stage: "local_queue_preflight", durationMs: localQueuePreflightMs });
+      if (localQueuePreflightMs >= 500) {
+        recordSarahDiagnostic("timing", "SARAH_TIMING_LOCAL_QUEUE_PREFLIGHT", `durationMs=${localQueuePreflightMs}`);
+      }
       if (!isCurrent(accountId, operation)) return;
       try {
         const response = await sendWithLocalActions(
