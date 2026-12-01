@@ -317,3 +317,8 @@ using (
 );
 
 revoke all on function public.sarah_conversation_load_page(date, timestamptz, uuid, integer) from public, anon;
+revoke all on function public.sarah_conversation_list_audio_paths(date) from public, anon;
+grant execute on function public.sarah_conversation_load_page(date, timestamptz, uuid, integer) to authenticated;
+grant execute on function public.sarah_conversation_list_audio_paths(date) to authenticated;
+
+commit;
