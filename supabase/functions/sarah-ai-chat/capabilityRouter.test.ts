@@ -21,6 +21,7 @@ const names = [
   "get_business_day_orders",
   "create_order_with_items",
   "add_item_to_existing_order",
+  "add_order_items_batch",
   "deliver_order_item",
   "cancel_order_item",
   "cancel_order",
