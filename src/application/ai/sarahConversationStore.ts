@@ -264,7 +264,7 @@ export const sarahConversationStore = {
                 ...item,
                 id: dailyId(accountId, item.date),
                 messages: local?.messages || [],
-                generation: local?.generation || item.generation,
+                generation: local ? local.generation : item.generation,
                 cloudMigrated: true,
                 cloudGeneration: item.generation,
               });
@@ -293,13 +293,16 @@ export const sarahConversationStore = {
     try {
       const cloudConversation = await sarahConversationArchiveService.getDaily(accountId, date, title);
       const cloudGeneration = cloudConversation.generation;
-      const localCloudGeneration = Number.isSafeInteger(local.cloudGeneration)
+      const hasLocalCloudGeneration = Number.isSafeInteger(local.cloudGeneration);
+      const localCloudGeneration = hasLocalCloudGeneration
         ? Number(local.cloudGeneration)
         : cloudGeneration;
 
       // A clear from another device advances the server generation. Never
-      // resurrect the old local transcript after that authoritative clear.
-      if (local.cloudMigrated && localCloudGeneration !== cloudGeneration) {
+      // resurrect an old local transcript, including a cache that predates the
+      // first cloud sync, after that authoritative clear.
+      if ((hasLocalCloudGeneration && localCloudGeneration !== cloudGeneration)
+        || (!hasLocalCloudGeneration && cloudGeneration > 0)) {
         cached = [];
         for (const key of [...syncedFingerprints.keys()]) {
           if (key.startsWith(`${accountId}:${date}:`)) syncedFingerprints.delete(key);
