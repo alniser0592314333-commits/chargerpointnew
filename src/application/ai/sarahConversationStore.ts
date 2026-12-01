@@ -288,7 +288,6 @@ export const sarahConversationStore = {
     const cached = normalizeMessages(local.messages);
 
     try {
-      await sarahConversationArchiveService.getDaily(accountId, date, title);
       if (!local.cloudMigrated && cached.length) {
         const archive = toArchiveMessages(cached);
         await sarahConversationArchiveService.saveMessages(accountId, date, title, archive);
@@ -400,7 +399,6 @@ export const sarahConversationStore = {
     });
     if (!dirty.length || (typeof navigator !== "undefined" && navigator.onLine === false)) return;
 
-    await sarahConversationArchiveService.getDaily(accountId, date, title);
     await sarahConversationArchiveService.saveMessages(accountId, date, title, toArchiveMessages(dirty));
     rememberSynced(accountId, date, dirty);
     const latest = await localRead(accountId, date);
