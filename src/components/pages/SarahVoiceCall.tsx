@@ -57,7 +57,7 @@ const splitForSpeech = (value: string, maxLength = 1000): string[] => {
 const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose, disabled = false }) => {
   const [connecting, setConnecting] = useState(false);
   const [connected, setConnected] = useState(false);
-  const [micEnabled, setMicEnabled] = useState(true);
+  const [micEnabled, setMicEnabled] = useState(false);
   const [processing, setProcessing] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [transcript, setTranscript] = useState("");
@@ -73,7 +73,7 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
   const resumeMicAfterDisabledRef = useRef(false);
   const processingRef = useRef(false);
   const interruptSpeechRef = useRef(false);
-  const micEnabledRef = useRef(true);
+  const micEnabledRef = useRef(false);
   const playbackSourceRef = useRef<AudioBufferSourceNode | null>(null);
   const activeRef = useRef(false);
 
@@ -303,7 +303,6 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
     if (disabled && micEnabledRef.current) {
       resumeMicAfterDisabledRef.current = true;
       releaseMicrophone();
-      try { sessionRef.current?.sendRealtimeInput({ audioStreamEnd: true }); } catch {}
     } else if (!disabled && !processing && resumeMicAfterDisabledRef.current && activeRef.current && !processingRef.current) {
       resumeMicAfterDisabledRef.current = false;
       void attachMicrophone().catch(() => setError("تعذر إعادة تشغيل المايك بعد رد سارة. اضغط تشغيل المايك للمحاولة."));
