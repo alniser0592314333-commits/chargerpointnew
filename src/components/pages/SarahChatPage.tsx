@@ -986,8 +986,9 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
       recordingChunksRef.current = [];
       await sarahVoiceService.remove(accountId, [path]).catch(() => undefined);
       if (sendAfterTranscription) {
-        setText(transcript);
-        await send(transcript, undefined, undefined, true);
+        const combined = text.trim() ? `${text.trimEnd()}\n${transcript}` : transcript;
+        setText(combined);
+        await send(combined, undefined, undefined, true);
       } else {
         setText((current) => current.trim() ? current.trimEnd() + "\n" + transcript : transcript);
       }
