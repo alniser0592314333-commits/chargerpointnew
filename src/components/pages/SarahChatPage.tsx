@@ -2008,7 +2008,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         </Button>
       </form>
       <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-        <span className="text-[10px] text-gray-400">Enter لسطر جديد · Ctrl+Enter للإرسال · المايك للإملاء الصوتي</span>
+        <span className="text-[10px] text-gray-400">{locale === "en" ? "Enter for a new line · Ctrl+Enter to send · Mic to dictate" : "Enter لسطر جديد · Ctrl+Enter للإرسال · المايك للإملاء الصوتي"}</span>
         <button type="button" disabled={busy || audioUploading || isRecording || Boolean(audioBlob) || voiceCallOpen || hydratedAccount !== session?.authUserId || hydratedDate !== selectedDate} onClick={() => void clearTranscript()} className="text-xs text-red-600 underline disabled:opacity-40">مسح محادثة اليوم</button>
       </div>
       <p className="text-center text-[11px] text-gray-500">تُنفّذ سارة العمليات وفق صلاحيات حسابك الحالية.</p>
