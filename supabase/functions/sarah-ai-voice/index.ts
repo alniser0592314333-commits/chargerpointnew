@@ -249,7 +249,7 @@ Deno.serve(async (request: Request) => {
     return respond(200, {
       ok: true,
       audioBase64,
-      mimeType: safeText(inlineData.mimeType, 80) || "audio/pcm;rate=24000",
+      mimeType: safeText(inlineData.mimeType, 80) || "audio/wav",
     });
   }
 
