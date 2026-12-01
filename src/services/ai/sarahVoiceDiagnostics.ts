@@ -50,7 +50,7 @@ export const diagnoseSarahVoiceError = (error: unknown): SarahVoiceDiagnostic =>
     code = "VOICE_PROVIDER_RATE_LIMITED"; category = "provider";
   } else if (/UNAVAILABLE|INTERNAL|500|502|503|504|SERVER_ERROR/.test(upper) || closeCode === 1011) {
     code = "VOICE_PROVIDER_UNAVAILABLE"; category = "provider";
-  } else if (/AUDIO_CONTEXT|DEVICE_UNSUPPORTED|MEDIA_DEVICE|NOTFOUNDERROR|OVERCONSTRAINEDERROR/.test(upper)) {
+  } else if (/AUDIO_CONTEXT|VOICE_CONTEXT|DEVICE_UNSUPPORTED|MEDIA_DEVICE|NOTFOUNDERROR|OVERCONSTRAINEDERROR/.test(upper)) {
     code = "VOICE_AUDIO_DEVICE_UNAVAILABLE"; category = "device";
   }
   return { code, category, detail: redact(text), closeCode, timestamp: new Date().toISOString() };
