@@ -4,7 +4,7 @@ import { buildSarahConversationContext } from "./conversationContext.ts";
 import { buildSarahGeminiGenerationConfig } from "./generationConfig.ts";
 import { capabilityRegistry, readOnlyCapabilityNames, readPrerequisites, deferredMutationPrerequisites, binProtectedCapabilityNames, capabilitySuccessModes, requiredArgumentPermissions, shouldPreflightBin } from "./capabilityRegistry.ts";
 import { asksAboutActionOutcome, asksAboutPreviousTaskStatus, hasPriorFinancialMutationAttempt, providerRetryDelayMs, hasExplicitCustomerCreationIntent, buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, type SarahStepRecord, type SarahStepStatus } from "./taskState.ts";
-import { buildSarahExecutionPlan, selectIndependentReadBatch } from "./taskPlan.ts";
+import { buildSarahExecutionPlan, selectIndependentReadBatch, selectIndependentOrderCreationBatch } from "./taskPlan.ts";
 import { resolveSarahFastReadRoute, formatSarahFastReadAnswer } from "./fastReadRouter.ts";
 import { sanitizeSarahCheckpointState, compactSarahPaymentAuditForCheckpoint } from "./checkpointState.ts";
 import { resolveSarahProviderCapabilities } from "./capabilityRouter.ts";
@@ -2833,6 +2833,7 @@ Deno.serve(async (req) => {
           )
           : [];
         const parallelReadExecutions = new Map<number, { result?: unknown; response?: Response }>();
+        const parallelMutationExecutions = new Map<number, { result?: unknown; response?: Response }>();
         if (parallelReadIndices.length > 1) {
           const parallelCalls = parallelReadIndices
             .map((index) => executionCalls.find((call) => call.index === index))
@@ -2891,8 +2892,79 @@ Deno.serve(async (req) => {
           });
         }
 
+        // Order creation is the first write class allowed to execute as a
+        // bounded parallel wave: only distinct, already-resolved customers,
+        // only when every mutation in this model batch is an order creation.
+        // Each RPC receives its deterministic request ID and is idempotent.
+        const parallelOrderIndices = Date.now() < requestDeadline - 30_000
+          ? selectIndependentOrderCreationBatch(
+            executionCalls.map((call) => call.index),
+            executionPlan.steps,
+            requestedCalls,
+            3,
+          )
+          : [];
+        if (parallelOrderIndices.length > 1) {
+          const parallelOrderCalls = parallelOrderIndices
+            .map((index) => executionCalls.find((call) => call.index === index))
+            .filter((call) => Boolean(call));
+          for (const call of parallelOrderCalls) {
+            const stepId = await deriveActionRequestId(call!.name, call!.args);
+            if (requestedCalls[call!.index]) requestedCalls[call!.index].stepId = stepId;
+            appendStepOutcome(stepId, call!.name, "pending");
+            executedCapabilityNames.add(call!.name);
+          }
+          await checkpointTask("RUNNING", {
+            ...taskState,
+            phase: "EXECUTING_TOOLS",
+            currentCapability: "create_order_with_items",
+            currentCandidate,
+            currentContentsTail: currentContents.slice(baseContentsLength),
+            requestedCalls,
+            resultsByIndex: Object.fromEntries(resultsByIndex),
+            verifiedPrerequisiteNames: [...verifiedPrerequisiteNames],
+            executedCapabilityNames: [...executedCapabilityNames],
+            stepLedger: readStepLedger(),
+          });
+          const parallelOrderStartedAt = Date.now();
+          const settled = await Promise.allSettled(parallelOrderCalls.map(async (call) => {
+            const startedAt = Date.now();
+            const execution = await executeCapability(call!.name, call!.args);
+            console.info("[SarahTiming]", {
+              requestId,
+              stage: "capability_execution",
+              capability: call!.name,
+              durationMs: Date.now() - startedAt,
+              executionMode: "parallel_idempotent_order_write",
+            });
+            return { index: call!.index, execution };
+          }));
+          for (let index = 0; index < settled.length; index++) {
+            const item = settled[index];
+            const call = parallelOrderCalls[index]!;
+            if (item.status === "fulfilled") {
+              parallelMutationExecutions.set(item.value.index, item.value.execution);
+            } else {
+              parallelMutationExecutions.set(call.index, {
+                response: respond(503, {
+                  ok: false,
+                  error: "CAPABILITY_EXECUTION_INTERRUPTED",
+                  reasonCode: "CAPABILITY_EXECUTION_INTERRUPTED",
+                }),
+              });
+            }
+          }
+          console.info("[SarahTiming]", {
+            requestId,
+            stage: "parallel_order_write_batch",
+            count: parallelOrderCalls.length,
+            durationMs: Date.now() - parallelOrderStartedAt,
+          });
+        }
+
         for (const requestedCall of executionCalls) {
           if (!parallelReadExecutions.has(requestedCall.index)
+            && !parallelMutationExecutions.has(requestedCall.index)
             && Date.now() >= requestDeadline - 15_000) {
             for (const pendingCall of executionCalls) {
               if (resultsByIndex.has(pendingCall.index)) continue;
@@ -2930,7 +3002,8 @@ Deno.serve(async (req) => {
             executedCapabilityNames: [...executedCapabilityNames],
             stepLedger: readStepLedger(),
           });
-          const prefetchedExecution = parallelReadExecutions.get(requestedCall.index);
+          const prefetchedExecution = parallelReadExecutions.get(requestedCall.index)
+            || parallelMutationExecutions.get(requestedCall.index);
           let execution: { result?: unknown; response?: Response };
           if (prefetchedExecution) {
             execution = prefetchedExecution;
