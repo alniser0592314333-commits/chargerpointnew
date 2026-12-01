@@ -20,6 +20,7 @@ const names = [
   "get_device_catalog",
   "get_business_day_orders",
   "create_order_with_items",
+  "create_orders_batch",
   "add_item_to_existing_order",
   "add_order_items_batch",
   "deliver_order_item",
@@ -67,6 +68,16 @@ describe("Sarah model-visible capability routing", () => {
     expect(selectedNames).not.toContain("get_customer_financial_history");
     expect(selectedNames).not.toContain("audit_customer_payment_allocations");
     expect(selectedNames).not.toContain("list_pending_payments");
+  });
+
+  it("exposes batch order creation when one message targets multiple customers", () => {
+    const selectedNames = resolveSarahProviderCapabilities(
+      "اضيفي جوال لمحمد وجوالين لختام",
+      enabled,
+    ).map((item) => item.name);
+    expect(selectedNames).toContain("lookup_customers");
+    expect(selectedNames).toContain("get_device_catalog");
+    expect(selectedNames).toContain("create_orders_batch");
   });
 
   it("combines order and finance tools for a multi-part request", () => {
