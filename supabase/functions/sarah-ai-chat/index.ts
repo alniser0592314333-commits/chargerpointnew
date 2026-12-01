@@ -4,7 +4,7 @@ import { buildSarahConversationContext } from "./conversationContext.ts";
 import { buildSarahGeminiGenerationConfig } from "./generationConfig.ts";
 import { capabilityRegistry, readOnlyCapabilityNames, readPrerequisites, deferredMutationPrerequisites, binProtectedCapabilityNames, capabilitySuccessModes, requiredArgumentPermissions, shouldPreflightBin } from "./capabilityRegistry.ts";
 import { asksAboutActionOutcome, asksAboutPreviousTaskStatus, hasPriorFinancialMutationAttempt, providerRetryDelayMs, hasExplicitCustomerCreationIntent, buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, type SarahStepRecord, type SarahStepStatus } from "./taskState.ts";
-import { buildSarahExecutionPlan, selectIndependentReadBatch, selectIndependentOrderCreationBatch } from "./taskPlan.ts";
+import { buildSarahExecutionPlan, selectIndependentReadBatch } from "./taskPlan.ts";
 import { resolveSarahFastReadRoute, formatSarahFastReadAnswer } from "./fastReadRouter.ts";
 import { sanitizeSarahCheckpointState, compactSarahPaymentAuditForCheckpoint } from "./checkpointState.ts";
 import { resolveSarahProviderCapabilities } from "./capabilityRouter.ts";
@@ -1211,6 +1211,82 @@ Deno.serve(async (req) => {
       const result = await caller.rpc("sarah_ai_list_customers_above_debt_threshold", {
         p_min_balance_minor: threshold,
         p_limit: limit,
+      });
+      toolResult = result.data;
+      toolError = result.error;
+    } else if (toolName === "create_orders_batch") {
+      const rawOrders = args.orders;
+      if (!Array.isArray(rawOrders) || rawOrders.length < 2 || rawOrders.length > 10) {
+        return { response: respond(400, { ok: false, error: "ORDER_BATCH_INPUT_INVALID" }) };
+      }
+      const batchOrders: Array<Record<string, unknown>> = [];
+      const seenCustomerCodes = new Set<string>();
+      for (const rawOrder of rawOrders) {
+        if (!rawOrder || typeof rawOrder !== "object" || Array.isArray(rawOrder)) {
+          return { response: respond(400, { ok: false, error: "ORDER_BATCH_ITEM_INVALID" }) };
+        }
+        const order = rawOrder as Record<string, unknown>;
+        const customerCode = safeText(order.customer_code, 4).toUpperCase();
+        const rawNameHint = order.name_hint;
+        const nameHint = typeof rawNameHint === "string" ? safeText(rawNameHint, 64) : null;
+        if (!/^[A-F0-9]{4}$/.test(customerCode)
+          || seenCustomerCodes.has(customerCode)
+          || (rawNameHint !== undefined && rawNameHint !== null
+            && (typeof rawNameHint !== "string" || !nameHint || nameHint.length < 2))
+          || !Array.isArray(order.items) || order.items.length < 1 || order.items.length > 10) {
+          return { response: respond(400, { ok: false, error: "ORDER_BATCH_ITEM_INVALID" }) };
+        }
+        seenCustomerCodes.add(customerCode);
+        const cleanItems: Array<Record<string, unknown>> = [];
+        for (const rawItem of order.items) {
+          if (!rawItem || typeof rawItem !== "object" || Array.isArray(rawItem)) {
+            return { response: respond(400, { ok: false, error: "ORDER_ITEM_INVALID" }) };
+          }
+          const item = rawItem as Record<string, unknown>;
+          const rawDeviceName = item.device_name ?? item.deviceName;
+          const suppliedDeviceName = typeof rawDeviceName === "string" ? safeText(rawDeviceName, 64) : "";
+          const genericPhoneNames = new Set(["جوال", "هاتف", "موبايل", "جهاز جوال", "phone", "mobile", "smartphone", "cellphone"]);
+          const deviceName = !rawDeviceName || !suppliedDeviceName || genericPhoneNames.has(suppliedDeviceName.toLocaleLowerCase())
+            ? "هاتف شاومي"
+            : suppliedDeviceName;
+          const chargerInput = item.has_charger ?? item.hasCharger;
+          const hasCharger = chargerInput === true;
+          const manualPrice = item.manual_price_minor ?? item.manualPriceMinor;
+          if ((chargerInput !== undefined && chargerInput !== null && typeof chargerInput !== "boolean")
+            || (rawDeviceName !== undefined && rawDeviceName !== null && typeof rawDeviceName !== "string")) {
+            return { response: respond(400, { ok: false, error: "ORDER_ITEM_INVALID" }) };
+          }
+          const cleanItem: Record<string, unknown> = { device_name: deviceName, has_charger: hasCharger };
+          if (manualPrice !== undefined && manualPrice !== null) {
+            if (typeof manualPrice !== "number" || !Number.isSafeInteger(manualPrice) || manualPrice <= 0) {
+              return { response: respond(400, { ok: false, error: "MANUAL_PRICE_INVALID" }) };
+            }
+            cleanItem.manual_price_minor = manualPrice;
+          }
+          cleanItems.push(cleanItem);
+        }
+        const rawNotes = order.notes;
+        const notes = typeof rawNotes === "string" ? safeText(rawNotes, 500) : null;
+        if (rawNotes !== undefined && rawNotes !== null && typeof rawNotes !== "string") {
+          return { response: respond(400, { ok: false, error: "ORDER_NOTES_INVALID" }) };
+        }
+        const normalizedOrder = {
+          customer_code: customerCode,
+          name_hint: nameHint,
+          items: cleanItems,
+          notes,
+        };
+        const childRequestId = await deriveActionRequestId("create_order_with_items", normalizedOrder);
+        batchOrders.push({
+          request_id: childRequestId,
+          customer_code: customerCode,
+          name_hint: nameHint,
+          items: cleanItems,
+          notes,
+        });
+      }
+      const result = await caller.rpc("sarah_ai_create_orders_batch", {
+        p_orders: batchOrders,
       });
       toolResult = result.data;
       toolError = result.error;
@@ -2833,7 +2909,6 @@ Deno.serve(async (req) => {
           )
           : [];
         const parallelReadExecutions = new Map<number, { result?: unknown; response?: Response }>();
-        const parallelMutationExecutions = new Map<number, { result?: unknown; response?: Response }>();
         if (parallelReadIndices.length > 1) {
           const parallelCalls = parallelReadIndices
             .map((index) => executionCalls.find((call) => call.index === index))
@@ -2892,79 +2967,8 @@ Deno.serve(async (req) => {
           });
         }
 
-        // Order creation is the first write class allowed to execute as a
-        // bounded parallel wave: only distinct, already-resolved customers,
-        // only when every mutation in this model batch is an order creation.
-        // Each RPC receives its deterministic request ID and is idempotent.
-        const parallelOrderIndices = Date.now() < requestDeadline - 30_000
-          ? selectIndependentOrderCreationBatch(
-            executionCalls.map((call) => call.index),
-            executionPlan.steps,
-            requestedCalls,
-            3,
-          )
-          : [];
-        if (parallelOrderIndices.length > 1) {
-          const parallelOrderCalls = parallelOrderIndices
-            .map((index) => executionCalls.find((call) => call.index === index))
-            .filter((call) => Boolean(call));
-          for (const call of parallelOrderCalls) {
-            const stepId = await deriveActionRequestId(call!.name, call!.args);
-            if (requestedCalls[call!.index]) requestedCalls[call!.index].stepId = stepId;
-            appendStepOutcome(stepId, call!.name, "pending");
-            executedCapabilityNames.add(call!.name);
-          }
-          await checkpointTask("RUNNING", {
-            ...taskState,
-            phase: "EXECUTING_TOOLS",
-            currentCapability: "create_order_with_items",
-            currentCandidate,
-            currentContentsTail: currentContents.slice(baseContentsLength),
-            requestedCalls,
-            resultsByIndex: Object.fromEntries(resultsByIndex),
-            verifiedPrerequisiteNames: [...verifiedPrerequisiteNames],
-            executedCapabilityNames: [...executedCapabilityNames],
-            stepLedger: readStepLedger(),
-          });
-          const parallelOrderStartedAt = Date.now();
-          const settled = await Promise.allSettled(parallelOrderCalls.map(async (call) => {
-            const startedAt = Date.now();
-            const execution = await executeCapability(call!.name, call!.args);
-            console.info("[SarahTiming]", {
-              requestId,
-              stage: "capability_execution",
-              capability: call!.name,
-              durationMs: Date.now() - startedAt,
-              executionMode: "parallel_idempotent_order_write",
-            });
-            return { index: call!.index, execution };
-          }));
-          for (let index = 0; index < settled.length; index++) {
-            const item = settled[index];
-            const call = parallelOrderCalls[index]!;
-            if (item.status === "fulfilled") {
-              parallelMutationExecutions.set(item.value.index, item.value.execution);
-            } else {
-              parallelMutationExecutions.set(call.index, {
-                response: respond(503, {
-                  ok: false,
-                  error: "CAPABILITY_EXECUTION_INTERRUPTED",
-                  reasonCode: "CAPABILITY_EXECUTION_INTERRUPTED",
-                }),
-              });
-            }
-          }
-          console.info("[SarahTiming]", {
-            requestId,
-            stage: "parallel_order_write_batch",
-            count: parallelOrderCalls.length,
-            durationMs: Date.now() - parallelOrderStartedAt,
-          });
-        }
-
         for (const requestedCall of executionCalls) {
           if (!parallelReadExecutions.has(requestedCall.index)
-            && !parallelMutationExecutions.has(requestedCall.index)
             && Date.now() >= requestDeadline - 15_000) {
             for (const pendingCall of executionCalls) {
               if (resultsByIndex.has(pendingCall.index)) continue;
@@ -3002,8 +3006,7 @@ Deno.serve(async (req) => {
             executedCapabilityNames: [...executedCapabilityNames],
             stepLedger: readStepLedger(),
           });
-          const prefetchedExecution = parallelReadExecutions.get(requestedCall.index)
-            || parallelMutationExecutions.get(requestedCall.index);
+          const prefetchedExecution = parallelReadExecutions.get(requestedCall.index);
           let execution: { result?: unknown; response?: Response };
           if (prefetchedExecution) {
             execution = prefetchedExecution;
