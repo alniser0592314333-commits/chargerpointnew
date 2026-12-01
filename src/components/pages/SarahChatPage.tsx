@@ -1010,6 +1010,15 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     const handleOnline = async () => {
       if (busy || !isCurrent(accountId)) return;
       try {
+        // Flush locally cached conversation messages after connectivity returns.
+        // The store sends only messages whose content/status changed.
+        await sarahConversationStore.saveDaily(
+          accountId,
+          selectedDate,
+          messages,
+          conversationGenerationRef.current,
+          dailyConversationTitle(selectedDate),
+        );
         const rows = await sarahInputQueue.list(accountId);
         const next = rows.find((row) => row.actorAccountId === accountId
           && Boolean(row.text)
