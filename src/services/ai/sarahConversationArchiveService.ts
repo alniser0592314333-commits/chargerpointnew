@@ -70,6 +70,7 @@ const asString = (value: unknown): string => typeof value === "string" ? value :
 const mapMessage = (row: Record<string, unknown>): SarahArchiveMessage => ({
   messageId: asString(row.message_id),
   messageKey: asString(row.message_key),
+  archiveKey: asString(row.message_key),
   role: row.role === "assistant" ? "assistant" : "user",
   text: asString(row.content),
   createdAt: asString(row.created_at),
