@@ -111,3 +111,19 @@ html.dark .sarah-send-shimmer {
   pointer-events: none;
 }
 .sarah-avatar--speaking .sarah-avatar__portrait { opacity: .72; transform: scale(.96); transition: transform .18s ease, opacity .18s ease; }
+
+.sarah-voice-entry { position: relative; isolation: isolate; }
+.sarah-voice-entry::before, .sarah-voice-entry::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border: 1px solid rgba(20, 145, 133, .24);
+  border-radius: 9999px;
+  pointer-events: none;
+}
+.sarah-voice-entry::after { inset: -2px; opacity: .5; }
+.sarah-voice-entry:hover::after { animation: sarah-voice-entry-pulse 1.35s ease-out infinite; }
+@keyframes sarah-voice-entry-pulse {
+  from { transform: scale(.94); opacity: .6; }
+  to { transform: scale(1.26); opacity: 0; }
+}
