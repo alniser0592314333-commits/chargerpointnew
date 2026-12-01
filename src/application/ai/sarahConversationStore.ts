@@ -98,6 +98,8 @@ const archiveKeyFor = (message: SarahConversationMessage, index: number): string
 const fingerprint = (message: SarahConversationMessage): string => JSON.stringify([
   message.role, message.text, message.createdAt || "", message.status || "",
   message.queueId || "", message.statusText || "",
+  message.messageType || "text", message.audioObjectPath || "",
+  message.audioMimeType || "", message.audioDurationMs || 0,
 ]);
 const scopeKey = (accountId: string, date: string, key: string) => `${accountId}:${date}:${key}`;
 const sortMessages = (messages: SarahConversationMessage[]) => [...messages].sort((a, b) =>
