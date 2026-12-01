@@ -60,3 +60,6 @@ verify_jwt = false
 
 [functions.sarah-ai-chat]
 verify_jwt = true
+
+[functions.sarah-ai-voice]
+verify_jwt = true
