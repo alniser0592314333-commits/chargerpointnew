@@ -227,3 +227,150 @@ $function$;
 REVOKE ALL ON FUNCTION public.sarah_ai_create_orders_batch(jsonb) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.sarah_ai_create_orders_batch(jsonb) FROM anon;
 GRANT EXECUTE ON FUNCTION public.sarah_ai_create_orders_batch(jsonb) TO authenticated;
+
+
+-- Batch additions to already-existing orders. Each child uses the canonical
+-- single-item function and its stable request ID; all operations share one
+-- transaction and return per-item outcomes.
+CREATE OR REPLACE FUNCTION public.sarah_ai_add_order_items_batch(p_items jsonb)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path TO ''
+AS $function$
+DECLARE
+  v_item jsonb;
+  v_result jsonb;
+  v_results jsonb := '[]'::jsonb;
+  v_request_ids uuid[] := ARRAY[]::uuid[];
+  v_request_id uuid;
+  v_customer_code text;
+  v_order_id uuid;
+  v_device_type_id uuid;
+  v_state text;
+  v_error_code text;
+  v_success_count integer := 0;
+  v_failed_count integer := 0;
+  v_index integer := 0;
+  v_has_charger boolean;
+  v_manual_price_text text;
+BEGIN
+  IF auth.uid() IS NULL OR COALESCE(auth.jwt()->>'session_id', '') = '' THEN
+    RAISE EXCEPTION 'Authenticated session required' USING ERRCODE = '28000';
+  END IF;
+
+  IF p_items IS NULL OR pg_catalog.jsonb_typeof(p_items) IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'Batch must be a JSON array' USING ERRCODE = '22023';
+  END IF;
+  IF pg_catalog.jsonb_array_length(p_items) < 2
+     OR pg_catalog.jsonb_array_length(p_items) > 20 THEN
+    RAISE EXCEPTION 'Batch must contain between two and twenty item additions' USING ERRCODE = '22023';
+  END IF;
+
+  -- Validate all targets and payloads before the first mutation.
+  FOR v_item IN SELECT value FROM pg_catalog.jsonb_array_elements(p_items)
+  LOOP
+    IF pg_catalog.jsonb_typeof(v_item) IS DISTINCT FROM 'object' THEN
+      RAISE EXCEPTION 'Every item addition must be an object' USING ERRCODE = '22023';
+    END IF;
+    IF pg_catalog.jsonb_typeof(v_item->'request_id') IS DISTINCT FROM 'string'
+       OR COALESCE(v_item->>'request_id', '') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+      RAISE EXCEPTION 'Every item addition requires a stable request id' USING ERRCODE = '22023';
+    END IF;
+    v_request_id := (v_item->>'request_id')::uuid;
+    IF v_request_id = ANY(v_request_ids) THEN
+      RAISE EXCEPTION 'Every item addition requires a unique request id' USING ERRCODE = '22023';
+    END IF;
+
+    IF pg_catalog.jsonb_typeof(v_item->'customer_code') IS DISTINCT FROM 'string'
+       OR COALESCE(v_item->>'customer_code', '') !~* '^[A-F0-9]{4}$' THEN
+      RAISE EXCEPTION 'Every item addition requires an exact customer code' USING ERRCODE = '22023';
+    END IF;
+    IF pg_catalog.jsonb_typeof(v_item->'order_id') IS DISTINCT FROM 'string'
+       OR COALESCE(v_item->>'order_id', '') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+      RAISE EXCEPTION 'Every item addition requires an exact order id' USING ERRCODE = '22023';
+    END IF;
+    IF pg_catalog.jsonb_typeof(v_item->'device_type_id') IS DISTINCT FROM 'string'
+       OR COALESCE(v_item->>'device_type_id', '') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+      RAISE EXCEPTION 'Every item addition requires an exact catalog device id' USING ERRCODE = '22023';
+    END IF;
+    IF v_item ? 'name_hint' AND pg_catalog.jsonb_typeof(v_item->'name_hint') NOT IN ('string', 'null') THEN
+      RAISE EXCEPTION 'Customer name hint must be text or null' USING ERRCODE = '22023';
+    END IF;
+    IF pg_catalog.jsonb_typeof(v_item->'has_charger') IS DISTINCT FROM 'boolean' THEN
+      RAISE EXCEPTION 'Charger selection must be boolean' USING ERRCODE = '22023';
+    END IF;
+    IF v_item ? 'manual_price_minor' THEN
+      v_manual_price_text := v_item->>'manual_price_minor';
+      IF v_manual_price_text IS NULL OR v_manual_price_text !~ '^[0-9]{1,12}$'
+         OR v_manual_price_text::numeric <= 0 THEN
+        RAISE EXCEPTION 'Manual price must be a positive integer amount' USING ERRCODE = '22023';
+      END IF;
+    END IF;
+
+    v_request_ids := pg_catalog.array_append(v_request_ids, v_request_id);
+  END LOOP;
+
+  FOR v_item IN SELECT value FROM pg_catalog.jsonb_array_elements(p_items)
+  LOOP
+    v_index := v_index + 1;
+    v_customer_code := pg_catalog.upper(pg_catalog.btrim(v_item->>'customer_code'));
+    v_order_id := (v_item->>'order_id')::uuid;
+    v_device_type_id := (v_item->>'device_type_id')::uuid;
+    v_request_id := (v_item->>'request_id')::uuid;
+    v_has_charger := (v_item->>'has_charger')::boolean;
+    v_manual_price_text := v_item->>'manual_price_minor';
+
+    BEGIN
+      v_result := public.sarah_ai_add_item_to_existing_order(
+        v_request_id,
+        v_customer_code,
+        NULLIF(pg_catalog.btrim(v_item->>'name_hint'), ''),
+        v_order_id,
+        v_device_type_id,
+        v_has_charger,
+        CASE WHEN v_manual_price_text IS NULL THEN NULL ELSE v_manual_price_text::bigint END
+      );
+
+      IF COALESCE((v_result->>'ok')::boolean, false) IS TRUE THEN
+        v_success_count := v_success_count + 1;
+      ELSE
+        v_failed_count := v_failed_count + 1;
+      END IF;
+    EXCEPTION WHEN OTHERS THEN
+      GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE;
+      v_error_code := CASE
+        WHEN v_state = '42501' THEN 'PERMISSION_DENIED'
+        WHEN v_state = '28000' THEN 'SESSION_EXPIRED'
+        WHEN v_state = '22023' OR v_state = 'P2201' THEN 'INVALID_OPERATION_INPUT'
+        WHEN v_state = 'P0002' THEN 'TARGET_NOT_FOUND'
+        WHEN v_state = 'P0409' THEN 'IDEMPOTENCY_CONFLICT'
+        ELSE 'DATABASE_OPERATION_FAILED'
+      END;
+      v_result := pg_catalog.jsonb_build_object('ok', false, 'error', v_error_code);
+      v_failed_count := v_failed_count + 1;
+    END;
+
+    v_results := v_results || pg_catalog.jsonb_build_array(
+      pg_catalog.jsonb_build_object(
+        'item_index', v_index,
+        'customer_code', v_customer_code,
+        'order_id', v_order_id,
+        'result', COALESCE(v_result, pg_catalog.jsonb_build_object('ok', false, 'error', 'EMPTY_RESULT'))
+      )
+    );
+  END LOOP;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'ok', true,
+    'batch_count', pg_catalog.jsonb_array_length(p_items),
+    'succeeded_count', v_success_count,
+    'failed_count', v_failed_count,
+    'results', v_results
+  );
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.sarah_ai_add_order_items_batch(jsonb) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.sarah_ai_add_order_items_batch(jsonb) FROM anon;
+GRANT EXECUTE ON FUNCTION public.sarah_ai_add_order_items_batch(jsonb) TO authenticated;
