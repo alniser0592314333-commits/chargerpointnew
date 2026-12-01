@@ -180,6 +180,18 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   const [uploadedAudioPath, setUploadedAudioPath] = useState<string | null>(null);
   const [voiceCallOpen, setVoiceCallOpen] = useState(false);
   const [voicePresenceState, setVoicePresenceState] = useState<SarahPresenceState>("idle");
+  useEffect(() => {
+    const accountId = session?.authUserId;
+    if (!accountId) return;
+    let active = true;
+    recordSarahDiagnostic("connection", "SARAH_CHAT_OPENED", "Preparing authenticated session; no provider generation request is sent.");
+    void sarahChatService.prepareSession(accountId).catch((error) => {
+      if (!active) return;
+      const code = error instanceof Error ? error.message.match(/^[A-Z][A-Z0-9_]{2,60}/)?.[0] || error.name : "SESSION_PREPARE_FAILED";
+      recordSarahDiagnostic("connection", code, "Sarah session preflight did not complete.");
+    });
+    return () => { active = false; };
+  }, [session?.authUserId]);
   const initialLaunchHandledRef = useRef(false);
   useEffect(() => {
     if (initialLaunchHandledRef.current) return;
@@ -691,7 +703,9 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     try {
     const localSyncStartedAt = performance.now();
     const localSyncContext = await collectLocalSyncContext();
-    console.info("[SarahClientTiming]", { requestId: correlationId, stage: "local_sync_context", durationMs: Math.round(performance.now() - localSyncStartedAt), included: Boolean(localSyncContext) });
+    const localSyncDurationMs = Math.round(performance.now() - localSyncStartedAt);
+    console.info("[SarahClientTiming]", { requestId: correlationId, stage: "local_sync_context", durationMs: localSyncDurationMs, included: Boolean(localSyncContext) });
+    if (localSyncDurationMs >= 500) recordSarahDiagnostic("timing", "SARAH_TIMING_LOCAL_SYNC_CONTEXT", `durationMs=${localSyncDurationMs}`);
     let continuationContext: { localSyncContext?: SarahLocalSyncContext; localSyncActionResult?: SarahLocalSyncActionResult; localSmsActionResult?: { actionRequestId: string; submitted: boolean; parts?: number; subscriptionId?: number; errorCode?: string } } =
       localSyncContext ? { localSyncContext } : {};
     let response = await sarahChatService.send(
