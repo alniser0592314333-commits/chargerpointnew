@@ -144,7 +144,8 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
       const session = await ai.live.connect({
         model: credentials.model,
         config: {
-          inputAudioTranscription: {},
+          responseModalities: ["TEXT"],
+          inputAudioTranscription: { languageCodes: ["ar-PS"], mode: "VERBATIM" },
           systemInstruction: {
             parts: [{
               text: "هذه جلسة تفريغ صوتي فقط. لا تجب عن المستخدم ولا تلخص ولا تنفذ أي شيء. أرسل التفريغ النصي الدقيق للكلام المسموع فقط، مع الحفاظ على اللهجة الفلسطينية والأسماء والأرقام.",
