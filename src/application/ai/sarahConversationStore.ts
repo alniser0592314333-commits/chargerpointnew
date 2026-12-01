@@ -26,6 +26,7 @@ export type SarahDailyConversation = {
   updatedAt: string;
   generation: number;
   cloudMigrated?: boolean;
+  cloudGeneration?: number;
   lastMessageAt?: string | null;
 };
 type ClearNotice = { accountId: string; generation: number; date?: string };
@@ -249,6 +250,7 @@ export const sarahConversationStore = {
         messages: [],
         generation: item.generation,
         cloudMigrated: true,
+        cloudGeneration: item.generation,
       }));
       const db = await open();
       try {
@@ -264,6 +266,7 @@ export const sarahConversationStore = {
                 messages: local?.messages || [],
                 generation: local?.generation || item.generation,
                 cloudMigrated: true,
+                cloudGeneration: item.generation,
               });
             };
           }
@@ -285,14 +288,30 @@ export const sarahConversationStore = {
 
   async loadDaily(accountId: string, date: string, title: string): Promise<SarahConversationSnapshot> {
     const local = await this.ensureDaily(accountId, date, title);
-    const cached = normalizeMessages(local.messages);
+    let cached = normalizeMessages(local.messages);
 
     try {
+      const cloudConversation = await sarahConversationArchiveService.getDaily(accountId, date, title);
+      const cloudGeneration = cloudConversation.generation;
+      const localCloudGeneration = Number.isSafeInteger(local.cloudGeneration)
+        ? Number(local.cloudGeneration)
+        : cloudGeneration;
+
+      // A clear from another device advances the server generation. Never
+      // resurrect the old local transcript after that authoritative clear.
+      if (local.cloudMigrated && localCloudGeneration !== cloudGeneration) {
+        cached = [];
+        for (const key of [...syncedFingerprints.keys()]) {
+          if (key.startsWith(`${accountId}:${date}:`)) syncedFingerprints.delete(key);
+        }
+      }
+
       if (!local.cloudMigrated && cached.length) {
-        const archive = toArchiveMessages(cached);
-        await sarahConversationArchiveService.saveMessages(accountId, date, title, archive);
+        await sarahConversationArchiveService.saveMessages(
+          accountId, date, title, cloudGeneration, toArchiveMessages(cached),
+        );
         rememberSynced(accountId, date, cached);
-      } else if (local.cloudMigrated) {
+      } else if (local.cloudMigrated && localCloudGeneration === cloudGeneration) {
         rememberSynced(accountId, date, cached);
       }
 
@@ -305,6 +324,7 @@ export const sarahConversationStore = {
         messages: merged.slice(-500),
         updatedAt: new Date().toISOString(),
         cloudMigrated: true,
+        cloudGeneration,
       });
       return {
         messages: page.messages,
@@ -379,6 +399,8 @@ export const sarahConversationStore = {
     if (!Number.isSafeInteger(generation) || generation < 0) throw new Error("INVALID_CONVERSATION_GENERATION");
     const normalizedIncoming = normalizeMessages(messages);
     const existing = await localRead(accountId, date);
+    if ((existing && existing.generation !== generation) || (!existing && generation !== 0)) return;
+    const cloudGeneration = existing?.cloudGeneration ?? 0;
     const merged = mergeMessages(existing?.messages || [], normalizedIncoming);
     // The browser cache is intentionally bounded. The cloud archive is not.
     const bounded = merged.length > 500 ? merged.slice(-500) : merged;
@@ -391,6 +413,7 @@ export const sarahConversationStore = {
       updatedAt: new Date().toISOString(),
       generation,
       cloudMigrated: existing?.cloudMigrated || false,
+      cloudGeneration,
     });
 
     const dirty = bounded.filter((message) => {
@@ -399,10 +422,12 @@ export const sarahConversationStore = {
     });
     if (!dirty.length || (typeof navigator !== "undefined" && navigator.onLine === false)) return;
 
-    await sarahConversationArchiveService.saveMessages(accountId, date, title, toArchiveMessages(dirty));
+    await sarahConversationArchiveService.saveMessages(
+      accountId, date, title, cloudGeneration, toArchiveMessages(dirty),
+    );
     rememberSynced(accountId, date, dirty);
     const latest = await localRead(accountId, date);
-    if (latest) await localWrite({ ...latest, cloudMigrated: true });
+    if (latest) await localWrite({ ...latest, cloudMigrated: true, cloudGeneration });
   },
 
   async clearDaily(accountId: string, date: string, title: string): Promise<number> {
@@ -424,6 +449,7 @@ export const sarahConversationStore = {
             updatedAt: new Date().toISOString(),
             generation: nextGeneration,
             cloudMigrated: true,
+            cloudGeneration,
           } satisfies SarahDailyConversation);
         };
         tx.oncomplete = () => resolve(undefined);
