@@ -183,6 +183,73 @@ Deno.serve(async (request: Request) => {
     return respond(200, { ok: true, transcript });
   }
 
+  if (action === "speak") {
+    const text = safeText(body.text, 2400);
+    if (!text) return respond(400, { ok: false, error: "SPEECH_TEXT_REQUIRED" });
+    const { data: runtimeConfig, error: runtimeError } = await admin.rpc("sarah_ai_get_runtime_config");
+    const { data: providerSecret, error: secretError } = await admin.rpc("sarah_ai_get_provider_secret");
+    if (runtimeError || !runtimeConfig || runtimeConfig.enabled !== true || runtimeConfig.provider_id !== "gemini") {
+      return respond(503, { ok: false, error: "AI_PROVIDER_NOT_CONFIGURED" });
+    }
+    if (secretError || typeof providerSecret !== "string" || !providerSecret) {
+      return respond(503, { ok: false, error: "PROVIDER_CREDENTIAL_UNAVAILABLE" });
+    }
+    let speechResponse: Response;
+    try {
+      speechResponse = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-lite-tts:generateContent", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": providerSecret },
+        body: JSON.stringify({
+          contents: [{
+            role: "user",
+            parts: [{
+              text: "اقرئي النص التالي كما هو دون حذف أو تلخيص أو تغيير المعنى. استخدمي نطقاً عربياً طبيعياً ولهجة فلسطينية عامية دافئة وواضحة، بصوت أنثوي هادئ. النص:\\n" + text,
+            }],
+          }],
+          generationConfig: {
+            responseModalities: ["AUDIO"],
+            speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Aoede" } } },
+          },
+        }),
+        signal: AbortSignal.timeout(45000),
+      });
+    } catch {
+      return respond(503, { ok: false, error: "SPEECH_GENERATION_UNAVAILABLE" });
+    }
+    if (!speechResponse.ok) {
+      const status = speechResponse.status;
+      await speechResponse.body?.cancel().catch(() => undefined);
+      return respond(status === 429 ? 429 : 503, {
+        ok: false,
+        error: status === 429 ? "GEMINI_QUOTA_OR_RATE_LIMIT" : "SPEECH_GENERATION_FAILED",
+      });
+    }
+    const speechData = await speechResponse.json().catch(() => null) as Record<string, unknown> | null;
+    const candidates = Array.isArray(speechData?.candidates) ? speechData.candidates : [];
+    const candidate = candidates[0] && typeof candidates[0] === "object"
+      ? candidates[0] as Record<string, unknown> : {};
+    const content = candidate.content && typeof candidate.content === "object"
+      ? candidate.content as Record<string, unknown> : {};
+    const parts = Array.isArray(content.parts) ? content.parts : [];
+    const audioPart = parts.find((part) => {
+      if (!part || typeof part !== "object") return false;
+      const inlineData = (part as Record<string, unknown>).inlineData;
+      return inlineData && typeof inlineData === "object"
+        && typeof (inlineData as Record<string, unknown>).data === "string";
+    }) as Record<string, unknown> | undefined;
+    const inlineData = audioPart?.inlineData as Record<string, unknown> | undefined;
+    if (!inlineData || typeof inlineData.data !== "string") {
+      return respond(502, { ok: false, error: "SPEECH_AUDIO_EMPTY" });
+    }
+    const audioBase64 = inlineData.data;
+    if (audioBase64.length > 8 * 1024 * 1024) return respond(413, { ok: false, error: "SPEECH_AUDIO_TOO_LARGE" });
+    return respond(200, {
+      ok: true,
+      audioBase64,
+      mimeType: safeText(inlineData.mimeType, 80) || "audio/pcm;rate=24000",
+    });
+  }
+
   if (action === "live_token") {
     const { data: runtimeConfig, error: runtimeError } = await admin.rpc("sarah_ai_get_runtime_config");
     const { data: providerSecret, error: secretError } = await admin.rpc("sarah_ai_get_provider_secret");
@@ -197,14 +264,10 @@ Deno.serve(async (request: Request) => {
     const expiresAt = new Date(now + 15 * 60 * 1000).toISOString();
     const newSessionExpireTime = new Date(now + 60 * 1000).toISOString();
     const liveConfig = {
-      responseModalities: ["AUDIO"],
       inputAudioTranscription: {},
-      outputAudioTranscription: {},
-      speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Aoede" } } },
-      sessionResumption: {},
       systemInstruction: {
         parts: [{
-          text: "أنت سارة، مساعدة إدارية ذكية داخل تطبيق نقطة الشحن. تحدثي باللهجة الفلسطينية العامية الطبيعية وبأسلوب واضح وودود ومختصر. هذه الجلسة الصوتية مخصصة للحوار الصوتي وفهم الكلام فقط؛ لا تدّعي تنفيذ أي عملية مالية أو إدارية، ولا تتخذي قرارات أو تغيّري بيانات. عندما يطلب المستخدم عملية على بيانات النظام، اطلبي منه إرسال الطلب عبر زر الرسالة الصوتية في محادثة سارة حتى ينفذها محرك سارة الآمن بصلاحيات الحساب الحالية. لا تطلبي رمز BIN أو PIN ولا تكرريه."
+          text: "هذه جلسة تفريغ صوتي فقط. لا تجب عن المستخدم ولا تلخص ولا تنفذ أي شيء. أرسل التفريغ النصي الدقيق للكلام المسموع فقط، مع الحفاظ على اللهجة الفلسطينية والأسماء والأرقام."
         }],
       },
     };
@@ -218,7 +281,7 @@ Deno.serve(async (request: Request) => {
           expireTime: expiresAt,
           newSessionExpireTime,
           liveConnectConstraints: {
-            model: "models/gemini-3.8-live",
+            model: "models/gemini-3.5-transcribe-live",
             config: liveConfig,
           },
         }),
@@ -237,7 +300,7 @@ Deno.serve(async (request: Request) => {
     return respond(200, {
       ok: true,
       token: tokenData.name,
-      model: "gemini-3.8-live",
+      model: "gemini-3.5-transcribe-live",
       expiresAt: typeof tokenData.expireTime === "string" ? tokenData.expireTime : expiresAt,
     });
   }
