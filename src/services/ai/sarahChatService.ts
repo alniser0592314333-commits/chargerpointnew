@@ -1,4 +1,5 @@
 import { config } from "../../config/env";
+import { createClient } from "@supabase/supabase-js";
 import { getFreshSupabaseAuthToken, getStoredSupabaseAuthSession } from "../supabase/client";
 import { resolveSarahError, type SarahErrorDefinition } from "./sarahErrorCatalog";
 import { recordSarahDiagnostic } from "./sarahDiagnosticsJournal";
@@ -168,6 +169,43 @@ export interface SarahTaskProgress {
   updatedAt: string | null;
 }
 
+export function normalizeSarahTaskProgressBroadcast(
+  message: unknown,
+  expectedRequestId: string,
+  previousVersion = 0,
+): { version: number; progress: SarahTaskProgress } | null {
+  if (!message || typeof message !== "object" || Array.isArray(message)) return null;
+  const wrapper = message as Record<string, unknown>;
+  const raw = wrapper.payload && typeof wrapper.payload === "object" && !Array.isArray(wrapper.payload)
+    ? wrapper.payload as Record<string, unknown>
+    : null;
+  if (!raw || raw.request_id !== expectedRequestId) return null;
+  const version = Number(raw.version);
+  if (!Number.isSafeInteger(version) || version <= previousVersion) return null;
+  const ledger = Array.isArray(raw.step_ledger) ? raw.step_ledger : [];
+  const steps = ledger.slice(-24).flatMap((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return [];
+    const step = item as Record<string, unknown>;
+    if (typeof step.capability !== "string" || typeof step.status !== "string") return [];
+    return [{ capability: step.capability.slice(0, 80), status: step.status.slice(0, 32) }];
+  });
+  return {
+    version,
+    progress: {
+      status: typeof raw.status === "string" ? raw.status : "RUNNING",
+      phase: typeof raw.phase === "string" ? raw.phase : "INITIAL",
+      currentCapability: typeof raw.current_capability === "string" ? raw.current_capability : "",
+      steps,
+      failureCode: typeof raw.failure_code === "string" ? raw.failure_code : "",
+      providerError: typeof raw.last_provider_error === "string" ? raw.last_provider_error : "",
+      providerRetryCount: typeof raw.provider_retry_count === "number"
+        ? Math.max(0, Math.min(10, Math.trunc(raw.provider_retry_count))) : 0,
+      updatedAt: typeof raw.updated_at === "string" ? raw.updated_at : null,
+    },
+  };
+}
+
+
 export interface SarahChatResponse {
   answer: string;
   modelId: string;
@@ -226,6 +264,76 @@ const tokenSubject = (token: string): string => {
 };
 
 export const sarahChatService = {
+
+  async subscribeToProgress(
+    expectedAuthUserId: string,
+    requestId: string,
+    onProgress: (progress: SarahTaskProgress) => void,
+  ): Promise<{ ready: Promise<boolean>; unsubscribe: () => void }> {
+    const noSubscription = { ready: Promise.resolve(false), unsubscribe: () => undefined };
+    if (!expectedAuthUserId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId)
+      || !config.supabaseUrl || !config.supabaseAnonKey) return noSubscription;
+    const before = getStoredSupabaseAuthSession();
+    if (before?.user?.id !== expectedAuthUserId) return noSubscription;
+    const session = await getFreshSupabaseAuthToken();
+    const after = getStoredSupabaseAuthSession();
+    if (!session.token || tokenSubject(session.token) !== expectedAuthUserId || after?.user?.id !== expectedAuthUserId) {
+      return noSubscription;
+    }
+
+    const client = createClient(config.supabaseUrl, config.supabaseAnonKey, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      global: { headers: { Authorization: `Bearer ${session.token}` } },
+    });
+    await client.realtime.setAuth(session.token);
+    const topic = `sarah-task:${expectedAuthUserId}`;
+    let closed = false;
+    let lastVersion = 0;
+    let readySettled = false;
+    let readyResolve: (value: boolean) => void = () => undefined;
+    const ready = new Promise<boolean>((resolve) => { readyResolve = resolve; });
+    const readyTimer = window.setTimeout(() => {
+      if (!readySettled) { readySettled = true; readyResolve(false); }
+    }, 2500);
+    const channel = client.channel(topic, { config: { private: true } });
+    channel.on("broadcast", { event: "task_progress" }, (message) => {
+      if (closed || getStoredSupabaseAuthSession()?.user?.id !== expectedAuthUserId) return;
+      const normalized = normalizeSarahTaskProgressBroadcast(message, requestId, lastVersion);
+      if (!normalized) return;
+      lastVersion = normalized.version;
+      onProgress(normalized.progress);
+    });
+    channel.subscribe((status) => {
+      if (readySettled) return;
+      if (status === "SUBSCRIBED") {
+        readySettled = true;
+        window.clearTimeout(readyTimer);
+        readyResolve(true);
+      } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+        readySettled = true;
+        window.clearTimeout(readyTimer);
+        readyResolve(false);
+      }
+    });
+    const onAuthTokenUpdated = (event: Event) => {
+      const updatedUserId = (event as CustomEvent<{ userId?: string }>).detail?.userId;
+      if (updatedUserId !== expectedAuthUserId || getStoredSupabaseAuthSession()?.user?.id !== expectedAuthUserId) return;
+      const latest = getStoredSupabaseAuthSession()?.access_token;
+      if (latest) void client.realtime.setAuth(latest);
+    };
+    if (typeof window !== "undefined") window.addEventListener("cp-supabase-auth-token-updated", onAuthTokenUpdated);
+    return {
+      ready,
+      unsubscribe: () => {
+        if (closed) return;
+        closed = true;
+        window.clearTimeout(readyTimer);
+        if (!readySettled) { readySettled = true; readyResolve(false); }
+        if (typeof window !== "undefined") window.removeEventListener("cp-supabase-auth-token-updated", onAuthTokenUpdated);
+        void client.removeChannel(channel).catch(() => undefined);
+      },
+    };
+  },
   async prepareSession(expectedAuthUserId: string): Promise<void> {
     const startedAt = performance.now();
     const before = getStoredSupabaseAuthSession();
