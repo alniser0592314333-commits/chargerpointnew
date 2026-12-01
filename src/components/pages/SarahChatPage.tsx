@@ -686,7 +686,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     const progressController = new AbortController();
     let realtimeReady = false;
     let realtimeClosed = false;
-    let unsubscribeRealtime = () => undefined;
+    let unsubscribeRealtime: () => void = () => undefined;
     const realtimeSetup = sarahChatService.subscribeToProgress(accountId, correlationId, (progress) => {
       if (!progressController.signal.aborted) onTaskProgress?.(progress);
     }).then((subscription) => {
