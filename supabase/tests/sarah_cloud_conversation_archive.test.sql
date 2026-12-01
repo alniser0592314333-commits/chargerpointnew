@@ -57,6 +57,66 @@ begin
     raise exception 'Expected search to find all 30 messages, got %', v_search_count;
   end if;
 
+  perform public.sarah_conversation_save_messages(
+    '2026-12-01',
+    'محادثة اختبار الأرشيف',
+    0,
+    jsonb_build_array(jsonb_build_object(
+      'messageKey', 'voice-message-1',
+      'role', 'user',
+      'text', 'أضيفي طلباً لختام أبو سلامة',
+      'createdAt', '2026-12-01 09:00:00+00',
+      'status', 'sent',
+      'messageType', 'audio',
+      'audioObjectPath', '10000000-0000-4000-8000-000000000001/2026-12-01/20000000-0000-4000-8000-000000000001.webm',
+      'audioMimeType', 'audio/webm',
+      'audioDurationMs', 5000
+    ))
+  );
+
+  if not exists (
+    select 1 from public.sarah_conversation_load_page('2026-12-01', null, null, 50)
+    where message_key = 'voice-message-1'
+      and message_type = 'audio'
+      and audio_mime_type = 'audio/webm'
+      and audio_duration_ms = 5000
+  ) then
+    raise exception 'Voice message metadata did not round-trip through archive pagination';
+  end if;
+
+  if (select count(*) from public.sarah_conversation_list_audio_paths('2026-12-01')) <> 1 then
+    raise exception 'Expected one private voice object path for the selected conversation';
+  end if;
+
+  if not exists (
+    select 1 from storage.buckets
+    where id = 'sarah-voice-messages'
+      and public is false
+      and file_size_limit = 8388608
+  ) then
+    raise exception 'Sarah voice bucket must be private and limited to 8 MiB';
+  end if;
+
+  begin
+    perform public.sarah_conversation_save_messages(
+      '2026-12-01',
+      'محادثة اختبار الأرشيف',
+      0,
+      jsonb_build_array(jsonb_build_object(
+        'messageKey', 'voice-message-invalid',
+        'role', 'user',
+        'text', 'invalid audio metadata',
+        'messageType', 'audio',
+        'audioObjectPath', '10000000-0000-4000-8000-000000000002/2026-12-01/20000000-0000-4000-8000-000000000002.webm',
+        'audioMimeType', 'audio/webm',
+        'audioDurationMs', 5000
+      ))
+    );
+    raise exception 'Voice message metadata must not accept a different owner path';
+  exception
+    when sqlstate '22023' then null;
+  end;
+
   if has_table_privilege('authenticated', 'public.sarah_conversations', 'SELECT')
      or has_table_privilege('authenticated', 'public.sarah_conversation_messages', 'SELECT') then
     raise exception 'Authenticated clients must use the scoped RPC interface, not direct table access';
@@ -108,6 +168,12 @@ begin
   select count(*) into v_count from public.sarah_conversation_search('المكافأة', 30);
   if v_count <> 0 then
     raise exception 'Conversation search leaked across account boundary';
+  end if;
+
+  select count(*) into v_count
+  from public.sarah_conversation_list_audio_paths('2026-12-01');
+  if v_count <> 0 then
+    raise exception 'Voice object paths leaked across account boundary';
   end if;
 end;
 $isolation$;
