@@ -156,7 +156,7 @@ begin
       raise exception 'INVALID_CONVERSATION_MESSAGE' using errcode = '22023';
     end if;
 
-    insert into public.sarah_conversation_messages (
+    insert into public.sarah_conversation_messages as existing (
       conversation_id, owner_auth_user_id, message_key, role, content,
       created_at, status, queue_id, status_text
     )
@@ -169,10 +169,10 @@ begin
           status = excluded.status,
           queue_id = excluded.queue_id,
           status_text = excluded.status_text
-      where public.sarah_conversation_messages.content is distinct from excluded.content
-         or public.sarah_conversation_messages.status is distinct from excluded.status
-         or public.sarah_conversation_messages.queue_id is distinct from excluded.queue_id
-         or public.sarah_conversation_messages.status_text is distinct from excluded.status_text;
+      where existing.content is distinct from excluded.content
+         or existing.status is distinct from excluded.status
+         or existing.queue_id is distinct from excluded.queue_id
+         or existing.status_text is distinct from excluded.status_text;
 
     v_saved := v_saved + 1;
     v_latest := greatest(v_latest, v_created_at);
