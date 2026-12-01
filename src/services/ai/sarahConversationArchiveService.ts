@@ -142,6 +142,7 @@ export const sarahConversationArchiveService = {
     expectedAuthUserId: string,
     date: string,
     title: string,
+    generation: number,
     messages: SarahArchiveMessage[],
   ): Promise<void> {
     for (let offset = 0; offset < messages.length; offset += 50) {
@@ -157,6 +158,7 @@ export const sarahConversationArchiveService = {
       await rpc<Record<string, unknown>>(expectedAuthUserId, "sarah_conversation_save_messages", {
         p_conversation_date: date,
         p_title: title,
+        p_generation: generation,
         p_messages: batch,
       });
     }
