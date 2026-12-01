@@ -1561,6 +1561,10 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261129190000_sarah_ai_task_progress_gateway.sql
+      - name: Make Sarah initial progress polling race-safe
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261201180000_sarah_ai_task_progress_initial_race.sql
       - name: Revoke legacy browser-callable Sarah task RPCs
         env:
           PGPASSWORD: postgres
