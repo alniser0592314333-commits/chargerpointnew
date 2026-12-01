@@ -196,6 +196,13 @@ export const sarahConversationArchiveService = {
     }));
   },
 
+  async listAudioPaths(expectedAuthUserId: string, date: string): Promise<string[]> {
+    const rows = await rpc<Record<string, unknown>[]>(expectedAuthUserId, "sarah_conversation_list_audio_paths", {
+      p_conversation_date: date,
+    });
+    return rows.map((row) => asString(row.audio_object_path)).filter(Boolean);
+  },
+
   async clearDaily(expectedAuthUserId: string, date: string, title: string): Promise<number> {
     const generation = await rpc<number>(expectedAuthUserId, "sarah_conversation_clear_daily", {
       p_conversation_date: date,
