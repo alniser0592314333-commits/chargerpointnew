@@ -207,7 +207,7 @@ export function hasExplicitCustomerCreationIntent(text: string): boolean {
   // Customer creation is a high-impact identity mutation. A missing/fuzzy lookup,
   // an order request, or a customer-name mention must never authorize creation.
   // Require an imperative creation verb and an explicit customer/account target.
-  const verb = "(?:اضف|اضيف|اضيفي|ضيف|ضيفي|ضيفلي|زيد|سجل|سجلي|انشئ|انشي|اعمل|اعملي|سوي|سويلي)";
+  const verb = "(?:اضف|اضيف|اضيفي|ضيف|ضيفي|ضيفلي|زيد|سجل|سجلي|انشئ|انشي|انشئي|اعمل|اعملي|سوي|سويلي)";
   const direct = new RegExp("(?:^| )" + verb + "\\s*(?:لي\\s*)?(?:عميل|زبون|زبائن|زباين)(?:\\s+(?:جديد|جديده))?(?: |$)", "u");
   const named = new RegExp("(?:^| )(?:بدي\\s+|اريد\\s+|لو\\s+سمحت\\s+)?" + verb + "\\s+.{1,64}\\s+(?:ك|بصفته|باعتباره)\\s*(?:عميل|زبون)(?:\\s+جديد)?(?: |$)", "u");
   const account = /(?:^| )(?:افتح|افتحي|اضيف|اضيفي|اعمل|اعملي|سوي|سويلي)\\s+(?:لي\\s+)?حساب\\s+جديد(?:\\s+(?:باسم|لعميل|لزبون))?(?: |$)/u;
