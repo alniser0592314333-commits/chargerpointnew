@@ -18,6 +18,8 @@ import { sarahVoiceService } from "../../services/ai/sarahVoiceService";
 import SarahAvatar, { type SarahPresenceState } from "./SarahAvatar";
 import { useI18n } from "../../i18n/i18nContext";
 import SarahVoiceCall from "./SarahVoiceCall";
+import SarahDiagnosticsButton from "./SarahDiagnosticsButton";
+import { recordSarahDiagnostic } from "../../services/ai/sarahDiagnosticsJournal";
 
 type Message = {
   role: "user" | "assistant";
@@ -207,7 +209,11 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   const cancelTranscriptionRef = useRef(false);
   const [busy, setBusy] = useState(false);
   const [busyStatus, setBusyStatus] = useState("سارة جاهزة لمساعدتك");
-  const [error, setError] = useState("");
+  const [error, setErrorState] = useState("");
+  const setError = (message: string) => {
+    if (message) recordSarahDiagnostic("chat-ui", "SARAH_HANDLED_UI_ERROR");
+    setErrorState(message);
+  };
   const [pending, setPending] = useState<SarahInputRecord[]>([]);
   const [pendingBinAction, setPendingBinAction] = useState<PendingBinAction | null>(null);
   const [binValue, setBinValue] = useState("");
@@ -216,6 +222,30 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   const activeAccountId = session?.authUserId || null;
   const accountScopeRef = useRef(new SarahAccountOperationScope(accountScopeIdentity(session?.userId, session?.authUserId)));
   const conversationGenerationRef = useRef(0);
+
+  useEffect(() => {
+    const onRuntimeError = (event: ErrorEvent) => {
+      const errorName = event.error instanceof Error ? event.error.name : "RuntimeError";
+      recordSarahDiagnostic("runtime", "SARAH_UNHANDLED_RUNTIME_ERROR", errorName);
+    };
+    const onUnhandledRejection = (event: PromiseRejectionEvent) => {
+      const reason = event.reason;
+      const errorName = reason instanceof Error ? reason.name : typeof reason;
+      recordSarahDiagnostic("runtime", "SARAH_UNHANDLED_PROMISE_REJECTION", errorName);
+    };
+    const onOffline = () => recordSarahDiagnostic("network", "NETWORK_OFFLINE", "Browser reported offline state");
+    const onOnline = () => recordSarahDiagnostic("network", "NETWORK_ONLINE", "Browser reported online state");
+    window.addEventListener("error", onRuntimeError);
+    window.addEventListener("unhandledrejection", onUnhandledRejection);
+    window.addEventListener("offline", onOffline);
+    window.addEventListener("online", onOnline);
+    return () => {
+      window.removeEventListener("error", onRuntimeError);
+      window.removeEventListener("unhandledrejection", onUnhandledRejection);
+      window.removeEventListener("offline", onOffline);
+      window.removeEventListener("online", onOnline);
+    };
+  }, []);
 
   // Realtime is only a fast invalidation signal for this signed-in admin.
   // If delivery is missed, the database still checks live permissions on every
@@ -1764,6 +1794,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
           </span>
         </button>
         <div className="flex shrink-0 items-center gap-1">
+          <SarahDiagnosticsButton />
           <button type="button" onClick={() => { setSearchOpen((value) => !value); setSearchQuery(""); setSearchResultIndex(-1); }} aria-label="البحث في المحادثة" title="البحث في المحادثة" className="rounded-xl p-2.5 text-gray-500 transition hover:bg-gray-100 dark:hover:bg-[#0c312b]"><Search className="h-5 w-5" /></button>
           <button type="button" disabled={!messages.length} onClick={copyConversation} aria-label="نسخ المحادثة" title="نسخ المحادثة" className="rounded-xl p-2.5 text-gray-500 transition hover:bg-gray-100 disabled:opacity-30 dark:hover:bg-[#0c312b]"><ClipboardCopy className="h-5 w-5" /></button>
         </div>
