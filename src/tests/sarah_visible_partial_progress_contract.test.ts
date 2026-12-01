@@ -40,7 +40,7 @@ describe("Sarah visible partial execution reports", () => {
   it("avoids polling before task creation and reduces redundant auth/progress requests", () => {
     expect(page).toContain("Let the initial send create its durable task row before the first poll");
     expect(page).toContain("setTimeout(resolve, 700)");
-    expect(page).toContain("setTimeout(resolve, 2000)");
+    expect(page).toContain("setTimeout(resolve, realtimeReady ? 5000 : 2000)");
   });
 
   it("renders live task progress as a separate assistant activity row below the user's message", () => {
