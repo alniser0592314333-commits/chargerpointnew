@@ -55,8 +55,8 @@ export const compactSarahPaymentAuditForCheckpoint = (
   value: Record<string, unknown>,
 ): Record<string, unknown> => {
   const customerScoped = boundedText(value.customer_filter, 24) === "ONE_CUSTOMER";
-  const rowLimit = customerScoped ? 1 : 25;
-  const detailLimit = customerScoped ? 100 : 5;
+  const rowLimit = customerScoped ? 1 : 10;
+  const detailLimit = customerScoped ? 100 : 3;
   const sourceRows = Array.isArray(value.customers) ? value.customers as Array<Record<string, unknown>> : [];
   const rows = sourceRows.slice(0, rowLimit).map((row) => {
     const rawPayments = Array.isArray(row.unallocated_payments)
