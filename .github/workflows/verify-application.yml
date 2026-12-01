@@ -31,6 +31,12 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install --legacy-peer-deps
+      - name: Run Sarah voice diagnostics regressions
+        env:
+          # Pure diagnostic classification/redaction tests; no network or production access.
+          VITE_SUPABASE_URL: ''
+          VITE_SUPABASE_ANON_KEY: ''
+        run: npx vitest run src/services/ai/sarahVoiceDiagnostics.test.ts
       - name: Run offline customer payment BIN authorization regressions
         env:
           # These tests use local repositories and mocked BIN verifiers only.
