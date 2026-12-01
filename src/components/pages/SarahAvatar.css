@@ -99,3 +99,15 @@ html.dark .sarah-send-shimmer {
   background-image: linear-gradient(100deg, rgba(174,194,185,.62) 0%, rgba(174,194,185,.62) 38%, rgba(255,255,255,1) 50%, rgba(174,194,185,.62) 62%, rgba(174,194,185,.62) 100%);
 }
 @media (prefers-reduced-motion: reduce) { .sarah-send-shimmer { animation: none; color: inherit; } }
+
+.sarah-avatar__portrait {
+  position: absolute;
+  z-index: 2;
+  inset: 12%;
+  width: 76%;
+  height: 76%;
+  opacity: .86;
+  filter: drop-shadow(0 1px 2px rgba(7,42,49,.24));
+  pointer-events: none;
+}
+.sarah-avatar--speaking .sarah-avatar__portrait { opacity: .72; transform: scale(.96); transition: transform .18s ease, opacity .18s ease; }
