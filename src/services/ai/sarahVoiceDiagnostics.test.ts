@@ -19,6 +19,13 @@ describe("Sarah voice diagnostics", () => {
     expect(result.detail).not.toContain("AIza123456789012345678901234567890");
   });
 
+  it("preserves provider HTTP status and distinguishes expired auth sessions", () => {
+    expect(diagnoseSarahVoiceError({ code: "LIVE_TOKEN_UNAVAILABLE", status: 503 }).code)
+      .toBe("VOICE_PROVIDER_UNAVAILABLE");
+    expect(diagnoseSarahVoiceError({ code: "AUTH_SESSION_REQUIRED", status: 401 }).code)
+      .toBe("VOICE_SESSION_REJECTED");
+  });
+
   it("returns localized user-facing explanations", () => {
     const result = diagnoseSarahVoiceError({ code: 1006 });
     expect(sarahVoiceErrorMessage(result)).toContain("الشبكة");
