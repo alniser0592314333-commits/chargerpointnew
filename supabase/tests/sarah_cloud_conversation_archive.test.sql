@@ -97,6 +97,18 @@ begin
     raise exception 'Sarah voice bucket must be private and limited to 8 MiB';
   end if;
 
+  if has_function_privilege('anon', 'public.sarah_voice_storage_allowed()', 'EXECUTE')
+     or not has_function_privilege('authenticated', 'public.sarah_voice_storage_allowed()', 'EXECUTE') then
+    raise exception 'Voice storage permission helper must be executable only by authenticated sessions';
+  end if;
+
+  if (select count(*) from pg_policies
+      where schemaname = 'storage'
+        and tablename = 'objects'
+        and policyname in ('sarah_voice_audio_select', 'sarah_voice_audio_insert', 'sarah_voice_audio_delete')) <> 3 then
+    raise exception 'Expected all three owner-scoped voice storage policies';
+  end if;
+
   begin
     perform public.sarah_conversation_save_messages(
       '2026-12-01',
