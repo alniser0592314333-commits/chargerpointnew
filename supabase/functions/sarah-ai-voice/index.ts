@@ -40,7 +40,7 @@ Deno.serve(async (request: Request) => {
     || Deno.env.get("SUPABASE_PUBLISHABLE_KEY") || "";
   if (!url || !serviceKey || !anonKey) return respond(503, { ok: false, error: "SERVICE_UNAVAILABLE" });
 
-  const bearer = request.headers.get("authorization")?.replace(/^Bearer\\s+/i, "").trim() || "";
+  const bearer = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim() || "";
   if (!bearer || bearer === anonKey) return respond(401, { ok: false, error: "ADMIN_SESSION_UNAVAILABLE" });
 
   const declared = Number(request.headers.get("content-length") || 0);
@@ -80,7 +80,7 @@ Deno.serve(async (request: Request) => {
     || profile.is_active !== true || profile.auth_user_id !== authData.user.id) {
     return respond(401, { ok: false, error: "ADMIN_SESSION_UNAVAILABLE" });
   }
-  const role = String(profile.role || "").toUpperCase().replace(/\\s+/g, "_");
+  const role = String(profile.role || "").toUpperCase().replace(/\s+/g, "_");
   const permissions = Array.isArray(profile.permissions)
     ? profile.permissions.filter((item: unknown): item is string => typeof item === "string")
     : [];
