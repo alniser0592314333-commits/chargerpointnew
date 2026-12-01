@@ -75,6 +75,31 @@ export const compactSarahPaymentAuditForCheckpoint = (
   const rowLimit = customerScoped ? 1 : 10;
   const detailLimit = customerScoped ? 100 : 3;
   const sourceRows = asRows(value.customers);
+  const financialHistory = asRecord(value.financial_history);
+  const financialHistoryEntries = asRows(financialHistory.entries).slice(0, 20).map((entry) => ({
+    entry_id: boundedText(entry.entry_id, 36),
+    event_type: boundedText(entry.event_type, 48),
+    amount_minor: finiteNumber(entry.amount_minor),
+    reference_id: boundedText(entry.reference_id, 80),
+    order_id: boundedText(entry.order_id, 36),
+    order_item_id: boundedText(entry.order_item_id, 36),
+    created_at: boundedText(entry.created_at, 40),
+  }));
+  const financialHistoryLimit = Math.max(0, Math.min(20, finiteNumber(value.financial_history_limit)));
+  const compactFinancialHistory = value.financial_history && typeof value.financial_history === "object"
+    ? {
+        ok: financialHistory.ok === true,
+        customer_name: boundedText(financialHistory.customer_name, 80),
+        customer_code: boundedText(financialHistory.customer_code, 4),
+        entries: financialHistoryEntries,
+        entry_count: finiteNumber(financialHistory.entry_count),
+        limit: financialHistoryLimit || 20,
+        limit_reached: financialHistoryLimit > 0 && finiteNumber(financialHistory.entry_count) >= financialHistoryLimit,
+        ...(financialHistory.ok === false
+          ? { error: boundedText(financialHistory.error, 80) || "FINANCIAL_HISTORY_UNAVAILABLE" }
+          : {}),
+      }
+    : null;
   const rows = sourceRows.slice(0, rowLimit).map((row) => {
     const rawPayments = Array.isArray(row.unallocated_payments)
       ? row.unallocated_payments
@@ -94,7 +119,7 @@ export const compactSarahPaymentAuditForCheckpoint = (
         created_at: boundedText(payment.created_at, 40),
       })).slice(0, detailLimit);
     const payments = paymentHistory.filter((payment) => payment.unallocated_minor > 0);
-    const items = rawItems.map(asRecord)
+    const allItems = rawItems.map(asRecord)
       .filter((item) => Object.keys(item).length > 0)
       .map((rowItem) => ({
         item_id: boundedText(rowItem.item_id, 36),
@@ -105,8 +130,12 @@ export const compactSarahPaymentAuditForCheckpoint = (
         allocated_minor: finiteNumber(rowItem.allocated_minor),
         due_minor: finiteNumber(rowItem.due_minor),
         payment_status: boundedText(rowItem.payment_status, 24),
+        financial_status: boundedText(rowItem.financial_status, 24),
+        operational_status: boundedText(rowItem.operational_status, 24),
         created_at: boundedText(rowItem.created_at, 40),
-      })).filter((item) => item.due_minor > 0).slice(0, detailLimit);
+        recognized_at: boundedText(rowItem.recognized_at, 40),
+      }));
+    const items = allItems.filter((item) => item.due_minor > 0).slice(0, detailLimit);
     const allocations = rawAllocations.map(asRecord)
       .filter((allocation) => Object.keys(allocation).length > 0)
       .map((allocation) => ({
@@ -137,6 +166,7 @@ export const compactSarahPaymentAuditForCheckpoint = (
         || rawAllocations.length > detailLimit
         || sourceRows.length > rowLimit,
       payment_history: paymentHistory,
+      all_order_items: customerScoped ? allItems.slice(0, detailLimit) : [],
       unallocated_payments: payments,
       due_items: items,
       allocations,
@@ -156,5 +186,6 @@ export const compactSarahPaymentAuditForCheckpoint = (
     retained_credit_customers: finiteNumber(value.retained_credit_customers),
     findings_truncated: value.findings_truncated === true || sourceRows.length > rowLimit,
     customers: rows,
+    ...(compactFinancialHistory ? { financial_history: compactFinancialHistory } : {}),
   };
 };
