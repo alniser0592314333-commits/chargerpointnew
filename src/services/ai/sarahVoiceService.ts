@@ -155,21 +155,23 @@ export const sarahVoiceService = {
   async remove(expectedAuthUserId: string, paths: string[]): Promise<void> {
     if (!paths.length) return;
     assertAccount(expectedAuthUserId);
-    const safePaths = paths.filter((path) => path.startsWith(`${expectedAuthUserId}/`)).slice(0, 100);
+    const safePaths = paths.filter((path) => path.startsWith(`${expectedAuthUserId}/`));
     if (!safePaths.length) return;
     const token = await tokenFor(expectedAuthUserId);
-    const response = await fetch(`${cleanBase()}/storage/v1/object/${BUCKET}`, {
-      method: "DELETE",
-      headers: {
-        apikey: config.supabaseAnonKey,
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ prefixes: safePaths }),
-      cache: "no-store",
-    });
-    assertAccount(expectedAuthUserId);
-    if (!response.ok) throw new Error("AUDIO_DELETE_FAILED");
+    for (let offset = 0; offset < safePaths.length; offset += 100) {
+      const response = await fetch(`${cleanBase()}/storage/v1/object/${BUCKET}`, {
+        method: "DELETE",
+        headers: {
+          apikey: config.supabaseAnonKey,
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ prefixes: safePaths.slice(offset, offset + 100) }),
+        cache: "no-store",
+      });
+      assertAccount(expectedAuthUserId);
+      if (!response.ok) throw new Error("AUDIO_DELETE_FAILED");
+    }
   },
 
   async requestLiveToken(expectedAuthUserId: string): Promise<{ token: string; model: string; expiresAt: string }> {
