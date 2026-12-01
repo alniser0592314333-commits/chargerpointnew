@@ -956,6 +956,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         correlationId,
         conversationDate: selectedDate,
         historySnapshot,
+        ...(audioMetadata ? { audioObjectPath: audioMetadata.audioObjectPath, audioMimeType: audioMetadata.audioMimeType, audioDurationMs: audioMetadata.audioDurationMs } : {}),
       });
       if (!isCurrent(accountId, operation)) return;
       setText("");
@@ -1179,7 +1180,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
       const hasUserMessage = baseMessages.some((message) => message.role === "user" && message.text === record.text);
       const retryMessages = (hasUserMessage
         ? baseMessages
-        : [...baseMessages, { role: "user" as const, text: record.text, createdAt: record.createdAt, queueId: record.id }])
+        : [...baseMessages, { role: "user" as const, text: record.text, createdAt: record.createdAt, queueId: record.id, ...(record.audioObjectPath ? { messageType: "audio" as const, audioObjectPath: record.audioObjectPath, audioMimeType: record.audioMimeType, audioDurationMs: record.audioDurationMs } : {}) }])
         .map((item) => item.queueId === record.id
           ? { ...item, status: undefined, statusText: undefined }
           : item);
