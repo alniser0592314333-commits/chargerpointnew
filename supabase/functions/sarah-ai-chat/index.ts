@@ -6,7 +6,7 @@ import { capabilityRegistry, readOnlyCapabilityNames, readPrerequisites, deferre
 import { asksAboutActionOutcome, asksAboutPreviousTaskStatus, hasPriorFinancialMutationAttempt, providerRetryDelayMs, hasExplicitCustomerCreationIntent, buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, type SarahStepRecord, type SarahStepStatus } from "./taskState.ts";
 import { buildSarahExecutionPlan, selectIndependentReadBatch } from "./taskPlan.ts";
 import { resolveSarahFastReadRoute, formatSarahFastReadAnswer } from "./fastReadRouter.ts";
-import { sanitizeSarahCheckpointState } from "./checkpointState.ts";
+import { sanitizeSarahCheckpointState, compactSarahPaymentAuditForCheckpoint } from "./checkpointState.ts";
 
 const MAX_BODY_BYTES = 160 * 1024;
 const MAX_PROVIDER_RESPONSE_BYTES = 128 * 1024;
@@ -442,104 +442,6 @@ Deno.serve(async (req) => {
   if (!Number.isSafeInteger(taskVersion) || taskVersion < 1) {
     return respond(409, { ok: false, error: "AI_TASK_CHECKPOINT_INVALID" });
   }
-
-  const compactPaymentAudit = (value: Record<string, unknown>): Record<string, unknown> => {
-    const customerScoped = safeText(value.customer_filter, 24) === "ONE_CUSTOMER";
-    // A single-customer report keeps up to 100 rows per detail category. A
-    // global scan keeps only a small representative sample; its totals and
-    // truncation flags remain authoritative and prevent oversized checkpoints.
-    const rowLimit = customerScoped ? 1 : 25;
-    const detailLimit = customerScoped ? 100 : 5;
-    const sourceRows = Array.isArray(value.customers) ? value.customers as Array<Record<string, unknown>> : [];
-    const rows = sourceRows.slice(0, rowLimit).map((row) => {
-      const rawPayments = Array.isArray(row.unallocated_payments)
-        ? row.unallocated_payments
-        : Array.isArray(row.payments) ? row.payments : [];
-      const rawItems = Array.isArray(row.due_items)
-        ? row.due_items
-        : Array.isArray(row.items) ? row.items : [];
-      const rawAllocations = Array.isArray(row.allocations) ? row.allocations : [];
-      const paymentHistory = rawPayments.filter((item) => item && typeof item === "object" && !Array.isArray(item))
-        .map((item) => {
-          const p = item as Record<string, unknown>;
-          return {
-            payment_id: safeText(p.payment_id, 36),
-            amount_minor: Number(p.amount_minor || 0),
-            allocated_minor: Number(p.allocated_minor || 0),
-            unallocated_minor: Number(p.unallocated_minor || 0),
-            payment_method: safeText(p.payment_method, 40),
-            created_at: safeText(p.created_at, 40),
-          };
-        }).slice(0, detailLimit);
-      const payments = paymentHistory.filter((p) => p.unallocated_minor > 0);
-      const items = rawItems.filter((item) => item && typeof item === "object" && !Array.isArray(item))
-        .map((item) => {
-          const i = item as Record<string, unknown>;
-          return {
-            item_id: safeText(i.item_id, 36),
-            order_id: safeText(i.order_id, 36),
-            order_number: Number(i.order_number || 0),
-            item_name: safeText(i.item_name ?? i.device_name_snapshot, 80),
-            charge_minor: Number(i.charge_minor ?? i.final_charge_snapshot_minor ?? 0),
-            allocated_minor: Number(i.allocated_minor || 0),
-            due_minor: Number(i.due_minor || 0),
-            payment_status: safeText(i.payment_status, 24),
-            created_at: safeText(i.created_at, 40),
-          };
-        }).filter((i) => i.due_minor > 0).slice(0, detailLimit);
-      const allocations = rawAllocations.filter((item) => item && typeof item === "object" && !Array.isArray(item))
-        .map((item) => {
-          const allocation = item as Record<string, unknown>;
-          return {
-            payment_id: safeText(allocation.payment_id, 36),
-            order_number: Number(allocation.order_number || 0),
-            item_name: safeText(allocation.item_name, 80),
-            allocated_amount_minor: Number(allocation.allocated_amount_minor || 0),
-            allocated_at: safeText(allocation.allocated_at, 40),
-          };
-        }).filter((item) => item.allocated_amount_minor > 0).slice(0, detailLimit);
-      return {
-        customer_name: safeText(row.customer_name, 80),
-        customer_code: safeText(row.customer_code, 4),
-        balance_minor: Number(row.balance_minor || 0),
-        payments_total_minor: Number(row.payments_total_minor || 0),
-        allocated_total_minor: Number(row.allocated_total_minor || 0),
-        unallocated_minor: Number(row.unallocated_minor || 0),
-        outstanding_items_minor: Number(row.outstanding_items_minor || 0),
-        safe_repair_minor: Number(row.safe_repair_minor || 0),
-        retained_credit_minor: Number(row.retained_credit_minor || 0),
-        allocation_integrity_errors: Number(row.allocation_integrity_errors || 0),
-        payment_status_mismatches: Number(row.payment_status_mismatches || 0),
-        classification: safeText(row.classification, 40),
-        details_available: row.details_available === true,
-        details_scope: safeText(row.details_scope, 64),
-        details_truncated: row.details_truncated === true
-          || rawPayments.length > detailLimit
-          || rawItems.length > detailLimit
-          || rawAllocations.length > detailLimit
-          || sourceRows.length > rowLimit,
-        payment_history: paymentHistory,
-        unallocated_payments: payments,
-        due_items: items,
-        allocations,
-      };
-    });
-    return {
-      customer_filter: safeText(value.customer_filter, 24),
-      customers_scanned: Number(value.customers_scanned || 0),
-      customers_with_findings: Number(value.customers_with_findings || 0),
-      safe_repair_customers: Number(value.safe_repair_customers || 0),
-      manual_review_customers: Number(value.manual_review_customers || 0),
-      credit_remainder_customers: Number(value.credit_remainder_customers || 0),
-      payment_status_mismatches: Number(value.payment_status_mismatches || 0),
-      unallocated_payments_minor: Number(value.unallocated_payments_minor || 0),
-      safely_repairable_minor: Number(value.safely_repairable_minor || 0),
-      retained_credit_minor: Number(value.retained_credit_minor || 0),
-      retained_credit_customers: Number(value.retained_credit_customers || 0),
-      findings_truncated: value.findings_truncated === true || sourceRows.length > rowLimit,
-      customers: rows,
-    };
-  };
 
   const formatAuditMoney = (minor: unknown): string => {
     const amount = typeof minor === "number" && Number.isFinite(minor) ? Math.trunc(minor) : 0;
@@ -3087,7 +2989,7 @@ Deno.serve(async (req) => {
           if (requestedCall.name === "audit_customer_payment_allocations" && actionResult.ok === true) {
             paymentAuditAttempted = true;
             paymentAuditFailure = "";
-            const compactedAudit = compactPaymentAudit(actionResult);
+            const compactedAudit = compactSarahPaymentAuditForCheckpoint(actionResult);
             paymentAuditEvidence = [...paymentAuditEvidence, compactedAudit].slice(-20);
             taskState.paymentAuditEvidence = paymentAuditEvidence;
             taskState.paymentAuditAttempted = true;
