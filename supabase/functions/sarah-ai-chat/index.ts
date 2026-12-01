@@ -7,6 +7,7 @@ import { asksAboutActionOutcome, asksAboutPreviousTaskStatus, hasPriorFinancialM
 import { buildSarahExecutionPlan, selectIndependentReadBatch } from "./taskPlan.ts";
 import { resolveSarahFastReadRoute, formatSarahFastReadAnswer } from "./fastReadRouter.ts";
 import { sanitizeSarahCheckpointState, compactSarahPaymentAuditForCheckpoint } from "./checkpointState.ts";
+import { resolveSarahProviderCapabilities } from "./capabilityRouter.ts";
 
 const MAX_BODY_BYTES = 160 * 1024;
 const MAX_PROVIDER_RESPONSE_BYTES = 128 * 1024;
@@ -2344,7 +2345,9 @@ Deno.serve(async (req) => {
   // The complete enabled set remains the server authorization allowlist.
   const providerCapabilities = fastReadRoute
     ? enabledCapabilities.filter((capability) => capability.name === fastReadRoute.capability)
-    : enabledCapabilities;
+    : phoneDirectoryRead
+      ? enabledCapabilities.filter((capability) => ["lookup_customers", "list_customers_with_phone"].includes(capability.name))
+      : resolveSarahProviderCapabilities(text, enabledCapabilities);
   if (fastReadRoute) {
     console.info("[SarahTiming]", { requestId, stage: "deterministic_route", route: fastReadRoute.route, capability: fastReadRoute.capability, geminiCalls: 0, historyCount: 0, capabilityCount: 1 });
   }
@@ -2580,7 +2583,7 @@ Deno.serve(async (req) => {
         firstPayload.tools = tools;
         firstPayload.toolConfig = { functionCallingConfig: { mode: "AUTO" } };
       }
-      console.info("[SarahTiming]", { requestId, stage: "pre_provider", durationMs: Date.now() - requestStartedAt, historyCount: history.length, capabilityCount: enabledCapabilities.length, promptChars: systemPromptWithLocalContext.length });
+      console.info("[SarahTiming]", { requestId, stage: "pre_provider", durationMs: Date.now() - requestStartedAt, historyCount: history.length, capabilityCount: enabledCapabilities.length, providerCapabilityCount: providerCapabilities.length, promptChars: systemPromptWithLocalContext.length });
       await checkpointTask("RUNNING", {
         ...taskState,
         phase: "MODEL_THINKING",
