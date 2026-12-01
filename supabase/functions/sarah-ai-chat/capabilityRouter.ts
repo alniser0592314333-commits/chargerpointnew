@@ -38,6 +38,7 @@ const FINANCE_READ_CAPABILITIES = [
   "get_customer_financial_summary",
   "get_customer_financial_history",
   "audit_customer_payment_allocations",
+  "get_customer_account_statement",
   "list_pending_payments",
   "list_customers_above_debt_threshold",
 ];
