@@ -108,6 +108,7 @@ begin
       if v_role <> 'user'
          or v_audio_object_path is null
          or v_audio_object_path not like v_actor::text || '/' || p_conversation_date::text || '/%'
+         or v_audio_mime_type is null
          or v_audio_mime_type not in ('audio/webm', 'audio/mp4', 'audio/ogg', 'audio/wav', 'audio/mpeg', 'audio/aac', 'audio/3gpp')
          or v_audio_duration_ms is null
          or v_audio_duration_ms < 1 or v_audio_duration_ms > 120000 then
