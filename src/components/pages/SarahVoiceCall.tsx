@@ -139,7 +139,7 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
       if (!navigator.mediaDevices?.getUserMedia || typeof AudioContext === "undefined") {
         throw new Error("VOICE_DEVICE_UNSUPPORTED");
       }
-      const context = new AudioContext({ sampleRate: 16000 });
+      const context = new AudioContext();
       contextRef.current = context;
       await context.resume();
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -202,7 +202,7 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
       sessionRef.current = session as unknown as LiveSession;
       activeRef.current = true;
       const source = context.createMediaStreamSource(stream);
-      const processor = context.createScriptProcessor(2048, 1, 1);
+      const processor = context.createScriptProcessor(1024, 1, 1);
       const mute = context.createGain();
       mute.gain.value = 0;
       processor.onaudioprocess = (event) => {
