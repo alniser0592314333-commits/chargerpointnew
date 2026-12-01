@@ -1997,7 +1997,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         void send();
       }} className="flex items-end gap-2 rounded-[30px] border border-gray-200 bg-white/95 p-2 shadow-[0_8px_28px_rgba(16,64,55,0.08)] backdrop-blur-sm transition focus-within:border-emerald-500 focus-within:shadow-[0_8px_30px_rgba(16,130,100,0.14)] dark:border-[#24554b] dark:bg-[#061f1c]/95">
         {!text.trim() && !isRecording && !audioUploading && !audioBlob && <button type="button" onClick={() => setVoiceCallOpen((open) => !open)} disabled={busy || Boolean(pendingBinAction) || hydratedAccount !== session?.authUserId} aria-label={locale === "en" ? "Start Sarah voice conversation" : "فتح المحادثة الصوتية مع سارة"} title={locale === "en" ? "Voice conversation" : "محادثة صوتية"} className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-gradient-to-br from-sky-50 to-emerald-50 text-sky-700 shadow-sm transition hover:scale-[1.03] hover:shadow-md disabled:opacity-40 dark:from-[#0c312b] dark:to-[#102c38] dark:text-sky-200">
-          <Phone className="h-[18px] w-[18px]" />
+          <AudioLines className="h-[19px] w-[19px]" />
         </button>}
         {isRecording ? (
           <div role="status" aria-live="polite" className="flex min-h-12 min-w-0 flex-1 items-center gap-2 rounded-full border border-red-300 bg-red-50 px-3 py-1.5 dark:border-red-900/60 dark:bg-red-950/30">
