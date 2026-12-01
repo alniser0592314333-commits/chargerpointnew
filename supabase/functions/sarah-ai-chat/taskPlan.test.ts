@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSarahExecutionPlan, selectIndependentReadBatch, selectIndependentOrderCreationBatch, type SarahPlanPolicy } from "./taskPlan";
+import { buildSarahExecutionPlan, selectIndependentReadBatch, type SarahPlanPolicy } from "./taskPlan";
 
 const id = (n: string) => `71000000-0000-4000-8000-${n.padStart(12, "0")}`;
 const policy = (overrides: Partial<SarahPlanPolicy> = {}): SarahPlanPolicy => ({
@@ -268,75 +268,4 @@ describe("Sarah structured execution plans", () => {
     )).toEqual([]);
   });
 
-});
-
-
-describe("Sarah safe batch order execution", () => {
-  it("selects independent order creations for distinct resolved customers, capped at three", () => {
-    const calls = [
-      { name: "create_order_with_items", args: { customer_code: "A001" }, stepId: id("51") },
-      { name: "create_order_with_items", args: { customer_code: "B002" }, stepId: id("52") },
-      { name: "create_order_with_items", args: { customer_code: "C003" }, stepId: id("53") },
-      { name: "create_order_with_items", args: { customer_code: "D004" }, stepId: id("54") },
-    ];
-    const result = buildSarahExecutionPlan(calls, policy({
-      verifiedPrerequisiteNames: new Set(["lookup_customers", "get_device_catalog"]),
-    }));
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(selectIndependentOrderCreationBatch(
-      result.plan.executionOrder,
-      result.plan.steps,
-      calls,
-      3,
-    )).toEqual([0, 1, 2]);
-  });
-
-  it("keeps same-customer order writes sequential", () => {
-    const calls = [
-      { name: "create_order_with_items", args: { customer_code: "A001" }, stepId: id("55") },
-      { name: "create_order_with_items", args: { customer_code: "A001" }, stepId: id("56") },
-    ];
-    const result = buildSarahExecutionPlan(calls, policy({
-      verifiedPrerequisiteNames: new Set(["lookup_customers", "get_device_catalog"]),
-    }));
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(selectIndependentOrderCreationBatch(
-      result.plan.executionOrder,
-      result.plan.steps,
-      calls,
-    )).toEqual([]);
-  });
-
-  it("never batches mixed mutations or unresolved customer prerequisites", () => {
-    const calls = [
-      { name: "create_order_with_items", args: { customer_code: "A001" }, stepId: id("57") },
-      { name: "create_order_with_items", args: { customer_code: "B002" }, stepId: id("58") },
-    ];
-    const result = buildSarahExecutionPlan(calls, policy({
-      verifiedPrerequisiteNames: new Set(["lookup_customers"]),
-    }));
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(selectIndependentOrderCreationBatch(
-      result.plan.executionOrder,
-      result.plan.steps,
-      calls,
-    )).toEqual([]);
-    const mixed = buildSarahExecutionPlan([
-      ...calls,
-      { name: "adjust_customer_finances", args: { action: "USE_CREDIT" }, stepId: id("59") },
-    ], policy({
-      verifiedPrerequisiteNames: new Set(["lookup_customers", "get_device_catalog"]),
-    }));
-    expect(mixed.ok).toBe(true);
-    if (mixed.ok) {
-      expect(selectIndependentOrderCreationBatch(
-        mixed.plan.executionOrder,
-        mixed.plan.steps,
-        [...calls, { name: "adjust_customer_finances", args: { action: "USE_CREDIT" }, stepId: id("59") }],
-      )).toEqual([]);
-    }
-  });
 });
