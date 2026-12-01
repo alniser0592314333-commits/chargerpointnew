@@ -3,6 +3,7 @@ import { GoogleGenAI, Modality } from "@google/genai";
 import { LoaderCircle, Mic, MicOff, PhoneOff, Volume2, X, Square } from "lucide-react";
 import { sarahVoiceService } from "../../services/ai/sarahVoiceService";
 import { diagnoseSarahVoiceError, sarahVoiceErrorMessage, type SarahVoiceDiagnostic } from "../../services/ai/sarahVoiceDiagnostics";
+import { recordSarahDiagnostic } from "../../services/ai/sarahDiagnosticsJournal";
 
 type LiveSession = {
   sendRealtimeInput: (input: { audio: { data: string; mimeType: string } }) => void;
@@ -68,6 +69,7 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
   const setVoiceFailure = (failure: unknown) => {
     const next = diagnoseSarahVoiceError(failure);
     setDiagnostic(next);
+    recordSarahDiagnostic("voice-call", next.code, next.detail + (next.closeCode ? ` | closeCode=${next.closeCode}` : ""));
     setError(sarahVoiceErrorMessage(next, document.documentElement.lang === "en"));
   };
   const sessionRef = useRef<LiveSession | null>(null);
