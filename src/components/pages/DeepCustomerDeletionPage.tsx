@@ -194,6 +194,12 @@ export const DeepCustomerDeletionPage: React.FC<{ onBack: () => void; initialCus
         console.warn("Deep customer deletion committed; local pull will retry on the next sync cycle.", syncError);
       });
       await processStorageQueue();
+      if (initialCustomerId) {
+        // The customer detail that launched this flow no longer exists. Return
+        // to the customer directory after the committed delete and cleanup attempt.
+        onBack();
+        return;
+      }
       await loadCustomers(query);
     } catch (e: any) {
       const message = String(e?.message || "");
