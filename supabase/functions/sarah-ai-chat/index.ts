@@ -575,6 +575,7 @@ Deno.serve(async (req) => {
     if (activeModelId.startsWith("gemini-")) safeState.activeModelId = activeModelId;
     const stateBytes = new TextEncoder().encode(JSON.stringify(safeState)).byteLength;
     const phase = safeText(safeState.phase, 40) || "UNKNOWN";
+    if (phase !== "INTERRUPTED") delete safeState.interruptionRetryCount;
     console.info("[SarahTiming]", {
       requestId,
       stage: "checkpoint_payload",
