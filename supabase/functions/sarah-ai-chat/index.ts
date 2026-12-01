@@ -2897,15 +2897,15 @@ Deno.serve(async (req) => {
         // Run a small wave of independent, prerequisite-free reads concurrently.
         // Dependent reads and every mutation stay in the existing ordered executor.
         // This reduces round trips for compound requests without increasing write risk.
-        // Bound execution by the Edge Function's remaining wall-clock budget,
-        // not an arbitrary per-request tool count. Reads remain capped at three
-        // concurrent calls; mutations continue through the sequential executor.
+        // Bound execution by the Edge Function's remaining wall-clock budget.
+        // Four independent reads can overlap; mutations stay ordered unless a
+        // dedicated database batch RPC explicitly defines safe grouping.
         const parallelReadIndices = Date.now() < requestDeadline - 30_000
           ? selectIndependentReadBatch(
             executionCalls.map((call) => call.index),
             executionPlan.steps,
             readOnlyCapabilityNames,
-            3,
+            4,
           )
           : [];
         const parallelReadExecutions = new Map<number, { result?: unknown; response?: Response }>();
