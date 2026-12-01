@@ -11,6 +11,7 @@ const policy = (overrides: Partial<SarahPlanPolicy> = {}): SarahPlanPolicy => ({
     "get_customer_financial_history",
     "audit_customer_payment_allocations",
     "create_order_with_items",
+    "create_orders_batch",
     "adjust_customer_finances",
     "repair_customer_payment_allocations",
     "deliver_order_item",
@@ -45,6 +46,7 @@ const policy = (overrides: Partial<SarahPlanPolicy> = {}): SarahPlanPolicy => ({
   },
   mutationPrerequisites: {
     create_order_with_items: ["lookup_customers", "get_device_catalog"],
+    create_orders_batch: ["lookup_customers", "get_device_catalog"],
     adjust_customer_finances: ["lookup_customers"],
     repair_customer_payment_allocations: ["audit_customer_payment_allocations"],
     deliver_order_item: ["lookup_customers", "get_customer_orders"],
@@ -268,4 +270,30 @@ describe("Sarah structured execution plans", () => {
     )).toEqual([]);
   });
 
+});
+
+
+describe("Sarah multi-customer order batch planning", () => {
+  it("defers the whole batch until customer lookups and catalog reads are verified", () => {
+    const result = buildSarahExecutionPlan([
+      { name: "create_orders_batch", args: { orders: [] }, stepId: id("61") },
+    ], policy());
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.plan.executionOrder).toEqual([]);
+    expect(result.plan.deferredMutationIndices).toEqual([0]);
+    expect(result.plan.steps[0].missingPrerequisites).toEqual(["lookup_customers", "get_device_catalog"]);
+  });
+
+  it("allows the batch only after both prerequisite classes are verified", () => {
+    const result = buildSarahExecutionPlan([
+      { name: "create_orders_batch", args: { orders: [] }, stepId: id("62") },
+    ], policy({
+      verifiedPrerequisiteNames: new Set(["lookup_customers", "get_device_catalog"]),
+    }));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.plan.executionOrder).toEqual([0]);
+    expect(result.plan.steps[0].missingPrerequisites).toEqual([]);
+  });
 });
