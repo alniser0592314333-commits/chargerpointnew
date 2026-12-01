@@ -970,8 +970,9 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         setUploadedAudioPath(null);
         return;
       }
-      if (busy || pendingBinAction || hydratedDate !== selectedDate || hydratedAccount !== accountId) {
-        setError("سارة مشغولة أو تغيّر اليوم المحدد. بقي التسجيل محفوظاً؛ أعد المحاولة بعد انتهاء العملية الحالية.");
+      if (busy || pendingBinAction || (sendAfterTranscription && !canUse) || hydratedDate !== selectedDate || hydratedAccount !== accountId) {
+        setText(transcript);
+        setError("سارة مشغولة أو تغيّرت صلاحية الحساب أو اليوم المحدد. وضعت النص في خانة الكتابة حتى لا تفقده.");
         return;
       }
       setAudioBlob(null);
@@ -981,7 +982,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
       recordingChunksRef.current = [];
       await sarahVoiceService.remove(accountId, [path]).catch(() => undefined);
       if (sendAfterTranscription) {
-        setText("");
+        setText(transcript);
         await send(transcript, undefined, undefined, true);
       } else {
         setText((current) => current.trim() ? current.trimEnd() + "\n" + transcript : transcript);
@@ -1002,6 +1003,9 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   };
 
   useEffect(() => () => {
+    cancelRecordingRef.current = true;
+    sendAfterRecordingRef.current = false;
+    cancelTranscriptionRef.current = true;
     if (recordingStopTimerRef.current) window.clearTimeout(recordingStopTimerRef.current);
     const recorder = recorderRef.current;
     if (recorder && recorder.state === "recording") recorder.stop();
