@@ -298,6 +298,7 @@ using (
     '^' || auth.uid()::text || '/[0-9]{4}-[0-9]{2}-[0-9]{2}/'
     || '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[.]'
     || '(webm|m4a|ogg|wav|mp3|aac|3gp)')
+  and public.sarah_voice_storage_allowed()
 );
 
 create policy sarah_voice_audio_insert
