@@ -103,7 +103,6 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
     processingRef.current = true;
     setProcessing(true);
     setTranscript(value);
-    try { sessionRef.current?.sendRealtimeInput({ audioStreamEnd: true }); } catch {}
     try {
       await onSendTranscript(value, async (answer) => {
         try { await playAnswer(answer); }
@@ -148,11 +147,14 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
         model: credentials.model,
         config: {
           responseModalities: ["TEXT"],
-          inputAudioTranscription: { languageCodes: ["ar"], mode: "VERBATIM" },
-          systemInstruction: {
-            parts: [{
-              text: "هذه جلسة تفريغ صوتي فقط. لا تجب عن المستخدم ولا تلخص ولا تنفذ أي شيء. أرسل التفريغ النصي الدقيق للكلام المسموع فقط، مع الحفاظ على اللهجة الفلسطينية والأسماء والأرقام.",
-            }],
+          inputAudioTranscription: {
+            languageCodes: [],
+            mode: "VERBATIM",
+            customVocabulary: [
+              "نقطة الشحن", "سارة", "آيفون", "سامسونج", "شاومي", "ريدمي",
+              "أوبو", "هواوي", "شاحن", "بطارية", "رصيد", "دفعة",
+              "طلب", "تم التسليم", "قيد الشحن", "BIN",
+            ],
           },
         },
         callbacks: {
