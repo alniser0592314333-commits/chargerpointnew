@@ -38,16 +38,19 @@ import {
   ArrowRight,
   AlertCircle,
   Power,
+  Trash2,
 } from 'lucide-react';
 
 export interface CustomerDetailPageProps {
   customerId: string;
   onNavigateToQr?: (customerId: string) => void;
+  onDeepDelete?: (customerId: string, customerName: string) => void;
 }
 
 export const CustomerDetailPage: React.FC<CustomerDetailPageProps> = ({
   customerId,
   onNavigateToQr,
+  onDeepDelete,
 }) => {
   const { locale, t, formatDate, formatDateTime, formatCurrency } = useI18n();
   const { showToast } = useToast();
@@ -652,6 +655,11 @@ const [isLoading, setIsLoading] = useState(true);
             <button type="button" onClick={handleOpenAccountControlModal} className="col-span-2 inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-700 transition hover:bg-gray-50 dark:border-[#14423b] dark:bg-[#082622] dark:text-[#daf1de] dark:hover:bg-[#0c312b]">
               <Power className={`h-4 w-4 ${customer.isActive ? 'text-emerald-600' : 'text-rose-600'}`} />{locale === 'ar' ? 'إدارة وتفعيل الحساب' : 'Manage account'}
             </button>
+            {isSuperAdmin && onDeepDelete && (
+              <button type="button" onClick={() => onDeepDelete(customer.id, customer.name)} className="col-span-2 inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-100 dark:border-rose-900/70 dark:bg-rose-950/20 dark:text-rose-300 dark:hover:bg-rose-950/40">
+                <Trash2 className="h-4 w-4" />{locale === 'ar' ? 'الحذف العميق للعميل وكل بياناته' : 'Deep-delete customer and all linked data'}
+              </button>
+            )}
           </div>
         </div>
       </section>

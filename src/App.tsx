@@ -787,6 +787,7 @@ export default function App() {
         <CustomerDetailPage
           customerId={customerId}
           onNavigateToQr={(custID) => navigate(`/app/qr/customer/${custID}`)}
+          onDeepDelete={(custID, custName) => navigate(`/app/settings/deep-customer-delete?customerId=${encodeURIComponent(custID)}&customerName=${encodeURIComponent(custName)}`)}
         />
       );
     }
@@ -891,7 +892,14 @@ export default function App() {
       case '/app/settings/deep-customer-delete': {
         const isSuperAdmin = Boolean(userSession && String(userSession.role || '').toUpperCase().replace(/\s+/g, '_') === 'SUPER_ADMIN');
         if (!userSession || !isSuperAdmin) return <UnauthorizedPage />;
-        return <DeepCustomerDeletionPage onBack={() => goBack('/app/settings')} />;
+        const params = new URLSearchParams(parseRoute(currentPath).search);
+        const initialCustomerId = params.get('customerId') || undefined;
+        const initialCustomerName = params.get('customerName') || undefined;
+        return <DeepCustomerDeletionPage
+          initialCustomerId={initialCustomerId}
+          initialCustomerName={initialCustomerName}
+          onBack={() => initialCustomerId ? navigate(`/app/customers/${initialCustomerId}`, true) : goBack('/app/settings')}
+        />;
       }
       case '/app/settings/deep-cleanup': {
         const isSuperAdmin = Boolean(userSession && String(userSession.role || '').toUpperCase().replace(/\s+/g, '_') === 'SUPER_ADMIN');
