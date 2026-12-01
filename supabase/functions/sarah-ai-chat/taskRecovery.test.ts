@@ -50,4 +50,14 @@ describe("Sarah interrupted task recovery safety", () => {
       readOnlyCapabilities: readOnly,
     })).toBe(false);
   });
+
+  it("allows safely replaying a batch of per-customer idempotent order actions", () => {
+    expect(canSafelyResumeSarahInterruptedTask({
+      currentCapability: "create_orders_batch",
+      requestedCalls: [{ name: "create_orders_batch", stepId }],
+      resultsByIndex: {},
+      readOnlyCapabilities: readOnly,
+    })).toBe(true);
+  });
+
 });
