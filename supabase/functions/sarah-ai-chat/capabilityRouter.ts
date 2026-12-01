@@ -41,13 +41,10 @@ const FINANCE_READ_CAPABILITIES = [
   "list_customers_above_debt_threshold",
 ];
 
-const FINANCE_WRITE_CAPABILITIES = [
-  "record_and_approve_customer_payment",
-  "approve_payment_submission",
-  "reject_payment_submission",
-  "adjust_customer_finances",
-  "repair_customer_payment_allocations",
-];
+const FINANCE_PAYMENT_WRITE_CAPABILITIES = ["record_and_approve_customer_payment"];
+const FINANCE_APPROVAL_CAPABILITIES = ["approve_payment_submission", "reject_payment_submission"];
+const FINANCE_ADJUST_CAPABILITIES = ["adjust_customer_finances"];
+const FINANCE_REPAIR_CAPABILITIES = ["repair_customer_payment_allocations"];
 
 const GOAL_CAPABILITIES = [
   "get_customer_goal_proposal",
@@ -96,11 +93,8 @@ const SETTINGS_CAPABILITIES = [
   "clear_sarah_ai_provider_settings",
 ];
 
-const PHONE_CAPABILITIES = [
-  "lookup_customers",
-  "list_customers_with_phone",
-  "send_sms",
-];
+const PHONE_READ_CAPABILITIES = ["lookup_customers", "list_customers_with_phone"];
+const SMS_WRITE_CAPABILITIES = ["send_sms"];
 
 const SYNC_CAPABILITIES = [
   "get_local_sync_status",
@@ -149,17 +143,31 @@ export const resolveSarahProviderCapabilities = <T extends SarahCapabilityLike>(
 
   if (financeIntent) {
     FINANCE_READ_CAPABILITIES.forEach((name) => selected.add(name));
-    if (writeIntent) FINANCE_WRITE_CAPABILITIES.forEach((name) => selected.add(name));
-    if (customerContext) selected.add("lookup_customers");
+    selected.add("lookup_customers");
+    if (has(/سجل|اضف|ضيف|ادخل|اعمل|record|add payment/)) {
+      FINANCE_PAYMENT_WRITE_CAPABILITIES.forEach((name) => selected.add(name));
+    }
+    if (has(/وافق|اعتمد|ارفض|رفض|approve|reject/)) {
+      FINANCE_APPROVAL_CAPABILITIES.forEach((name) => selected.add(name));
+    }
+    if (has(/خصم|زود|زياده|عدل رصيد|تصحيح رصيد|adjust balance/)) {
+      FINANCE_ADJUST_CAPABILITIES.forEach((name) => selected.add(name));
+    }
+    if (has(/توزيع|اعاده توزيع|اصلاح توزيع|repair allocation/)) {
+      FINANCE_REPAIR_CAPABILITIES.forEach((name) => selected.add(name));
+    }
   }
 
-  if (has(/هدف|اهداف|مكافاه|goal|bonus/)) {
+  if (has(/هدف|اهداف|مكافاه|مكافأة|goal|bonus/)) {
     GOAL_CAPABILITIES.forEach((name) => selected.add(name));
-    if (customerContext) selected.add("lookup_customers");
+    selected.add("lookup_customers");
   }
 
   if (has(/رقم الهاتف|رقم جوال|ارقام العملاء|ارقام الزبائن|ارسال رساله|ارسل رساله|رساله نصيه|sms|phone number|send text/)) {
-    PHONE_CAPABILITIES.forEach((name) => selected.add(name));
+    PHONE_READ_CAPABILITIES.forEach((name) => selected.add(name));
+    if (has(/ارسال رساله|ارسل رساله|رساله نصيه|sms|send text/)) {
+      SMS_WRITE_CAPABILITIES.forEach((name) => selected.add(name));
+    }
   }
 
   if (has(/مزامنه|زامن|مزامنة|sync/)) {
