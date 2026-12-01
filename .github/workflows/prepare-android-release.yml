@@ -6,7 +6,7 @@ on:
       release_version:
         description: "Version to build (X.Y.Z; must be newer than the installed app)"
         required: true
-        default: "1.4.3"
+        default: "1.5.1"
         type: string
       release_target:
         description: "Which APK to release"
@@ -17,11 +17,6 @@ on:
           - customer
           - admin
           - both
-      source_branch:
-        description: "Source branch to build (choose the feature branch to include unmerged changes)"
-        required: true
-        default: feature/deep-customer-deletion-2026-11-30
-        type: string
 
 permissions:
   contents: write
@@ -44,10 +39,10 @@ jobs:
       matrix:
         variant: ${{ fromJSON(inputs.release_target == 'both' && '["customer","admin"]' || format('["{0}"]', inputs.release_target)) }}
     steps:
-      - name: Check out selected source branch
+      - name: Check out main (the merged production source)
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.source_branch }}
+          ref: main
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
