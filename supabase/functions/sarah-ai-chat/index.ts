@@ -2368,12 +2368,25 @@ Deno.serve(async (req) => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), callTimeoutMs);
     const providerStartedAt = Date.now();
+    const serializedPayload = JSON.stringify(payload);
+    const payloadBytes = new TextEncoder().encode(serializedPayload).byteLength;
+    const toolCount = Array.isArray(payload.tools) ? payload.tools.length : 0;
+    const contentCount = Array.isArray(payload.contents) ? payload.contents.length : 0;
+    console.info("[SarahTiming]", {
+      requestId,
+      stage: "gemini_request",
+      call: geminiCallsThisRequest,
+      modelId,
+      payloadBytes,
+      toolCount,
+      contentCount,
+    });
     try {
       const response = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
         signal: controller.signal,
-        body: JSON.stringify(payload),
+        body: serializedPayload,
       });
       console.info("[SarahTiming]", {
         requestId,
@@ -2985,7 +2998,7 @@ Deno.serve(async (req) => {
           const actionResult = execution.result && typeof execution.result === "object" && !Array.isArray(execution.result)
             ? execution.result as Record<string, unknown>
             : {};
-          let checkpointResult = execution.result;
+          let checkpointResult = sanitizeSarahCheckpointState({ result: execution.result }).state.result;
           if (requestedCall.name === "audit_customer_payment_allocations" && actionResult.ok === true) {
             paymentAuditAttempted = true;
             paymentAuditFailure = "";
@@ -3216,10 +3229,14 @@ Deno.serve(async (req) => {
     });
     return respond(200, { ok: true, answer, modelId, executionOutcome: executionOutcomeCode });
   } catch (error) {
+    const safeErrorCode = error instanceof Error && /^[A-Z0-9_]{1,80}$/.test(error.message)
+      ? error.message
+      : "UNCLASSIFIED_ERROR";
     console.error("Sarah task orchestration interrupted", {
       requestId,
       phase: safeText(taskState.phase, 40) || "UNKNOWN",
       errorName: error instanceof Error ? error.name : "UNKNOWN",
+      errorCode: safeErrorCode,
     });
     if (error instanceof DOMException && error.name === "AbortError") {
       const retries = Number(taskState.providerRetryCount || 0) + 1;
