@@ -220,6 +220,7 @@ describe("Sarah structured execution plans", () => {
   it("batches independent prerequisite-free reads and caps concurrency at four", () => {
     const result = buildSarahExecutionPlan([
       { name: "lookup_customers", args: { query: "أحمد" }, stepId: id("30") },
+      { name: "lookup_customer_accounts", args: {}, stepId: id("32") },
       { name: "get_device_catalog", args: {}, stepId: id("31") },
       { name: "get_customer_financial_history", args: {}, stepId: id("33") },
       { name: "audit_customer_payment_allocations", args: {}, stepId: id("34") },
