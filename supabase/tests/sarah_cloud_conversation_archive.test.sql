@@ -71,6 +71,15 @@ begin
     raise exception 'Expected first clear generation to be 1, got %', v_generation;
   end if;
 
+  begin
+    perform public.sarah_conversation_save_messages(
+      '2026-12-01', 'محادثة اختبار الأرشيف', 0, '[]'::jsonb
+    );
+    raise exception 'A stale client generation must not restore cleared messages';
+  exception
+    when sqlstate '40001' then null;
+  end;
+
   select count(*) into v_count
   from public.sarah_conversation_load_page('2026-12-01', null, null, 25);
   if v_count <> 0 then
