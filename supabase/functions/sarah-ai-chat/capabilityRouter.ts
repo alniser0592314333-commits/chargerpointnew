@@ -27,6 +27,7 @@ const ORDER_CREATE_CAPABILITIES = [
 const ORDER_EDIT_CAPABILITIES = [
   "get_customer_orders",
   "add_item_to_existing_order",
+  "add_order_items_batch",
   "deliver_order_item",
   "cancel_order_item",
   "cancel_order",
