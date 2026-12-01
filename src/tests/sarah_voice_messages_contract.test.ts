@@ -33,7 +33,7 @@ describe("Sarah voice messages", () => {
     expect(voiceFunction).toContain("حافظ على اللهجة ولا تحوّلها إلى فصحى");
     expect(voiceFunction).toContain("لا تلخّص ولا تشرح");
     expect(voiceFunction).toContain("gemini-3.5-transcribe-live");
-    expect(voiceFunction).toContain("gemini-3.8-flash-lite-tts");
+    expect(voiceFunction).toContain("gemini-3.8-flash-tts");
     expect(voiceFunction).toContain('speechMetadata:');
     expect(voiceFunction).toContain('voiceConfig: { voice: "Sulafat" }');
     expect(voiceFunction).toContain("Palestinian Arabic");
