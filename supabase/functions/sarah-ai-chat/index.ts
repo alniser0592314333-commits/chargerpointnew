@@ -453,6 +453,19 @@ Deno.serve(async (req) => {
     return (amount < 0 ? "-" : "") + "₪" + Math.floor(absolute / 100) + "." + String(absolute % 100).padStart(2, "0");
   };
 
+  const summarizePaymentAuditEvidence = (item: Record<string, unknown>): Record<string, unknown> => ({
+    ...item,
+    customers: (Array.isArray(item.customers) ? item.customers : []).map((row) => ({
+      ...(row as Record<string, unknown>),
+      details_available: false,
+      details_truncated: true,
+      payment_history: [],
+      unallocated_payments: [],
+      due_items: [],
+      allocations: [],
+    })),
+  });
+
   const buildVerifiedPaymentAuditAnswer = (evidence: Array<Record<string, unknown>>): string | null => {
     if (evidence.length === 0) return null;
     const global = [...evidence].reverse().find((item) => item.customer_filter === "ALL_ACTIVE");
@@ -3049,7 +3062,10 @@ Deno.serve(async (req) => {
             paymentAuditAttempted = true;
             paymentAuditFailure = "";
             const compactedAudit = compactSarahPaymentAuditForCheckpoint(actionResult);
-            paymentAuditEvidence = [...paymentAuditEvidence, compactedAudit].slice(-20);
+            const nextAuditEvidence = [...paymentAuditEvidence, compactedAudit].slice(-30);
+            paymentAuditEvidence = nextAuditEvidence.map((item, index) =>
+              index < nextAuditEvidence.length - 4 ? summarizePaymentAuditEvidence(item) : item
+            );
             taskState.paymentAuditEvidence = paymentAuditEvidence;
             taskState.paymentAuditAttempted = true;
             taskState.paymentAuditFailure = null;
