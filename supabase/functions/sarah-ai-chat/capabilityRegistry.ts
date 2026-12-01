@@ -384,6 +384,22 @@ export const capabilityRegistry = [
       },
     },
     {
+      name: "get_customer_account_statement",
+      requiredPermissionGroups: [["customers:view", "customers:read"], ["customers:financial-view", "finance:view", "finances:read"], ["orders:view", "orders:read"]],
+      declaration: {
+        name: "get_customer_account_statement",
+        description: "Return one customer's complete account statement in ONE read call after lookup_customers. This wraps the authoritative customer-scoped payment-allocation audit and includes current authoritative balance, total payments, allocated and unallocated amounts, every payment, order item, allocation, due amount, statuses and timestamps. Prefer this for a single-customer request such as «اعمل كشف حساب لمحمد». Do NOT also call get_customer_financial_summary, get_customer_financial_history, or audit_customer_payment_allocations for the same customer unless this result is explicitly incomplete or truncated. Never repair or modify data; this is read-only. Requires the exact customer_code and optional matching name_hint returned by lookup_customers.",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            customer_code: { type: "STRING", description: "Required exact four-character customer code returned by lookup_customers." },
+            name_hint: { type: "STRING", description: "Optional exact name fragment returned by lookup_customers to disambiguate a code collision." },
+          },
+          required: ["customer_code"],
+        },
+      },
+    },
+    {
       name: "repair_customer_payment_allocations",
       requiredPermissionGroups: [["customers:view", "customers:read"], ["customers:financial-view", "finance:view", "finances:read"], ["orders:view", "orders:read"], ["finance:correction"]],
       declaration: {
@@ -946,7 +962,7 @@ export const readOnlyCapabilityNames = new Set<string>([
     "list_customers_above_debt_threshold",
     "get_device_catalog", "get_financial_summary", "list_pending_payments",
     "get_customer_financial_summary", "get_customer_financial_history",
-    "audit_customer_payment_allocations", "get_business_day_orders", "get_customer_orders", "list_customer_history_requests",
+    "audit_customer_payment_allocations", "get_customer_account_statement", "get_business_day_orders", "get_customer_orders", "list_customer_history_requests",
     "get_customer_goal_proposal", "get_goals_overview", "list_subordinate_admins",
     "get_admin_custom_permissions", "get_admin_audit_logs", "get_business_hours_settings",
     "get_jawwal_pay_recipient", "get_local_sync_status", "get_sarah_ai_provider_settings",
@@ -958,6 +974,7 @@ export const readOnlyCapabilityNames = new Set<string>([
     get_customer_financial_history: ["lookup_customers"],
     get_customer_orders: ["lookup_customers"],
     audit_customer_payment_allocations: [],
+    get_customer_account_statement: ["lookup_customers"],
   };
   export const deferredMutationPrerequisites: Record<string, string[]> = {
     create_order_with_items: ["lookup_customers", "get_device_catalog"],
