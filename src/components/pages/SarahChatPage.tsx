@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowUp, Sparkles, AlertCircle, X, LogOut, MessageSquare, ClipboardCopy, Check, Search, ChevronUp, ChevronDown, Mic, Square, Play, LoaderCircle } from "lucide-react";
+import { ArrowUp, Sparkles, AlertCircle, X, LogOut, MessageSquare, ClipboardCopy, Check, Search, ChevronUp, ChevronDown, Mic, Square, Play, LoaderCircle, Phone } from "lucide-react";
 import { sarahChatService, SarahPartialTaskError, SarahServiceError, type SarahPendingBinAction, type SarahTaskProgress } from "../../services/ai/sarahChatService";
 import { sendSmsUsingSystemDefaultSim } from "../../services/nativeSms";
 import { UserSession } from "../../services/auth/authService";
@@ -15,6 +15,7 @@ import { globalSyncBridge } from "../../infrastructure/sync/syncBridge";
 import { invokeSupabaseRpc, subscribeToOwnAdminPermissionEpoch } from "../../services/supabase/client";
 import type { SarahLocalSyncActionResult, SarahLocalSyncContext } from "../../services/ai/sarahChatService";
 import { sarahVoiceService } from "../../services/ai/sarahVoiceService";
+import SarahVoiceCall from "./SarahVoiceCall";
 
 type Message = {
   role: "user" | "assistant";
@@ -172,6 +173,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   const [audioMimeType, setAudioMimeType] = useState("");
   const [audioUploading, setAudioUploading] = useState(false);
   const [uploadedAudioPath, setUploadedAudioPath] = useState<string | null>(null);
+  const [voiceCallOpen, setVoiceCallOpen] = useState(false);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recordingStreamRef = useRef<MediaStream | null>(null);
   const recordingChunksRef = useRef<Blob[]>([]);
@@ -894,6 +896,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   const send = async (
     textOverride?: string,
     audioMetadata?: { audioObjectPath: string; audioMimeType: string; audioDurationMs: number },
+    onAssistantResponse?: (answer: string) => Promise<void>,
   ) => {
     const accountId = session?.authUserId || null;
     const clean = (textOverride ?? text).trim();
@@ -1037,6 +1040,9 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         if (!isCurrent(accountId, operation)) return;
         setMessages(completedMessages);
         await refreshQueue(accountId, operation);
+        if (onAssistantResponse && response.answer.trim()) {
+          await onAssistantResponse(response.answer);
+        }
       } catch (err) {
         if (!isCurrent(accountId, operation)) return;
         const offline = typeof navigator !== "undefined" && !navigator.onLine;
@@ -1742,6 +1748,12 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         </div>
       </div>}
 
+      {voiceCallOpen && session?.authUserId && <SarahVoiceCall
+        accountId={session.authUserId}
+        disabled={busy || Boolean(pendingBinAction) || hydratedAccount !== session.authUserId}
+        onClose={() => setVoiceCallOpen(false)}
+        onSendTranscript={(recognizedText, onAssistantResponse) => send(recognizedText, undefined, onAssistantResponse)}
+      />}
       {copyNotice && <div role="status" aria-live="polite" className="text-center text-xs text-emerald-700 dark:text-emerald-300">{copyNotice}</div>}
       {isRecording && <div role="status" aria-live="polite" className="flex items-center justify-between gap-3 rounded-2xl border border-red-300/70 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/20 dark:text-red-200">
         <span className="flex items-center gap-2"><i className="h-2 w-2 animate-pulse rounded-full bg-red-500" /> جارٍ تسجيل رسالتك الصوتية — الحد الأقصى دقيقتان</span>
@@ -1759,6 +1771,9 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         </button>
       </div>}
       <form onSubmit={(event) => { event.preventDefault(); void send(); }} className="flex items-end gap-2 rounded-2xl border border-gray-200 bg-white p-2 shadow-sm focus-within:border-emerald-500 dark:border-[#123832] dark:bg-[#061f1c]">
+        <button type="button" onClick={() => setVoiceCallOpen((open) => !open)} disabled={busy || audioUploading || isRecording || Boolean(audioBlob) || Boolean(pendingBinAction) || hydratedAccount !== session?.authUserId} aria-label="فتح الاتصال الصوتي مع سارة" title="اتصال صوتي مع سارة" className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-sky-50 text-sky-700 transition hover:bg-sky-100 disabled:opacity-40 dark:bg-[#0c312b] dark:text-sky-200">
+          <Phone className="h-4 w-4" />
+        </button>
         <button type="button" onClick={isRecording ? stopAudioRecording : () => void startAudioRecording()} disabled={busy || audioUploading || Boolean(audioBlob) || Boolean(pendingBinAction) || hydratedAccount !== session?.authUserId} aria-label={isRecording ? "إيقاف التسجيل" : "تسجيل رسالة صوتية"} title={isRecording ? "إيقاف التسجيل" : "تسجيل رسالة صوتية"} className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl transition disabled:opacity-40 ${isRecording ? "bg-red-600 text-white" : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-[#0c312b] dark:text-emerald-200"}`}>
           {isRecording ? <Square className="h-4 w-4" /> : <Mic className="h-5 w-5" />}
         </button>
