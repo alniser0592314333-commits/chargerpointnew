@@ -1,0 +1,27 @@
+import { describe, expect, it } from "vitest";
+import { diagnoseSarahVoiceError, sarahVoiceErrorMessage } from "./sarahVoiceDiagnostics";
+
+describe("Sarah voice diagnostics", () => {
+  it("classifies abnormal websocket closure as a network interruption", () => {
+    const result = diagnoseSarahVoiceError({ code: 1006, reason: "abnormal closure" });
+    expect(result.code).toBe("VOICE_NETWORK_DISCONNECTED");
+    expect(result.closeCode).toBe(1006);
+  });
+
+  it("distinguishes microphone permission errors", () => {
+    expect(diagnoseSarahVoiceError(new DOMException("denied", "NotAllowedError")).code)
+      .toBe("MICROPHONE_PERMISSION_DENIED");
+  });
+
+  it("redacts credentials from diagnostic details", () => {
+    const result = diagnoseSarahVoiceError(new Error("authorization: Bearer abc.def.ghi api_key=AIza123456789012345678901234567890"));
+    expect(result.detail).not.toContain("abc.def.ghi");
+    expect(result.detail).not.toContain("AIza123456789012345678901234567890");
+  });
+
+  it("returns localized user-facing explanations", () => {
+    const result = diagnoseSarahVoiceError({ code: 1006 });
+    expect(sarahVoiceErrorMessage(result)).toContain("الشبكة");
+    expect(sarahVoiceErrorMessage(result, true)).toContain("network");
+  });
+});
