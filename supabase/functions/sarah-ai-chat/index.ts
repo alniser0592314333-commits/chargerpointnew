@@ -6,6 +6,7 @@ import { capabilityRegistry, readOnlyCapabilityNames, readPrerequisites, deferre
 import { asksAboutActionOutcome, asksAboutPreviousTaskStatus, hasPriorFinancialMutationAttempt, providerRetryDelayMs, hasExplicitCustomerCreationIntent, buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, type SarahStepRecord, type SarahStepStatus } from "./taskState.ts";
 import { buildSarahExecutionPlan, selectIndependentReadBatch } from "./taskPlan.ts";
 import { resolveSarahFastReadRoute, formatSarahFastReadAnswer } from "./fastReadRouter.ts";
+import { sanitizeSarahCheckpointState } from "./checkpointState.ts";
 
 const MAX_BODY_BYTES = 160 * 1024;
 const MAX_PROVIDER_RESPONSE_BYTES = 128 * 1024;
@@ -443,8 +444,14 @@ Deno.serve(async (req) => {
   }
 
   const compactPaymentAudit = (value: Record<string, unknown>): Record<string, unknown> => {
+    const customerScoped = safeText(value.customer_filter, 24) === "ONE_CUSTOMER";
+    // A single-customer report keeps up to 100 rows per detail category. A
+    // global scan keeps only a small representative sample; its totals and
+    // truncation flags remain authoritative and prevent oversized checkpoints.
+    const rowLimit = customerScoped ? 1 : 25;
+    const detailLimit = customerScoped ? 100 : 5;
     const sourceRows = Array.isArray(value.customers) ? value.customers as Array<Record<string, unknown>> : [];
-    const rows = sourceRows.slice(0, 200).map((row) => {
+    const rows = sourceRows.slice(0, rowLimit).map((row) => {
       const rawPayments = Array.isArray(row.unallocated_payments)
         ? row.unallocated_payments
         : Array.isArray(row.payments) ? row.payments : [];
@@ -463,7 +470,7 @@ Deno.serve(async (req) => {
             payment_method: safeText(p.payment_method, 40),
             created_at: safeText(p.created_at, 40),
           };
-        }).slice(0, 100);
+        }).slice(0, detailLimit);
       const payments = paymentHistory.filter((p) => p.unallocated_minor > 0);
       const items = rawItems.filter((item) => item && typeof item === "object" && !Array.isArray(item))
         .map((item) => {
@@ -479,18 +486,18 @@ Deno.serve(async (req) => {
             payment_status: safeText(i.payment_status, 24),
             created_at: safeText(i.created_at, 40),
           };
-        }).filter((i) => i.due_minor > 0).slice(0, 100);
+        }).filter((i) => i.due_minor > 0).slice(0, detailLimit);
       const allocations = rawAllocations.filter((item) => item && typeof item === "object" && !Array.isArray(item))
         .map((item) => {
-          const a = item as Record<string, unknown>;
+          const allocation = item as Record<string, unknown>;
           return {
-            payment_id: safeText(a.payment_id, 36),
-            order_number: Number(a.order_number || 0),
-            item_name: safeText(a.item_name, 80),
-            allocated_amount_minor: Number(a.allocated_amount_minor || 0),
-            allocated_at: safeText(a.allocated_at, 40),
+            payment_id: safeText(allocation.payment_id, 36),
+            order_number: Number(allocation.order_number || 0),
+            item_name: safeText(allocation.item_name, 80),
+            allocated_amount_minor: Number(allocation.allocated_amount_minor || 0),
+            allocated_at: safeText(allocation.allocated_at, 40),
           };
-        }).filter((a) => a.allocated_amount_minor > 0).slice(0, 100);
+        }).filter((item) => item.allocated_amount_minor > 0).slice(0, detailLimit);
       return {
         customer_name: safeText(row.customer_name, 80),
         customer_code: safeText(row.customer_code, 4),
@@ -506,7 +513,11 @@ Deno.serve(async (req) => {
         classification: safeText(row.classification, 40),
         details_available: row.details_available === true,
         details_scope: safeText(row.details_scope, 64),
-        details_truncated: row.details_truncated === true || rawPayments.length > 100 || rawItems.length > 100 || rawAllocations.length > 100,
+        details_truncated: row.details_truncated === true
+          || rawPayments.length > detailLimit
+          || rawItems.length > detailLimit
+          || rawAllocations.length > detailLimit
+          || sourceRows.length > rowLimit,
         payment_history: paymentHistory,
         unallocated_payments: payments,
         due_items: items,
@@ -525,7 +536,7 @@ Deno.serve(async (req) => {
       safely_repairable_minor: Number(value.safely_repairable_minor || 0),
       retained_credit_minor: Number(value.retained_credit_minor || 0),
       retained_credit_customers: Number(value.retained_credit_customers || 0),
-      findings_truncated: value.findings_truncated === true,
+      findings_truncated: value.findings_truncated === true || sourceRows.length > rowLimit,
       customers: rows,
     };
   };
@@ -639,16 +650,43 @@ Deno.serve(async (req) => {
     status: "RUNNING" | "WAITING_CONFIRMATION" | "WAITING_CLARIFICATION" | "COMPLETED" | "FAILED",
     nextState: Record<string, unknown>,
   ) => {
+    const sanitized = sanitizeSarahCheckpointState(nextState);
+    const safeState = sanitized.state;
+    const stateBytes = new TextEncoder().encode(JSON.stringify(safeState)).byteLength;
+    const phase = safeText(safeState.phase, 40) || "UNKNOWN";
+    console.info("[SarahTiming]", {
+      requestId,
+      stage: "checkpoint_payload",
+      phase,
+      status,
+      stateBytes,
+      removedSensitiveKeyCount: sanitized.removedSensitiveKeyCount,
+    });
+    // The database hard limit is 512 KiB. Keep a safety margin for JSONB
+    // representation overhead rather than discovering the limit at the RPC.
+    if (stateBytes > 480_000) {
+      console.error("[SarahTiming]", { requestId, stage: "checkpoint_payload_rejected", phase, stateBytes, reason: "PAYLOAD_TOO_LARGE" });
+      throw new Error("AI_TASK_CHECKPOINT_TOO_LARGE");
+    }
     const saved = await admin.rpc("sarah_ai_task_gateway_checkpoint", {
       p_actor_id: taskActor,
       p_session_id: taskSession,
       p_request_id: requestId,
       p_expected_version: taskVersion,
       p_status: status,
-      p_state: nextState,
+      p_state: safeState,
     });
     if (saved.error || !saved.data || typeof saved.data !== "object") {
-      throw new Error("AI_TASK_CHECKPOINT_WRITE_FAILED");
+      console.error("[SarahTiming]", {
+        requestId,
+        stage: "checkpoint_rpc_rejected",
+        phase,
+        dbCode: typeof saved.error?.code === "string" ? saved.error.code : "UNKNOWN",
+        stateBytes,
+      });
+      throw new Error(saved.error?.code === "22023"
+        ? "AI_TASK_CHECKPOINT_INVALID_OR_TOO_LARGE"
+        : "AI_TASK_CHECKPOINT_WRITE_FAILED");
     }
     const row = saved.data as Record<string, unknown>;
     const nextVersion = Number(row.version);
@@ -657,7 +695,7 @@ Deno.serve(async (req) => {
     }
     taskVersion = nextVersion;
     taskStatus = status;
-    taskState = nextState;
+    taskState = safeState;
   };
 
   const markTaskFailed = async (failureCode: string) => {
@@ -3045,13 +3083,18 @@ Deno.serve(async (req) => {
           const actionResult = execution.result && typeof execution.result === "object" && !Array.isArray(execution.result)
             ? execution.result as Record<string, unknown>
             : {};
+          let checkpointResult = execution.result;
           if (requestedCall.name === "audit_customer_payment_allocations" && actionResult.ok === true) {
             paymentAuditAttempted = true;
             paymentAuditFailure = "";
-            paymentAuditEvidence = [...paymentAuditEvidence, compactPaymentAudit(actionResult)].slice(-20);
+            const compactedAudit = compactPaymentAudit(actionResult);
+            paymentAuditEvidence = [...paymentAuditEvidence, compactedAudit].slice(-20);
             taskState.paymentAuditEvidence = paymentAuditEvidence;
             taskState.paymentAuditAttempted = true;
             taskState.paymentAuditFailure = null;
+            // Never checkpoint the unbounded raw audit payload. The compact
+            // version retains the figures and a clearly marked sample of detail.
+            checkpointResult = compactedAudit;
           }
           if (actionResult.requires_bin === true && binProtectedCapabilityNames.has(requestedCall.name)) {
             const actionRequestId = await deriveActionRequestId(requestedCall.name, requestedCall.args);
@@ -3081,7 +3124,7 @@ Deno.serve(async (req) => {
             });
             return respond(428, { ok: false, error: "BIN_REQUIRED", pendingAction });
           }
-          resultsByIndex.set(requestedCall.index, execution.result);
+          resultsByIndex.set(requestedCall.index, checkpointResult);
           const stepStatus = classifySarahStepResult(execution.result, {
             readOnly: readOnlyCapabilityNames.has(requestedCall.name),
             successMode: capabilitySuccessModes[requestedCall.name],
