@@ -1869,7 +1869,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
           const isCurrentSearchResult = searchResultIndex >= 0 && searchMatches[searchResultIndex]?.id === identity;
           const time = messageTime(message.createdAt);
           const bubble = <div
-            className={`max-w-full whitespace-pre-wrap rounded-2xl px-4 py-3 text-sm leading-7 ${message.role === "user" ? "ms-auto bg-emerald-600 text-white" : "me-auto bg-gray-100 text-gray-900 dark:bg-[#0c312b] dark:text-[#daf1de]"}`}>
+            className={`max-w-full whitespace-pre-wrap rounded-2xl px-4 py-3 text-sm leading-7 ${message.role === "user" ? "bg-emerald-600 text-white" : "bg-gray-100 text-gray-900 dark:bg-[#0c312b] dark:text-[#daf1de]"}`}>
             <SarahMessageContent text={message.text} />
             {message.role === "user" && message.messageType === "audio" && message.audioObjectPath && session?.authUserId && (
               <SarahAudioPlayer accountId={session.authUserId} path={message.audioObjectPath} durationMs={message.audioDurationMs} />
@@ -1884,9 +1884,9 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
           </div>;
           const timeNode = time ? <time className="shrink-0 text-[10px] tabular-nums text-gray-400">{time}</time> : null;
           const taskProgress = message.role === "user" && message.queueId ? taskProgressByQueueId[message.queueId] : undefined;
-          return <React.Fragment key={identity}><div ref={(node) => { messageElementRefs.current[identity] = node; }} className={`flex w-full items-end gap-2 rounded-2xl transition ${message.role === "user" ? "justify-end" : "justify-start"} ${isCurrentSearchResult ? "ring-2 ring-amber-400 ring-offset-2 ring-offset-transparent" : ""}`}>
+          return <React.Fragment key={identity}><div ref={(node) => { messageElementRefs.current[identity] = node; }} className={`flex w-full items-end gap-2 rounded-2xl transition ${message.role === "user" ? "justify-start" : "justify-end"} ${isCurrentSearchResult ? "ring-2 ring-amber-400 ring-offset-2 ring-offset-transparent" : ""}`}>
             {message.role === "assistant" && <span className="mb-7 grid h-7 w-7 shrink-0 place-items-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-[#0c312b] dark:text-emerald-200"><Sparkles className="h-4 w-4" /></span>}
-            <div className={`flex min-w-0 max-w-[92%] flex-col gap-1 ${message.role === "user" ? "items-end" : "items-start"}`}>
+            <div className={`flex min-w-0 max-w-[92%] flex-col gap-1 ${message.role === "user" ? "items-start" : "items-end"}`}>
               {bubble}
               {message.role === "user" && (message.status === "sending" || message.status === "offline") && <div className="px-2 text-[10px]">
                 {message.status === "sending"
@@ -1902,7 +1902,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
               </div>
             </div>
           </div>
-          {taskProgress && taskProgress.status !== "COMPLETED" && taskProgress.status !== "FAILED" && <div role="status" aria-live="polite" className="flex w-full justify-start px-1">
+          {taskProgress && taskProgress.status !== "COMPLETED" && taskProgress.status !== "FAILED" && <div role="status" aria-live="polite" className="flex w-full justify-end px-1">
             <div className="flex max-w-[86%] flex-col gap-1.5 py-1 text-xs leading-6 text-gray-500 dark:text-gray-400">
               <div className="font-medium text-emerald-700 dark:text-emerald-300">{taskProgress.statusText || busyStatus}</div>
               {taskProgress.steps.map((step, stepIndex) => <div key={stepIndex} className={step.status === "running" ? "font-semibold text-gray-700 dark:text-gray-200" : "opacity-80"}>
