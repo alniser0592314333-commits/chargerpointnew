@@ -46,32 +46,25 @@ const FINANCE_APPROVAL_CAPABILITIES = ["approve_payment_submission", "reject_pay
 const FINANCE_ADJUST_CAPABILITIES = ["adjust_customer_finances"];
 const FINANCE_REPAIR_CAPABILITIES = ["repair_customer_payment_allocations"];
 
-const GOAL_CAPABILITIES = [
-  "get_customer_goal_proposal",
+const GOAL_READ_CAPABILITIES = ["get_customer_goal_proposal", "get_goals_overview"];
+const GOAL_WRITE_CAPABILITIES = [
   "create_customer_goal",
   "approve_goal_request",
   "reject_goal_request",
   "update_customer_goal",
   "cancel_customer_goal",
   "review_goal_cancellation",
-  "get_goals_overview",
 ];
 
-const ADMIN_CAPABILITIES = [
+const ADMIN_READ_CAPABILITIES = [
   "list_subordinate_admins",
   "get_admin_custom_permissions",
   "get_admin_audit_logs",
-  "set_admin_permission",
-  "suspend_admin",
-  "activate_admin",
 ];
+const ADMIN_WRITE_CAPABILITIES = ["set_admin_permission", "suspend_admin", "activate_admin"];
 
-const DEVICE_CAPABILITIES = [
-  "get_device_catalog",
-  "create_device_type",
-  "update_device_type",
-  "retire_device_type",
-];
+const DEVICE_READ_CAPABILITIES = ["get_device_catalog"];
+const DEVICE_WRITE_CAPABILITIES = ["create_device_type", "update_device_type", "retire_device_type"];
 
 const CUSTOMER_WRITE_CAPABILITIES = [
   "lookup_customers",
@@ -82,12 +75,14 @@ const CUSTOMER_WRITE_CAPABILITIES = [
   "set_customer_active_status",
 ];
 
-const SETTINGS_CAPABILITIES = [
+const SETTINGS_READ_CAPABILITIES = [
   "get_business_hours_settings",
-  "update_business_hours_settings",
   "get_jawwal_pay_recipient",
-  "update_jawwal_pay_recipient",
   "get_sarah_ai_provider_settings",
+];
+const SETTINGS_WRITE_CAPABILITIES = [
+  "update_business_hours_settings",
+  "update_jawwal_pay_recipient",
   "update_sarah_ai_provider_settings",
   "test_sarah_ai_provider_connection",
   "clear_sarah_ai_provider_settings",
@@ -159,8 +154,9 @@ export const resolveSarahProviderCapabilities = <T extends SarahCapabilityLike>(
   }
 
   if (has(/هدف|اهداف|مكافاه|مكافأة|goal|bonus/)) {
-    GOAL_CAPABILITIES.forEach((name) => selected.add(name));
+    GOAL_READ_CAPABILITIES.forEach((name) => selected.add(name));
     selected.add("lookup_customers");
+    if (writeIntent) GOAL_WRITE_CAPABILITIES.forEach((name) => selected.add(name));
   }
 
   if (has(/رقم الهاتف|رقم جوال|ارقام العملاء|ارقام الزبائن|ارسال رساله|ارسل رساله|رساله نصيه|sms|phone number|send text/)) {
@@ -175,15 +171,24 @@ export const resolveSarahProviderCapabilities = <T extends SarahCapabilityLike>(
   }
 
   if (has(/مدير|مشرف|صلاحيات|صلاحية|صلاحيه|حساب اداري|admin|permission/)) {
-    ADMIN_CAPABILITIES.forEach((name) => selected.add(name));
+    ADMIN_READ_CAPABILITIES.forEach((name) => selected.add(name));
+    if (has(/عدل|غير|امنح|اسحب|عطل|فعل|علق|set permission|suspend|activate|change permission/)) {
+      ADMIN_WRITE_CAPABILITIES.forEach((name) => selected.add(name));
+    }
   }
 
   if (has(/كتالوج|نوع جهاز|تسعيره|تسعيرة|سعر الجهاز|سعر|بكم|شاحن|شواحن|device catalog|device type|catalog/)) {
-    DEVICE_CAPABILITIES.forEach((name) => selected.add(name));
+    DEVICE_READ_CAPABILITIES.forEach((name) => selected.add(name));
+    if (has(/انشئ|اضف نوع|ضيف نوع|عدل نوع|تقاعد|احذف نوع|create device|update device|retire device/)) {
+      DEVICE_WRITE_CAPABILITIES.forEach((name) => selected.add(name));
+    }
   }
 
   if (has(/ساعات العمل|دوام|جوال باي|مستلم التحويل|اعدادات ساره|مزود الذكاء|gemini settings|provider settings/)) {
-    SETTINGS_CAPABILITIES.forEach((name) => selected.add(name));
+    SETTINGS_READ_CAPABILITIES.forEach((name) => selected.add(name));
+    if (has(/عدل|غير|حدث|اختبر|امسح|احذف|update|test|clear/)) {
+      SETTINGS_WRITE_CAPABILITIES.forEach((name) => selected.add(name));
+    }
   }
 
   if (has(/انشاء عميل|اضف عميل|ضيف عميل|تعديل بيانات عميل|تعطيل عميل|تفعيل عميل|customer profile/)) {
