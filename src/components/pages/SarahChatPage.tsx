@@ -845,7 +845,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     const accountId = session?.authUserId || null;
     if (!audioBlob || !accountId || busy || audioUploading || isRecording || !navigator.onLine
       || hydratedAccount !== accountId || hydratedDate !== selectedDate || !isCurrent(accountId)) {
-      if (!navigator.onLine) setError("يلزم الاتصال بالإنترنت لإرسال التسجيل. سيبقى التسجيل هنا حتى يعود الاتصال.");
+      if (!navigator.onLine) setError("يلزم اتصال بالإنترنت لإرسال التسجيل. أبقِ الصفحة مفتوحة حتى يعود الاتصال ولا تغلقها قبل الإرسال.");
       return;
     }
     const blob = audioBlob;
