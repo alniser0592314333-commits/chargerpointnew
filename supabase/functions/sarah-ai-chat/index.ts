@@ -187,6 +187,7 @@ Deno.serve(async (req) => {
     return respond(400, { ok: false, error: "AI_PROGRESS_REQUEST_ID_INVALID" });
   }
   const requestId = suppliedRequestId || crypto.randomUUID();
+  let orchestrationStage = "REQUEST_SETUP";
   const requestStartedAt = Date.now();
   // Never include this separate confirmation field in Gemini contents or tool arguments.
   const actionBin = confirmationMode && typeof body.bin === "string" && /^\d{4,32}$/.test(body.bin)
@@ -3056,15 +3057,19 @@ Deno.serve(async (req) => {
             });
             continue;
           }
+          orchestrationStage = "POST_TOOL_RESULT_NORMALIZATION";
           const actionResult = execution.result && typeof execution.result === "object" && !Array.isArray(execution.result)
             ? execution.result as Record<string, unknown>
             : {};
+          orchestrationStage = "RESULT_SANITIZATION";
           let checkpointResult = sanitizeSarahCheckpointState({ result: execution.result }).state.result;
           if (requestedCall.name === "audit_customer_payment_allocations" && actionResult.ok === true) {
             paymentAuditAttempted = true;
             paymentAuditFailure = "";
+            orchestrationStage = "AUDIT_COMPACTION";
             const compactedAudit = compactSarahPaymentAuditForCheckpoint(actionResult);
             const nextAuditEvidence = [...paymentAuditEvidence, compactedAudit].slice(-30);
+            orchestrationStage = "AUDIT_EVIDENCE_SUMMARY";
             paymentAuditEvidence = nextAuditEvidence.map((item, index) =>
               index < nextAuditEvidence.length - 4 ? summarizePaymentAuditEvidence(item) : item
             );
@@ -3103,7 +3108,9 @@ Deno.serve(async (req) => {
             });
             return respond(428, { ok: false, error: "BIN_REQUIRED", pendingAction });
           }
+          orchestrationStage = "RESULT_LEDGER_WRITE";
           resultsByIndex.set(requestedCall.index, checkpointResult);
+          orchestrationStage = "STEP_CLASSIFICATION";
           const stepStatus = classifySarahStepResult(execution.result, {
             readOnly: readOnlyCapabilityNames.has(requestedCall.name),
             successMode: capabilitySuccessModes[requestedCall.name],
@@ -3120,6 +3127,7 @@ Deno.serve(async (req) => {
           if (succeeded && readOnlyCapabilityNames.has(requestedCall.name)) {
             verifiedPrerequisiteNames.add(requestedCall.name);
           }
+          orchestrationStage = "POST_TOOL_CHECKPOINT";
           await checkpointTask("RUNNING", {
             ...taskState,
             phase: "EXECUTING_TOOLS",
@@ -3299,6 +3307,7 @@ Deno.serve(async (req) => {
     console.error("Sarah task orchestration interrupted", {
       requestId,
       phase: safeText(taskState.phase, 40) || "UNKNOWN",
+      stage: orchestrationStage,
       errorName: error instanceof Error ? error.name : "UNKNOWN",
       errorCode: safeErrorCode,
     });
