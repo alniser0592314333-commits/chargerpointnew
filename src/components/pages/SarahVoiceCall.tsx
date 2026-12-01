@@ -12,6 +12,7 @@ type Props = {
   accountId: string;
   onSendTranscript: (text: string, onAssistantResponse: (answer: string) => Promise<void>) => Promise<void>;
   onClose: () => void;
+  disabled?: boolean;
 };
 
 const pcm16Blob = (samples: Float32Array, sourceRate: number): Blob => {
@@ -44,7 +45,7 @@ const splitForSpeech = (value: string, maxLength = 1000): string[] => {
   return chunks;
 };
 
-const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose }) => {
+const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose, disabled = false }) => {
   const [connecting, setConnecting] = useState(false);
   const [connected, setConnected] = useState(false);
   const [micEnabled, setMicEnabled] = useState(true);
@@ -101,7 +102,10 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose 
     setProcessing(true);
     setTranscript(value);
     try {
-      await onSendTranscript(value, playAnswer);
+      await onSendTranscript(value, async (answer) => {
+        try { await playAnswer(answer); }
+        catch { setError("وصل رد سارة، لكن تعذر تشغيله صوتياً. يمكنك قراءة الرد المكتوب في المحادثة."); }
+      });
     } catch {
       setError("تعذر إرسال الكلام إلى سارة. يمكنك إعادة المحاولة أو إغلاق الاتصال.");
     } finally {
@@ -253,6 +257,14 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose 
     setTranscript("");
   };
 
+  useEffect(() => {
+    if (disabled && micEnabledRef.current) {
+      micEnabledRef.current = false;
+      setMicEnabled(false);
+      try { sessionRef.current?.sendRealtimeInput({ audioStreamEnd: true }); } catch {}
+    }
+  }, [disabled]);
+
   useEffect(() => () => {
     activeRef.current = false;
     try { sessionRef.current?.close(); } catch {}
@@ -283,11 +295,11 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose 
       {error && <p role="alert" className="mb-3 rounded-xl bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-950/30 dark:text-red-200">{error}</p>}
       <div className="flex flex-wrap items-center gap-2">
         {!connected
-          ? <button type="button" onClick={() => void startCall()} disabled={connecting} className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">
+          ? <button type="button" onClick={() => void startCall()} disabled={connecting || disabled} className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">
               {connecting ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Volume2 className="h-4 w-4" />}
               {connecting ? "جارٍ الاتصال" : "بدء الاتصال"}
             </button>
-          : <button type="button" onClick={toggleMic} disabled={processing || speaking} className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold disabled:opacity-50 ${micEnabled ? "bg-emerald-700 text-white" : "border border-gray-300 text-gray-700 dark:border-[#31554f] dark:text-gray-200"}`}>
+          : <button type="button" onClick={toggleMic} disabled={processing || speaking || disabled} className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold disabled:opacity-50 ${micEnabled ? "bg-emerald-700 text-white" : "border border-gray-300 text-gray-700 dark:border-[#31554f] dark:text-gray-200"}`}>
               {micEnabled ? <Mic className="h-4 w-4" /> : <MicOff className="h-4 w-4" />}
               {micEnabled ? "إغلاق المايك" : "تشغيل المايك"}
             </button>}
