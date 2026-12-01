@@ -17,23 +17,29 @@ security definer
 set search_path = ''
 as $function$
 begin
-  perform realtime.send(
-    jsonb_build_object(
-      'request_id', new.request_id,
-      'version', new.version,
-      'status', new.status,
-      'phase', coalesce(new.state->>'phase', 'INITIAL'),
-      'current_capability', new.state->>'currentCapability',
-      'step_ledger', coalesce(new.state->'stepLedger', '[]'::jsonb),
-      'failure_code', new.state->>'failureCode',
-      'last_provider_error', new.state->>'lastProviderError',
-      'provider_retry_count', coalesce(new.state->'providerRetryCount', '0'::jsonb),
-      'updated_at', new.updated_at
-    ),
-    'task_progress',
-    'sarah-task:' || new.auth_user_id::text,
-    true
-  );
+  -- Broadcast is a best-effort hint. A Realtime outage must never roll back
+  -- the durable checkpoint that protects Sarah's task execution.
+  begin
+    perform realtime.send(
+      jsonb_build_object(
+        'request_id', new.request_id,
+        'version', new.version,
+        'status', new.status,
+        'phase', coalesce(new.state->>'phase', 'INITIAL'),
+        'current_capability', new.state->>'currentCapability',
+        'step_ledger', coalesce(new.state->'stepLedger', '[]'::jsonb),
+        'failure_code', new.state->>'failureCode',
+        'last_provider_error', new.state->>'lastProviderError',
+        'provider_retry_count', coalesce(new.state->'providerRetryCount', '0'::jsonb),
+        'updated_at', new.updated_at
+      ),
+      'task_progress',
+      'sarah-task:' || new.auth_user_id::text,
+      true
+    );
+  exception when others then
+    raise warning 'Sarah task progress broadcast unavailable (SQLSTATE %).', SQLSTATE;
+  end;
   return new;
 end;
 $function$;
