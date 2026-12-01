@@ -241,8 +241,10 @@ export const NotificationsRequestsPage: React.FC = () => {
               const sentKey = 'chargerpoint.balanceTopUpSmsSent.v1';
               const sentMap = JSON.parse(localStorage.getItem(sentKey) || '{}') as Record<string, string>;
               if (!sentMap[smsKey]) {
-                const template = localStorage.getItem('chargerpoint.balanceTopUpSmsTemplate.v1')
-                  || 'عزيزنا المشترك {customer_name}، تم إضافة رصيد إلى حسابك بقيمة {amount}. رصيدك قبل العملية: {previous_balance}. رصيدك الحالي بعد الإضافة: {current_balance}. شكراً لثقتك بنا.';
+                const storedTemplate = localStorage.getItem('chargerpoint.balanceTopUpSmsTemplate.v1');
+                const template = !storedTemplate || storedTemplate === 'عزيزنا المشترك {customer_name}، تم إضافة رصيد إلى حسابك بقيمة {amount}. رصيدك الحالي بعد الإضافة: {current_balance}. شكراً لثقتك بنا.'
+                  ? 'عزيزنا المشترك {customer_name}، تم إضافة رصيد إلى حسابك بقيمة {amount}. رصيدك قبل العملية: {previous_balance}. رصيدك الحالي بعد الإضافة: {current_balance}. شكراً لثقتك بنا.'
+                  : storedTemplate;
                 const money = (minor: number) => (minor / 100).toLocaleString(locale === 'ar' ? 'ar-PS' : 'en-GB', {
                   minimumFractionDigits: 2, maximumFractionDigits: 2,
                 }) + (locale === 'ar' ? ' شيكل' : ' ILS');
