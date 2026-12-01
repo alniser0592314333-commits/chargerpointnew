@@ -264,7 +264,8 @@ Deno.serve(async (request: Request) => {
     const expiresAt = new Date(now + 15 * 60 * 1000).toISOString();
     const newSessionExpireTime = new Date(now + 60 * 1000).toISOString();
     const liveConfig = {
-      inputAudioTranscription: {},
+      responseModalities: ["TEXT"],
+      inputAudioTranscription: { languageCodes: ["ar-PS"], mode: "VERBATIM" },
       systemInstruction: {
         parts: [{
           text: "هذه جلسة تفريغ صوتي فقط. لا تجب عن المستخدم ولا تلخص ولا تنفذ أي شيء. أرسل التفريغ النصي الدقيق للكلام المسموع فقط، مع الحفاظ على اللهجة الفلسطينية والأسماء والأرقام."
