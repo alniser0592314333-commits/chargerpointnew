@@ -30,6 +30,7 @@ const policy = (overrides: Partial<SarahPlanPolicy> = {}): SarahPlanPolicy => ({
     "get_customer_account_statement",
     "create_order_with_items",
     "create_orders_batch",
+    "add_order_items_batch",
     "adjust_customer_finances",
     "repair_customer_payment_allocations",
     "deliver_order_item",
