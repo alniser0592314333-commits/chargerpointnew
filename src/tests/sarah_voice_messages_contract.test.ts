@@ -20,7 +20,8 @@ describe("Sarah voice messages", () => {
     expect(migration).toContain("audio_object_path");
     expect(migration).toContain("audio_duration_ms");
     expect(migration).toContain("message_type");
-    expect(migration).toContain("v_audio_object_path not like v_actor::text || '/' || p_conversation_date::text || '/%'");
+    expect(migration).toContain("v_audio_object_path !~*");
+    expect(migration).toContain("auth.uid()::text || '/[0-9]{4}-[0-9]{2}-[0-9]{2}/'");
   });
 
   it("only transcribes audio after checking the live Sarah permission and authenticated owner", () => {
