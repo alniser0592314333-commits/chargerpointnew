@@ -308,3 +308,46 @@ export function buildSarahExecutionPlan(
     },
   };
 }
+
+
+/**
+ * Select a bounded wave of independent order creations.
+ *
+ * Order creation is safe to overlap only when every mutation in this execution
+ * wave is an order creation for a different, already-resolved customer.
+ * Each call receives a deterministic request ID in the orchestrator and the
+ * database RPC enforces idempotency. Same-customer writes and mixed mutation
+ * types remain sequential to preserve business ordering.
+ */
+export function selectIndependentOrderCreationBatch(
+  executionOrder: readonly number[],
+  steps: readonly SarahPlanStep[],
+  calls: readonly SarahPlanCall[],
+  maxBatchSize = 3,
+): number[] {
+  if (executionOrder.length < 2) return [];
+  const limit = Number.isFinite(maxBatchSize)
+    ? Math.max(1, Math.min(3, Math.trunc(maxBatchSize)))
+    : 3;
+  if (executionOrder.some((index) => {
+    const step = steps[index];
+    return !step
+      || step.capability !== "create_order_with_items"
+      || step.dependsOnStepIds.length > 0
+      || step.missingPrerequisites.length > 0;
+  })) return [];
+
+  const selected: number[] = [];
+  const customerCodes = new Set<string>();
+  for (const index of executionOrder) {
+    const call = calls[index];
+    const code = typeof call?.args?.customer_code === "string"
+      ? call.args.customer_code.trim().toUpperCase()
+      : "";
+    if (!/^[A-F0-9]{4}$/.test(code) || customerCodes.has(code)) return [];
+    customerCodes.add(code);
+    selected.push(index);
+    if (selected.length >= limit) break;
+  }
+  return selected.length > 1 ? selected : [];
+}
