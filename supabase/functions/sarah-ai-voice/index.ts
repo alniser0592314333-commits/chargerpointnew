@@ -22,6 +22,15 @@ const safeText = (value: unknown, max: number) =>
 
 type VoiceTimingDetails = Record<string, string | number | boolean | null>;
 
+const base64 = (bytes: Uint8Array) => {
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + chunkSize, bytes.length)));
+  }
+  return btoa(binary);
+};
+
 Deno.serve(async (request: Request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers });
   if (request.method !== "POST") return respond(405, { ok: false, error: "METHOD_NOT_ALLOWED" });
@@ -40,17 +49,7 @@ Deno.serve(async (request: Request) => {
     ...(typeof startedAt === "number" ? { durationMs: Date.now() - startedAt } : {}),
     ...details,
   });
-
-const base64 = (bytes: Uint8Array) => {
-  let binary = "";
-  const chunkSize = 0x8000;
-  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + chunkSize, bytes.length)));
-  }
-  return btoa(binary);
-};
-
-const url = Deno.env.get("SUPABASE_URL") || "";
+  const url = Deno.env.get("SUPABASE_URL") || "";
   const serviceKey = Deno.env.get("auth_supabase_secret_key")
     || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY")
