@@ -1,4 +1,5 @@
 import { sarahConversationArchiveService, type SarahArchiveCursor } from "../../services/ai/sarahConversationArchiveService";
+import { sarahVoiceService } from "../../services/ai/sarahVoiceService";
 
 export type SarahConversationMessage = {
   role: "user" | "assistant";
@@ -443,6 +444,8 @@ export const sarahConversationStore = {
 
   async clearDaily(accountId: string, date: string, title: string): Promise<number> {
     if (!accountId || !validDate(date)) throw new Error("INVALID_DAILY_CONVERSATION");
+    const audioPaths = await sarahConversationArchiveService.listAudioPaths(accountId, date);
+    await sarahVoiceService.remove(accountId, audioPaths);
     const cloudGeneration = await sarahConversationArchiveService.clearDaily(accountId, date, title);
     const db = await open();
     let nextGeneration = 0;
