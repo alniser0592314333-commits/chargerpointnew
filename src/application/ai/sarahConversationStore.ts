@@ -321,7 +321,7 @@ export const sarahConversationStore = {
           hasMore: cached.length > PAGE_SIZE,
           cursor: cached.length > PAGE_SIZE ? {
             createdAt: cached[cached.length - PAGE_SIZE]?.createdAt || "",
-            id: cached[cached.length - PAGE_SIZE]?.messageId || "",
+            id: cached[cached.length - PAGE_SIZE]?.messageId || cached[cached.length - PAGE_SIZE]?.archiveKey || "local-cursor",
             messageKey: cached[cached.length - PAGE_SIZE]?.archiveKey,
           } : null,
         };
