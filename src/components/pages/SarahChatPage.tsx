@@ -863,6 +863,10 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
       }
       const transcript = await sarahVoiceService.transcribe(accountId, path, mimeType);
       if (!isCurrent(accountId)) return;
+      if (busy || pendingBinAction || hydratedDate !== selectedDate || hydratedAccount !== accountId) {
+        setError("سارة مشغولة أو تغيّر اليوم المحدد. بقي التسجيل محفوظاً؛ أرسله بعد انتهاء العملية الحالية.");
+        return;
+      }
       setAudioUploading(false);
       await send(transcript, {
         audioObjectPath: path,
@@ -1634,12 +1638,12 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
             <div className="flex items-center gap-2 font-bold"><Sparkles className="h-5 w-5 text-emerald-600" /> سارة</div>
             <button type="button" onClick={() => setDrawerOpen(false)} aria-label="إغلاق القائمة" className="rounded-lg p-2 hover:bg-gray-100 dark:hover:bg-[#0c312b]"><X className="h-5 w-5" /></button>
           </div>
-          <button type="button" disabled={busy || Boolean(pendingBinAction)} onClick={startTodayConversation} className="mb-3 flex w-full items-center gap-2 rounded-xl bg-emerald-700 px-3 py-3 text-sm font-semibold text-white disabled:opacity-50">
+          <button type="button" disabled={busy || audioUploading || isRecording || Boolean(audioBlob) || Boolean(pendingBinAction)} onClick={startTodayConversation} className="mb-3 flex w-full items-center gap-2 rounded-xl bg-emerald-700 px-3 py-3 text-sm font-semibold text-white disabled:opacity-50">
             <MessageSquare className="h-4 w-4" /> محادثة اليوم
           </button>
           <div className="mb-2 text-xs font-semibold text-gray-500">المحادثات اليومية</div>
           <div className="min-h-0 flex-1 space-y-1 overflow-y-auto">
-            {visibleConversations.map((conversation) => <button key={conversation.id} type="button" disabled={busy || Boolean(pendingBinAction)} onClick={() => openDailyConversation(conversation.date)} className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-right text-sm transition hover:bg-gray-100 disabled:opacity-50 dark:hover:bg-[#0c312b] ${selectedDate === conversation.date ? "bg-emerald-50 font-semibold text-emerald-800 dark:bg-[#0c312b] dark:text-[#daf1de]" : "text-gray-700 dark:text-gray-300"}`}>
+            {visibleConversations.map((conversation) => <button key={conversation.id} type="button" disabled={busy || audioUploading || isRecording || Boolean(audioBlob) || Boolean(pendingBinAction)} onClick={() => openDailyConversation(conversation.date)} className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-right text-sm transition hover:bg-gray-100 disabled:opacity-50 dark:hover:bg-[#0c312b] ${selectedDate === conversation.date ? "bg-emerald-50 font-semibold text-emerald-800 dark:bg-[#0c312b] dark:text-[#daf1de]" : "text-gray-700 dark:text-gray-300"}`}>
               <MessageSquare className="h-4 w-4 shrink-0 opacity-70" />
               <span className="min-w-0 flex-1 truncate">{conversation.title || dailyConversationTitle(conversation.date)}</span>
               <span className="text-[10px] text-gray-400">{conversation.date.slice(5).split("-").reverse().join("/")}</span>
@@ -1798,7 +1802,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
       </form>
       <div className="flex flex-wrap items-center justify-between gap-2 px-1">
         <span className="text-[10px] text-gray-400">Enter للإرسال · Shift+Enter لسطر جديد · المايك للرسائل الصوتية</span>
-        <button type="button" disabled={busy || hydratedAccount !== session?.authUserId || hydratedDate !== selectedDate} onClick={() => void clearTranscript()} className="text-xs text-red-600 underline disabled:opacity-40">مسح محادثة اليوم</button>
+        <button type="button" disabled={busy || audioUploading || isRecording || Boolean(audioBlob) || hydratedAccount !== session?.authUserId || hydratedDate !== selectedDate} onClick={() => void clearTranscript()} className="text-xs text-red-600 underline disabled:opacity-40">مسح محادثة اليوم</button>
       </div>
       <p className="text-center text-[11px] text-gray-500">تُنفّذ سارة العمليات وفق صلاحيات حسابك الحالية.</p>
     </section>
