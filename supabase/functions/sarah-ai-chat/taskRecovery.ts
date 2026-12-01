@@ -18,6 +18,7 @@ const IDEMPOTENT_MUTATION_CAPABILITIES = new Set([
   "repair_customer_payment_allocations",
   "renumber_day_orders",
   "create_order_with_items",
+  "create_orders_batch",
   "add_item_to_existing_order",
   "deliver_order_item",
   "cancel_order_item",
