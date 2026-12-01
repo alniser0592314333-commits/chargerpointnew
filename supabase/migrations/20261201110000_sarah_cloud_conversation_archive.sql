@@ -140,16 +140,16 @@ begin
       raise exception 'INVALID_CONVERSATION_MESSAGE' using errcode = '22023';
     end if;
 
-    v_message_key := pg_catalog.left(pg_catalog.coalesce(v_item->>'messageKey', ''), 240);
+    v_message_key := pg_catalog.left(coalesce(v_item->>'messageKey', ''), 240);
     v_role := v_item->>'role';
     v_content := v_item->>'text';
-    v_created_at := pg_catalog.coalesce(nullif(v_item->>'createdAt', '')::timestamptz, pg_catalog.now());
+    v_created_at := coalesce(nullif(v_item->>'createdAt', '')::timestamptz, pg_catalog.now());
     v_status := nullif(v_item->>'status', '');
-    v_queue_id := nullif(pg_catalog.left(pg_catalog.coalesce(v_item->>'queueId', ''), 120), '');
-    v_status_text := nullif(pg_catalog.left(pg_catalog.coalesce(v_item->>'statusText', ''), 500), '');
+    v_queue_id := nullif(pg_catalog.left(coalesce(v_item->>'queueId', ''), 120), '');
+    v_status_text := nullif(pg_catalog.left(coalesce(v_item->>'statusText', ''), 500), '');
 
     if v_message_key = ''
-       or v_role not in ('user', 'assistant')
+       or v_role is null or v_role not in ('user', 'assistant')
        or v_content is null
        or pg_catalog.length(v_content) > 50000
        or (v_status is not null and v_status not in ('sending', 'sent', 'offline', 'running', 'waiting_confirmation', 'failed')) then
@@ -175,7 +175,7 @@ begin
          or public.sarah_conversation_messages.status_text is distinct from excluded.status_text;
 
     v_saved := v_saved + 1;
-    v_latest := pg_catalog.greatest(v_latest, v_created_at);
+    v_latest := greatest(v_latest, v_created_at);
   end loop;
 
   update public.sarah_conversations
@@ -183,7 +183,7 @@ begin
       updated_at = case when v_saved > 0 then pg_catalog.now() else updated_at end,
       last_message_at = case
         when v_latest is null then last_message_at
-        else pg_catalog.greatest(pg_catalog.coalesce(last_message_at, v_latest), v_latest)
+        else greatest(coalesce(last_message_at, v_latest), v_latest)
       end
   where id = v_conversation_id
     and owner_auth_user_id = v_actor;
@@ -207,7 +207,7 @@ set search_path = ''
 as $function$
 declare
   v_actor uuid;
-  v_limit integer := pg_catalog.least(pg_catalog.greatest(coalesce(p_limit, 30), 1), 100);
+  v_limit integer := least(greatest(coalesce(p_limit, 30), 1), 100);
 begin
   v_actor := public.sarah_ai_assert_use_permission();
   return query
@@ -242,7 +242,7 @@ as $function$
 declare
   v_actor uuid;
   v_conversation_id uuid;
-  v_limit integer := pg_catalog.least(pg_catalog.greatest(coalesce(p_limit, 25), 1), 50);
+  v_limit integer := least(greatest(coalesce(p_limit, 25), 1), 50);
 begin
   v_actor := public.sarah_ai_assert_use_permission();
   if p_conversation_date is null
@@ -294,7 +294,7 @@ as $function$
 declare
   v_actor uuid;
   v_query text := pg_catalog.btrim(coalesce(p_query, ''));
-  v_limit integer := pg_catalog.least(pg_catalog.greatest(coalesce(p_limit, 30), 1), 50);
+  v_limit integer := least(greatest(coalesce(p_limit, 30), 1), 50);
 begin
   v_actor := public.sarah_ai_assert_use_permission();
   if pg_catalog.length(v_query) < 2 or pg_catalog.length(v_query) > 200 then
