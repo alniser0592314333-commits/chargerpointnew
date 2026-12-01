@@ -145,7 +145,7 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
         model: credentials.model,
         config: {
           responseModalities: ["TEXT"],
-          inputAudioTranscription: { languageCodes: ["ar-PS"], mode: "VERBATIM" },
+          inputAudioTranscription: { languageCodes: ["ar"], mode: "VERBATIM" },
           systemInstruction: {
             parts: [{
               text: "هذه جلسة تفريغ صوتي فقط. لا تجب عن المستخدم ولا تلخص ولا تنفذ أي شيء. أرسل التفريغ النصي الدقيق للكلام المسموع فقط، مع الحفاظ على اللهجة الفلسطينية والأسماء والأرقام.",
