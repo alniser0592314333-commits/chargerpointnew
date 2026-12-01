@@ -261,7 +261,6 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
       setConnected(true);
       await attachMicrophone();
     } catch (startError) {
-      const code = startError instanceof Error ? startError.message : "";
       setVoiceFailure(startError);
       await stopCall();
     } finally {
