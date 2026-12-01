@@ -300,7 +300,8 @@ BEGIN
     IF pg_catalog.jsonb_typeof(v_item->'has_charger') IS DISTINCT FROM 'boolean' THEN
       RAISE EXCEPTION 'Charger selection must be boolean' USING ERRCODE = '22023';
     END IF;
-    IF v_item ? 'manual_price_minor' THEN
+    IF v_item ? 'manual_price_minor'
+       AND pg_catalog.jsonb_typeof(v_item->'manual_price_minor') IS DISTINCT FROM 'null' THEN
       v_manual_price_text := v_item->>'manual_price_minor';
       IF v_manual_price_text IS NULL OR v_manual_price_text !~ '^[0-9]{1,12}$'
          OR v_manual_price_text::numeric <= 0 THEN
