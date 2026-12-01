@@ -265,8 +265,8 @@ export const sarahConversationStore = {
                 id: dailyId(accountId, item.date),
                 messages: local?.messages || [],
                 generation: local ? local.generation : item.generation,
-                cloudMigrated: true,
-                cloudGeneration: item.generation,
+                cloudMigrated: local ? Boolean(local.cloudMigrated) : true,
+                cloudGeneration: local ? local.cloudGeneration : item.generation,
               });
             };
           }
