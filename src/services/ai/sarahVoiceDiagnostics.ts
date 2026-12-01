@@ -44,10 +44,10 @@ export const diagnoseSarahVoiceError = (error: unknown): SarahVoiceDiagnostic =>
     code = "MICROPHONE_PERMISSION_DENIED"; category = "permission";
   } else if (/NETWORK|FAILED TO FETCH|ERR_INTERNET|ERR_CONNECTION|WEBSOCKET.*CLOSED|ABNORMAL CLOSURE/.test(upper) || closeCode === 1006) {
     code = "VOICE_NETWORK_DISCONNECTED"; category = "network";
+  } else if (/AUTH_SESSION|ACCOUNT_CHANGED|SESSION_EXPIRED|401|403|UNAUTHENTICATED|PERMISSION_DENIED|TOKEN.*(EXPIRED|INVALID)|AUTHENTICATION/.test(upper) || closeCode === 1008) {
+    code = "VOICE_SESSION_REJECTED"; category = "session";
   } else if (/429|RESOURCE_EXHAUSTED|QUOTA|RATE.?LIMIT/.test(upper)) {
     code = "VOICE_PROVIDER_RATE_LIMITED"; category = "provider";
-  } else if (/401|403|UNAUTHENTICATED|PERMISSION_DENIED|TOKEN.*(EXPIRED|INVALID)|AUTHENTICATION/.test(upper) || closeCode === 1008) {
-    code = "VOICE_SESSION_REJECTED"; category = "session";
   } else if (/UNAVAILABLE|INTERNAL|500|502|503|504|SERVER_ERROR/.test(upper) || closeCode === 1011) {
     code = "VOICE_PROVIDER_UNAVAILABLE"; category = "provider";
   } else if (/AUDIO_CONTEXT|DEVICE_UNSUPPORTED|MEDIA_DEVICE|NOTFOUNDERROR|OVERCONSTRAINEDERROR/.test(upper)) {
