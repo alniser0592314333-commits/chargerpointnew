@@ -54,6 +54,29 @@ const extensionFor = (mimeType: string) => {
 
 const encodedPath = (path: string) => path.split("/").map(encodeURIComponent).join("/");
 
+const pcm16ToWav = (bytes: Uint8Array, sampleRate = 24000): Blob => {
+  const buffer = new ArrayBuffer(44 + bytes.length);
+  const view = new DataView(buffer);
+  const write = (offset: number, value: string) => {
+    for (let index = 0; index < value.length; index++) view.setUint8(offset + index, value.charCodeAt(index));
+  };
+  write(0, "RIFF");
+  view.setUint32(4, 36 + bytes.length, true);
+  write(8, "WAVE");
+  write(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  write(36, "data");
+  view.setUint32(40, bytes.length, true);
+  new Uint8Array(buffer, 44).set(bytes);
+  return new Blob([buffer], { type: "audio/wav" });
+};
+
 const invokeVoiceFunction = async <T>(
   expectedAuthUserId: string,
   payload: Record<string, unknown>,
@@ -172,6 +195,21 @@ export const sarahVoiceService = {
       assertAccount(expectedAuthUserId);
       if (!response.ok) throw new Error("AUDIO_DELETE_FAILED");
     }
+  },
+
+  async speak(expectedAuthUserId: string, text: string): Promise<Blob> {
+    const clean = text.trim();
+    if (!clean || clean.length > 2400) throw new Error("SPEECH_TEXT_LIMIT");
+    const result = await invokeVoiceFunction<{
+      audioBase64?: string;
+      mimeType?: string;
+    }>(expectedAuthUserId, { action: "speak", text: clean });
+    if (typeof result.audioBase64 !== "string" || !result.audioBase64) throw new Error("SPEECH_AUDIO_EMPTY");
+    const binary = atob(result.audioBase64);
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+    const mimeType = typeof result.mimeType === "string" ? result.mimeType : "audio/pcm;rate=24000";
+    return mimeType.startsWith("audio/pcm") ? pcm16ToWav(bytes) : new Blob([bytes], { type: mimeType });
   },
 
   async requestLiveToken(expectedAuthUserId: string): Promise<{ token: string; model: string; expiresAt: string }> {
