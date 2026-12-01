@@ -69,7 +69,8 @@ describe("Sarah voice messages", () => {
     expect(page).toContain("لا ترسل رمز BIN داخل المحادثة");
     expect(page).toContain("<SarahVoiceCall");
     expect(page).toContain("onSendTranscript");
-    expect(liveCall).toContain("sendRealtimeInput({ media: audio })");
+    expect(liveCall).toContain("sendRealtimeInput({ audio })");
+    expect(liveCall).toContain('mimeType: "audio/pcm;rate=16000"');
     expect(liveCall).toContain("inputTranscription");
     expect(liveCall).not.toContain("turnComplete) {");
     expect(liveCall).toContain("sarahVoiceService.speak");
