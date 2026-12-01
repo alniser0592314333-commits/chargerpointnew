@@ -96,7 +96,10 @@ const invokeVoiceFunction = async <T>(
   const data = await response.json().catch(() => null) as Record<string, unknown> | null;
   if (!response.ok || data?.ok !== true) {
     const code = typeof data?.error === "string" ? data.error : "SARAH_VOICE_REQUEST_FAILED";
-    throw new Error(code);
+    const failure = new Error(code) as Error & { code?: string; status?: number };
+    failure.code = code;
+    failure.status = response.status;
+    throw failure;
   }
   return data as T;
 };
