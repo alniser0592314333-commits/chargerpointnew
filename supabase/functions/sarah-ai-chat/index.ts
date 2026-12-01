@@ -1111,7 +1111,7 @@ Deno.serve(async (req) => {
         const auditData = auditResult.data as Record<string, unknown>;
         toolResult = {
           ...auditData,
-          financial_history: historyResult.error
+          financial_history: historyResult.error || !historyResult.data
             ? { ok: false, error: "FINANCIAL_HISTORY_UNAVAILABLE" }
             : historyResult.data,
           financial_history_limit: 20,
