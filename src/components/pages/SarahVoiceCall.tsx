@@ -264,12 +264,12 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
       micEnabledRef.current = false;
       setMicEnabled(false);
       try { sessionRef.current?.sendRealtimeInput({ audioStreamEnd: true }); } catch {}
-    } else if (!disabled && resumeMicAfterDisabledRef.current && activeRef.current && !processingRef.current) {
+    } else if (!disabled && !processing && resumeMicAfterDisabledRef.current && activeRef.current && !processingRef.current) {
       resumeMicAfterDisabledRef.current = false;
       micEnabledRef.current = true;
       setMicEnabled(true);
     }
-  }, [disabled]);
+  }, [disabled, processing]);
 
   useEffect(() => () => {
     activeRef.current = false;
