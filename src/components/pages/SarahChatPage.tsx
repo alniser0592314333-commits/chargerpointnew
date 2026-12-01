@@ -877,6 +877,10 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
       if (!isCurrent(accountId, operation)) return;
       conversationGenerationRef.current = nextGeneration;
       setMessages([]);
+      setHasOlderMessages(false);
+      olderCursorRef.current = null;
+      scrollRestoreRef.current = null;
+      stickToBottomRef.current = true;
       setHydratedDate(selectedDate);
       setError("");
     } catch (err) {
