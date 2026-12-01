@@ -20,6 +20,27 @@ const respond = (status: number, body: Record<string, unknown>) =>
 const safeText = (value: unknown, max: number) =>
   typeof value === "string" && value.length <= max ? value.trim() : "";
 
+type VoiceTimingDetails = Record<string, string | number | boolean | null>;
+
+Deno.serve(async (request: Request) => {
+  if (request.method === "OPTIONS") return new Response("ok", { headers });
+  if (request.method !== "POST") return respond(405, { ok: false, error: "METHOD_NOT_ALLOWED" });
+
+  const requestStartedAt = Date.now();
+  const timingRequestId = crypto.randomUUID();
+  let timingAction = "unknown";
+  const logVoiceTiming = (
+    stage: string,
+    startedAt?: number,
+    details: VoiceTimingDetails = {},
+  ) => console.info("[SarahVoiceTiming]", {
+    requestId: timingRequestId,
+    action: timingAction,
+    stage,
+    ...(typeof startedAt === "number" ? { durationMs: Date.now() - startedAt } : {}),
+    ...details,
+  });
+
 const base64 = (bytes: Uint8Array) => {
   let binary = "";
   const chunkSize = 0x8000;
@@ -29,11 +50,7 @@ const base64 = (bytes: Uint8Array) => {
   return btoa(binary);
 };
 
-Deno.serve(async (request: Request) => {
-  if (request.method === "OPTIONS") return new Response("ok", { headers });
-  if (request.method !== "POST") return respond(405, { ok: false, error: "METHOD_NOT_ALLOWED" });
-
-  const url = Deno.env.get("SUPABASE_URL") || "";
+const url = Deno.env.get("SUPABASE_URL") || "";
   const serviceKey = Deno.env.get("auth_supabase_secret_key")
     || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY")
@@ -61,7 +78,9 @@ Deno.serve(async (request: Request) => {
     global: { headers: { Authorization: `Bearer ${bearer}` } },
     auth: { persistSession: false, autoRefreshToken: false },
   });
+  const authUserStartedAt = Date.now();
   const { data: authData, error: authError } = await caller.auth.getUser(bearer);
+  logVoiceTiming("auth_user", authUserStartedAt, { ok: !authError && Boolean(authData.user) });
   if (authError || !authData.user) return respond(401, { ok: false, error: "ADMIN_SESSION_UNAVAILABLE" });
 
   const jwtPart = bearer.split(".")[1] || "";
@@ -73,8 +92,12 @@ Deno.serve(async (request: Request) => {
   } catch { sessionId = ""; }
   if (!sessionId) return respond(401, { ok: false, error: "ADMIN_SESSION_UNAVAILABLE" });
 
+  const accessContextStartedAt = Date.now();
   const { data: profile, error: profileError } = await caller.rpc("sarah_ai_get_chat_access_context", {
     p_cached_permissions_version: null,
+  });
+  logVoiceTiming("access_context", accessContextStartedAt, {
+    ok: !profileError && profile?.authenticated === true && profile?.is_admin === true && profile?.is_active === true,
   });
   if (profileError || !profile || profile.authenticated !== true || profile.is_admin !== true
     || profile.is_active !== true || profile.auth_user_id !== authData.user.id) {
@@ -92,6 +115,8 @@ Deno.serve(async (request: Request) => {
     auth: { persistSession: false, autoRefreshToken: false },
   });
   const action = safeText(body.action, 32);
+  timingAction = action || "unknown";
+  logVoiceTiming("request_received", requestStartedAt, { bodyBytes: raw.byteLength });
 
   if (action === "transcribe") {
     const path = safeText(body.path, 500);
@@ -105,8 +130,13 @@ Deno.serve(async (request: Request) => {
       return respond(400, { ok: false, error: "AUDIO_PATH_OR_TYPE_INVALID" });
     }
 
+    const providerConfigStartedAt = Date.now();
     const { data: runtimeConfig, error: runtimeError } = await admin.rpc("sarah_ai_get_runtime_config");
     const { data: providerSecret, error: secretError } = await admin.rpc("sarah_ai_get_provider_secret");
+    logVoiceTiming("provider_config", providerConfigStartedAt, {
+      enabled: runtimeConfig?.enabled === true,
+      secretAvailable: !secretError && typeof providerSecret === "string" && providerSecret.length > 0,
+    });
     if (runtimeError || !runtimeConfig || runtimeConfig.enabled !== true || runtimeConfig.provider_id !== "gemini") {
       return respond(503, { ok: false, error: "AI_PROVIDER_NOT_CONFIGURED" });
     }
@@ -114,7 +144,12 @@ Deno.serve(async (request: Request) => {
       return respond(503, { ok: false, error: "PROVIDER_CREDENTIAL_UNAVAILABLE" });
     }
 
+    const storageDownloadStartedAt = Date.now();
     const { data: audio, error: downloadError } = await admin.storage.from(BUCKET).download(path);
+    logVoiceTiming("storage_download", storageDownloadStartedAt, {
+      ok: !downloadError && Boolean(audio),
+      audioBytes: audio?.size ?? 0,
+    });
     if (downloadError || !audio) return respond(404, { ok: false, error: "AUDIO_FILE_NOT_FOUND" });
     if (audio.size < 1 || audio.size > MAX_AUDIO_BYTES) return respond(413, { ok: false, error: "AUDIO_SIZE_LIMIT" });
     const actualMime = (audio.type || mimeType).split(";")[0].toLowerCase();
@@ -123,8 +158,18 @@ Deno.serve(async (request: Request) => {
     }
 
     let encoded: string;
-    try { encoded = base64(new Uint8Array(await audio.arrayBuffer())); }
-    catch { return respond(400, { ok: false, error: "AUDIO_READ_FAILED" }); }
+    const audioEncodeStartedAt = Date.now();
+    try {
+      const audioBytes = new Uint8Array(await audio.arrayBuffer());
+      encoded = base64(audioBytes);
+      logVoiceTiming("audio_encode", audioEncodeStartedAt, {
+        audioBytes: audioBytes.byteLength,
+        encodedChars: encoded.length,
+      });
+    } catch {
+      logVoiceTiming("audio_encode_failed", audioEncodeStartedAt);
+      return respond(400, { ok: false, error: "AUDIO_READ_FAILED" });
+    }
 
     const transcriptionPrompt = [
       "حوّل التسجيل الصوتي التالي إلى نص مكتوب حرفياً باللغة التي تحدث بها المتكلم.",
@@ -135,6 +180,12 @@ Deno.serve(async (request: Request) => {
     ].join(" ");
 
     let providerResponse: Response;
+    const providerStartedAt = Date.now();
+    logVoiceTiming("provider_request", undefined, {
+      model: "gemini-3.8-flash",
+      audioBytes: audio.size,
+      encodedChars: encoded.length,
+    });
     try {
       providerResponse = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent", {
         method: "POST",
@@ -152,13 +203,19 @@ Deno.serve(async (request: Request) => {
         signal: AbortSignal.timeout(45000),
       });
     } catch (error) {
+      logVoiceTiming("provider_transport_error", providerStartedAt, {
+        errorName: error instanceof Error ? error.name : "UNKNOWN",
+      });
       console.error("Sarah audio transcription transport failed", {
-        actor,
         errorName: error instanceof Error ? error.name : "UNKNOWN",
       });
       return respond(503, { ok: false, error: "AUDIO_TRANSCRIPTION_UNAVAILABLE" });
     }
 
+    logVoiceTiming("provider_response", providerStartedAt, {
+      status: providerResponse.status,
+      ok: providerResponse.ok,
+    });
     if (!providerResponse.ok) {
       const status = providerResponse.status;
       await providerResponse.body?.cancel().catch(() => undefined);
@@ -168,6 +225,7 @@ Deno.serve(async (request: Request) => {
       });
     }
 
+    const providerParseStartedAt = Date.now();
     const providerData = await providerResponse.json().catch(() => null) as Record<string, unknown> | null;
     const candidates = Array.isArray(providerData?.candidates) ? providerData.candidates : [];
     const first = candidates[0] && typeof candidates[0] === "object"
@@ -179,7 +237,15 @@ Deno.serve(async (request: Request) => {
       part && typeof part === "object" && typeof (part as Record<string, unknown>).text === "string"
         ? (part as Record<string, unknown>).text as string : ""
     ).join("").trim().slice(0, 6000);
-    if (!transcript) return respond(422, { ok: false, error: "AUDIO_TRANSCRIPTION_EMPTY" });
+    logVoiceTiming("provider_parse", providerParseStartedAt, { transcriptChars: transcript.length });
+    if (!transcript) {
+      logVoiceTiming("transcription_empty", requestStartedAt, { audioBytes: audio.size });
+      return respond(422, { ok: false, error: "AUDIO_TRANSCRIPTION_EMPTY" });
+    }
+    logVoiceTiming("transcription_complete", requestStartedAt, {
+      audioBytes: audio.size,
+      transcriptChars: transcript.length,
+    });
     return respond(200, { ok: true, transcript });
   }
 
