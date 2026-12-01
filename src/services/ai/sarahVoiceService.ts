@@ -108,7 +108,7 @@ const invokeVoiceFunction = async <T>(
   recordSarahDiagnostic("voice_edge", `http_${response.status}`, `action=${action}; fetchMs=${Math.round(performance.now() - fetchStartedAt)}; totalMs=${Math.round(performance.now() - requestStartedAt)}`);
   const parseStartedAt = performance.now();
   const data = await response.json().catch(() => null) as Record<string, unknown> | null;
-  recordSarahDiagnostic("voice_edge_parse", "completed", `action=${action}; parseMs=${Math.round(performance.now() - parseStartedAt)}`);
+  recordSarahDiagnostic("voice_edge_parse", data ? "completed" : "invalid_json", `action=${action}; parseMs=${Math.round(performance.now() - parseStartedAt)}`);
   if (!response.ok || data?.ok !== true) {
     const code = typeof data?.error === "string" ? data.error : "SARAH_VOICE_REQUEST_FAILED";
     const failure = new Error(code) as Error & { code?: string; status?: number };
@@ -143,21 +143,27 @@ export const sarahVoiceService = {
     const uploadStartedAt = performance.now();
     const token = await tokenFor(expectedAuthUserId);
     const path = `${expectedAuthUserId}/${conversationDate}/${crypto.randomUUID()}.${extension}`;
-    const response = await fetch(
-      `${cleanBase()}/storage/v1/object/${BUCKET}/${encodedPath(path)}`,
-      {
-        method: "POST",
-        headers: {
-          apikey: config.supabaseAnonKey,
-          Authorization: `Bearer ${token}`,
-          "Content-Type": base,
-          "x-upsert": "false",
-          "cache-control": "0",
+    let response: Response;
+    try {
+      response = await fetch(
+        `${cleanBase()}/storage/v1/object/${BUCKET}/${encodedPath(path)}`,
+        {
+          method: "POST",
+          headers: {
+            apikey: config.supabaseAnonKey,
+            Authorization: `Bearer ${token}`,
+            "Content-Type": base,
+            "x-upsert": "false",
+            "cache-control": "0",
+          },
+          body: blob,
+          cache: "no-store",
         },
-        body: blob,
-        cache: "no-store",
-      },
-    );
+      );
+    } catch (error) {
+      recordSarahDiagnostic("voice_upload", "transport_failed", `durationMs=${Math.round(performance.now() - uploadStartedAt)}; bytes=${blob.size}; error=${error instanceof Error ? error.name : "UNKNOWN"}`);
+      throw error;
+    }
     assertAccount(expectedAuthUserId);
     recordSarahDiagnostic("voice_upload", response.ok ? "completed" : "failed", `status=${response.status}; durationMs=${Math.round(performance.now() - uploadStartedAt)}; bytes=${blob.size}; audioMs=${durationMs}`);
     if (!response.ok) {
