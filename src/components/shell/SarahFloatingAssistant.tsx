@@ -144,7 +144,7 @@ const SarahFloatingAssistant: React.FC<Props> = ({ userSession, currentPath, onN
         onClick={toggleExpanded}
         aria-label={locale === "en" ? "Move or open Sarah assistant" : "تحريك أو فتح مساعد سارة"}
         title={locale === "en" ? "Sarah assistant" : "مساعد سارة"}
-        className="grid h-14 w-14 touch-none place-items-center rounded-full border border-white/70 bg-white/85 shadow-[0_10px_30px_rgba(4,60,50,0.24)] backdrop-blur-md transition hover:scale-105 active:scale-95 dark:border-[#2d655a] dark:bg-[#082622]/90"
+        className="grid h-16 w-16 touch-none place-items-center rounded-full border border-white/70 bg-white/85 shadow-[0_10px_30px_rgba(4,60,50,0.24)] backdrop-blur-md transition hover:scale-105 active:scale-95 dark:border-[#2d655a] dark:bg-[#082622]/90"
       >
         <SarahAvatar size="lg" />
       </button>
