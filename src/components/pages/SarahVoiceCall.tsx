@@ -64,7 +64,7 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
   const resumeMicAfterDisabledRef = useRef(false);
   const processingRef = useRef(false);
   const micEnabledRef = useRef(true);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const playbackSourceRef = useRef<AudioBufferSourceNode | null>(null);
   const activeRef = useRef(false);
 
   const playAnswer = async (answer: string) => {
@@ -76,22 +76,22 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
         if (!activeRef.current) break;
         const blob = await sarahVoiceService.speak(accountId, chunk);
         if (!activeRef.current) break;
-        const url = URL.createObjectURL(blob);
-        try {
-          await new Promise<void>((resolve) => {
-            const audio = new Audio(url);
-            audioRef.current = audio;
-            const finish = () => {
-              if (audioRef.current === audio) audioRef.current = null;
-              resolve();
-            };
-            audio.onended = finish;
-            audio.onerror = finish;
-            void audio.play().catch(finish);
-          });
-        } finally {
-          URL.revokeObjectURL(url);
-        }
+        const context = contextRef.current;
+        if (!context) throw new Error("VOICE_PLAYBACK_CONTEXT_UNAVAILABLE");
+        if (context.state === "suspended") await context.resume();
+        const audioBuffer = await context.decodeAudioData(await blob.arrayBuffer());
+        if (!activeRef.current) break;
+        const source = context.createBufferSource();
+        source.buffer = audioBuffer;
+        source.connect(context.destination);
+        playbackSourceRef.current = source;
+        await new Promise<void>((resolve) => {
+          source.onended = () => {
+            if (playbackSourceRef.current === source) playbackSourceRef.current = null;
+            resolve();
+          };
+          source.start();
+        });
       }
     } finally {
       setSpeaking(false);
@@ -246,11 +246,8 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
     muteGainRef.current = null;
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current.src = "";
-      audioRef.current = null;
-    }
+    try { playbackSourceRef.current?.stop(); } catch {}
+    playbackSourceRef.current = null;
     const context = contextRef.current;
     contextRef.current = null;
     if (context && context.state !== "closed") await context.close().catch(() => undefined);
@@ -281,7 +278,8 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
     processorRef.current?.disconnect();
     sourceRef.current?.disconnect();
     muteGainRef.current?.disconnect();
-    if (audioRef.current) audioRef.current.pause();
+    try { playbackSourceRef.current?.stop(); } catch {}
+    playbackSourceRef.current = null;
     const context = contextRef.current;
     if (context && context.state !== "closed") void context.close().catch(() => undefined);
   }, []);
