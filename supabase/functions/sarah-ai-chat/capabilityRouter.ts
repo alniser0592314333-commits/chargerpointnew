@@ -21,6 +21,7 @@ const ORDER_READ_CAPABILITIES = [
 
 const ORDER_CREATE_CAPABILITIES = [
   "create_order_with_items",
+  "create_orders_batch",
   "add_item_to_existing_order",
 ];
 
