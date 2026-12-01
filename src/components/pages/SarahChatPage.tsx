@@ -1843,6 +1843,11 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
             {message.role === "assistant" && <span className="mb-7 grid h-7 w-7 shrink-0 place-items-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-[#0c312b] dark:text-emerald-200"><Sparkles className="h-4 w-4" /></span>}
             <div className={`flex min-w-0 max-w-[92%] flex-col gap-1 ${message.role === "user" ? "items-end" : "items-start"}`}>
               {bubble}
+              {message.role === "user" && (message.status === "sending" || message.status === "offline") && <div className="px-2 text-[10px]">
+                {message.status === "sending"
+                  ? <span className="sarah-send-shimmer">{locale === "en" ? "Sending to Sarah..." : "يتم الإرسال إلى سارة..."}</span>
+                  : <span className="text-gray-400">{locale === "en" ? "Waiting for connection" : "بانتظار عودة الاتصال"}</span>}
+              </div>}
               <div className="flex items-center gap-3 px-1 text-[10px] text-gray-400">
                 <button type="button" onClick={() => void copyText(message.text, identity)} className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 transition hover:bg-gray-100 hover:text-emerald-700 dark:hover:bg-[#0c312b] dark:hover:text-emerald-200">
                   {copiedMessageId === identity ? <Check className="h-3.5 w-3.5" /> : <ClipboardCopy className="h-3.5 w-3.5" />}
@@ -1852,7 +1857,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
               </div>
             </div>
           </div>
-          {taskProgress && taskProgress.status !== "COMPLETED" && taskProgress.status !== "FAILED" && <div role="status" aria-live="polite" className={`flex w-full px-1 ${dir === "rtl" ? "justify-start" : "justify-end"}`}>
+          {taskProgress && taskProgress.status !== "COMPLETED" && taskProgress.status !== "FAILED" && <div role="status" aria-live="polite" className="flex w-full justify-start px-1">
             <div className="flex max-w-[86%] flex-col gap-1.5 py-1 text-xs leading-6 text-gray-500 dark:text-gray-400">
               <div className="font-medium text-emerald-700 dark:text-emerald-300">{taskProgress.statusText || busyStatus}</div>
               {taskProgress.steps.map((step, stepIndex) => <div key={stepIndex} className={step.status === "running" ? "font-semibold text-gray-700 dark:text-gray-200" : "opacity-80"}>
