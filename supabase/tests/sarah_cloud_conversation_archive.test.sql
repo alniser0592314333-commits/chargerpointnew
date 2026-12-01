@@ -6,6 +6,7 @@ select public.sarah_conversation_get_daily('2026-12-01', 'محادثة اختب�
 select public.sarah_conversation_save_messages(
   '2026-12-01',
   'محادثة اختبار الأرشيف',
+  0,
   (
     select jsonb_agg(
       jsonb_build_object(
