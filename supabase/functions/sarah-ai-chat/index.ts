@@ -1094,13 +1094,29 @@ Deno.serve(async (req) => {
       // The customer-scoped audit already returns the authoritative balance
       // and complete payment/order/allocation detail. One bounded result avoids
       // three separate financial reads and prevents contradictory snapshots.
-      const result = await caller.rpc("sarah_ai_audit_payment_allocations", {
-        p_customer_code: customerCode,
-        p_name_hint: nameHint,
-        p_limit: 1,
-      });
-      toolResult = result.data;
-      toolError = result.error;
+      const [auditResult, historyResult] = await Promise.all([
+        caller.rpc("sarah_ai_audit_payment_allocations", {
+          p_customer_code: customerCode,
+          p_name_hint: nameHint,
+          p_limit: 1,
+        }),
+        caller.rpc("sarah_ai_get_customer_financial_history", {
+          p_customer_code: customerCode,
+          p_name_hint: nameHint,
+          p_limit: 20,
+        }),
+      ]);
+      toolError = auditResult.error;
+      if (!auditResult.error && auditResult.data && typeof auditResult.data === "object") {
+        const auditData = auditResult.data as Record<string, unknown>;
+        toolResult = {
+          ...auditData,
+          financial_history: historyResult.error
+            ? { ok: false, error: "FINANCIAL_HISTORY_UNAVAILABLE" }
+            : historyResult.data,
+          financial_history_limit: 20,
+        };
+      }
     } else if (toolName === "audit_customer_payment_allocations") {
       const rawCode = args.customer_code;
       const customerCode = typeof rawCode === "string" ? safeText(rawCode,4) : null;
