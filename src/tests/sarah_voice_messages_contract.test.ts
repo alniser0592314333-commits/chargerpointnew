@@ -66,12 +66,19 @@ describe("Sarah voice messages", () => {
     expect(store).toContain("messageType: message.messageType || \"text\"");
   });
 
-  it("records, previews, transcribes, and sends voice messages through the existing Sarah chat engine", () => {
+  it("records with an in-composer waveform and places the transcript in the editable composer", () => {
     expect(page).toContain("navigator.mediaDevices.getUserMedia");
     expect(page).toContain("new MediaRecorder");
     expect(page).toContain("sendAudioMessage");
     expect(page).toContain("sarahVoiceService.transcribe");
-    expect(page).toContain("await send(transcript,");
+    expect(page).toContain("waveformBars.map");
+    expect(page).toContain("sendAfterRecordingRef.current = true");
+    expect(page).toContain("إلغاء التسجيل وحذفه");
+    expect(page).toContain("إيقاف التسجيل وتحويله إلى نص");
+    expect(page).toContain("setText((current) => current.trim()");
+    expect(page).toContain("await send(transcript, undefined, undefined, true)");
+    expect(page).not.toContain("audioPreviewUrl");
+    expect(page).not.toContain("await send(transcript, {");
     expect(page).toContain("SarahAudioPlayer");
     expect(page).toContain("audioObjectPath");
     expect(page).toContain("audioDurationMs");
