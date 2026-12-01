@@ -60,6 +60,8 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
   const processorRef = useRef<ScriptProcessorNode | null>(null);
   const muteGainRef = useRef<GainNode | null>(null);
   const transcriptRef = useRef("");
+  const lastFinalTranscriptRef = useRef("");
+  const resumeMicAfterDisabledRef = useRef(false);
   const processingRef = useRef(false);
   const micEnabledRef = useRef(true);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -110,6 +112,7 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
       setError("تعذر إرسال الكلام إلى سارة. يمكنك إعادة المحاولة أو إغلاق الاتصال.");
     } finally {
       transcriptRef.current = "";
+      lastFinalTranscriptRef.current = "";
       processingRef.current = false;
       if (activeRef.current) {
         setTranscript("");
@@ -159,19 +162,16 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
             catch { return; }
             const serverContent = (payload.serverContent || payload.server_content) as Record<string, unknown> | undefined;
             if (!serverContent) return;
+            const interim = (serverContent.interimInputTranscription || serverContent.interim_input_transcription) as Record<string, unknown> | undefined;
+            const interimText = typeof interim?.text === "string" ? interim.text.trim() : "";
             const input = (serverContent.inputTranscription || serverContent.input_transcription) as Record<string, unknown> | undefined;
-            const part = typeof input?.text === "string" ? input.text.trim() : "";
-            if (part) {
-              const current = transcriptRef.current;
-              if (!current) transcriptRef.current = part;
-              else if (part.startsWith(current)) transcriptRef.current = part;
-              else if (!current.endsWith(part)) transcriptRef.current = `${current} ${part}`.trim();
-              setTranscript(transcriptRef.current);
-            }
-            const turnComplete = serverContent.turnComplete === true || serverContent.turn_complete === true;
-            if (turnComplete) {
-              const finalText = transcriptRef.current.trim();
-              if (finalText) void handleRecognizedTurn(finalText);
+            const finalText = typeof input?.text === "string" ? input.text.trim() : "";
+            if (interimText && !finalText) setTranscript(interimText);
+            if (finalText && finalText !== lastFinalTranscriptRef.current) {
+              lastFinalTranscriptRef.current = finalText;
+              transcriptRef.current = finalText;
+              setTranscript(finalText);
+              void handleRecognizedTurn(finalText);
             }
           },
           onerror: () => {
@@ -188,7 +188,7 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
       sessionRef.current = session as unknown as LiveSession;
       activeRef.current = true;
       const source = context.createMediaStreamSource(stream);
-      const processor = context.createScriptProcessor(4096, 1, 1);
+      const processor = context.createScriptProcessor(2048, 1, 1);
       const mute = context.createGain();
       mute.gain.value = 0;
       processor.onaudioprocess = (event) => {
@@ -259,9 +259,14 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
 
   useEffect(() => {
     if (disabled && micEnabledRef.current) {
+      resumeMicAfterDisabledRef.current = true;
       micEnabledRef.current = false;
       setMicEnabled(false);
       try { sessionRef.current?.sendRealtimeInput({ audioStreamEnd: true }); } catch {}
+    } else if (!disabled && resumeMicAfterDisabledRef.current && activeRef.current && !processingRef.current) {
+      resumeMicAfterDisabledRef.current = false;
+      micEnabledRef.current = true;
+      setMicEnabled(true);
     }
   }, [disabled]);
 
