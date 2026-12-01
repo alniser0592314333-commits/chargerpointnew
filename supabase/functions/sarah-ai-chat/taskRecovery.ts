@@ -9,6 +9,7 @@ const IDEMPOTENT_MUTATION_CAPABILITIES = new Set([
   "update_customer_protected_settings",
   "create_device_type",
   "update_device_type",
+  "retire_device_type",
   "create_customer",
   "record_and_approve_customer_payment",
   "approve_payment_submission",
