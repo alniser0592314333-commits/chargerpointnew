@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sanitizeSarahCheckpointState } from "./checkpointState";
+import { compactSarahPaymentAuditForCheckpoint, sanitizeSarahCheckpointState } from "./checkpointState";
 
 describe("Sarah durable checkpoint sanitization", () => {
   it("removes forbidden secrets recursively without changing ordinary task data", () => {
