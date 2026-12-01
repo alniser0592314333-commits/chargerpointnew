@@ -34,14 +34,25 @@ BEGIN
   -- Validate the entire batch before performing the first write.
   FOR v_order IN SELECT value FROM pg_catalog.jsonb_array_elements(p_orders)
   LOOP
-    IF pg_catalog.jsonb_typeof(v_order) <> 'object' THEN
+    IF pg_catalog.jsonb_typeof(v_order) IS DISTINCT FROM 'object' THEN
       RAISE EXCEPTION 'Every batch entry must be an object' USING ERRCODE = '22023';
     END IF;
 
-    IF COALESCE(v_order->>'request_id', '') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+    IF pg_catalog.jsonb_typeof(v_order->'request_id') IS DISTINCT FROM 'string'
+       OR COALESCE(v_order->>'request_id', '') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
       RAISE EXCEPTION 'Every batch entry requires a valid stable request id' USING ERRCODE = '22023';
     END IF;
     v_request_id := (v_order->>'request_id')::uuid;
+
+    IF pg_catalog.jsonb_typeof(v_order->'customer_code') IS DISTINCT FROM 'string' THEN
+      RAISE EXCEPTION 'Every batch entry requires a string customer code' USING ERRCODE = '22023';
+    END IF;
+    IF v_order ? 'name_hint' AND pg_catalog.jsonb_typeof(v_order->'name_hint') NOT IN ('string', 'null') THEN
+      RAISE EXCEPTION 'Customer name hint must be text or null' USING ERRCODE = '22023';
+    END IF;
+    IF v_order ? 'notes' AND pg_catalog.jsonb_typeof(v_order->'notes') NOT IN ('string', 'null') THEN
+      RAISE EXCEPTION 'Order notes must be text or null' USING ERRCODE = '22023';
+    END IF;
 
     v_customer_code := pg_catalog.upper(pg_catalog.btrim(COALESCE(v_order->>'customer_code', '')));
     IF v_customer_code !~ '^[A-F0-9]{4}$' THEN
@@ -55,9 +66,9 @@ BEGIN
       RAISE EXCEPTION 'Every batch entry requires a unique request id' USING ERRCODE = '22023';
     END IF;
 
-    IF pg_catalog.jsonb_typeof(v_order->'items') <> 'array'
-       OR pg_catalog.jsonb_array_length(v_order->'items') < 1
-       OR pg_catalog.jsonb_array_length(v_order->'items') > 10 THEN
+    IF pg_catalog.jsonb_typeof(v_order->'items') IS DISTINCT FROM 'array'
+       OR COALESCE(pg_catalog.jsonb_array_length(v_order->'items'), 0) < 1
+       OR COALESCE(pg_catalog.jsonb_array_length(v_order->'items'), 0) > 10 THEN
       RAISE EXCEPTION 'Each order must contain between one and ten items' USING ERRCODE = '22023';
     END IF;
 
