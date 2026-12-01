@@ -267,7 +267,6 @@ Deno.serve(async (request: Request) => {
       responseModalities: ["TEXT"],
       inputAudioTranscription: {
         languageCodes: [],
-        mode: "VERBATIM",
         customVocabulary: [
           "نقطة الشحن", "سارة", "آيفون", "سامسونج", "شاومي", "ريدمي",
           "أوبو", "هواوي", "شاحن", "بطارية", "رصيد", "دفعة",
