@@ -500,7 +500,7 @@ export const capabilityRegistry = [
                         has_charger: { type: "BOOLEAN", description: "True only when the user explicitly says the device has a charger; otherwise false." },
                         manual_price_minor: { type: "INTEGER", description: "Optional positive ILS minor units, only for the catalog's Other device type." },
                       },
-                      required: [],
+                      required: ["device_name"],
                     },
                   },
                   notes: { type: "STRING", description: "Optional order notes, up to 500 characters." },
