@@ -685,10 +685,15 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   ) => {
     const progressController = new AbortController();
     let realtimeReady = false;
+    let realtimeClosed = false;
     let unsubscribeRealtime = () => undefined;
     const realtimeSetup = sarahChatService.subscribeToProgress(accountId, correlationId, (progress) => {
       if (!progressController.signal.aborted) onTaskProgress?.(progress);
     }).then((subscription) => {
+      if (realtimeClosed) {
+        subscription.unsubscribe();
+        return;
+      }
       unsubscribeRealtime = subscription.unsubscribe;
       void subscription.ready.then((ready) => { realtimeReady = ready; });
     }).catch(() => undefined);
@@ -869,8 +874,9 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     } finally {
       progressController.abort();
       await progressLoop.catch(() => undefined);
-      await realtimeSetup;
+      realtimeClosed = true;
       unsubscribeRealtime();
+      void realtimeSetup;
     }
   };
 
