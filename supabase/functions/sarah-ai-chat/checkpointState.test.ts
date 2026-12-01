@@ -42,3 +42,74 @@ describe("Sarah durable checkpoint sanitization", () => {
     expect(sanitizeSarahCheckpointState({})).toEqual({ state: {}, removedSensitiveKeyCount: 0 });
   });
 });
+
+describe("Sarah payment-audit checkpoint compaction", () => {
+  const rowWithDetails = (count: number) => ({
+    customer_name: "عميل تجريبي",
+    customer_code: "7210",
+    balance_minor: -1200,
+    payments_total_minor: 5000,
+    allocated_total_minor: 3800,
+    unallocated_minor: 1200,
+    outstanding_items_minor: 2400,
+    classification: "AUTO_REPAIRABLE",
+    details_available: true,
+    details_scope: "FULL_CUSTOMER_HISTORY",
+    payments: Array.from({ length: count }, (_, index) => ({
+      payment_id: `payment-${index}`,
+      amount_minor: 100,
+      allocated_minor: 50,
+      unallocated_minor: 50,
+      payment_method: "CASH",
+      created_at: "2026-12-01T10:00:00Z",
+      reference: "large optional reference",
+    })),
+    items: Array.from({ length: count }, (_, index) => ({
+      item_id: `item-${index}`,
+      order_id: `order-${index}`,
+      order_number: index + 1,
+      item_name: "هاتف",
+      charge_minor: 200,
+      allocated_minor: 100,
+      due_minor: 100,
+      payment_status: "PARTIALLY_PAID",
+    })),
+    allocations: Array.from({ length: count }, (_, index) => ({
+      payment_id: `payment-${index}`,
+      order_number: index + 1,
+      item_name: "هاتف",
+      allocated_amount_minor: 50,
+    })),
+  });
+
+  it("retains bounded full-customer details and explicitly marks truncated history", () => {
+    const result = compactSarahPaymentAuditForCheckpoint({
+      customer_filter: "ONE_CUSTOMER",
+      customers_scanned: 1,
+      customers: [rowWithDetails(500)],
+    });
+    const customer = (result.customers as Array<Record<string, unknown>>)[0];
+    expect((customer.payment_history as unknown[])).toHaveLength(100);
+    expect((customer.due_items as unknown[])).toHaveLength(100);
+    expect((customer.allocations as unknown[])).toHaveLength(100);
+    expect(customer.details_truncated).toBe(true);
+    expect(JSON.stringify(result)).not.toContain("reference");
+    expect(new TextEncoder().encode(JSON.stringify(result)).byteLength).toBeLessThan(480_000);
+  });
+
+  it("keeps global scans to a small representative sample while preserving totals", () => {
+    const result = compactSarahPaymentAuditForCheckpoint({
+      customer_filter: "ALL_ACTIVE",
+      customers_scanned: 1000,
+      customers_with_findings: 100,
+      customers: Array.from({ length: 100 }, () => rowWithDetails(100)),
+    });
+    expect((result.customers as unknown[])).toHaveLength(25);
+    expect(result.customers_scanned).toBe(1000);
+    expect(result.findings_truncated).toBe(true);
+    const customer = (result.customers as Array<Record<string, unknown>>)[0];
+    expect((customer.payment_history as unknown[])).toHaveLength(5);
+    expect((customer.due_items as unknown[])).toHaveLength(5);
+    expect(new TextEncoder().encode(JSON.stringify(result)).byteLength).toBeLessThan(480_000);
+  });
+});
