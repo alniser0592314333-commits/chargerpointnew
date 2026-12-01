@@ -1,4 +1,5 @@
 import { sarahConversationArchiveService, type SarahArchiveCursor } from "../../services/ai/sarahConversationArchiveService";
+import { sarahVoiceService } from "../../services/ai/sarahVoiceService";
 
 export type SarahConversationMessage = {
   role: "user" | "assistant";
@@ -9,6 +10,10 @@ export type SarahConversationMessage = {
   statusText?: string;
   archiveKey?: string;
   messageId?: string;
+  messageType?: "text" | "audio";
+  audioObjectPath?: string;
+  audioMimeType?: string;
+  audioDurationMs?: number;
 };
 export type SarahConversationCursor = SarahArchiveCursor & { messageKey?: string };
 export type SarahConversationSnapshot = {
@@ -93,6 +98,8 @@ const archiveKeyFor = (message: SarahConversationMessage, index: number): string
 const fingerprint = (message: SarahConversationMessage): string => JSON.stringify([
   message.role, message.text, message.createdAt || "", message.status || "",
   message.queueId || "", message.statusText || "",
+  message.messageType || "text", message.audioObjectPath || "",
+  message.audioMimeType || "", message.audioDurationMs || 0,
 ]);
 const scopeKey = (accountId: string, date: string, key: string) => `${accountId}:${date}:${key}`;
 const sortMessages = (messages: SarahConversationMessage[]) => [...messages].sort((a, b) =>
@@ -148,6 +155,10 @@ const toArchiveMessages = (messages: SarahConversationMessage[]) => normalizeMes
   status: message.status,
   queueId: message.queueId,
   statusText: message.statusText,
+  messageType: message.messageType || "text",
+  audioObjectPath: message.audioObjectPath,
+  audioMimeType: message.audioMimeType,
+  audioDurationMs: message.audioDurationMs,
 }));
 
 const mergeMessages = (existing: SarahConversationMessage[], incoming: SarahConversationMessage[]) => {
@@ -435,7 +446,10 @@ export const sarahConversationStore = {
 
   async clearDaily(accountId: string, date: string, title: string): Promise<number> {
     if (!accountId || !validDate(date)) throw new Error("INVALID_DAILY_CONVERSATION");
+    const audioPaths = await sarahConversationArchiveService.listAudioPaths(accountId, date);
     const cloudGeneration = await sarahConversationArchiveService.clearDaily(accountId, date, title);
+    // Conversation deletion is authoritative even if a best-effort Storage cleanup fails.
+    await sarahVoiceService.remove(accountId, audioPaths).catch(() => undefined);
     const db = await open();
     let nextGeneration = 0;
     try {

@@ -14,6 +14,10 @@ export type SarahArchiveMessage = {
   status?: "sending" | "sent" | "offline" | "running" | "waiting_confirmation" | "failed";
   queueId?: string;
   statusText?: string;
+  messageType?: "text" | "audio";
+  audioObjectPath?: string;
+  audioMimeType?: string;
+  audioDurationMs?: number;
 };
 
 export type SarahArchiveCursor = { createdAt: string; id: string };
@@ -78,6 +82,11 @@ const mapMessage = (row: Record<string, unknown>): SarahArchiveMessage => ({
   status: typeof row.status === "string" ? row.status as SarahArchiveMessage["status"] : undefined,
   queueId: typeof row.queue_id === "string" ? row.queue_id : undefined,
   statusText: typeof row.status_text === "string" ? row.status_text : undefined,
+  messageType: row.message_type === "audio" ? "audio" : "text",
+  audioObjectPath: typeof row.audio_object_path === "string" ? row.audio_object_path : undefined,
+  audioMimeType: typeof row.audio_mime_type === "string" ? row.audio_mime_type : undefined,
+  audioDurationMs: typeof row.audio_duration_ms === "number" && Number.isSafeInteger(row.audio_duration_ms)
+    ? row.audio_duration_ms : undefined,
 });
 
 export const sarahConversationArchiveService = {
@@ -154,6 +163,10 @@ export const sarahConversationArchiveService = {
         status: message.status || null,
         queueId: message.queueId || null,
         statusText: message.statusText || null,
+        messageType: message.messageType || "text",
+        audioObjectPath: message.audioObjectPath || null,
+        audioMimeType: message.audioMimeType || null,
+        audioDurationMs: message.audioDurationMs ?? null,
       }));
       await rpc<Record<string, unknown>>(expectedAuthUserId, "sarah_conversation_save_messages", {
         p_conversation_date: date,
@@ -182,6 +195,13 @@ export const sarahConversationArchiveService = {
       text: asString(row.content),
       createdAt: asString(row.created_at),
     }));
+  },
+
+  async listAudioPaths(expectedAuthUserId: string, date: string): Promise<string[]> {
+    const rows = await rpc<Record<string, unknown>[]>(expectedAuthUserId, "sarah_conversation_list_audio_paths", {
+      p_conversation_date: date,
+    });
+    return rows.map((row) => asString(row.audio_object_path)).filter(Boolean);
   },
 
   async clearDaily(expectedAuthUserId: string, date: string, title: string): Promise<number> {

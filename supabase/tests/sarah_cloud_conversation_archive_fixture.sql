@@ -3,6 +3,35 @@ create role authenticated nologin;
 create role service_role nologin;
 
 create schema auth;
+create schema storage;
+
+create table storage.buckets (
+  id text primary key,
+  name text not null,
+  public boolean not null default false,
+  file_size_limit bigint,
+  allowed_mime_types text[]
+);
+
+create table storage.objects (
+  id uuid primary key default gen_random_uuid(),
+  bucket_id text not null references storage.buckets(id),
+  name text not null
+);
+alter table storage.objects enable row level security;
+
+create or replace function storage.foldername(p_name text)
+returns text[]
+language sql
+immutable
+as $function$
+  select case
+    when array_length(parts, 1) > 1 then parts[1:array_length(parts, 1) - 1]
+    else array[]::text[]
+  end
+  from (select string_to_array(p_name, '/') as parts) source
+$function$;
+
 create table auth.users (
   id uuid primary key
 );

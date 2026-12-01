@@ -25,6 +25,8 @@ export interface SarahInputRecord {
   text?: string;
   audioBlob?: Blob;
   audioMimeType?: string;
+  audioObjectPath?: string;
+  audioDurationMs?: number;
   correlationId: string;
   /** Immutable original history used to preserve the server task hash across retries/resumes. */
   historySnapshot?: { role: "user" | "assistant"; text: string }[];
