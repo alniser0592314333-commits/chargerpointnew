@@ -106,7 +106,11 @@ BEGIN
         v_manual_price_text := COALESCE(v_item->>'manual_price_minor', v_item->>'manualPriceMinor');
         IF v_manual_price_text IS NULL
            OR v_manual_price_text !~ '^[0-9]{1,12}$'
-
+           OR v_manual_price_text::numeric <= 0 THEN
+          RAISE EXCEPTION 'Manual price must be a positive integer amount' USING ERRCODE = '22023';
+        END IF;
+      END IF;
+    END LOOP;
 
     v_customer_codes := pg_catalog.array_append(v_customer_codes, v_customer_code);
     v_request_ids := pg_catalog.array_append(v_request_ids, v_request_id);
