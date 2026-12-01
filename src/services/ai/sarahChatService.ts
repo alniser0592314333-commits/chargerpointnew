@@ -1,6 +1,7 @@
 import { config } from "../../config/env";
 import { getFreshSupabaseAuthToken, getStoredSupabaseAuthSession } from "../supabase/client";
 import { resolveSarahError, type SarahErrorDefinition } from "./sarahErrorCatalog";
+import { recordSarahDiagnostic } from "./sarahDiagnosticsJournal";
 
 
 export class SarahServiceError extends Error {
