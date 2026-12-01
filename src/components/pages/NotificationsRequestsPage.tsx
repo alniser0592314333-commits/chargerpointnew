@@ -247,10 +247,10 @@ export const NotificationsRequestsPage: React.FC = () => {
                   minimumFractionDigits: 2, maximumFractionDigits: 2,
                 }) + (locale === 'ar' ? ' شيكل' : ' ILS');
                 const smsMessage = template
-                  .replace(/\\{customer_name\\}/g, customer?.name || item.customer_name || '')
-                  .replace(/\\{amount\\}/g, money(approvedAmountMinor!))
-                  .replace(/\\{previous_balance\\}/g, money(balanceBeforeMinor))
-                  .replace(/\\{current_balance\\}/g, money(balanceAfterMinor));
+                  .replace(/\{customer_name\}/g, customer?.name || item.customer_name || '')
+                  .replace(/\{amount\}/g, money(approvedAmountMinor!))
+                  .replace(/\{previous_balance\}/g, money(balanceBeforeMinor))
+                  .replace(/\{current_balance\}/g, money(balanceAfterMinor));
                 await sendSmsUsingSystemDefaultSim(smsPhone, smsMessage);
                 sentMap[smsKey] = new Date().toISOString();
                 const entries = Object.entries(sentMap).slice(-300);
