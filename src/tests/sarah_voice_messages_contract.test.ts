@@ -7,6 +7,8 @@ const voiceService = readFileSync("src/services/ai/sarahVoiceService.ts", "utf8"
 const archiveService = readFileSync("src/services/ai/sarahConversationArchiveService.ts", "utf8");
 const store = readFileSync("src/application/ai/sarahConversationStore.ts", "utf8");
 const page = readFileSync("src/components/pages/SarahChatPage.tsx", "utf8");
+const liveCall = readFileSync("src/components/pages/SarahVoiceCall.tsx", "utf8");
+const queue = readFileSync("src/application/ai/sarahInputQueue.ts", "utf8");
 
 describe("Sarah voice messages", () => {
   it("keeps audio bytes in a private, owner-scoped Storage bucket rather than Postgres", () => {
@@ -28,7 +30,11 @@ describe("Sarah voice messages", () => {
     expect(voiceFunction).toContain("gemini-3.8-flash:generateContent");
     expect(voiceFunction).toContain("حافظ على اللهجة ولا تحوّلها إلى فصحى");
     expect(voiceFunction).toContain("لا تلخّص ولا تشرح");
-    expect(voiceFunction).toContain("gemini-3.8-live");
+    expect(voiceFunction).toContain("gemini-3.5-transcribe-live");
+    expect(voiceFunction).toContain("gemini-3.8-flash-lite-tts");
+    expect(voiceFunction).toContain('action === "speak"');
+    expect(voiceFunction).toContain('responseModalities: ["TEXT"]');
+    expect(voiceFunction).toContain('languageCodes: ["ar"]');
     expect(voiceFunction).toContain("v1beta/auth_tokens");
     expect(voiceFunction).not.toContain("console.log(providerSecret");
   });
@@ -60,5 +66,13 @@ describe("Sarah voice messages", () => {
     expect(page).toContain("audioObjectPath");
     expect(page).toContain("audioDurationMs");
     expect(page).toContain("لا ترسل رمز BIN داخل المحادثة");
+    expect(page).toContain("<SarahVoiceCall");
+    expect(page).toContain("onSendTranscript");
+    expect(liveCall).toContain("sendRealtimeInput({ media: audio })");
+    expect(liveCall).toContain("inputTranscription");
+    expect(liveCall).not.toContain("turnComplete) {");
+    expect(liveCall).toContain("sarahVoiceService.speak");
+    expect(queue).toContain("audioObjectPath?: string");
+    expect(queue).toContain("audioDurationMs?: number");
   });
 });
