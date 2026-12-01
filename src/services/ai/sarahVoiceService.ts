@@ -1,5 +1,6 @@
 import { config } from "../../config/env";
 import { getFreshSupabaseAuthToken, getStoredSupabaseAuthSession } from "../supabase/client";
+import { recordSarahDiagnostic } from "./sarahDiagnosticsJournal";
 
 const BUCKET = "sarah-voice-messages";
 const MAX_AUDIO_BYTES = 8 * 1024 * 1024;
@@ -17,7 +18,9 @@ const assertAccount = (expectedAuthUserId: string) => {
 
 const tokenFor = async (expectedAuthUserId: string) => {
   assertAccount(expectedAuthUserId);
+  const authStartedAt = performance.now();
   const auth = await getFreshSupabaseAuthToken();
+  recordSarahDiagnostic("voice_auth", auth.token ? "token_ready" : "token_missing", `durationMs=${Math.round(performance.now() - authStartedAt)}`);
   if (!auth.token) throw new Error(auth.reason || "AUTH_SESSION_REQUIRED");
   assertAccount(expectedAuthUserId);
   const encoded = auth.token.split(".")[1] || "";
@@ -81,8 +84,13 @@ const invokeVoiceFunction = async <T>(
   expectedAuthUserId: string,
   payload: Record<string, unknown>,
 ): Promise<T> => {
+  const requestStartedAt = performance.now();
+  const action = typeof payload.action === "string" ? payload.action : "unknown";
   const token = await tokenFor(expectedAuthUserId);
-  const response = await fetch(`${cleanBase()}/functions/v1/sarah-ai-voice`, {
+  const fetchStartedAt = performance.now();
+  let response: Response;
+  try {
+    response = await fetch(`${cleanBase()}/functions/v1/sarah-ai-voice`, {
     method: "POST",
     headers: {
       apikey: config.supabaseAnonKey,
@@ -91,9 +99,16 @@ const invokeVoiceFunction = async <T>(
     },
     body: JSON.stringify(payload),
     cache: "no-store",
-  });
+    });
+  } catch (error) {
+    recordSarahDiagnostic("voice_edge", "transport_failed", `action=${action}; fetchMs=${Math.round(performance.now() - fetchStartedAt)}; totalMs=${Math.round(performance.now() - requestStartedAt)}; error=${error instanceof Error ? error.name : "UNKNOWN"}`);
+    throw error;
+  }
   assertAccount(expectedAuthUserId);
+  recordSarahDiagnostic("voice_edge", `http_${response.status}`, `action=${action}; fetchMs=${Math.round(performance.now() - fetchStartedAt)}; totalMs=${Math.round(performance.now() - requestStartedAt)}`);
+  const parseStartedAt = performance.now();
   const data = await response.json().catch(() => null) as Record<string, unknown> | null;
+  recordSarahDiagnostic("voice_edge_parse", "completed", `action=${action}; parseMs=${Math.round(performance.now() - parseStartedAt)}`);
   if (!response.ok || data?.ok !== true) {
     const code = typeof data?.error === "string" ? data.error : "SARAH_VOICE_REQUEST_FAILED";
     const failure = new Error(code) as Error & { code?: string; status?: number };
@@ -125,6 +140,7 @@ export const sarahVoiceService = {
     }
     const { base, extension } = extensionFor(blob.type || "audio/webm");
     if (!ALLOWED_MIME_TYPES.has(base)) throw new Error("AUDIO_FORMAT_UNSUPPORTED");
+    const uploadStartedAt = performance.now();
     const token = await tokenFor(expectedAuthUserId);
     const path = `${expectedAuthUserId}/${conversationDate}/${crypto.randomUUID()}.${extension}`;
     const response = await fetch(
@@ -143,6 +159,7 @@ export const sarahVoiceService = {
       },
     );
     assertAccount(expectedAuthUserId);
+    recordSarahDiagnostic("voice_upload", response.ok ? "completed" : "failed", `status=${response.status}; durationMs=${Math.round(performance.now() - uploadStartedAt)}; bytes=${blob.size}; audioMs=${durationMs}`);
     if (!response.ok) {
       const body = await response.text().catch(() => "");
       throw new Error(response.status === 413 ? "AUDIO_SIZE_LIMIT" : `AUDIO_UPLOAD_FAILED_${response.status}_${body.slice(0, 100)}`);
@@ -152,14 +169,22 @@ export const sarahVoiceService = {
 
   async transcribe(expectedAuthUserId: string, path: string, mimeType: string): Promise<string> {
     if (!ALLOWED_MIME_TYPES.has(mimeType)) throw new Error("AUDIO_FORMAT_UNSUPPORTED");
-    const result = await invokeVoiceFunction<{ transcript?: string }>(expectedAuthUserId, {
-      action: "transcribe",
-      path,
-      mimeType,
-    });
-    const transcript = typeof result.transcript === "string" ? result.transcript.trim() : "";
-    if (!transcript) throw new Error("AUDIO_TRANSCRIPTION_EMPTY");
-    return transcript;
+    const startedAt = performance.now();
+    try {
+      const result = await invokeVoiceFunction<{ transcript?: string }>(expectedAuthUserId, {
+        action: "transcribe",
+        path,
+        mimeType,
+      });
+      const transcript = typeof result.transcript === "string" ? result.transcript.trim() : "";
+      if (!transcript) throw new Error("AUDIO_TRANSCRIPTION_EMPTY");
+      recordSarahDiagnostic("voice_transcription", "completed", `durationMs=${Math.round(performance.now() - startedAt)}; transcriptChars=${transcript.length}`);
+      return transcript;
+    } catch (error) {
+      const code = error instanceof Error ? error.message.slice(0, 80) : "UNKNOWN";
+      recordSarahDiagnostic("voice_transcription", "failed", `durationMs=${Math.round(performance.now() - startedAt)}; code=${code}`);
+      throw error;
+    }
   },
 
   async download(expectedAuthUserId: string, path: string): Promise<Blob> {
