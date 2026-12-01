@@ -17,6 +17,7 @@ describe("Sarah voice messages", () => {
     expect(migration).toContain("8388608");
     expect(migration).toContain("public.sarah_voice_storage_allowed()");
     expect(migration).toContain("(storage.foldername(name))[1] = auth.uid()::text");
+    expect(migration).toContain("and public.sarah_voice_storage_allowed()");
     expect(migration).toContain("audio_object_path");
     expect(migration).toContain("audio_duration_ms");
     expect(migration).toContain("message_type");
