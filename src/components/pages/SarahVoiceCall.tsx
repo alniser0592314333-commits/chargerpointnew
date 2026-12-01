@@ -103,6 +103,7 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
     processingRef.current = true;
     setProcessing(true);
     setTranscript(value);
+    try { sessionRef.current?.sendRealtimeInput({ audioStreamEnd: true }); } catch {}
     try {
       await onSendTranscript(value, async (answer) => {
         try { await playAnswer(answer); }
@@ -126,6 +127,7 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
     setConnecting(true);
     setError("");
     try {
+      await stopCall();
       if (!navigator.mediaDevices?.getUserMedia || typeof AudioContext === "undefined") {
         throw new Error("VOICE_DEVICE_UNSUPPORTED");
       }
@@ -141,6 +143,7 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
         apiKey: credentials.token,
         httpOptions: { apiVersion: "v1beta" },
       });
+      activeRef.current = true;
       const session = await ai.live.connect({
         model: credentials.model,
         config: {
@@ -180,8 +183,8 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
           },
           onclose: () => {
             if (activeRef.current) {
-              setConnected(false);
               setError("انتهت جلسة الاتصال الصوتي. أعد الاتصال للمتابعة.");
+              void stopCall();
             }
           },
         },
