@@ -96,6 +96,17 @@ const SETTINGS_CAPABILITIES = [
   "clear_sarah_ai_provider_settings",
 ];
 
+const PHONE_CAPABILITIES = [
+  "lookup_customers",
+  "list_customers_with_phone",
+  "send_sms",
+];
+
+const SYNC_CAPABILITIES = [
+  "get_local_sync_status",
+  "request_manual_sync",
+];
+
 const normalizeSarahIntentText = (value: string): string =>
   value.normalize("NFKC")
     .toLowerCase()
@@ -147,11 +158,19 @@ export const resolveSarahProviderCapabilities = <T extends SarahCapabilityLike>(
     if (customerContext) selected.add("lookup_customers");
   }
 
-  if (has(/مدير|مشرف|صلاحيات|صلاحيه|حساب اداري|admin|permission/)) {
+  if (has(/رقم الهاتف|رقم جوال|ارقام العملاء|ارقام الزبائن|ارسال رساله|ارسل رساله|رساله نصيه|sms|phone number|send text/)) {
+    PHONE_CAPABILITIES.forEach((name) => selected.add(name));
+  }
+
+  if (has(/مزامنه|زامن|مزامنة|sync/)) {
+    SYNC_CAPABILITIES.forEach((name) => selected.add(name));
+  }
+
+  if (has(/مدير|مشرف|صلاحيات|صلاحية|صلاحيه|حساب اداري|admin|permission/)) {
     ADMIN_CAPABILITIES.forEach((name) => selected.add(name));
   }
 
-  if (has(/كتالوج|نوع جهاز|تسعيره|سعر الجهاز|device catalog|device type/)) {
+  if (has(/كتالوج|نوع جهاز|تسعيره|تسعيرة|سعر الجهاز|سعر|بكم|شاحن|شواحن|device catalog|device type|catalog/)) {
     DEVICE_CAPABILITIES.forEach((name) => selected.add(name));
   }
 
