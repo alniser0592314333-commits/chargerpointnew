@@ -684,6 +684,19 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     onTaskProgress?: (progress: SarahTaskProgress) => void,
   ) => {
     const progressController = new AbortController();
+    let realtimeReady = false;
+    let realtimeClosed = false;
+    let unsubscribeRealtime: () => void = () => undefined;
+    const realtimeSetup = sarahChatService.subscribeToProgress(accountId, correlationId, (progress) => {
+      if (!progressController.signal.aborted) onTaskProgress?.(progress);
+    }).then((subscription) => {
+      if (realtimeClosed) {
+        subscription.unsubscribe();
+        return;
+      }
+      unsubscribeRealtime = subscription.unsubscribe;
+      void subscription.ready.then((ready) => { realtimeReady = ready; });
+    }).catch(() => undefined);
     const progressLoop = (async () => {
       // Let the initial send create its durable task row before the first poll.
       await new Promise<void>((resolve) => {
@@ -711,7 +724,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         }
         if (progressController.signal.aborted) break;
         await new Promise<void>((resolve) => {
-          const timer = setTimeout(resolve, 2000);
+          const timer = setTimeout(resolve, realtimeReady ? 5000 : 2000);
           progressController.signal.addEventListener("abort", () => {
             clearTimeout(timer);
             resolve();
@@ -861,6 +874,9 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     } finally {
       progressController.abort();
       await progressLoop.catch(() => undefined);
+      realtimeClosed = true;
+      unsubscribeRealtime();
+      void realtimeSetup;
     }
   };
 
