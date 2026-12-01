@@ -38,7 +38,7 @@ export const diagnoseSarahVoiceError = (error: unknown): SarahVoiceDiagnostic =>
   const upper = text.toUpperCase();
   let code = "VOICE_CONNECTION_FAILED";
   let category: SarahVoiceDiagnostic["category"] = "unknown";
-  if (/NOTALLOWEDERROR|SECURITYERROR|PERMISSION_DENIED|MICROPHONE.*DENIED/.test(upper)) {
+  if (/NOTALLOWEDERROR|SECURITYERROR|MICROPHONE.*DENIED|AUDIO_CAPTURE.*DENIED/.test(upper)) {
     code = "MICROPHONE_PERMISSION_DENIED"; category = "permission";
   } else if (/NETWORK|FAILED TO FETCH|ERR_INTERNET|ERR_CONNECTION|WEBSOCKET.*CLOSED|ABNORMAL CLOSURE/.test(upper) || closeCode === 1006) {
     code = "VOICE_NETWORK_DISCONNECTED"; category = "network";
