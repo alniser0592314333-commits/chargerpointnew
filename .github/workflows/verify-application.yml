@@ -166,7 +166,7 @@ jobs:
         env:
           VITE_SUPABASE_URL: ''
           VITE_SUPABASE_ANON_KEY: ''
-        run: npx vitest run supabase/tests/sarah_ai_chat_contract.test.ts supabase/tests/sarah_ai_task_completion_contract.test.ts supabase/tests/sarah_ai_financial_postcondition_contract.test.ts supabase/functions/sarah-ai-chat/taskState.test.ts supabase/functions/sarah-ai-chat/fastReadRouter.test.ts supabase/functions/sarah-ai-chat/capabilityRegistry.test.ts supabase/functions/sarah-ai-chat/taskPlan.test.ts src/services/ai/sarahErrorCatalog.test.ts src/tests/sarah_order_defaults_bin_contract.test.ts src/tests/sarah_account_operation_scope.test.ts src/tests/sarah_account_switch_isolation_contract.test.ts src/tests/sarah_conversation_persistence_contract.test.ts src/tests/sarah_history_bounds.test.ts src/tests/sarah_input_queue_contract.test.ts src/tests/sarah_input_queue_multitab.test.ts src/tests/sarah_confirmation_recovery_contract.test.ts src/tests/sarah_visible_partial_progress_contract.test.ts src/components/pages/SarahMessageContent.test.tsx
+        run: npx vitest run supabase/tests/sarah_ai_chat_contract.test.ts supabase/tests/sarah_ai_task_completion_contract.test.ts supabase/tests/sarah_ai_financial_postcondition_contract.test.ts supabase/functions/sarah-ai-chat/taskState.test.ts supabase/functions/sarah-ai-chat/fastReadRouter.test.ts supabase/functions/sarah-ai-chat/capabilityRegistry.test.ts supabase/functions/sarah-ai-chat/taskPlan.test.ts src/services/ai/sarahErrorCatalog.test.ts src/tests/sarah_order_defaults_bin_contract.test.ts src/tests/sarah_account_operation_scope.test.ts src/tests/sarah_account_switch_isolation_contract.test.ts src/tests/sarah_conversation_persistence_contract.test.ts src/tests/sarah_history_bounds.test.ts src/tests/sarah_input_queue_contract.test.ts src/tests/sarah_input_queue_multitab.test.ts src/tests/sarah_confirmation_recovery_contract.test.ts src/tests/sarah_visible_partial_progress_contract.test.ts src/components/pages/SarahMessageContent.test.tsx src/tests/sarah_cloud_conversation_archive_contract.test.ts
 
       - name: Run Sarah permission epoch invalidation contracts
         env:
@@ -1743,3 +1743,38 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/customer_deep_delete_migration_runtime.test.sql
+
+  verify-sarah-cloud-conversation-archive:
+    name: Verify Sarah cloud conversation archive and pagination
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Prepare isolated Sarah archive auth fixture
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/sarah_cloud_conversation_archive_fixture.sql
+      - name: Apply Sarah cloud conversation archive migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261201110000_sarah_cloud_conversation_archive.sql
+      - name: Verify Sarah archive keyset paging, full-text search, clear, ACLs, and account isolation
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/sarah_cloud_conversation_archive.test.sql
