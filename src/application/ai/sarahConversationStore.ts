@@ -9,6 +9,10 @@ export type SarahConversationMessage = {
   statusText?: string;
   archiveKey?: string;
   messageId?: string;
+  messageType?: "text" | "audio";
+  audioObjectPath?: string;
+  audioMimeType?: string;
+  audioDurationMs?: number;
 };
 export type SarahConversationCursor = SarahArchiveCursor & { messageKey?: string };
 export type SarahConversationSnapshot = {
@@ -148,6 +152,10 @@ const toArchiveMessages = (messages: SarahConversationMessage[]) => normalizeMes
   status: message.status,
   queueId: message.queueId,
   statusText: message.statusText,
+  messageType: message.messageType || "text",
+  audioObjectPath: message.audioObjectPath,
+  audioMimeType: message.audioMimeType,
+  audioDurationMs: message.audioDurationMs,
 }));
 
 const mergeMessages = (existing: SarahConversationMessage[], incoming: SarahConversationMessage[]) => {
