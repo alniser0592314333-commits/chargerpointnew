@@ -724,7 +724,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         }
         if (progressController.signal.aborted) break;
         await new Promise<void>((resolve) => {
-          const timer = setTimeout(resolve, realtimeReady ? 15000 : 2000);
+          const timer = setTimeout(resolve, realtimeReady ? 5000 : 2000);
           progressController.signal.addEventListener("abort", () => {
             clearTimeout(timer);
             resolve();
