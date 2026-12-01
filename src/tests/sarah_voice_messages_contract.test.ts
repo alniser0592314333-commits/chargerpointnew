@@ -34,7 +34,8 @@ describe("Sarah voice messages", () => {
     expect(voiceFunction).toContain("gemini-3.8-flash-lite-tts");
     expect(voiceFunction).toContain('action === "speak"');
     expect(voiceFunction).toContain('responseModalities: ["TEXT"]');
-    expect(voiceFunction).toContain('languageCodes: ["ar"]');
+    expect(voiceFunction).toContain("customVocabulary");
+    expect(voiceFunction).toContain("languageCodes: []");
     expect(voiceFunction).toContain("v1beta/auth_tokens");
     expect(voiceFunction).not.toContain("console.log(providerSecret");
   });
