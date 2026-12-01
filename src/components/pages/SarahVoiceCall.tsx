@@ -132,6 +132,56 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
     }
   };
 
+  const releaseMicrophone = () => {
+    micEnabledRef.current = false;
+    setMicEnabled(false);
+    if (processorRef.current) {
+      processorRef.current.onaudioprocess = null;
+      processorRef.current.disconnect();
+    }
+    sourceRef.current?.disconnect();
+    muteGainRef.current?.disconnect();
+    processorRef.current = null;
+    sourceRef.current = null;
+    muteGainRef.current = null;
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+  };
+
+  const attachMicrophone = async () => {
+    if (streamRef.current) return;
+    const context = contextRef.current;
+    if (!context || context.state === "closed") throw new Error("VOICE_CONTEXT_NOT_READY");
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    });
+    try {
+      const source = context.createMediaStreamSource(stream);
+      const processor = context.createScriptProcessor(1024, 1, 1);
+      const mute = context.createGain();
+      mute.gain.value = 0;
+      processor.onaudioprocess = (event) => {
+        if (!activeRef.current || !micEnabledRef.current || processingRef.current || !sessionRef.current) return;
+        const channel = event.inputBuffer.getChannelData(0);
+        const audio = pcm16Audio(channel, context.sampleRate);
+        try { sessionRef.current.sendRealtimeInput({ audio }); }
+        catch { setError("تعذر إرسال الصوت. تحقق من الاتصال بالإنترنت."); }
+      };
+      source.connect(processor);
+      processor.connect(mute);
+      mute.connect(context.destination);
+      streamRef.current = stream;
+      sourceRef.current = source;
+      processorRef.current = processor;
+      muteGainRef.current = mute;
+      micEnabledRef.current = true;
+      setMicEnabled(true);
+    } catch (error) {
+      stream.getTracks().forEach((track) => track.stop());
+      throw error;
+    }
+  };
+
   const startCall = async () => {
     if (connecting || connected) return;
     setConnecting(true);
@@ -144,10 +194,6 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
       const context = new AudioContext();
       contextRef.current = context;
       await context.resume();
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      });
-      streamRef.current = stream;
       const credentials = await sarahVoiceService.requestLiveToken(accountId);
       const ai = new GoogleGenAI({
         apiKey: credentials.token,
@@ -201,26 +247,8 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
       });
       sessionRef.current = session as unknown as LiveSession;
       activeRef.current = true;
-      const source = context.createMediaStreamSource(stream);
-      const processor = context.createScriptProcessor(1024, 1, 1);
-      const mute = context.createGain();
-      mute.gain.value = 0;
-      processor.onaudioprocess = (event) => {
-        if (!activeRef.current || !micEnabledRef.current || processingRef.current || !sessionRef.current) return;
-        const channel = event.inputBuffer.getChannelData(0);
-        const audio = pcm16Audio(channel, context.sampleRate);
-        try { sessionRef.current.sendRealtimeInput({ audio }); }
-        catch { setError("تعذر إرسال الصوت. تحقق من الاتصال بالإنترنت."); }
-      };
-      source.connect(processor);
-      processor.connect(mute);
-      mute.connect(context.destination);
-      sourceRef.current = source;
-      processorRef.current = processor;
-      muteGainRef.current = mute;
-      setMicEnabled(true);
-      micEnabledRef.current = true;
       setConnected(true);
+      await attachMicrophone();
     } catch (startError) {
       const code = startError instanceof Error ? startError.message : "";
       setError(code === "NotAllowedError" || code === "SecurityError"
@@ -239,10 +267,18 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
     try { playbackSourceRef.current?.stop(); } catch {}
   };
 
-  const toggleMic = () => {
-    const next = !micEnabledRef.current;
-    micEnabledRef.current = next;
-    setMicEnabled(next);
+  const toggleMic = async () => {
+    if (micEnabledRef.current) {
+      releaseMicrophone();
+      return;
+    }
+    if (processing || speaking || disabled || !activeRef.current) return;
+    try {
+      await attachMicrophone();
+      setError("");
+    } catch {
+      setError("تعذر تشغيل المايك. تحقق من إذن المايك وحاول مرة أخرى.");
+    }
   };
 
   const stopCall = async () => {
@@ -250,14 +286,7 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
     processingRef.current = false;
     try { sessionRef.current?.close(); } catch {}
     sessionRef.current = null;
-    processorRef.current?.disconnect();
-    sourceRef.current?.disconnect();
-    muteGainRef.current?.disconnect();
-    processorRef.current = null;
-    sourceRef.current = null;
-    muteGainRef.current = null;
-    streamRef.current?.getTracks().forEach((track) => track.stop());
-    streamRef.current = null;
+    releaseMicrophone();
     try { playbackSourceRef.current?.stop(); } catch {}
     playbackSourceRef.current = null;
     const context = contextRef.current;
@@ -273,23 +302,18 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
   useEffect(() => {
     if (disabled && micEnabledRef.current) {
       resumeMicAfterDisabledRef.current = true;
-      micEnabledRef.current = false;
-      setMicEnabled(false);
+      releaseMicrophone();
       try { sessionRef.current?.sendRealtimeInput({ audioStreamEnd: true }); } catch {}
     } else if (!disabled && !processing && resumeMicAfterDisabledRef.current && activeRef.current && !processingRef.current) {
       resumeMicAfterDisabledRef.current = false;
-      micEnabledRef.current = true;
-      setMicEnabled(true);
+      void attachMicrophone().catch(() => setError("تعذر إعادة تشغيل المايك بعد رد سارة. اضغط تشغيل المايك للمحاولة."));
     }
   }, [disabled, processing]);
 
   useEffect(() => () => {
     activeRef.current = false;
     try { sessionRef.current?.close(); } catch {}
-    streamRef.current?.getTracks().forEach((track) => track.stop());
-    processorRef.current?.disconnect();
-    sourceRef.current?.disconnect();
-    muteGainRef.current?.disconnect();
+    releaseMicrophone();
     try { playbackSourceRef.current?.stop(); } catch {}
     playbackSourceRef.current = null;
     const context = contextRef.current;
@@ -318,7 +342,7 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
               {connecting ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Volume2 className="h-4 w-4" />}
               {connecting ? "جارٍ الاتصال" : "بدء الاتصال"}
             </button>
-          : <button type="button" onClick={toggleMic} disabled={processing || speaking || disabled} className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold disabled:opacity-50 ${micEnabled ? "bg-emerald-700 text-white" : "border border-gray-300 text-gray-700 dark:border-[#31554f] dark:text-gray-200"}`}>
+          : <button type="button" onClick={() => void toggleMic()} disabled={processing || speaking || disabled} className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold disabled:opacity-50 ${micEnabled ? "bg-emerald-700 text-white" : "border border-gray-300 text-gray-700 dark:border-[#31554f] dark:text-gray-200"}`}>
               {micEnabled ? <Mic className="h-4 w-4" /> : <MicOff className="h-4 w-4" />}
               {micEnabled ? "إغلاق المايك" : "تشغيل المايك"}
             </button>}
