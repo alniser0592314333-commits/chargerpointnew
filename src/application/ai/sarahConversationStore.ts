@@ -1,3 +1,5 @@
+import { sarahConversationArchiveService, type SarahArchiveCursor } from "../../services/ai/sarahConversationArchiveService";
+
 export type SarahConversationMessage = {
   role: "user" | "assistant";
   text: string;
@@ -5,8 +7,16 @@ export type SarahConversationMessage = {
   status?: "sending" | "sent" | "offline" | "running" | "waiting_confirmation" | "failed";
   queueId?: string;
   statusText?: string;
+  archiveKey?: string;
+  messageId?: string;
 };
-export type SarahConversationSnapshot = { messages: SarahConversationMessage[]; generation: number };
+export type SarahConversationCursor = SarahArchiveCursor & { messageKey?: string };
+export type SarahConversationSnapshot = {
+  messages: SarahConversationMessage[];
+  generation: number;
+  hasMore?: boolean;
+  cursor?: SarahConversationCursor | null;
+};
 export type SarahDailyConversation = {
   id: string;
   accountId: string;
@@ -15,14 +25,19 @@ export type SarahDailyConversation = {
   messages: SarahConversationMessage[];
   updatedAt: string;
   generation: number;
+  cloudMigrated?: boolean;
+  lastMessageAt?: string | null;
 };
+type ClearNotice = { accountId: string; generation: number; date?: string };
 const DB = "SarahConversations";
 const STORE = "conversations";
 const DAILY_STORE = "dailyConversations";
 const META = "meta";
-type ClearNotice = { accountId: string; generation: number; date?: string };
+const PAGE_SIZE = 25;
 const listeners = new Set<(notice: ClearNotice) => void>();
+const syncedFingerprints = new Map<string, string>();
 let channel: BroadcastChannel | null = null;
+
 const ensureChannel = () => {
   if (channel || typeof BroadcastChannel === "undefined") return;
   channel = new BroadcastChannel("sarah-conversation-clear");
@@ -33,6 +48,7 @@ const ensureChannel = () => {
     }
   };
 };
+
 const open = (): Promise<IDBDatabase> => new Promise((resolve, reject) => {
   if (typeof indexedDB === "undefined") return reject(new Error("DURABLE_STORAGE_UNAVAILABLE"));
   const request = indexedDB.open(DB, 3);
@@ -49,6 +65,7 @@ const open = (): Promise<IDBDatabase> => new Promise((resolve, reject) => {
   request.onsuccess = () => { request.result.onversionchange = () => request.result.close(); resolve(request.result); };
   request.onerror = () => reject(request.error || new Error("DURABLE_STORAGE_UNAVAILABLE"));
 });
+
 const validDate = (date: string) => /^\d{4}-\d{2}-\d{2}$/.test(date);
 const belongsToGazaDate = (message: SarahConversationMessage, date: string): boolean => {
   if (typeof message.createdAt !== "string" || !Number.isFinite(Date.parse(message.createdAt))) return false;
@@ -59,13 +76,85 @@ const belongsToGazaDate = (message: SarahConversationMessage, date: string): boo
   return `${part("year")}-${part("month")}-${part("day")}` === date;
 };
 const dailyId = (accountId: string, date: string) => `${accountId}:${date}`;
-const transactionResult = <T>(db: IDBDatabase, stores: string[], mode: IDBTransactionMode, run: (tx: IDBTransaction, resolve: (value: T) => void, reject: (error: unknown) => void) => void): Promise<T> =>
-  new Promise((resolve, reject) => {
-    const tx = db.transaction(stores, mode);
-    run(tx, resolve, reject);
-    tx.onerror = () => reject(tx.error || new Error("CONVERSATION_TRANSACTION_FAILED"));
-    tx.onabort = () => reject(tx.error || new Error("CONVERSATION_TRANSACTION_ABORTED"));
-  });
+const hashText = (value: string): string => {
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+};
+const archiveKeyFor = (message: SarahConversationMessage, index: number): string => {
+  if (message.archiveKey) return message.archiveKey;
+  if (message.queueId) return `${message.role}:queue:${message.queueId}`;
+  return `${message.role}:${message.createdAt || "legacy"}:${hashText(message.text)}:${index}`;
+};
+const fingerprint = (message: SarahConversationMessage): string => JSON.stringify([
+  message.role, message.text, message.createdAt || "", message.status || "",
+  message.queueId || "", message.statusText || "",
+]);
+const scopeKey = (accountId: string, date: string, key: string) => `${accountId}:${date}:${key}`;
+const sortMessages = (messages: SarahConversationMessage[]) => [...messages].sort((a, b) =>
+  (Date.parse(a.createdAt || "") || 0) - (Date.parse(b.createdAt || "") || 0)
+);
+const normalizeMessages = (messages: SarahConversationMessage[]) =>
+  messages.map((message, index) => ({ ...message, archiveKey: archiveKeyFor(message, index) }));
+
+const transactionResult = <T>(
+  db: IDBDatabase,
+  stores: string[],
+  mode: IDBTransactionMode,
+  run: (tx: IDBTransaction, resolve: (value: T) => void, reject: (error: unknown) => void) => void,
+): Promise<T> => new Promise((resolve, reject) => {
+  const tx = db.transaction(stores, mode);
+  run(tx, resolve, reject);
+  tx.onerror = () => reject(tx.error || new Error("CONVERSATION_TRANSACTION_FAILED"));
+  tx.onabort = () => reject(tx.error || new Error("CONVERSATION_TRANSACTION_ABORTED"));
+});
+
+const localRead = async (accountId: string, date: string): Promise<SarahDailyConversation | undefined> => {
+  const db = await open();
+  try {
+    return await transactionResult(db, [DAILY_STORE], "readonly", (tx, resolve) => {
+      const request = tx.objectStore(DAILY_STORE).get(dailyId(accountId, date));
+      request.onsuccess = () => resolve(request.result as SarahDailyConversation | undefined);
+    });
+  } finally { db.close(); }
+};
+
+const localWrite = async (conversation: SarahDailyConversation): Promise<void> => {
+  const db = await open();
+  try {
+    await transactionResult(db, [DAILY_STORE], "readwrite", (tx, resolve) => {
+      tx.objectStore(DAILY_STORE).put(conversation);
+      tx.oncomplete = () => resolve(undefined);
+    });
+  } finally { db.close(); }
+};
+
+const rememberSynced = (accountId: string, date: string, messages: SarahConversationMessage[]) => {
+  for (const message of messages) {
+    if (!message.archiveKey) continue;
+    syncedFingerprints.set(scopeKey(accountId, date, message.archiveKey), fingerprint(message));
+  }
+};
+
+const toArchiveMessages = (messages: SarahConversationMessage[]) => normalizeMessages(messages).map((message) => ({
+  messageKey: message.archiveKey || "",
+  role: message.role,
+  text: message.text,
+  createdAt: message.createdAt,
+  status: message.status,
+  queueId: message.queueId,
+  statusText: message.statusText,
+}));
+
+const mergeMessages = (existing: SarahConversationMessage[], incoming: SarahConversationMessage[]) => {
+  const merged = new Map<string, SarahConversationMessage>();
+  normalizeMessages(existing).forEach((message, index) => merged.set(message.archiveKey || archiveKeyFor(message, index), message));
+  normalizeMessages(incoming).forEach((message, index) => merged.set(message.archiveKey || archiveKeyFor(message, index), message));
+  return sortMessages([...merged.values()]);
+};
 
 export const sarahConversationStore = {
   subscribeToClear(listener: (notice: ClearNotice) => void): () => void {
@@ -73,6 +162,7 @@ export const sarahConversationStore = {
     listeners.add(listener);
     return () => listeners.delete(listener);
   },
+
   async load(accountId: string): Promise<SarahConversationSnapshot> {
     if (!accountId) throw new Error("ACCOUNT_REQUIRED");
     const db = await open();
@@ -91,6 +181,7 @@ export const sarahConversationStore = {
       });
     } finally { db.close(); }
   },
+
   async save(accountId: string, messages: SarahConversationMessage[], generation: number): Promise<void> {
     if (!accountId) throw new Error("ACCOUNT_REQUIRED");
     if (!Number.isSafeInteger(generation) || generation < 0) throw new Error("INVALID_CONVERSATION_GENERATION");
@@ -110,6 +201,7 @@ export const sarahConversationStore = {
       });
     } finally { db.close(); }
   },
+
   async ensureDaily(accountId: string, date: string, title: string): Promise<SarahDailyConversation> {
     if (!accountId) throw new Error("ACCOUNT_REQUIRED");
     if (!validDate(date) || !title.trim()) throw new Error("INVALID_DAILY_CONVERSATION");
@@ -135,6 +227,7 @@ export const sarahConversationStore = {
                 : [],
               updatedAt: new Date().toISOString(),
               generation: 0,
+              cloudMigrated: false,
             };
             daily.add(result);
           };
@@ -146,53 +239,177 @@ export const sarahConversationStore = {
       });
     } finally { db.close(); }
   },
+
   async listDaily(accountId: string): Promise<SarahDailyConversation[]> {
     if (!accountId) throw new Error("ACCOUNT_REQUIRED");
-    const db = await open();
     try {
-      return await transactionResult(db, [DAILY_STORE], "readonly", (tx, resolve) => {
-        const request = tx.objectStore(DAILY_STORE).index("account_date")
-          .getAll(IDBKeyRange.bound([accountId, ""], [accountId, "\uffff"]));
-        request.onsuccess = () => resolve((request.result as SarahDailyConversation[]).sort((a, b) => b.date.localeCompare(a.date)));
-      });
-    } finally { db.close(); }
-  },
-  async loadDaily(accountId: string, date: string, title: string): Promise<SarahConversationSnapshot> {
-    const conversation = await this.ensureDaily(accountId, date, title);
-    // Repair older daily rows that may already contain messages copied from the
-    // legacy cross-day transcript. A daily chat must contain only that Gaza day.
-    const messages = conversation.messages.filter((message) =>
-      // Preserve older records with no usable timestamp rather than deleting
-      // data we cannot safely assign to a day; filter only proven cross-day rows.
-      typeof message.createdAt !== "string" || !Number.isFinite(Date.parse(message.createdAt))
-        || belongsToGazaDate(message, date)
-    );
-    if (messages.length !== conversation.messages.length) {
-      await this.saveDaily(accountId, date, messages, conversation.generation, title);
+      const cloud = await sarahConversationArchiveService.listDaily(accountId, 100);
+      const mapped = cloud.map((item) => ({
+        ...item,
+        messages: [],
+        generation: item.generation,
+        cloudMigrated: true,
+      }));
+      const db = await open();
+      try {
+        await transactionResult(db, [DAILY_STORE], "readwrite", (tx, resolve) => {
+          const store = tx.objectStore(DAILY_STORE);
+          for (const item of mapped) {
+            const request = store.get(dailyId(accountId, item.date));
+            request.onsuccess = () => {
+              const local = request.result as SarahDailyConversation | undefined;
+              store.put({
+                ...item,
+                id: dailyId(accountId, item.date),
+                messages: local?.messages || [],
+                generation: local?.generation || item.generation,
+                cloudMigrated: true,
+              });
+            };
+          }
+          tx.oncomplete = () => resolve(undefined);
+        });
+      } finally { db.close(); }
+      return mapped.sort((a, b) => b.date.localeCompare(a.date));
+    } catch {
+      const db = await open();
+      try {
+        return await transactionResult(db, [DAILY_STORE], "readonly", (tx, resolve) => {
+          const request = tx.objectStore(DAILY_STORE).index("account_date")
+            .getAll(IDBKeyRange.bound([accountId, ""], [accountId, "\uffff"]));
+          request.onsuccess = () => resolve((request.result as SarahDailyConversation[]).sort((a, b) => b.date.localeCompare(a.date)));
+        });
+      } finally { db.close(); }
     }
-    return { messages, generation: conversation.generation };
   },
+
+  async loadDaily(accountId: string, date: string, title: string): Promise<SarahConversationSnapshot> {
+    const local = await this.ensureDaily(accountId, date, title);
+    const cached = normalizeMessages(local.messages);
+
+    try {
+      await sarahConversationArchiveService.getDaily(accountId, date, title);
+      if (!local.cloudMigrated && cached.length) {
+        const archive = toArchiveMessages(cached);
+        await sarahConversationArchiveService.saveMessages(accountId, date, title, archive);
+        rememberSynced(accountId, date, cached);
+      } else if (local.cloudMigrated) {
+        rememberSynced(accountId, date, cached);
+      }
+
+      const page = await sarahConversationArchiveService.loadPage(accountId, date, null, PAGE_SIZE);
+      rememberSynced(accountId, date, page.messages);
+      const merged = mergeMessages(cached, page.messages);
+      await localWrite({
+        ...local,
+        title,
+        messages: merged.slice(-500),
+        updatedAt: new Date().toISOString(),
+        cloudMigrated: true,
+      });
+      return {
+        messages: page.messages,
+        generation: local.generation,
+        hasMore: page.hasMore,
+        cursor: page.cursor,
+      };
+    } catch (error) {
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        return {
+          messages: cached.slice(-PAGE_SIZE),
+          generation: local.generation,
+          hasMore: cached.length > PAGE_SIZE,
+          cursor: cached.length > PAGE_SIZE ? {
+            createdAt: cached[cached.length - PAGE_SIZE]?.createdAt || "",
+            id: cached[cached.length - PAGE_SIZE]?.messageId || "",
+            messageKey: cached[cached.length - PAGE_SIZE]?.archiveKey,
+          } : null,
+        };
+      }
+      throw error;
+    }
+  },
+
+  async loadOlderDaily(
+    accountId: string,
+    date: string,
+    cursor: SarahConversationCursor,
+    limit = PAGE_SIZE,
+  ): Promise<SarahConversationSnapshot> {
+    if (!accountId || !validDate(date) || !cursor?.createdAt || !cursor.id) throw new Error("INVALID_CONVERSATION_CURSOR");
+    try {
+      const page = await sarahConversationArchiveService.loadPage(accountId, date, cursor, limit);
+      rememberSynced(accountId, date, page.messages);
+      const local = await localRead(accountId, date);
+      if (local) {
+        await localWrite({ ...local, messages: mergeMessages(local.messages, page.messages).slice(-500) });
+      }
+      return { messages: page.messages, generation: local?.generation || 0, hasMore: page.hasMore, cursor: page.cursor };
+    } catch (error) {
+      const local = await localRead(accountId, date);
+      const rows = local?.messages || [];
+      const cursorIndex = rows.findIndex((message) =>
+        (cursor.messageKey && message.archiveKey === cursor.messageKey)
+        || (cursor.id && message.messageId === cursor.id)
+        || (message.createdAt === cursor.createdAt && message.archiveKey === cursor.messageKey)
+      );
+      if (cursorIndex <= 0) throw error;
+      const start = Math.max(0, cursorIndex - limit);
+      const older = rows.slice(start, cursorIndex);
+      const first = older[0];
+      return {
+        messages: older,
+        generation: local?.generation || 0,
+        hasMore: start > 0,
+        cursor: first?.createdAt ? {
+          createdAt: first.createdAt,
+          id: first.messageId || first.archiveKey || "",
+          messageKey: first.archiveKey,
+        } : null,
+      };
+    }
+  },
+
+  async searchArchive(accountId: string, query: string, limit = 30) {
+    if (!accountId || query.trim().length < 2) return [];
+    return sarahConversationArchiveService.search(accountId, query.trim(), limit);
+  },
+
   async saveDaily(accountId: string, date: string, messages: SarahConversationMessage[], generation: number, title: string): Promise<void> {
     if (!accountId || !validDate(date)) throw new Error("INVALID_DAILY_CONVERSATION");
     if (!Number.isSafeInteger(generation) || generation < 0) throw new Error("INVALID_CONVERSATION_GENERATION");
-    const bounded = messages.length > 500 ? messages.slice(-500) : messages;
-    const db = await open();
-    try {
-      await transactionResult(db, [DAILY_STORE], "readwrite", (tx, resolve) => {
-        const store = tx.objectStore(DAILY_STORE);
-        const id = dailyId(accountId, date);
-        const request = store.get(id);
-        request.onsuccess = () => {
-          const current = request.result as SarahDailyConversation | undefined;
-          if (!current || current.generation !== generation) return;
-          store.put({ ...current, title, messages: bounded, updatedAt: new Date().toISOString() });
-        };
-        tx.oncomplete = () => resolve(undefined);
-      });
-    } finally { db.close(); }
+    const normalizedIncoming = normalizeMessages(messages);
+    const existing = await localRead(accountId, date);
+    const merged = mergeMessages(existing?.messages || [], normalizedIncoming);
+    // The browser cache is intentionally bounded. The cloud archive is not.
+    const bounded = merged.length > 500 ? merged.slice(-500) : merged;
+    await localWrite({
+      id: dailyId(accountId, date),
+      accountId,
+      date,
+      title,
+      messages: bounded,
+      updatedAt: new Date().toISOString(),
+      generation,
+      cloudMigrated: existing?.cloudMigrated || false,
+    });
+
+    const dirty = bounded.filter((message) => {
+      const key = message.archiveKey || "";
+      return !key || syncedFingerprints.get(scopeKey(accountId, date, key)) !== fingerprint(message);
+    });
+    if (!dirty.length || (typeof navigator !== "undefined" && navigator.onLine === false)) return;
+
+    await sarahConversationArchiveService.getDaily(accountId, date, title);
+    await sarahConversationArchiveService.saveMessages(accountId, date, title, toArchiveMessages(dirty));
+    rememberSynced(accountId, date, dirty);
+    const latest = await localRead(accountId, date);
+    if (latest) await localWrite({ ...latest, cloudMigrated: true });
   },
+
   async clearDaily(accountId: string, date: string, title: string): Promise<number> {
     if (!accountId || !validDate(date)) throw new Error("INVALID_DAILY_CONVERSATION");
+    const cloudGeneration = await sarahConversationArchiveService.clearDaily(accountId, date, title);
     const db = await open();
     let nextGeneration = 0;
     try {
@@ -202,21 +419,26 @@ export const sarahConversationStore = {
         const request = store.get(id);
         request.onsuccess = () => {
           const current = request.result as SarahDailyConversation | undefined;
-          nextGeneration = (current?.generation || 0) + 1;
+          nextGeneration = Math.max((current?.generation || 0) + 1, cloudGeneration);
           store.put({
             id, accountId, date, title,
             messages: [],
             updatedAt: new Date().toISOString(),
             generation: nextGeneration,
+            cloudMigrated: true,
           } satisfies SarahDailyConversation);
         };
         tx.oncomplete = () => resolve(undefined);
       });
     } finally { db.close(); }
+    for (const key of [...syncedFingerprints.keys()]) {
+      if (key.startsWith(`${accountId}:${date}:`)) syncedFingerprints.delete(key);
+    }
     ensureChannel();
     channel?.postMessage({ accountId, generation: nextGeneration, date });
     return nextGeneration;
   },
+
   async clear(accountId: string): Promise<number> {
     if (!accountId) throw new Error("ACCOUNT_REQUIRED");
     const db = await open();
