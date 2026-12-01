@@ -15,6 +15,8 @@ import { globalSyncBridge } from "../../infrastructure/sync/syncBridge";
 import { invokeSupabaseRpc, subscribeToOwnAdminPermissionEpoch } from "../../services/supabase/client";
 import type { SarahLocalSyncActionResult, SarahLocalSyncContext } from "../../services/ai/sarahChatService";
 import { sarahVoiceService } from "../../services/ai/sarahVoiceService";
+import SarahAvatar, { type SarahPresenceState } from "./SarahAvatar";
+import { useI18n } from "../../i18n/i18nContext";
 import SarahVoiceCall from "./SarahVoiceCall";
 
 type Message = {
@@ -130,6 +132,7 @@ const describePendingBinAction = (action?: SarahPendingBinAction) => {
 };
 
 export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () => void }> = ({ session, onExit }) => {
+  const { locale, dir } = useI18n();
   const [messages, setMessages] = useState<Message[]>([]);
   const [selectedDate, setSelectedDate] = useState(gazaDateKey);
   const [hydratedDate, setHydratedDate] = useState<string | null>(null);
@@ -174,6 +177,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   const [audioUploading, setAudioUploading] = useState(false);
   const [uploadedAudioPath, setUploadedAudioPath] = useState<string | null>(null);
   const [voiceCallOpen, setVoiceCallOpen] = useState(false);
+  const [voicePresenceState, setVoicePresenceState] = useState<SarahPresenceState>("idle");
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recordingStreamRef = useRef<MediaStream | null>(null);
   const recordingChunksRef = useRef<Blob[]>([]);
@@ -1734,11 +1738,14 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   if (!canUse) return <div className="p-6 text-center text-sm text-gray-500">لا تملك صلاحية استخدام سارة.</div>;
 
   return (
-    <section dir="rtl" className="relative flex h-[100dvh] max-h-[100dvh] w-full flex-col gap-4 overflow-hidden p-3 sm:p-5">
+    <section dir={dir} className="relative flex h-[100dvh] max-h-[100dvh] w-full flex-col gap-4 overflow-hidden p-3 sm:p-5">
       <header className="flex items-center justify-between gap-3">
-        <button type="button" onClick={() => setDrawerOpen(true)} aria-label="فتح محادثات سارة" className="inline-flex min-w-0 items-center gap-3 rounded-2xl px-2 py-1 text-gray-900 transition hover:bg-gray-100 dark:text-[#daf1de] dark:hover:bg-[#0c312b]">
-          <span className="rounded-2xl bg-emerald-100 p-3 text-emerald-700 dark:bg-[#0c312b] dark:text-[#daf1de]"><Sparkles className="h-5 w-5" /></span>
-          <span className="min-w-0 text-right"><span className="block font-bold text-lg">سارة</span><span className="block text-[11px] text-gray-500">مساعدك الذكي · محادثة آمنة</span></span>
+        <button type="button" onClick={() => setDrawerOpen(true)} aria-label={locale === "en" ? "Open Sarah conversations" : "فتح محادثات سارة"} className="inline-flex min-w-0 items-center gap-3 rounded-2xl px-2 py-1 text-gray-900 transition hover:bg-gray-100 dark:text-[#daf1de] dark:hover:bg-[#0c312b]">
+          <SarahAvatar state={voicePresenceState} size="md" />
+          <span className={`min-w-0 ${dir === "rtl" ? "text-right" : "text-left"}`}>
+            <span className="flex items-center gap-1 font-bold text-lg"><span>{locale === "en" ? "Sarah" : "سارة"}</span><ChevronDown className="h-4 w-4 text-gray-400" /></span>
+            <span className="block text-[11px] text-gray-500">{locale === "en" ? "Your personal assistant" : "مساعدتك الشخصية"}</span>
+          </span>
         </button>
         <div className="flex shrink-0 items-center gap-1">
           <button type="button" onClick={() => { setSearchOpen((value) => !value); setSearchQuery(""); setSearchResultIndex(-1); }} aria-label="البحث في المحادثة" title="البحث في المحادثة" className="rounded-xl p-2.5 text-gray-500 transition hover:bg-gray-100 dark:hover:bg-[#0c312b]"><Search className="h-5 w-5" /></button>
@@ -1829,23 +1836,12 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
               </div>
             </div>
           </div>
-          {taskProgress && <div role="status" aria-live="polite" className="flex w-full items-start gap-2 justify-start">
-            <span className="mt-1 grid h-7 w-7 shrink-0 place-items-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-[#0c312b] dark:text-emerald-200"><Sparkles className="h-4 w-4" /></span>
-            <div className="flex min-w-0 max-w-[92%] flex-col gap-2 rounded-2xl border border-emerald-200/70 bg-white px-4 py-3 text-xs text-gray-700 shadow-sm dark:border-[#24554b] dark:bg-[#092923] dark:text-[#daf1de]">
-              <div className="flex items-center gap-2 font-semibold">
-                <span>{taskProgress.statusText || busyStatus}</span>
-                {taskProgress.status !== "COMPLETED" && taskProgress.status !== "FAILED" && <span className="flex items-center gap-1" aria-hidden="true"><i className="h-1.5 w-1.5 animate-bounce rounded-full bg-current" /><i className="h-1.5 w-1.5 animate-bounce rounded-full bg-current [animation-delay:120ms]" /><i className="h-1.5 w-1.5 animate-bounce rounded-full bg-current [animation-delay:240ms]" /></span>}
-              </div>
-              {taskProgress.steps.length > 0 && <div className="space-y-1 border-t border-current/10 pt-2">
-                <div className="font-semibold">خطوات التنفيذ</div>
-                {taskProgress.steps.map((step, stepIndex) => <div key={stepIndex} className="flex items-center gap-2">
-                  <span aria-hidden="true">{step.status === "succeeded" ? "✓" : step.status === "running" ? "●" : step.status === "failed" ? "!" : step.status === "waiting_confirmation" ? "🔒" : "○"}</span>
-                  <span>{step.label}</span>
-                  {step.status === "running" && <span className="opacity-70">قيد التنفيذ</span>}
-                  {step.status === "succeeded" && <span className="opacity-70">اكتملت</span>}
-                  {step.status === "failed" && <span className="opacity-70">تعذّر</span>}
-                </div>)}
-              </div>}
+          {taskProgress && taskProgress.status !== "COMPLETED" && taskProgress.status !== "FAILED" && <div role="status" aria-live="polite" className={`flex w-full px-1 ${dir === "rtl" ? "justify-start" : "justify-end"}`}>
+            <div className="flex max-w-[86%] flex-col gap-1.5 py-1 text-xs leading-6 text-gray-500 dark:text-gray-400">
+              <div className="font-medium text-emerald-700 dark:text-emerald-300">{taskProgress.statusText || busyStatus}</div>
+              {taskProgress.steps.map((step, stepIndex) => <div key={stepIndex} className={step.status === "running" ? "font-semibold text-gray-700 dark:text-gray-200" : "opacity-80"}>
+                {step.label}{step.status === "running" ? (locale === "en" ? " — in progress" : " — قيد التنفيذ") : step.status === "succeeded" ? (locale === "en" ? " — done" : " — اكتملت") : step.status === "failed" ? (locale === "en" ? " — failed" : " — تعذّر") : ""}
+              </div>)}
             </div>
           </div>}
           </React.Fragment>;
@@ -1879,6 +1875,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         disabled={busy || Boolean(pendingBinAction) || hydratedAccount !== session.authUserId}
         onClose={() => setVoiceCallOpen(false)}
         onSendTranscript={(recognizedText, onAssistantResponse) => send(recognizedText, undefined, onAssistantResponse)}
+        onVoiceStateChange={setVoicePresenceState}
       />}
       {copyNotice && <div role="status" aria-live="polite" className="text-center text-xs text-emerald-700 dark:text-emerald-300">{copyNotice}</div>}
       <form onSubmit={(event) => {
@@ -1893,10 +1890,10 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
           return;
         }
         void send();
-      }} className="flex items-end gap-2 rounded-2xl border border-gray-200 bg-white p-2 shadow-sm focus-within:border-emerald-500 dark:border-[#123832] dark:bg-[#061f1c]">
-        <button type="button" onClick={() => setVoiceCallOpen((open) => !open)} disabled={busy || audioUploading || isRecording || Boolean(audioBlob) || voiceCallOpen || Boolean(pendingBinAction) || hydratedAccount !== session?.authUserId} aria-label="فتح الاتصال الصوتي مع سارة" title="اتصال صوتي مع سارة" className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-sky-50 text-sky-700 transition hover:bg-sky-100 disabled:opacity-40 dark:bg-[#0c312b] dark:text-sky-200">
-          <Phone className="h-4 w-4" />
-        </button>
+      }} className="flex items-end gap-2 rounded-[30px] border border-gray-200 bg-white/95 p-2 shadow-[0_8px_28px_rgba(16,64,55,0.08)] backdrop-blur-sm transition focus-within:border-emerald-500 focus-within:shadow-[0_8px_30px_rgba(16,130,100,0.14)] dark:border-[#24554b] dark:bg-[#061f1c]/95">
+        {!text.trim() && !isRecording && !audioUploading && !audioBlob && <button type="button" onClick={() => setVoiceCallOpen((open) => !open)} disabled={busy || Boolean(pendingBinAction) || hydratedAccount !== session?.authUserId} aria-label={locale === "en" ? "Start Sarah voice conversation" : "فتح المحادثة الصوتية مع سارة"} title={locale === "en" ? "Voice conversation" : "محادثة صوتية"} className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-gradient-to-br from-sky-50 to-emerald-50 text-sky-700 shadow-sm transition hover:scale-[1.03] hover:shadow-md disabled:opacity-40 dark:from-[#0c312b] dark:to-[#102c38] dark:text-sky-200">
+          <Phone className="h-[18px] w-[18px]" />
+        </button>}
         {isRecording ? (
           <div role="status" aria-live="polite" className="flex min-h-12 min-w-0 flex-1 items-center gap-2 rounded-full border border-red-300 bg-red-50 px-3 py-1.5 dark:border-red-900/60 dark:bg-red-950/30">
             <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-red-500" />
@@ -1934,16 +1931,22 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
               rows={2}
               maxLength={20000}
               value={text}
-              onChange={(event) => setText(event.target.value)}
+              onChange={(event) => {
+                setText(event.target.value);
+                const field = event.currentTarget;
+                field.style.height = "auto";
+                field.style.height = `${Math.min(field.scrollHeight, 160)}px`;
+                field.style.overflowY = field.scrollHeight > 160 ? "auto" : "hidden";
+              }}
               onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) {
                   event.preventDefault();
                   if (!busy && !pendingBinAction && text.trim() && hydratedAccount === session?.authUserId) void send();
                 }
               }}
-              placeholder="اكتب رسالتك لسارة..."
-              aria-label="رسالتك إلى سارة"
-              className="max-h-40 min-h-[48px] flex-1 resize-y bg-transparent p-2 text-sm leading-6 outline-none"
+              placeholder={locale === "en" ? "Message Sarah..." : "اكتب رسالتك لسارة..."}
+              aria-label={locale === "en" ? "Message Sarah" : "رسالتك إلى سارة"}
+              className="max-h-40 min-h-[48px] flex-1 resize-none overflow-y-hidden bg-transparent p-2 text-sm leading-6 outline-none"
               disabled={busy || voiceCallOpen || Boolean(pendingBinAction) || hydratedAccount !== session?.authUserId}
             />
           </>
@@ -1953,7 +1956,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         </Button>
       </form>
       <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-        <span className="text-[10px] text-gray-400">Enter للإرسال · Shift+Enter لسطر جديد · المايك للرسائل الصوتية</span>
+        <span className="text-[10px] text-gray-400">Enter لسطر جديد · Ctrl+Enter للإرسال · المايك للإملاء الصوتي</span>
         <button type="button" disabled={busy || audioUploading || isRecording || Boolean(audioBlob) || voiceCallOpen || hydratedAccount !== session?.authUserId || hydratedDate !== selectedDate} onClick={() => void clearTranscript()} className="text-xs text-red-600 underline disabled:opacity-40">مسح محادثة اليوم</button>
       </div>
       <p className="text-center text-[11px] text-gray-500">تُنفّذ سارة العمليات وفق صلاحيات حسابك الحالية.</p>
