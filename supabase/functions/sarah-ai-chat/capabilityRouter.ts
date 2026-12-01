@@ -121,13 +121,21 @@ export const resolveSarahProviderCapabilities = <T extends SarahCapabilityLike>(
   const has = (pattern: RegExp) => pattern.test(text);
   const customerContext = has(/عميل|زبون|حساب|customer|client/);
   const reportIntent = has(/كشف|تقرير|حساب|رصيد|مديون|دفعات|مدفوعات|حركه|financial report|account report/);
+  const singleCustomerStatementIntent = customerContext
+    && has(/كشف حساب|account statement|customer statement/)
+    && !has(/كل العملاء|جميع العملاء|كل الزبائن|جميع الزبائن|all customers|global scan/);
   const orderIntent = has(/طلب|طلبات|اوردر|order|شحن|جهاز/);
   const financeIntent = has(/دفع|دفعه|دفعات|سداد|رصيد|مديون|محفظه|تحويل|خصم|زياده|مبلغ|شيكل|payment|balance|debt|finance/);
   const writeIntent = has(/اضف|ضيف|سجل|اعمل|انشئ|عدل|تعديل|صحح|تصحيح|وافق|اعتمد|ارفض|الغ|الغاء|احذف|حذف|سلم|تسليم|وزع|اصلاح|زود|خصم|create|add|edit|update|approve|reject|cancel|delete|deliver|repair/);
 
   if (customerContext && reportIntent) {
-    CUSTOMER_REPORT_CAPABILITIES.forEach((name) => selected.add(name));
-    FINANCE_READ_CAPABILITIES.forEach((name) => selected.add(name));
+    if (singleCustomerStatementIntent) {
+      selected.add("lookup_customers");
+      selected.add("get_customer_account_statement");
+    } else {
+      CUSTOMER_REPORT_CAPABILITIES.forEach((name) => selected.add(name));
+      FINANCE_READ_CAPABILITIES.forEach((name) => selected.add(name));
+    }
   }
 
   if (orderIntent) {
@@ -139,7 +147,9 @@ export const resolveSarahProviderCapabilities = <T extends SarahCapabilityLike>(
   }
 
   if (financeIntent) {
-    FINANCE_READ_CAPABILITIES.forEach((name) => selected.add(name));
+    if (!singleCustomerStatementIntent) {
+      FINANCE_READ_CAPABILITIES.forEach((name) => selected.add(name));
+    }
     selected.add("lookup_customers");
     if (has(/سجل|اضف|ضيف|ادخل|اعمل|record|add payment/)) {
       FINANCE_PAYMENT_WRITE_CAPABILITIES.forEach((name) => selected.add(name));
