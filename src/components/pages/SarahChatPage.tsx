@@ -666,8 +666,17 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         try {
           const progress = await sarahChatService.getProgress(accountId, correlationId, progressController.signal);
           if (progress && !progressController.signal.aborted) onTaskProgress?.(progress);
-        } catch {
-          // Progress-read failures never interrupt the durable task.
+        } catch (progressError) {
+          // Progress-read failures never interrupt the durable task, but they
+          // must remain visible in the local developer diagnostics.
+          if (!progressController.signal.aborted) {
+            const errorName = progressError instanceof Error ? progressError.name : "UNKNOWN";
+            const errorCode = progressError instanceof Error
+              ? progressError.message.match(/^AI_PROGRESS_[A-Z0-9_]+/)?.[0] || "AI_PROGRESS_READ_FAILED"
+              : "AI_PROGRESS_READ_FAILED";
+            recordSarahDiagnostic("task-progress", errorCode, errorName);
+            console.warn("[SarahClientTiming]", { requestId: correlationId, stage: "task_progress_read_failure", errorName, errorCode });
+          }
         }
         if (progressController.signal.aborted) break;
         await new Promise<void>((resolve) => {
