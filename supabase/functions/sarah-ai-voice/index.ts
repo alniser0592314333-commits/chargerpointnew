@@ -74,8 +74,9 @@ Deno.serve(async (request: Request) => {
     body = parsed as Record<string, unknown>;
   } catch { return respond(400, { ok: false, error: "INVALID_REQUEST" }); }
 
-  const action = safeText(body.action, 32);
-  timingAction = action || "unknown";
+  const requestedAction = safeText(body.action, 32);
+  const action = ["transcribe", "speak", "live_token"].includes(requestedAction) ? requestedAction : "unknown";
+  timingAction = action;
   logVoiceTiming("request_parsed", requestStartedAt, { bodyBytes: raw.byteLength });
 
   const caller = createClient(url, anonKey, {
