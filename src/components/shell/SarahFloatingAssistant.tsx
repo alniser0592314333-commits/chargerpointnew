@@ -41,7 +41,7 @@ const SarahFloatingAssistant: React.FC<Props> = ({ userSession, currentPath, onN
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(position)); } catch { /* Position is optional convenience only. */ }
   }, [position]);
 
-  if (!canUse || onSarahPage) return null;
+  if (!canUse) return null;
 
   const onPointerDown = (event: React.PointerEvent<HTMLButtonElement>) => {
     if (event.button !== 0 && event.pointerType !== "touch") return;
@@ -85,15 +85,20 @@ const SarahFloatingAssistant: React.FC<Props> = ({ userSession, currentPath, onN
 
   const openSarahWithDraft = () => {
     const clean = draft.trim();
-    onNavigate(clean
-      ? `/app/sarah?sarahDraft=${encodeURIComponent(clean)}`
-      : "/app/sarah");
+    if (onSarahPage) {
+      window.dispatchEvent(new CustomEvent("sarah-quick-prompt", { detail: { draft: clean } }));
+    } else {
+      onNavigate(clean
+        ? `/app/sarah?sarahDraft=${encodeURIComponent(clean)}`
+        : "/app/sarah");
+    }
     setDraft("");
     setExpanded(false);
   };
 
   const openSarahVoice = () => {
-    onNavigate("/app/sarah?sarahVoice=1");
+    if (onSarahPage) window.dispatchEvent(new Event("sarah-open-voice"));
+    else onNavigate("/app/sarah?sarahVoice=1");
     setExpanded(false);
   };
 
