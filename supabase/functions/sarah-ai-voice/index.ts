@@ -277,6 +277,7 @@ Deno.serve(async (request: Request) => {
         ],
       },
     };
+    const liveTokenStartedAt = Date.now();
     let tokenResponse: Response;
     try {
       tokenResponse = await fetch("https://generativelanguage.googleapis.com/v1beta/auth_tokens", {
@@ -293,16 +294,31 @@ Deno.serve(async (request: Request) => {
         }),
         signal: AbortSignal.timeout(15000),
       });
-    } catch {
+    } catch (error) {
+      console.error("Sarah live token upstream transport failed", {
+        errorName: error instanceof Error ? error.name : "UNKNOWN",
+        durationMs: Date.now() - liveTokenStartedAt,
+      });
       return respond(503, { ok: false, error: "LIVE_TOKEN_UNAVAILABLE" });
     }
     const tokenData = await tokenResponse.json().catch(() => null) as Record<string, unknown> | null;
     if (!tokenResponse.ok || typeof tokenData?.name !== "string") {
+      const providerError = tokenData?.error && typeof tokenData.error === "object"
+        ? tokenData.error as Record<string, unknown> : {};
+      console.error("Sarah live token provider rejected request", {
+        providerStatus: tokenResponse.status,
+        providerCode: typeof providerError.status === "string" ? providerError.status : "UNKNOWN",
+        durationMs: Date.now() - liveTokenStartedAt,
+      });
       return respond(tokenResponse.status === 429 ? 429 : 503, {
         ok: false,
         error: tokenResponse.status === 429 ? "GEMINI_QUOTA_OR_RATE_LIMIT" : "LIVE_TOKEN_UNAVAILABLE",
       });
     }
+    console.info("Sarah live token created", {
+      durationMs: Date.now() - liveTokenStartedAt,
+      model: "gemini-3.5-transcribe-live",
+    });
     return respond(200, {
       ok: true,
       token: tokenData.name,
