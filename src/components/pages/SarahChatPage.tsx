@@ -605,6 +605,14 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   ) => {
     const progressController = new AbortController();
     const progressLoop = (async () => {
+      // Let the initial send create its durable task row before the first poll.
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, 700);
+        progressController.signal.addEventListener("abort", () => {
+          clearTimeout(timer);
+          resolve();
+        }, { once: true });
+      });
       while (!progressController.signal.aborted) {
         try {
           const progress = await sarahChatService.getProgress(accountId, correlationId, progressController.signal);
@@ -614,7 +622,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         }
         if (progressController.signal.aborted) break;
         await new Promise<void>((resolve) => {
-          const timer = setTimeout(resolve, 1200);
+          const timer = setTimeout(resolve, 2000);
           progressController.signal.addEventListener("abort", () => {
             clearTimeout(timer);
             resolve();
