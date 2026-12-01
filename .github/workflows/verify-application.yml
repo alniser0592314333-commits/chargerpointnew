@@ -1774,6 +1774,10 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261201110000_sarah_cloud_conversation_archive.sql
+      - name: Apply Sarah voice messages migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261201160000_sarah_voice_messages.sql
       - name: Verify Sarah archive keyset paging, full-text search, clear, ACLs, and account isolation
         env:
           PGPASSWORD: postgres
