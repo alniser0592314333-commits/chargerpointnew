@@ -208,7 +208,7 @@ export const sarahVoiceService = {
     const binary = atob(result.audioBase64);
     const bytes = new Uint8Array(binary.length);
     for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
-    const mimeType = typeof result.mimeType === "string" ? result.mimeType : "audio/pcm;rate=24000";
+    const mimeType = typeof result.mimeType === "string" ? result.mimeType : "audio/wav";
     return /audio\/(?:pcm|l16)/i.test(mimeType) ? pcm16ToWav(bytes) : new Blob([bytes], { type: mimeType });
   },
 
