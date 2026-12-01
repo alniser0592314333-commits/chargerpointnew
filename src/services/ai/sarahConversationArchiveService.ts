@@ -7,6 +7,7 @@ import {
 export type SarahArchiveMessage = {
   messageId?: string;
   messageKey: string;
+  archiveKey?: string;
   role: "user" | "assistant";
   text: string;
   createdAt?: string;
