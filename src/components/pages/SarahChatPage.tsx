@@ -224,7 +224,10 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   const [busyStatus, setBusyStatus] = useState("سارة جاهزة لمساعدتك");
   const [error, setErrorState] = useState("");
   const setError = (message: string) => {
-    if (message) recordSarahDiagnostic("chat-ui", "SARAH_HANDLED_UI_ERROR");
+    if (message) {
+      const code = message.match(/^[A-Z][A-Z0-9_]{2,60}/)?.[0] || "SARAH_HANDLED_UI_ERROR";
+      recordSarahDiagnostic("chat-ui", code);
+    }
     setErrorState(message);
   };
   const [pending, setPending] = useState<SarahInputRecord[]>([]);
@@ -702,7 +705,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
             const errorCode = progressError instanceof Error
               ? progressError.message.match(/^AI_PROGRESS_[A-Z0-9_]+/)?.[0] || "AI_PROGRESS_READ_FAILED"
               : "AI_PROGRESS_READ_FAILED";
-            recordSarahDiagnostic("task-progress", errorCode, errorName);
+            recordSarahDiagnostic("task-progress", errorCode, `${errorName} requestId=${correlationId}`);
             console.warn("[SarahClientTiming]", { requestId: correlationId, stage: "task_progress_read_failure", errorName, errorCode });
           }
         }
