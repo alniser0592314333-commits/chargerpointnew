@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowUp, Sparkles, AlertCircle, X, LogOut, MessageSquare, ClipboardCopy, Check, Search, ChevronUp, ChevronDown, Mic, Square, Play, LoaderCircle, Phone } from "lucide-react";
+import { ArrowUp, Sparkles, AlertCircle, X, LogOut, MessageSquare, ClipboardCopy, Check, Search, ChevronUp, ChevronDown, Mic, Square, Play, LoaderCircle, AudioLines } from "lucide-react";
 import { sarahChatService, SarahPartialTaskError, SarahServiceError, type SarahPendingBinAction, type SarahTaskProgress } from "../../services/ai/sarahChatService";
 import { sendSmsUsingSystemDefaultSim } from "../../services/nativeSms";
 import { UserSession } from "../../services/auth/authService";
