@@ -19,6 +19,7 @@ import SarahAvatar, { type SarahPresenceState } from "./SarahAvatar";
 import { useI18n } from "../../i18n/i18nContext";
 import SarahVoiceCall from "./SarahVoiceCall";
 import SarahDiagnosticsButton from "./SarahDiagnosticsButton";
+import SarahFloatingAssistant from "../shell/SarahFloatingAssistant";
 import { recordSarahDiagnostic } from "../../services/ai/sarahDiagnosticsJournal";
 
 type Message = {
@@ -234,6 +235,21 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   const activeAccountId = session?.authUserId || null;
   const accountScopeRef = useRef(new SarahAccountOperationScope(accountScopeIdentity(session?.userId, session?.authUserId)));
   const conversationGenerationRef = useRef(0);
+
+  useEffect(() => {
+    const onQuickPrompt = (event: Event) => {
+      const detail = (event as CustomEvent<{ draft?: string }>).detail;
+      const draft = typeof detail?.draft === "string" ? detail.draft.trim() : "";
+      if (draft) setText((current) => current.trim() ? current.trimEnd() + "\\n" + draft : draft);
+    };
+    const onOpenVoice = () => setVoiceCallOpen(true);
+    window.addEventListener("sarah-quick-prompt", onQuickPrompt);
+    window.addEventListener("sarah-open-voice", onOpenVoice);
+    return () => {
+      window.removeEventListener("sarah-quick-prompt", onQuickPrompt);
+      window.removeEventListener("sarah-open-voice", onOpenVoice);
+    };
+  }, []);
 
   useEffect(() => {
     const onRuntimeError = (event: ErrorEvent) => {
@@ -2049,6 +2065,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         <button type="button" disabled={busy || audioUploading || isRecording || Boolean(audioBlob) || voiceCallOpen || hydratedAccount !== session?.authUserId || hydratedDate !== selectedDate} onClick={() => void clearTranscript()} className="text-xs text-red-600 underline disabled:opacity-40">مسح محادثة اليوم</button>
       </div>
       <p className="text-center text-[11px] text-gray-500">تُنفّذ سارة العمليات وفق صلاحيات حسابك الحالية.</p>
+      <SarahFloatingAssistant userSession={session} currentPath="/app/sarah" onNavigate={() => undefined} />
     </section>
   );
 };
