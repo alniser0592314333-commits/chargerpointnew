@@ -299,3 +299,23 @@ describe("Sarah multi-customer order batch planning", () => {
     expect(result.plan.steps[0].missingPrerequisites).toEqual([]);
   });
 });
+
+
+describe("Sarah multi-customer preparation", () => {
+  it("runs three separate customer lookups and the catalog read in one concurrent wave", () => {
+    const result = buildSarahExecutionPlan([
+      { name: "lookup_customers", args: { query: "محمد" }, stepId: id("71") },
+      { name: "lookup_customers", args: { query: "فترس" }, stepId: id("72") },
+      { name: "lookup_customers", args: { query: "ختام" }, stepId: id("73") },
+      { name: "get_device_catalog", args: {}, stepId: id("74") },
+    ], policy());
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(selectIndependentReadBatch(
+      result.plan.executionOrder,
+      result.plan.steps,
+      policy().readOnlyCapabilityNames,
+      4,
+    )).toEqual([0, 1, 2, 3]);
+  });
+});
