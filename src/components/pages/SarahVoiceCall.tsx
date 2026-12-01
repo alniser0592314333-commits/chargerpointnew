@@ -25,7 +25,7 @@ const pcm16Blob = (samples: Float32Array, sourceRate: number): Blob => {
     const sample = Math.max(-1, Math.min(1, samples[sourceIndex] || 0));
     pcm[index] = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
   }
-  return new Blob([pcm.buffer], { type: "audio/pcm;rate=16000" });
+  return new Blob([pcm.buffer.slice(0) as ArrayBuffer], { type: "audio/pcm;rate=16000" });
 };
 
 const splitForSpeech = (value: string, maxLength = 1000): string[] => {
