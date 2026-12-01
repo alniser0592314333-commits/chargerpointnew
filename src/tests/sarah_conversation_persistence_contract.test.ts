@@ -139,14 +139,16 @@ describe("Sarah daily conversation persistence", () => {
   it("supports in-conversation search and keyboard-friendly message composition", () => {
     expect(page).toContain("jumpToSearchResult");
     expect(page).toContain("messageElementRefs.current[searchMatches[next].id]");
-    expect(page).toContain("event.key === \"Enter\" && !event.shiftKey");
-    expect(page).toContain("Shift+Enter");
+    expect(page).toContain("event.key === \"Enter\" && (event.ctrlKey || event.metaKey)");
+    expect(page).toContain("Enter لسطر جديد");
+    expect(page).toContain("Ctrl+Enter للإرسال");
   });
 
   it("renders rich safe message content and keeps Sarah's new workspace identity", () => {
     expect(page).toContain('<SarahMessageContent text={message.text} />');
-    expect(page).toContain('<span className="block font-bold text-lg">سارة</span>');
-    expect(page).toContain("مساعدك الذكي · محادثة آمنة");
+    expect(page).toContain("SarahAvatar state={voicePresenceState}");
+    expect(page).toContain('locale === "en" ? "Sarah" : "سارة"');
+    expect(page).toContain("مساعدتك الشخصية");
     expect(page).not.toContain("مساعد نقطة الشحن — Gemini");
   });
 });

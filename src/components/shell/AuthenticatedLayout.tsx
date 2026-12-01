@@ -4,6 +4,7 @@ import { MobileNav } from './MobileNav';
 import { Header } from './Header';
 import { UserSession } from '../../services/auth/authService';
 import { useAdminNotificationCount } from '../../hooks/useAdminNotificationCount';
+import SarahFloatingAssistant from './SarahFloatingAssistant';
 
 export interface AuthenticatedLayoutProps {
   currentPath: string;
@@ -25,6 +26,7 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
   if (isPurchaseWorkspace) {
     return <div className="min-h-screen bg-gray-50 dark:bg-[#061f1c] text-gray-900 dark:text-gray-100" dir="rtl">
       <main className="min-h-screen w-full">{children}</main>
+      <SarahFloatingAssistant userSession={userSession} currentPath={currentPath} onNavigate={onNavigate} />
     </div>;
   }
 
@@ -48,6 +50,7 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
         />
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">{children}</main>
       </div>
+      <SarahFloatingAssistant userSession={userSession} currentPath={currentPath} onNavigate={onNavigate} />
     </div>
   );
 };

@@ -14,7 +14,7 @@ describe("Sarah UI, secure confirmation, and actionable failure contract", () =>
   it("uses the Sarah brand as the only drawer trigger and centers the short exit action", () => {
     expect(page).not.toContain("Menu,");
     expect(page).not.toContain("<Menu");
-    expect(page).toContain('aria-label="فتح محادثات سارة"');
+    expect(page).toContain('aria-label={locale === "en" ? "Open Sarah conversations" : "فتح محادثات سارة"}');
     expect(page).toContain("justify-center border-t");
     expect(page).toContain("/> خروج");
     expect(page).not.toContain("خروج من سارة");

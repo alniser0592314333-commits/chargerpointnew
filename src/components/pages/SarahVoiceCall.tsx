@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from "react";
 import { GoogleGenAI, Modality } from "@google/genai";
 import { LoaderCircle, Mic, MicOff, PhoneOff, Volume2, X, Square } from "lucide-react";
 import { sarahVoiceService } from "../../services/ai/sarahVoiceService";
+import { diagnoseSarahVoiceError, sarahVoiceErrorMessage, type SarahVoiceDiagnostic } from "../../services/ai/sarahVoiceDiagnostics";
+import { recordSarahDiagnostic } from "../../services/ai/sarahDiagnosticsJournal";
 
 type LiveSession = {
   sendRealtimeInput: (input: { audio: { data: string; mimeType: string } }) => void;
@@ -13,6 +15,7 @@ type Props = {
   onSendTranscript: (text: string, onAssistantResponse: (answer: string) => Promise<void>) => Promise<void>;
   onClose: () => void;
   disabled?: boolean;
+  onVoiceStateChange?: (state: "idle" | "connecting" | "listening" | "thinking" | "speaking" | "error") => void;
 };
 
 const pcm16Audio = (samples: Float32Array, sourceRate: number): { data: string; mimeType: string } => {
@@ -54,7 +57,7 @@ const splitForSpeech = (value: string, maxLength = 1000): string[] => {
   return chunks;
 };
 
-const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose, disabled = false }) => {
+const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose, disabled = false, onVoiceStateChange }) => {
   const [connecting, setConnecting] = useState(false);
   const [connected, setConnected] = useState(false);
   const [micEnabled, setMicEnabled] = useState(false);
@@ -62,6 +65,13 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
   const [speaking, setSpeaking] = useState(false);
   const [transcript, setTranscript] = useState("");
   const [error, setError] = useState("");
+  const [diagnostic, setDiagnostic] = useState<SarahVoiceDiagnostic | null>(null);
+  const setVoiceFailure = (failure: unknown) => {
+    const next = diagnoseSarahVoiceError(failure);
+    setDiagnostic(next);
+    recordSarahDiagnostic("voice-call", next.code, next.detail + (next.closeCode ? ` | closeCode=${next.closeCode}` : ""));
+    setError(sarahVoiceErrorMessage(next, document.documentElement.lang === "en"));
+  };
   const sessionRef = useRef<LiveSession | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const contextRef = useRef<AudioContext | null>(null);
@@ -117,9 +127,13 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
     try {
       await onSendTranscript(value, async (answer) => {
         try { await playAnswer(answer); }
-        catch { setError("وصل رد سارة، لكن تعذر تشغيله صوتياً. يمكنك قراءة الرد المكتوب في المحادثة."); }
+        catch (playbackError) {
+          recordSarahDiagnostic("voice-playback", playbackError instanceof Error ? playbackError.name : "VOICE_PLAYBACK_FAILED");
+          setError("وصل رد سارة، لكن تعذر تشغيله صوتياً. يمكنك قراءة الرد المكتوب في المحادثة.");
+        }
       });
-    } catch {
+    } catch (turnError) {
+      recordSarahDiagnostic("voice-transcript-submit", turnError instanceof Error ? turnError.name : "VOICE_TURN_FAILED");
       setError("تعذر إرسال الكلام إلى سارة. يمكنك إعادة المحاولة أو إغلاق الاتصال.");
     } finally {
       transcriptRef.current = "";
@@ -165,7 +179,10 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
         const channel = event.inputBuffer.getChannelData(0);
         const audio = pcm16Audio(channel, context.sampleRate);
         try { sessionRef.current.sendRealtimeInput({ audio }); }
-        catch { setError("تعذر إرسال الصوت. تحقق من الاتصال بالإنترنت."); }
+        catch (streamError) {
+          setVoiceFailure(streamError);
+          setError("تعذر إرسال الصوت إلى جلسة سارة. افتح التفاصيل الفنية لمعرفة السبب.");
+        }
       };
       source.connect(processor);
       processor.connect(mute);
@@ -182,10 +199,11 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
     }
   };
 
-  const startCall = async () => {
-    if (connecting || connected) return;
+  const startCall = async (forceReconnect = false) => {
+    if (connecting || (connected && !forceReconnect)) return;
     setConnecting(true);
     setError("");
+    setDiagnostic(null);
     try {
       await stopCall();
       if (!navigator.mediaDevices?.getUserMedia || typeof AudioContext === "undefined") {
@@ -234,12 +252,12 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
               void handleRecognizedTurn(finalText);
             }
           },
-          onerror: () => {
-            if (activeRef.current) setError("انقطع الاتصال الصوتي مؤقتاً. جرّب إيقاف الاتصال ثم إعادة فتحه.");
+          onerror: (event) => {
+            if (activeRef.current) setVoiceFailure(event);
           },
-          onclose: () => {
+          onclose: (event) => {
             if (activeRef.current) {
-              setError("انتهت جلسة الاتصال الصوتي. أعد الاتصال للمتابعة.");
+              setVoiceFailure(event);
               void stopCall();
             }
           },
@@ -250,12 +268,7 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
       setConnected(true);
       await attachMicrophone();
     } catch (startError) {
-      const code = startError instanceof Error ? startError.message : "";
-      setError(code === "NotAllowedError" || code === "SecurityError"
-        ? "لم يُسمح بالوصول إلى المايك. فعّل إذن المايك للموقع."
-        : code === "VOICE_DEVICE_UNSUPPORTED"
-          ? "هذا الجهاز أو المتصفح لا يدعم الاتصال الصوتي المطلوب."
-          : "تعذر بدء الاتصال الصوتي. تحقق من اتصال الإنترنت وإعدادات سارة.");
+      setVoiceFailure(startError);
       await stopCall();
     } finally {
       setConnecting(false);
@@ -277,7 +290,7 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
       await attachMicrophone();
       setError("");
     } catch {
-      setError("تعذر تشغيل المايك. تحقق من إذن المايك وحاول مرة أخرى.");
+      setVoiceFailure(new Error("MICROPHONE_PERMISSION_OR_DEVICE_FAILED"));
     }
   };
 
@@ -300,6 +313,11 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
   };
 
   useEffect(() => {
+    const state = error ? "error" : speaking ? "speaking" : processing ? "thinking" : connecting ? "connecting" : connected && micEnabled ? "listening" : "idle";
+    onVoiceStateChange?.(state);
+  }, [connecting, connected, micEnabled, processing, speaking, error, onVoiceStateChange]);
+
+  useEffect(() => {
     if (disabled && micEnabledRef.current) {
       resumeMicAfterDisabledRef.current = true;
       releaseMicrophone();
@@ -310,6 +328,7 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
   }, [disabled, processing]);
 
   useEffect(() => () => {
+    onVoiceStateChange?.("idle");
     activeRef.current = false;
     try { sessionRef.current?.close(); } catch {}
     releaseMicrophone();
@@ -334,7 +353,19 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
         <button type="button" onClick={() => { void stopCall(); onClose(); }} aria-label="إغلاق الاتصال" className="grid h-9 w-9 shrink-0 place-items-center rounded-full hover:bg-black/5 dark:hover:bg-white/5"><X className="h-4 w-4" /></button>
       </div>
       {transcript && <div className="mb-3 rounded-xl bg-white/80 p-3 text-sm leading-6 text-gray-700 dark:bg-black/15 dark:text-gray-200"><span className="mb-1 block text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">ما سمعته سارة</span>{transcript}</div>}
-      {error && <p role="alert" className="mb-3 rounded-xl bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-950/30 dark:text-red-200">{error}</p>}
+      {error && <div role="alert" className="mb-3 rounded-xl bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-950/30 dark:text-red-200">
+        <p>{error}</p>
+        {diagnostic && <details className="mt-2 border-t border-red-200/70 pt-2 dark:border-red-900/50">
+          <summary className="cursor-pointer font-semibold">التفاصيل الفنية · {diagnostic.code}</summary>
+          <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 font-mono text-[10px] leading-5" dir="ltr">
+            <dt>category</dt><dd>{diagnostic.category}</dd>
+            {diagnostic.closeCode && <><dt>close_code</dt><dd>{diagnostic.closeCode}</dd></>}
+            <dt>event</dt><dd className="break-all">{diagnostic.detail}</dd>
+            <dt>time</dt><dd>{diagnostic.timestamp}</dd>
+          </dl>
+        </details>}
+        <button type="button" onClick={() => void startCall(true)} disabled={connecting || disabled} className="mt-2 rounded-lg border border-red-300 px-3 py-1.5 font-semibold dark:border-red-800">إعادة الاتصال برمز جديد</button>
+      </div>}
       <div className="flex flex-wrap items-center gap-2">
         {!connected
           ? <button type="button" onClick={() => void startCall()} disabled={connecting || disabled} className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">

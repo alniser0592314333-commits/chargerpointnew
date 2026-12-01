@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowUp, Sparkles, AlertCircle, X, LogOut, MessageSquare, ClipboardCopy, Check, Search, ChevronUp, ChevronDown, Mic, Square, Play, LoaderCircle, Phone } from "lucide-react";
+import { ArrowUp, Sparkles, AlertCircle, X, LogOut, MessageSquare, ClipboardCopy, Check, Search, ChevronUp, ChevronDown, Mic, Square, Play, LoaderCircle, AudioLines } from "lucide-react";
 import { sarahChatService, SarahPartialTaskError, SarahServiceError, type SarahPendingBinAction, type SarahTaskProgress } from "../../services/ai/sarahChatService";
 import { sendSmsUsingSystemDefaultSim } from "../../services/nativeSms";
 import { UserSession } from "../../services/auth/authService";
@@ -15,7 +15,12 @@ import { globalSyncBridge } from "../../infrastructure/sync/syncBridge";
 import { invokeSupabaseRpc, subscribeToOwnAdminPermissionEpoch } from "../../services/supabase/client";
 import type { SarahLocalSyncActionResult, SarahLocalSyncContext } from "../../services/ai/sarahChatService";
 import { sarahVoiceService } from "../../services/ai/sarahVoiceService";
+import SarahAvatar, { type SarahPresenceState } from "./SarahAvatar";
+import { useI18n } from "../../i18n/i18nContext";
 import SarahVoiceCall from "./SarahVoiceCall";
+import SarahDiagnosticsButton from "./SarahDiagnosticsButton";
+import SarahFloatingAssistant from "../shell/SarahFloatingAssistant";
+import { recordSarahDiagnostic } from "../../services/ai/sarahDiagnosticsJournal";
 
 type Message = {
   role: "user" | "assistant";
@@ -130,6 +135,7 @@ const describePendingBinAction = (action?: SarahPendingBinAction) => {
 };
 
 export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () => void }> = ({ session, onExit }) => {
+  const { locale, dir } = useI18n();
   const [messages, setMessages] = useState<Message[]>([]);
   const [selectedDate, setSelectedDate] = useState(gazaDateKey);
   const [hydratedDate, setHydratedDate] = useState<string | null>(null);
@@ -174,6 +180,34 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   const [audioUploading, setAudioUploading] = useState(false);
   const [uploadedAudioPath, setUploadedAudioPath] = useState<string | null>(null);
   const [voiceCallOpen, setVoiceCallOpen] = useState(false);
+  const [voicePresenceState, setVoicePresenceState] = useState<SarahPresenceState>("idle");
+  useEffect(() => {
+    const accountId = session?.authUserId;
+    if (!accountId) return;
+    let active = true;
+    recordSarahDiagnostic("connection", "SARAH_CHAT_OPENED", "Preparing authenticated session; no provider generation request is sent.");
+    void sarahChatService.prepareSession(accountId).catch((error) => {
+      if (!active) return;
+      const code = error instanceof Error ? error.message.match(/^[A-Z][A-Z0-9_]{2,60}/)?.[0] || error.name : "SESSION_PREPARE_FAILED";
+      recordSarahDiagnostic("connection", code, "Sarah session preflight did not complete.");
+    });
+    return () => { active = false; };
+  }, [session?.authUserId]);
+  const initialLaunchHandledRef = useRef(false);
+  useEffect(() => {
+    if (initialLaunchHandledRef.current) return;
+    initialLaunchHandledRef.current = true;
+    const url = new URL(window.location.href);
+    const initialDraft = url.searchParams.get("sarahDraft");
+    const openVoice = url.searchParams.get("sarahVoice") === "1";
+    if (initialDraft) setText((current) => current.trim() ? current.trimEnd() + "\n" + initialDraft : initialDraft);
+    if (openVoice) setVoiceCallOpen(true);
+    if (initialDraft || openVoice) {
+      url.searchParams.delete("sarahDraft");
+      url.searchParams.delete("sarahVoice");
+      window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+    }
+  }, []);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recordingStreamRef = useRef<MediaStream | null>(null);
   const recordingChunksRef = useRef<Blob[]>([]);
@@ -188,7 +222,14 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   const cancelTranscriptionRef = useRef(false);
   const [busy, setBusy] = useState(false);
   const [busyStatus, setBusyStatus] = useState("سارة جاهزة لمساعدتك");
-  const [error, setError] = useState("");
+  const [error, setErrorState] = useState("");
+  const setError = (message: string) => {
+    if (message) {
+      const code = message.match(/^[A-Z][A-Z0-9_]{2,60}/)?.[0] || "SARAH_HANDLED_UI_ERROR";
+      recordSarahDiagnostic("chat-ui", code);
+    }
+    setErrorState(message);
+  };
   const [pending, setPending] = useState<SarahInputRecord[]>([]);
   const [pendingBinAction, setPendingBinAction] = useState<PendingBinAction | null>(null);
   const [binValue, setBinValue] = useState("");
@@ -197,6 +238,45 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   const activeAccountId = session?.authUserId || null;
   const accountScopeRef = useRef(new SarahAccountOperationScope(accountScopeIdentity(session?.userId, session?.authUserId)));
   const conversationGenerationRef = useRef(0);
+
+  useEffect(() => {
+    const onQuickPrompt = (event: Event) => {
+      const detail = (event as CustomEvent<{ draft?: string }>).detail;
+      const draft = typeof detail?.draft === "string" ? detail.draft.trim() : "";
+      if (draft) setText((current) => current.trim() ? current.trimEnd() + "\\n" + draft : draft);
+    };
+    const onOpenVoice = () => setVoiceCallOpen(true);
+    window.addEventListener("sarah-quick-prompt", onQuickPrompt);
+    window.addEventListener("sarah-open-voice", onOpenVoice);
+    return () => {
+      window.removeEventListener("sarah-quick-prompt", onQuickPrompt);
+      window.removeEventListener("sarah-open-voice", onOpenVoice);
+    };
+  }, []);
+
+  useEffect(() => {
+    const onRuntimeError = (event: ErrorEvent) => {
+      const errorName = event.error instanceof Error ? event.error.name : "RuntimeError";
+      recordSarahDiagnostic("runtime", "SARAH_UNHANDLED_RUNTIME_ERROR", errorName);
+    };
+    const onUnhandledRejection = (event: PromiseRejectionEvent) => {
+      const reason = event.reason;
+      const errorName = reason instanceof Error ? reason.name : typeof reason;
+      recordSarahDiagnostic("runtime", "SARAH_UNHANDLED_PROMISE_REJECTION", errorName);
+    };
+    const onOffline = () => recordSarahDiagnostic("network", "NETWORK_OFFLINE", "Browser reported offline state");
+    const onOnline = () => recordSarahDiagnostic("network", "NETWORK_ONLINE", "Browser reported online state");
+    window.addEventListener("error", onRuntimeError);
+    window.addEventListener("unhandledrejection", onUnhandledRejection);
+    window.addEventListener("offline", onOffline);
+    window.addEventListener("online", onOnline);
+    return () => {
+      window.removeEventListener("error", onRuntimeError);
+      window.removeEventListener("unhandledrejection", onUnhandledRejection);
+      window.removeEventListener("offline", onOffline);
+      window.removeEventListener("online", onOnline);
+    };
+  }, []);
 
   // Realtime is only a fast invalidation signal for this signed-in admin.
   // If delivery is missed, the database still checks live permissions on every
@@ -617,8 +697,17 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         try {
           const progress = await sarahChatService.getProgress(accountId, correlationId, progressController.signal);
           if (progress && !progressController.signal.aborted) onTaskProgress?.(progress);
-        } catch {
-          // Progress-read failures never interrupt the durable task.
+        } catch (progressError) {
+          // Progress-read failures never interrupt the durable task, but they
+          // must remain visible in the local developer diagnostics.
+          if (!progressController.signal.aborted) {
+            const errorName = progressError instanceof Error ? progressError.name : "UNKNOWN";
+            const errorCode = progressError instanceof Error
+              ? progressError.message.match(/^AI_PROGRESS_[A-Z0-9_]+/)?.[0] || "AI_PROGRESS_READ_FAILED"
+              : "AI_PROGRESS_READ_FAILED";
+            recordSarahDiagnostic("task-progress", errorCode, `${errorName} requestId=${correlationId}`);
+            console.warn("[SarahClientTiming]", { requestId: correlationId, stage: "task_progress_read_failure", errorName, errorCode });
+          }
         }
         if (progressController.signal.aborted) break;
         await new Promise<void>((resolve) => {
@@ -633,7 +722,9 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     try {
     const localSyncStartedAt = performance.now();
     const localSyncContext = await collectLocalSyncContext();
-    console.info("[SarahClientTiming]", { requestId: correlationId, stage: "local_sync_context", durationMs: Math.round(performance.now() - localSyncStartedAt), included: Boolean(localSyncContext) });
+    const localSyncDurationMs = Math.round(performance.now() - localSyncStartedAt);
+    console.info("[SarahClientTiming]", { requestId: correlationId, stage: "local_sync_context", durationMs: localSyncDurationMs, included: Boolean(localSyncContext) });
+    if (localSyncDurationMs >= 500) recordSarahDiagnostic("timing", "SARAH_TIMING_LOCAL_SYNC_CONTEXT", `durationMs=${localSyncDurationMs}`);
     let continuationContext: { localSyncContext?: SarahLocalSyncContext; localSyncActionResult?: SarahLocalSyncActionResult; localSmsActionResult?: { actionRequestId: string; submitted: boolean; parts?: number; subscriptionId?: number; errorCode?: string } } =
       localSyncContext ? { localSyncContext } : {};
     let response = await sarahChatService.send(
@@ -921,6 +1012,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         if (recorder.state === "recording") recorder.stop();
       }, 120000);
     } catch (recordError) {
+      recordSarahDiagnostic("voice-recording", recordError instanceof Error ? recordError.name : "RECORDING_START_FAILED");
       recordingStreamRef.current?.getTracks().forEach((track) => track.stop());
       recordingStreamRef.current = null;
       recorderRef.current = null;
@@ -982,12 +1074,14 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
       recordingChunksRef.current = [];
       await sarahVoiceService.remove(accountId, [path]).catch(() => undefined);
       if (sendAfterTranscription) {
-        setText(transcript);
-        await send(transcript, undefined, undefined, true);
+        const combined = text.trim() ? `${text.trimEnd()}\n${transcript}` : transcript;
+        setText(combined);
+        await send(combined, undefined, undefined, true);
       } else {
         setText((current) => current.trim() ? current.trimEnd() + "\n" + transcript : transcript);
       }
     } catch (audioError) {
+      recordSarahDiagnostic("voice-dictation", audioError instanceof Error ? audioError.name : "TRANSCRIPTION_FAILED");
       if (isCurrent(accountId)) {
         const code = audioError instanceof Error ? audioError.message : "";
         setError(code === "AUDIO_TRANSCRIPTION_EMPTY"
@@ -1181,6 +1275,10 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         throw err;
       }
     } catch (err) {
+      const diagnosticCode = err instanceof SarahServiceError ? err.code
+        : err instanceof SarahPartialTaskError ? err.errorCode
+          : err instanceof Error ? err.name : "UNKNOWN_ERROR";
+      recordSarahDiagnostic("chat-operation", diagnosticCode);
       if (isCurrent(accountId, operation)) {
         const offline = typeof navigator !== "undefined" && !navigator.onLine;
         const partialSummary = err instanceof SarahPartialTaskError ? err.partialSummary : null;
@@ -1315,6 +1413,10 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
       if (!isCurrent(accountId, operation)) return;
       setMessages(completedMessages);
     } catch (err) {
+      const diagnosticCode = err instanceof SarahServiceError ? err.code
+        : err instanceof SarahPartialTaskError ? err.errorCode
+          : err instanceof Error ? err.name : "UNKNOWN_ERROR";
+      recordSarahDiagnostic("chat-operation", diagnosticCode);
       if (isCurrent(accountId, operation)) {
         const offline = typeof navigator !== "undefined" && !navigator.onLine;
         try { await sarahInputQueue.transition(accountId, record.id, offline ? "QUEUED_OFFLINE" : "NEEDS_ATTENTION", { lastErrorCode: err instanceof Error ? err.message.slice(0, 80) : "AI_REQUEST_FAILED" }); } catch {}
@@ -1667,6 +1769,10 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
       setPendingBinAction(null);
       setBinError("");
     } catch (err) {
+      const diagnosticCode = err instanceof SarahServiceError ? err.code
+        : err instanceof SarahPartialTaskError ? err.errorCode
+          : err instanceof Error ? err.name : "UNKNOWN_ERROR";
+      recordSarahDiagnostic("chat-operation", diagnosticCode);
       if (isCurrent(accountId, operation)) {
         const offline = typeof navigator !== "undefined" && !navigator.onLine;
         try {
@@ -1734,13 +1840,17 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   if (!canUse) return <div className="p-6 text-center text-sm text-gray-500">لا تملك صلاحية استخدام سارة.</div>;
 
   return (
-    <section dir="rtl" className="relative flex h-[100dvh] max-h-[100dvh] w-full flex-col gap-4 overflow-hidden p-3 sm:p-5">
+    <section dir={dir} className="relative flex h-[100dvh] max-h-[100dvh] w-full flex-col gap-4 overflow-hidden p-3 sm:p-5">
       <header className="flex items-center justify-between gap-3">
-        <button type="button" onClick={() => setDrawerOpen(true)} aria-label="فتح محادثات سارة" className="inline-flex min-w-0 items-center gap-3 rounded-2xl px-2 py-1 text-gray-900 transition hover:bg-gray-100 dark:text-[#daf1de] dark:hover:bg-[#0c312b]">
-          <span className="rounded-2xl bg-emerald-100 p-3 text-emerald-700 dark:bg-[#0c312b] dark:text-[#daf1de]"><Sparkles className="h-5 w-5" /></span>
-          <span className="min-w-0 text-right"><span className="block font-bold text-lg">سارة</span><span className="block text-[11px] text-gray-500">مساعدك الذكي · محادثة آمنة</span></span>
+        <button type="button" onClick={() => setDrawerOpen(true)} aria-label={locale === "en" ? "Open Sarah conversations" : "فتح محادثات سارة"} className="inline-flex min-w-0 items-center gap-3 rounded-2xl px-2 py-1 text-gray-900 transition hover:bg-gray-100 dark:text-[#daf1de] dark:hover:bg-[#0c312b]">
+          <SarahAvatar state={voicePresenceState} size="md" />
+          <span className={`min-w-0 ${dir === "rtl" ? "text-right" : "text-left"}`}>
+            <span className="flex items-center gap-1 font-bold text-lg"><span>{locale === "en" ? "Sarah" : "سارة"}</span><ChevronDown className="h-4 w-4 text-gray-400" /></span>
+            <span className="block text-[11px] text-gray-500">{locale === "en" ? "Your personal assistant" : "مساعدتك الشخصية"}</span>
+          </span>
         </button>
         <div className="flex shrink-0 items-center gap-1">
+          <SarahDiagnosticsButton />
           <button type="button" onClick={() => { setSearchOpen((value) => !value); setSearchQuery(""); setSearchResultIndex(-1); }} aria-label="البحث في المحادثة" title="البحث في المحادثة" className="rounded-xl p-2.5 text-gray-500 transition hover:bg-gray-100 dark:hover:bg-[#0c312b]"><Search className="h-5 w-5" /></button>
           <button type="button" disabled={!messages.length} onClick={copyConversation} aria-label="نسخ المحادثة" title="نسخ المحادثة" className="rounded-xl p-2.5 text-gray-500 transition hover:bg-gray-100 disabled:opacity-30 dark:hover:bg-[#0c312b]"><ClipboardCopy className="h-5 w-5" /></button>
         </div>
@@ -1801,7 +1911,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
           const isCurrentSearchResult = searchResultIndex >= 0 && searchMatches[searchResultIndex]?.id === identity;
           const time = messageTime(message.createdAt);
           const bubble = <div
-            className={`max-w-full whitespace-pre-wrap rounded-2xl px-4 py-3 text-sm leading-7 ${message.role === "user" ? "ms-auto bg-emerald-600 text-white" : "me-auto bg-gray-100 text-gray-900 dark:bg-[#0c312b] dark:text-[#daf1de]"}`}>
+            className={`max-w-full whitespace-pre-wrap rounded-2xl px-4 py-3 text-sm leading-7 ${message.role === "user" ? "bg-emerald-600 text-white" : "bg-gray-100 text-gray-900 dark:bg-[#0c312b] dark:text-[#daf1de]"}`}>
             <SarahMessageContent text={message.text} />
             {message.role === "user" && message.messageType === "audio" && message.audioObjectPath && session?.authUserId && (
               <SarahAudioPlayer accountId={session.authUserId} path={message.audioObjectPath} durationMs={message.audioDurationMs} />
@@ -1816,10 +1926,15 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
           </div>;
           const timeNode = time ? <time className="shrink-0 text-[10px] tabular-nums text-gray-400">{time}</time> : null;
           const taskProgress = message.role === "user" && message.queueId ? taskProgressByQueueId[message.queueId] : undefined;
-          return <React.Fragment key={identity}><div ref={(node) => { messageElementRefs.current[identity] = node; }} className={`flex w-full items-end gap-2 rounded-2xl transition ${message.role === "user" ? "justify-end" : "justify-start"} ${isCurrentSearchResult ? "ring-2 ring-amber-400 ring-offset-2 ring-offset-transparent" : ""}`}>
-            {message.role === "assistant" && <span className="mb-7 grid h-7 w-7 shrink-0 place-items-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-[#0c312b] dark:text-emerald-200"><Sparkles className="h-4 w-4" /></span>}
-            <div className={`flex min-w-0 max-w-[92%] flex-col gap-1 ${message.role === "user" ? "items-end" : "items-start"}`}>
+          return <React.Fragment key={identity}><div ref={(node) => { messageElementRefs.current[identity] = node; }} className={`flex w-full items-end gap-2 rounded-2xl transition ${message.role === "user" ? "justify-start" : "justify-end"} ${isCurrentSearchResult ? "ring-2 ring-amber-400 ring-offset-2 ring-offset-transparent" : ""}`}>
+            {message.role === "assistant" && <span className="mb-7"><SarahAvatar state="idle" size="sm" /></span>}
+            <div className={`flex min-w-0 max-w-[92%] flex-col gap-1 ${message.role === "user" ? "items-start" : "items-end"}`}>
               {bubble}
+              {message.role === "user" && (message.status === "sending" || message.status === "offline") && <div className="px-2 text-[10px]">
+                {message.status === "sending"
+                  ? <span className="sarah-send-shimmer">{locale === "en" ? "Sending to Sarah..." : "يتم الإرسال إلى سارة..."}</span>
+                  : <span className="text-gray-400">{locale === "en" ? "Waiting for connection" : "بانتظار عودة الاتصال"}</span>}
+              </div>}
               <div className="flex items-center gap-3 px-1 text-[10px] text-gray-400">
                 <button type="button" onClick={() => void copyText(message.text, identity)} className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 transition hover:bg-gray-100 hover:text-emerald-700 dark:hover:bg-[#0c312b] dark:hover:text-emerald-200">
                   {copiedMessageId === identity ? <Check className="h-3.5 w-3.5" /> : <ClipboardCopy className="h-3.5 w-3.5" />}
@@ -1829,23 +1944,12 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
               </div>
             </div>
           </div>
-          {taskProgress && <div role="status" aria-live="polite" className="flex w-full items-start gap-2 justify-start">
-            <span className="mt-1 grid h-7 w-7 shrink-0 place-items-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-[#0c312b] dark:text-emerald-200"><Sparkles className="h-4 w-4" /></span>
-            <div className="flex min-w-0 max-w-[92%] flex-col gap-2 rounded-2xl border border-emerald-200/70 bg-white px-4 py-3 text-xs text-gray-700 shadow-sm dark:border-[#24554b] dark:bg-[#092923] dark:text-[#daf1de]">
-              <div className="flex items-center gap-2 font-semibold">
-                <span>{taskProgress.statusText || busyStatus}</span>
-                {taskProgress.status !== "COMPLETED" && taskProgress.status !== "FAILED" && <span className="flex items-center gap-1" aria-hidden="true"><i className="h-1.5 w-1.5 animate-bounce rounded-full bg-current" /><i className="h-1.5 w-1.5 animate-bounce rounded-full bg-current [animation-delay:120ms]" /><i className="h-1.5 w-1.5 animate-bounce rounded-full bg-current [animation-delay:240ms]" /></span>}
-              </div>
-              {taskProgress.steps.length > 0 && <div className="space-y-1 border-t border-current/10 pt-2">
-                <div className="font-semibold">خطوات التنفيذ</div>
-                {taskProgress.steps.map((step, stepIndex) => <div key={stepIndex} className="flex items-center gap-2">
-                  <span aria-hidden="true">{step.status === "succeeded" ? "✓" : step.status === "running" ? "●" : step.status === "failed" ? "!" : step.status === "waiting_confirmation" ? "🔒" : "○"}</span>
-                  <span>{step.label}</span>
-                  {step.status === "running" && <span className="opacity-70">قيد التنفيذ</span>}
-                  {step.status === "succeeded" && <span className="opacity-70">اكتملت</span>}
-                  {step.status === "failed" && <span className="opacity-70">تعذّر</span>}
-                </div>)}
-              </div>}
+          {taskProgress && taskProgress.status !== "COMPLETED" && taskProgress.status !== "FAILED" && <div role="status" aria-live="polite" className="flex w-full justify-end px-1">
+            <div className="flex max-w-[86%] flex-col gap-1.5 py-1 text-xs leading-6 text-gray-500 dark:text-gray-400">
+              <div className="font-medium text-emerald-700 dark:text-emerald-300">{taskProgress.statusText || busyStatus}</div>
+              {taskProgress.steps.map((step, stepIndex) => <div key={stepIndex} className={step.status === "running" ? "font-semibold text-gray-700 dark:text-gray-200" : "opacity-80"}>
+                {step.label}{step.status === "running" ? (locale === "en" ? " — in progress" : " — قيد التنفيذ") : step.status === "succeeded" ? (locale === "en" ? " — done" : " — اكتملت") : step.status === "failed" ? (locale === "en" ? " — failed" : " — تعذّر") : ""}
+              </div>)}
             </div>
           </div>}
           </React.Fragment>;
@@ -1879,6 +1983,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         disabled={busy || Boolean(pendingBinAction) || hydratedAccount !== session.authUserId}
         onClose={() => setVoiceCallOpen(false)}
         onSendTranscript={(recognizedText, onAssistantResponse) => send(recognizedText, undefined, onAssistantResponse)}
+        onVoiceStateChange={setVoicePresenceState}
       />}
       {copyNotice && <div role="status" aria-live="polite" className="text-center text-xs text-emerald-700 dark:text-emerald-300">{copyNotice}</div>}
       <form onSubmit={(event) => {
@@ -1893,10 +1998,10 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
           return;
         }
         void send();
-      }} className="flex items-end gap-2 rounded-2xl border border-gray-200 bg-white p-2 shadow-sm focus-within:border-emerald-500 dark:border-[#123832] dark:bg-[#061f1c]">
-        <button type="button" onClick={() => setVoiceCallOpen((open) => !open)} disabled={busy || audioUploading || isRecording || Boolean(audioBlob) || voiceCallOpen || Boolean(pendingBinAction) || hydratedAccount !== session?.authUserId} aria-label="فتح الاتصال الصوتي مع سارة" title="اتصال صوتي مع سارة" className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-sky-50 text-sky-700 transition hover:bg-sky-100 disabled:opacity-40 dark:bg-[#0c312b] dark:text-sky-200">
-          <Phone className="h-4 w-4" />
-        </button>
+      }} className="flex items-end gap-2 rounded-[30px] border border-gray-200 bg-white/95 p-2 shadow-[0_8px_28px_rgba(16,64,55,0.08)] backdrop-blur-sm transition focus-within:border-emerald-500 focus-within:shadow-[0_8px_30px_rgba(16,130,100,0.14)] dark:border-[#24554b] dark:bg-[#061f1c]/95">
+        {!text.trim() && !isRecording && !audioUploading && !audioBlob && <button type="button" onClick={() => setVoiceCallOpen((open) => !open)} disabled={busy || Boolean(pendingBinAction) || hydratedAccount !== session?.authUserId} aria-label={locale === "en" ? "Start Sarah voice conversation" : "فتح المحادثة الصوتية مع سارة"} title={locale === "en" ? "Voice conversation" : "محادثة صوتية"} className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-gradient-to-br from-sky-50 to-emerald-50 text-sky-700 shadow-sm transition hover:scale-[1.03] hover:shadow-md disabled:opacity-40 dark:from-[#0c312b] dark:to-[#102c38] dark:text-sky-200">
+          <AudioLines className="h-[19px] w-[19px]" />
+        </button>}
         {isRecording ? (
           <div role="status" aria-live="polite" className="flex min-h-12 min-w-0 flex-1 items-center gap-2 rounded-full border border-red-300 bg-red-50 px-3 py-1.5 dark:border-red-900/60 dark:bg-red-950/30">
             <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-red-500" />
@@ -1934,16 +2039,22 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
               rows={2}
               maxLength={20000}
               value={text}
-              onChange={(event) => setText(event.target.value)}
+              onChange={(event) => {
+                setText(event.target.value);
+                const field = event.currentTarget;
+                field.style.height = "auto";
+                field.style.height = `${Math.min(field.scrollHeight, 160)}px`;
+                field.style.overflowY = field.scrollHeight > 160 ? "auto" : "hidden";
+              }}
               onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) {
                   event.preventDefault();
                   if (!busy && !pendingBinAction && text.trim() && hydratedAccount === session?.authUserId) void send();
                 }
               }}
-              placeholder="اكتب رسالتك لسارة..."
-              aria-label="رسالتك إلى سارة"
-              className="max-h-40 min-h-[48px] flex-1 resize-y bg-transparent p-2 text-sm leading-6 outline-none"
+              placeholder={locale === "en" ? "Message Sarah..." : "اكتب رسالتك لسارة..."}
+              aria-label={locale === "en" ? "Message Sarah" : "رسالتك إلى سارة"}
+              className="max-h-40 min-h-[48px] flex-1 resize-none overflow-y-hidden bg-transparent p-2 text-sm leading-6 outline-none"
               disabled={busy || voiceCallOpen || Boolean(pendingBinAction) || hydratedAccount !== session?.authUserId}
             />
           </>
@@ -1953,10 +2064,11 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         </Button>
       </form>
       <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-        <span className="text-[10px] text-gray-400">Enter للإرسال · Shift+Enter لسطر جديد · المايك للرسائل الصوتية</span>
+        <span className="text-[10px] text-gray-400">{locale === "en" ? "Enter for a new line · Ctrl+Enter to send · Mic to dictate" : "Enter لسطر جديد · Ctrl+Enter للإرسال · المايك للإملاء الصوتي"}</span>
         <button type="button" disabled={busy || audioUploading || isRecording || Boolean(audioBlob) || voiceCallOpen || hydratedAccount !== session?.authUserId || hydratedDate !== selectedDate} onClick={() => void clearTranscript()} className="text-xs text-red-600 underline disabled:opacity-40">مسح محادثة اليوم</button>
       </div>
       <p className="text-center text-[11px] text-gray-500">تُنفّذ سارة العمليات وفق صلاحيات حسابك الحالية.</p>
+      <SarahFloatingAssistant userSession={session} currentPath="/app/sarah" onNavigate={() => undefined} />
     </section>
   );
 };

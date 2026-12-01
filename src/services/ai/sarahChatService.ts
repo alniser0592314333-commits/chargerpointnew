@@ -1,6 +1,7 @@
 import { config } from "../../config/env";
 import { getFreshSupabaseAuthToken, getStoredSupabaseAuthSession } from "../supabase/client";
 import { resolveSarahError, type SarahErrorDefinition } from "./sarahErrorCatalog";
+import { recordSarahDiagnostic } from "./sarahDiagnosticsJournal";
 
 
 export class SarahServiceError extends Error {
@@ -225,6 +226,21 @@ const tokenSubject = (token: string): string => {
 };
 
 export const sarahChatService = {
+  async prepareSession(expectedAuthUserId: string): Promise<void> {
+    const startedAt = performance.now();
+    const before = getStoredSupabaseAuthSession();
+    if (!expectedAuthUserId || before?.user?.id !== expectedAuthUserId) throw new Error("ACCOUNT_CHANGED");
+    const session = await getFreshSupabaseAuthToken();
+    const after = getStoredSupabaseAuthSession();
+    if (!session.token) throw new Error(session.reason || "AUTH_SESSION_REQUIRED");
+    if (tokenSubject(session.token) !== expectedAuthUserId || after?.user?.id !== expectedAuthUserId) {
+      throw new Error("ACCOUNT_CHANGED");
+    }
+    const durationMs = Math.round(performance.now() - startedAt);
+    console.info("[SarahClientTiming]", { stage: "chat_open_session_prepare", durationMs, available: true });
+    recordSarahDiagnostic("timing", "SARAH_TIMING_CHAT_OPEN_SESSION", `durationMs=${durationMs}`);
+  },
+
   async getProgress(
     expectedAuthUserId: string,
     requestId: string,
@@ -252,12 +268,18 @@ export const sarahChatService = {
       signal,
     });
     if (response.status === 404) return null;
-    if (!response.ok) return null;
+    if (!response.ok) {
+      console.warn("[SarahClientTiming]", { requestId, stage: "task_progress_http_failure", status: response.status });
+      throw new Error(`AI_PROGRESS_HTTP_${response.status}`);
+    }
     const data = await response.json().catch(() => null) as Record<string, unknown> | null;
     const raw = data?.progress && typeof data.progress === "object" && !Array.isArray(data.progress)
       ? data.progress as Record<string, unknown>
       : null;
-    if (data?.ok !== true || !raw) return null;
+    if (data?.ok !== true || !raw) {
+      console.warn("[SarahClientTiming]", { requestId, stage: "task_progress_invalid_response" });
+      throw new Error("AI_PROGRESS_RESPONSE_INVALID");
+    }
     const rawSteps = Array.isArray(raw.steps) ? raw.steps : [];
     return {
       status: typeof raw.status === "string" ? raw.status : "RUNNING",
@@ -304,7 +326,9 @@ export const sarahChatService = {
 
     const tokenStartedAt = performance.now();
     const session = await getFreshSupabaseAuthToken();
-    console.info("[SarahClientTiming]", { requestId: stableRequestId, stage: "auth_token", durationMs: Math.round(performance.now() - tokenStartedAt), available: Boolean(session.token) });
+    const authDurationMs = Math.round(performance.now() - tokenStartedAt);
+    console.info("[SarahClientTiming]", { requestId: stableRequestId, stage: "auth_token", durationMs: authDurationMs, available: Boolean(session.token) });
+    recordSarahDiagnostic("timing", "SARAH_TIMING_AUTH_TOKEN", `durationMs=${authDurationMs}`);
     if (!session.token) throw new Error(session.reason || "AUTH_SESSION_REQUIRED");
 
     const after = getStoredSupabaseAuthSession();
@@ -343,7 +367,9 @@ export const sarahChatService = {
         body: serializedRequestBody,
         cache: "no-store",
       });
-      console.info("[SarahClientTiming]", { requestId: stableRequestId, stage: "chat_http_response", status: response.status, durationMs: Math.round(performance.now() - networkStartedAt), requestBytes: new TextEncoder().encode(serializedRequestBody).length });
+      const httpDurationMs = Math.round(performance.now() - networkStartedAt);
+      console.info("[SarahClientTiming]", { requestId: stableRequestId, stage: "chat_http_response", status: response.status, durationMs: httpDurationMs, requestBytes: new TextEncoder().encode(serializedRequestBody).length });
+      if (httpDurationMs >= 500 || !response.ok) recordSarahDiagnostic("timing", "SARAH_TIMING_CHAT_HTTP", `durationMs=${httpDurationMs} status=${response.status}`);
     } catch (error) {
       console.warn("[SarahClientTiming]", { requestId: stableRequestId, stage: "chat_network_failure", durationMs: Math.round(performance.now() - networkStartedAt), errorName: error instanceof Error ? error.name : "UNKNOWN" });
       throw new Error("AI_SETTINGS_NETWORK_ERROR");

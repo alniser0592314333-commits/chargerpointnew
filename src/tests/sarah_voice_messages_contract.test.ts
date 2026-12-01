@@ -76,7 +76,8 @@ describe("Sarah voice messages", () => {
     expect(page).toContain("إلغاء التسجيل وحذفه");
     expect(page).toContain("إيقاف التسجيل وتحويله إلى نص");
     expect(page).toContain("setText((current) => current.trim()");
-    expect(page).toContain("await send(transcript, undefined, undefined, true)");
+    expect(page).toContain("const combined = text.trim() ?");
+    expect(page).toContain("await send(combined, undefined, undefined, true)");
     expect(page).not.toContain("audioPreviewUrl");
     expect(page).not.toContain("await send(transcript, {");
     expect(page).toContain("SarahAudioPlayer");
