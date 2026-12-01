@@ -450,7 +450,7 @@ export const capabilityRegistry = [
       requiredPermissionGroups: [["customers:view", "customers:read"], ["orders:view", "orders:read"]],
       declaration: {
         name: "get_customer_orders",
-        description: "Read up to ten recent orders and their item delivery/financial statuses for one customer. First call lookup_customers and use the exact returned four-character code; if it collides, provide a name_hint. No order changes are performed.",
+        description: "Read up to ten recent orders and their item delivery/financial statuses for one customer. First call lookup_customers and use the exact returned four-character code; if it collides, provide a name_hint. When the user asks about orders for multiple customers, issue one get_customer_orders call per customer in the SAME model response after the lookups are verified, so independent order reads can run concurrently. No order changes are performed.",
         parameters: {
           type: "OBJECT",
           properties: {
