@@ -27,6 +27,8 @@ export const diagnoseSarahVoiceError = (error: unknown): SarahVoiceDiagnostic =>
   const closeCode = Number.isInteger(closeCodeValue) && closeCodeValue > 0 ? closeCodeValue : undefined;
   const raw = [
     readString(root.message),
+    readString(root.code),
+    Number.isFinite(Number(root.status)) ? `HTTP ${Number(root.status)}` : "",
     readString(nested.message),
     readString(root.reason),
     readString(root.statusText),
