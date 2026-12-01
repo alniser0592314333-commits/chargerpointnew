@@ -3,14 +3,17 @@ import { ArrowLeft, CheckCircle2, RotateCcw, Save } from 'lucide-react';
 import { useI18n } from '../../i18n/i18nContext';
 
 const STORAGE_KEY = 'chargerpoint.balanceTopUpSmsTemplate.v1';
+const LEGACY_DEFAULT_TEMPLATE = 'عزيزنا المشترك {customer_name}، تم إضافة رصيد إلى حسابك بقيمة {amount}. رصيدك الحالي بعد الإضافة: {current_balance}. شكراً لثقتك بنا.';
 const DEFAULT_TEMPLATE = 'عزيزنا المشترك {customer_name}، تم إضافة رصيد إلى حسابك بقيمة {amount}. رصيدك قبل العملية: {previous_balance}. رصيدك الحالي بعد الإضافة: {current_balance}. شكراً لثقتك بنا.';
 
 export const BalanceTopUpSmsTemplatePage: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const { locale } = useI18n();
   const ar = locale === 'ar';
   const [template, setTemplate] = useState(() => {
-    try { return localStorage.getItem(STORAGE_KEY) || DEFAULT_TEMPLATE; }
-    catch { return DEFAULT_TEMPLATE; }
+    try {
+      const stored = localStorage.getItem(STORAGE_KEY);
+      return !stored || stored === LEGACY_DEFAULT_TEMPLATE ? DEFAULT_TEMPLATE : stored;
+    } catch { return DEFAULT_TEMPLATE; }
   });
   const [saved, setSaved] = useState(false);
   const preview = template
