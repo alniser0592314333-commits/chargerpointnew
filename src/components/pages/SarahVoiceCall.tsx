@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { GoogleGenAI } from "@google/genai";
+import { AudioTranscriptionConfigMode, GoogleGenAI, Modality } from "@google/genai";
 import { LoaderCircle, Mic, MicOff, PhoneOff, Volume2, X } from "lucide-react";
 import { sarahVoiceService } from "../../services/ai/sarahVoiceService";
 
@@ -146,10 +146,10 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
       const session = await ai.live.connect({
         model: credentials.model,
         config: {
-          responseModalities: ["TEXT"],
+          responseModalities: [Modality.TEXT],
           inputAudioTranscription: {
             languageCodes: [],
-            mode: "VERBATIM",
+            mode: AudioTranscriptionConfigMode.VERBATIM,
             customVocabulary: [
               "نقطة الشحن", "سارة", "آيفون", "سامسونج", "شاومي", "ريدمي",
               "أوبو", "هواوي", "شاحن", "بطارية", "رصيد", "دفعة",
