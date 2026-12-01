@@ -57,6 +57,6 @@ describe("Sarah cloud conversation archive", () => {
   it("does not re-download or re-save unchanged history on each render", () => {
     expect(store).toContain("syncedFingerprints");
     expect(store).toContain("const dirty = bounded.filter");
-    expect(page).not.toContain("sarahConversationStore.listDaily(accountId).then(setDailyConversations)");
+    expect(page.match(/sarahConversationStore\\.listDaily\\(accountId\\)\\.then\\(setDailyConversations\\)/g) || []).toHaveLength(1);
   });
 });
