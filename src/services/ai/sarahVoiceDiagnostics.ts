@@ -16,7 +16,7 @@ const redact = (value: string): string => value
   .replace(/Bearer\s+[^\s,;]+/gi, "Bearer [REDACTED]")
   .replace(/AIza[0-9A-Za-z_-]{20,}/g, "[REDACTED_KEY]")
   .replace(/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{8,}/g, "[REDACTED_TOKEN]")
-  .replace(/(?:token|key|authorization|api[_-]?key)\s*[:=]\s*[^\s,;]+/gi, "$1=[REDACTED]")
+  .replace(/(token|key|authorization|api[_-]?key)\s*[:=]\s*[^\s,;]+/gi, "$1=[REDACTED]")
   .replace(/[\r\n\t]+/g, " ")
   .slice(0, 240);
 
