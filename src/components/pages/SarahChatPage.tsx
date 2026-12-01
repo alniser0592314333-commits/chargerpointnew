@@ -1924,7 +1924,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
           const timeNode = time ? <time className="shrink-0 text-[10px] tabular-nums text-gray-400">{time}</time> : null;
           const taskProgress = message.role === "user" && message.queueId ? taskProgressByQueueId[message.queueId] : undefined;
           return <React.Fragment key={identity}><div ref={(node) => { messageElementRefs.current[identity] = node; }} className={`flex w-full items-end gap-2 rounded-2xl transition ${message.role === "user" ? "justify-start" : "justify-end"} ${isCurrentSearchResult ? "ring-2 ring-amber-400 ring-offset-2 ring-offset-transparent" : ""}`}>
-            {message.role === "assistant" && <span className="mb-7 grid h-7 w-7 shrink-0 place-items-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-[#0c312b] dark:text-emerald-200"><Sparkles className="h-4 w-4" /></span>}
+            {message.role === "assistant" && <span className="mb-7"><SarahAvatar state="idle" size="sm" /></span>}
             <div className={`flex min-w-0 max-w-[92%] flex-col gap-1 ${message.role === "user" ? "items-start" : "items-end"}`}>
               {bubble}
               {message.role === "user" && (message.status === "sending" || message.status === "offline") && <div className="px-2 text-[10px]">
