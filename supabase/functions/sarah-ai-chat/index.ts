@@ -1081,6 +1081,26 @@ Deno.serve(async (req) => {
       });
       toolResult = result.data;
       toolError = result.error;
+    } else if (toolName === "get_customer_account_statement") {
+      const rawCode = args.customer_code;
+      const customerCode = typeof rawCode === "string" ? safeText(rawCode, 4) : null;
+      const rawNameHint = args.name_hint;
+      const nameHint = typeof rawNameHint === "string" ? safeText(rawNameHint, 64) : null;
+      if (!customerCode || !/^[A-Fa-f0-9]{4}$/.test(customerCode)
+        || (rawNameHint !== undefined && rawNameHint !== null
+          && (typeof rawNameHint !== "string" || !nameHint || nameHint.length < 2))) {
+        return { response: respond(400, { ok: false, error: "CUSTOMER_ACCOUNT_STATEMENT_INPUT_INVALID" }) };
+      }
+      // The customer-scoped audit already returns the authoritative balance
+      // and complete payment/order/allocation detail. One bounded result avoids
+      // three separate financial reads and prevents contradictory snapshots.
+      const result = await caller.rpc("sarah_ai_audit_payment_allocations", {
+        p_customer_code: customerCode,
+        p_name_hint: nameHint,
+        p_limit: 1,
+      });
+      toolResult = result.data;
+      toolError = result.error;
     } else if (toolName === "audit_customer_payment_allocations") {
       const rawCode = args.customer_code;
       const customerCode = typeof rawCode === "string" ? safeText(rawCode,4) : null;
@@ -2426,7 +2446,7 @@ Deno.serve(async (req) => {
     ? `\n\nClient-reported result of the requested manual sync (not independently verified): \${JSON.stringify(localSyncActionResult)}. Do not request another manual sync in this response. If current device status is needed, call get_local_sync_status.`
     : "";
   const currentDatePrompt = `\n\nAuthoritative Palestine local date (Asia/Gaza): ${palestineBusinessDate}. For any request referring to today/اليوم, use this exact date for business-day tools; never infer today's date from conversation history or model knowledge. An explicit date stated in the current user message takes precedence.`;
-  const paymentReconciliationPolicy = "FINANCIAL PAYMENT RECONCILIATION: For ADD_CREDIT, USE_CREDIT, REFUND, record_and_approve_customer_payment, and approve_payment_submission, report postcondition_verified only when the database result explicitly returns true. For payment approval, report allocated_minor and unallocated_minor only from the verified result; allocation_verified=true means the FIFO distribution and affected payment statuses were checked inside the same database transaction. If postcondition_verified or allocation_verified is absent/false, do not claim the ledger or allocation was independently verified. Never invoke repair_customer_payment_allocations unless the user explicitly asks for repair. When asked to inspect customer balances, payments, or unpaid orders, call audit_customer_payment_allocations before any financial change. Prefer a full scan for all customers. Treat every tool result as the only source of facts: never invent customer codes, UUIDs, payment IDs, order IDs, dates, amounts, or status values. For a global scan, use only each row exact unallocated_payments and due_items arrays for payment/order details; do not claim full history was returned. If details_available is not true, an array is null, or details_truncated is true, disclose that limitation and never fill gaps with examples or guesses. If a single customer needs full history, call lookup_customers first and then a customer-scoped audit with the exact returned code. Explain authoritative balance, total payments, allocated amount, unallocated remainder, and outstanding recognized order items. Negative authoritative balance means the customer owes; positive means customer credit. AUTO_REPAIRABLE is the only class eligible for automatic repair; retain CREDIT_REMAINDER and never force it onto a nonexistent due item. Do not repair NEEDS_MANUAL_REVIEW or integrity errors. When asked to repair, call repair_customer_payment_allocations and let the database independently re-check all invariants. One secure BIN confirmation authorizes only the database-validated safe batch. Report actual allocation details returned by the repair, status corrections, retained credit, skipped/manual-review cases, and that the authoritative ledger balance was unchanged. Disclose findings_truncated/customers_truncated. Never claim success without the database result.";
+  const paymentReconciliationPolicy = "FINANCIAL PAYMENT RECONCILIATION: For ADD_CREDIT, USE_CREDIT, REFUND, record_and_approve_customer_payment, and approve_payment_submission, report postcondition_verified only when the database result explicitly returns true. For payment approval, report allocated_minor and unallocated_minor only from the verified result; allocation_verified=true means the FIFO distribution and affected payment statuses were checked inside the same database transaction. If postcondition_verified or allocation_verified is absent/false, do not claim the ledger or allocation was independently verified. Never invoke repair_customer_payment_allocations unless the user explicitly asks for repair. When asked to inspect customer balances, payments, or unpaid orders, call audit_customer_payment_allocations before any financial change. Prefer a full scan for all customers. Treat every tool result as the only source of facts: never invent customer codes, UUIDs, payment IDs, order IDs, dates, amounts, or status values. For a global scan, use only each row exact unallocated_payments and due_items arrays for payment/order details; do not claim full history was returned. If details_available is not true, an array is null, or details_truncated is true, disclose that limitation and never fill gaps with examples or guesses. For a single-customer account statement, call lookup_customers first and then prefer get_customer_account_statement with the exact returned code; this one read returns the authoritative balance plus the complete customer-scoped payment, order-item, and allocation history. Do not redundantly call get_customer_financial_summary, get_customer_financial_history, and audit_customer_payment_allocations for the same customer unless the statement result is explicitly incomplete or truncated. Explain authoritative balance, total payments, allocated amount, unallocated remainder, and outstanding recognized order items. Negative authoritative balance means the customer owes; positive means customer credit. AUTO_REPAIRABLE is the only class eligible for automatic repair; retain CREDIT_REMAINDER and never force it onto a nonexistent due item. Do not repair NEEDS_MANUAL_REVIEW or integrity errors. When asked to repair, call repair_customer_payment_allocations and let the database independently re-check all invariants. One secure BIN confirmation authorizes only the database-validated safe batch. Report actual allocation details returned by the repair, status corrections, retained credit, skipped/manual-review cases, and that the authoritative ledger balance was unchanged. Disclose findings_truncated/customers_truncated. Never claim success without the database result.";
   // Let Gemini interpret the administrator's natural language and decide which
   // registered capabilities are useful. The server validates every proposed call;
   // keyword matching must never force or suppress model tool selection.
@@ -2819,7 +2839,7 @@ Deno.serve(async (req) => {
         const readExecutionOrder = [
           "list_customers_with_phone", "lookup_customers", "lookup_customer_accounts", "get_customer_orders",
           "get_device_catalog", "list_pending_payments", "get_customer_financial_history",
-          "audit_customer_payment_allocations", "get_business_day_orders", "list_customer_history_requests", "get_goals_overview",
+          "audit_customer_payment_allocations", "get_customer_account_statement", "get_business_day_orders", "list_customer_history_requests", "get_goals_overview",
           "list_subordinate_admins", "get_admin_custom_permissions", "get_business_hours_settings",
           "get_jawwal_pay_recipient", "get_sarah_ai_provider_settings",
         ];
@@ -3016,7 +3036,7 @@ Deno.serve(async (req) => {
             console.info("[SarahTiming]", { requestId, stage: "capability_execution", capability: requestedCall.name, durationMs: Date.now() - toolStartedAt });
           }
           if (execution.response) {
-            if (requestedCall.name === "audit_customer_payment_allocations") {
+            if (["audit_customer_payment_allocations", "get_customer_account_statement"].includes(requestedCall.name)) {
               paymentAuditAttempted = true;
               const auditFailure = await execution.response.clone().json().catch(() => ({})) as Record<string, unknown>;
               paymentAuditFailure = safeText(auditFailure.error, 80) || "FINANCIAL_AUDIT_UNAVAILABLE";
@@ -3139,7 +3159,7 @@ Deno.serve(async (req) => {
             : {};
           orchestrationStage = "RESULT_SANITIZATION";
           let checkpointResult = sanitizeSarahCheckpointState({ result: execution.result }).state.result;
-          if (requestedCall.name === "audit_customer_payment_allocations" && actionResult.ok === true) {
+          if (["audit_customer_payment_allocations", "get_customer_account_statement"].includes(requestedCall.name) && actionResult.ok === true) {
             paymentAuditAttempted = true;
             paymentAuditFailure = "";
             orchestrationStage = "AUDIT_COMPACTION";
