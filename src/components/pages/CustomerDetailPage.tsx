@@ -239,6 +239,7 @@ const [isLoading, setIsLoading] = useState(true);
             const smsMessage = template
               .replace(/\{customer_name\}/g, customer.name || '')
               .replace(/\{amount\}/g, money(amountMinor))
+              .replace(/\{previous_balance\}/g, money(res.newBalanceMinor - amountMinor))
               .replace(/\{current_balance\}/g, money(res.newBalanceMinor));
             await sendSmsUsingSystemDefaultSim(smsPhone, smsMessage);
             sentMap[smsKey] = new Date().toISOString();
