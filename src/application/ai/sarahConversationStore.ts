@@ -445,8 +445,9 @@ export const sarahConversationStore = {
   async clearDaily(accountId: string, date: string, title: string): Promise<number> {
     if (!accountId || !validDate(date)) throw new Error("INVALID_DAILY_CONVERSATION");
     const audioPaths = await sarahConversationArchiveService.listAudioPaths(accountId, date);
-    await sarahVoiceService.remove(accountId, audioPaths);
     const cloudGeneration = await sarahConversationArchiveService.clearDaily(accountId, date, title);
+    // Conversation deletion is authoritative even if a best-effort Storage cleanup fails.
+    await sarahVoiceService.remove(accountId, audioPaths).catch(() => undefined);
     const db = await open();
     let nextGeneration = 0;
     try {
