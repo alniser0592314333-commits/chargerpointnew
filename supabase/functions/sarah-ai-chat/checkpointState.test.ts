@@ -115,6 +115,44 @@ describe("Sarah payment-audit checkpoint compaction", () => {
 });
 
 
+  it("preserves bounded ledger movements and all-order detail for a customer statement", () => {
+    const result = compactSarahPaymentAuditForCheckpoint({
+      customer_filter: "ONE_CUSTOMER",
+      customers_scanned: 1,
+      financial_history_limit: 20,
+      financial_history: {
+        ok: true,
+        customer_name: "محمد",
+        customer_code: "A123",
+        entry_count: 20,
+        entries: Array.from({ length: 20 }, (_, index) => ({
+          entry_id: `ledger-${index}`,
+          event_type: "PAYMENT",
+          amount_minor: 100,
+          reference_id: "sensitive-reference-is-not-copied",
+          order_id: "10000000-0000-4000-8000-000000000001",
+          created_at: "2026-12-02T10:00:00Z",
+        })),
+      },
+      customers: [{
+        customer_name: "محمد",
+        customer_code: "A123",
+        balance_minor: -100,
+        payments: [{ payment_id: "p1", amount_minor: 100, allocated_minor: 100, unallocated_minor: 0 }],
+        items: [{ item_id: "i1", order_id: "o1", charge_minor: 100, allocated_minor: 100, due_minor: 0 }],
+        allocations: [],
+      }],
+    });
+    const customer = (result.customers as Array<Record<string, unknown>>)[0];
+    const history = result.financial_history as Record<string, unknown>;
+    expect((history.entries as unknown[])).toHaveLength(20);
+    expect(history.limit_reached).toBe(true);
+    expect((customer.all_order_items as unknown[])).toHaveLength(1);
+    expect((customer.payment_history as unknown[])).toHaveLength(1);
+    expect(JSON.stringify(result)).not.toContain("sensitive-reference-is-not-copied");
+  });
+
+
 describe("Sarah payment-audit malformed input safety", () => {
   it("tolerates null, primitive, and malformed customer rows without throwing", () => {
     const input = {
