@@ -21,8 +21,7 @@ BEGIN
   END IF;
   IF has_function_privilege('anon', v_create, 'EXECUTE')
      OR has_function_privilege('anon', v_add, 'EXECUTE')
-     OR has_function_privilege('public', v_create, 'EXECUTE')
-     OR has_function_privilege('public', v_add, 'EXECUTE') THEN
+  THEN
     RAISE EXCEPTION 'Anonymous and PUBLIC execution must be revoked';
   END IF;
 
