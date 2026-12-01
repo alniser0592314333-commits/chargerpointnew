@@ -113,3 +113,46 @@ describe("Sarah payment-audit checkpoint compaction", () => {
     expect(new TextEncoder().encode(JSON.stringify(result)).byteLength).toBeLessThan(480_000);
   });
 });
+
+
+describe("Sarah payment-audit malformed input safety", () => {
+  it("tolerates null, primitive, and malformed customer rows without throwing", () => {
+    const input = {
+      customer_filter: "ALL_ACTIVE",
+      customers: [null, "bad-row", 42, { customer_name: "عميل", unallocated_payments: [null, 3, {}] }],
+      customers_scanned: "not-a-number",
+      safely_repairable_minor: Number.NaN,
+    };
+    expect(() => compactSarahPaymentAuditForCheckpoint(input)).not.toThrow();
+    const compacted = compactSarahPaymentAuditForCheckpoint(input);
+    expect((compacted.customers as unknown[])).toHaveLength(4);
+    expect(compacted.customers_scanned).toBe(0);
+    expect(compacted.safely_repairable_minor).toBe(0);
+    expect((compacted.customers as Array<Record<string, unknown>>)[3]).toMatchObject({
+      customer_name: "عميل",
+      payment_history: [],
+      unallocated_payments: [],
+    });
+  });
+
+  it("keeps valid audit totals while bounding customer-specific detail", () => {
+    const compacted = compactSarahPaymentAuditForCheckpoint({
+      customer_filter: "ONE_CUSTOMER",
+      customers_scanned: 1,
+      safely_repairable_minor: 1250,
+      customers: [{
+        customer_name: "عميل",
+        balance_minor: 500,
+        unallocated_payments: Array.from({ length: 105 }, (_, index) => ({
+          payment_id: String(index),
+          unallocated_minor: 10,
+          amount_minor: 10,
+        })),
+      }],
+    });
+    const customer = (compacted.customers as Array<Record<string, unknown>>)[0];
+    expect(compacted.safely_repairable_minor).toBe(1250);
+    expect((customer.payment_history as unknown[])).toHaveLength(100);
+    expect(customer.details_truncated).toBe(true);
+  });
+});
