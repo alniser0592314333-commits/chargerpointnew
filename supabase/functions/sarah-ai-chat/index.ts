@@ -261,6 +261,9 @@ Deno.serve(async (req) => {
       return respond(503, { ok: false, error: "AI_TASK_PROGRESS_UNAVAILABLE" });
     }
     const progressRow = progressResult.data as Record<string, unknown>;
+    if (progressRow.available === false) {
+      return respond(200, { ok: true, progress: null });
+    }
     const rawPlan = progressRow.execution_plan && typeof progressRow.execution_plan === "object"
       ? progressRow.execution_plan as Record<string, unknown> : {};
     const rawSteps = Array.isArray(rawPlan.steps) ? rawPlan.steps as Array<Record<string, unknown>> : [];
