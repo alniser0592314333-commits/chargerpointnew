@@ -159,7 +159,7 @@ export const resolveSarahProviderCapabilities = <T extends SarahCapabilityLike>(
     if (writeIntent) GOAL_WRITE_CAPABILITIES.forEach((name) => selected.add(name));
   }
 
-  if (has(/رقم الهاتف|رقم جوال|ارقام العملاء|ارقام الزبائن|ارسال رساله|ارسل رساله|رساله نصيه|sms|phone number|send text/)) {
+  if (has(/رقم الهاتف|رقم جوال|ارقام جوال|ارقام جوالات|ارقام العملاء|ارقام الزبائن|ارسال رساله|ارسل رساله|رساله نصيه|sms|phone number|send text/)) {
     PHONE_READ_CAPABILITIES.forEach((name) => selected.add(name));
     if (has(/ارسال رساله|ارسل رساله|رساله نصيه|sms|send text/)) {
       SMS_WRITE_CAPABILITIES.forEach((name) => selected.add(name));
