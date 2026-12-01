@@ -4,7 +4,7 @@ import { LoaderCircle, Mic, MicOff, PhoneOff, Volume2, X } from "lucide-react";
 import { sarahVoiceService } from "../../services/ai/sarahVoiceService";
 
 type LiveSession = {
-  sendRealtimeInput: (input: { audio?: { data: string; mimeType: string }; audioStreamEnd?: boolean }) => void;
+  sendRealtimeInput: (input: { audio: { data: string; mimeType: string } }) => void;
   close: () => void;
 };
 
@@ -239,7 +239,6 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
     micEnabledRef.current = next;
     setMicEnabled(next);
     if (!next) {
-      try { sessionRef.current?.sendRealtimeInput({ audioStreamEnd: true }); } catch {}
     }
   };
 
