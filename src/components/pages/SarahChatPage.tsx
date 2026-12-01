@@ -6,7 +6,7 @@ import { UserSession } from "../../services/auth/authService";
 import { Button } from "../ui/Button";
 import { SarahMessageContent } from "./SarahMessageContent";
 import { canResumeBinConfirmationState, isPendingBinConfirmationRecord, sarahInputQueue, SarahInputRecord } from "../../application/ai/sarahInputQueue";
-import { sarahConversationStore } from "../../application/ai/sarahConversationStore";
+import { sarahConversationStore, type SarahConversationCursor } from "../../application/ai/sarahConversationStore";
 import { SarahAccountOperationScope } from "../../application/ai/sarahAccountOperationScope";
 import { buildSarahHistorySnapshot } from "../../application/ai/sarahHistory";
 import { localDb } from "../../infrastructure/localDb/localDb";
@@ -22,6 +22,8 @@ type Message = {
   status?: "sending" | "sent" | "offline" | "running" | "waiting_confirmation" | "failed";
   queueId?: string;
   statusText?: string;
+  archiveKey?: string;
+  messageId?: string;
 };
 type SarahTaskProgressView = { statusText: string; status: string; steps: Array<{ label: string; status: string }> };
 type PendingBinAction = {
@@ -99,13 +101,26 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
   const lastObservedTodayRef = useRef(gazaDateKey());
   const [taskProgressByQueueId, setTaskProgressByQueueId] = useState<Record<string, SarahTaskProgressView>>({});
+  const [hasOlderMessages, setHasOlderMessages] = useState(false);
+  const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
+  const olderCursorRef = useRef<SarahConversationCursor | null>(null);
+  const loadingOlderRef = useRef(false);
+  const scrollRestoreRef = useRef<{ height: number; top: number } | null>(null);
+  const stickToBottomRef = useRef(true);
 
-  // Keep the newest message and its live activity card visible as Sarah works.
+  // Preserve the reader's viewport when older pages are prepended. Only follow
+  // the newest message when the reader was already at the bottom.
   useLayoutEffect(() => {
     const container = messagesContainerRef.current;
     if (!container) return;
-    container.scrollTop = container.scrollHeight;
-  }, [messages.length, selectedDate, taskProgressByQueueId]);
+    const restore = scrollRestoreRef.current;
+    if (restore) {
+      container.scrollTop = restore.top + (container.scrollHeight - restore.height);
+      scrollRestoreRef.current = null;
+      return;
+    }
+    if (stickToBottomRef.current) container.scrollTop = container.scrollHeight;
+  }, [messages, selectedDate, taskProgressByQueueId]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [busyStatus, setBusyStatus] = useState("سارة جاهزة لمساعدتك");
@@ -157,6 +172,12 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     accountScopeRef.current.switchTo(accountScopeIdentity(session?.userId, session?.authUserId));
     setMessages([]);
     setTaskProgressByQueueId({});
+    setHasOlderMessages(false);
+    setLoadingOlderMessages(false);
+    loadingOlderRef.current = false;
+    olderCursorRef.current = null;
+    scrollRestoreRef.current = null;
+    stickToBottomRef.current = true;
     setText("");
     setBusy(false);
     setBusyStatus("سارة جاهزة لمساعدتك");
@@ -215,6 +236,9 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
       if (!cancelled && isCurrent(accountId, operation)) {
         conversationGenerationRef.current = snapshot.generation;
         setMessages(snapshot.messages);
+        setHasOlderMessages(Boolean(snapshot.hasMore));
+        olderCursorRef.current = snapshot.cursor || null;
+        stickToBottomRef.current = true;
         setHydratedAccount(accountId);
         setHydratedDate(selectedDate);
         void sarahConversationStore.listDaily(accountId).then(setDailyConversations).catch(() => undefined);
@@ -234,6 +258,9 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         if (isCurrent(accountId) && snapshot.generation >= conversationGenerationRef.current) {
           conversationGenerationRef.current = snapshot.generation;
           setMessages(snapshot.messages);
+          setHasOlderMessages(Boolean(snapshot.hasMore));
+          olderCursorRef.current = snapshot.cursor || null;
+          stickToBottomRef.current = true;
           setHydratedDate(selectedDate);
         }
       }).catch((err) => {
@@ -245,9 +272,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   useEffect(() => {
     const accountId = session?.authUserId || null;
     if (!accountId || hydratedAccount !== accountId || hydratedDate !== selectedDate || !isCurrent(accountId) || busy) return;
-    void sarahConversationStore.saveDaily(accountId, selectedDate, messages, conversationGenerationRef.current, dailyConversationTitle(selectedDate)).then(() => {
-      void sarahConversationStore.listDaily(accountId).then(setDailyConversations).catch(() => undefined);
-    }).catch((err) => {
+    void sarahConversationStore.saveDaily(accountId, selectedDate, messages, conversationGenerationRef.current, dailyConversationTitle(selectedDate)).catch((err) => {
       if (isCurrent(accountId)) setError(err instanceof Error ? err.message : "CONVERSATION_SAVE_FAILED");
     });
   }, [messages, session?.userId, session?.authUserId, hydratedAccount, hydratedDate, selectedDate, busy]);
@@ -1008,6 +1033,12 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     setDrawerOpen(false);
     if (date === selectedDate) return;
     setMessages([]);
+    setHasOlderMessages(false);
+    setLoadingOlderMessages(false);
+    loadingOlderRef.current = false;
+    olderCursorRef.current = null;
+    scrollRestoreRef.current = null;
+    stickToBottomRef.current = true;
     setHydratedDate(null);
     setSelectedDate(date);
     setSearchQuery("");
@@ -1018,9 +1049,46 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   const visibleConversations = showAllConversations ? dailyConversations : dailyConversations.slice(0, 7);
   // A user message and its assistant reply intentionally share queueId.
   // Include the role so React keys and swipe/timestamp state remain unique.
-  const messageIdentity = (message: Message, index: number) => message.queueId
-    ? `${message.role}-${message.queueId}`
-    : `${message.role}-${index}-${message.createdAt || message.text.slice(0, 24)}`;
+  const messageIdentity = (message: Message, index: number) => message.archiveKey
+    ? `${message.role}-${message.archiveKey}`
+    : message.queueId
+      ? `${message.role}-${message.queueId}`
+      : `${message.role}-${index}-${message.createdAt || message.text.slice(0, 24)}`;
+
+  const loadOlderMessages = async () => {
+    const accountId = session?.authUserId || null;
+    const cursor = olderCursorRef.current;
+    const container = messagesContainerRef.current;
+    if (!accountId || !cursor || !container || !hasOlderMessages || loadingOlderRef.current
+      || busy || !isCurrent(accountId) || hydratedDate !== selectedDate) return;
+    const operation = accountScopeRef.current.generation;
+    loadingOlderRef.current = true;
+    setLoadingOlderMessages(true);
+    const previousHeight = container.scrollHeight;
+    const previousTop = container.scrollTop;
+    try {
+      const page = await sarahConversationStore.loadOlderDaily(accountId, selectedDate, cursor, 25);
+      if (!isCurrent(accountId, operation)) return;
+      if (!page.messages.length) {
+        setHasOlderMessages(false);
+        return;
+      }
+      scrollRestoreRef.current = { height: previousHeight, top: previousTop };
+      olderCursorRef.current = page.cursor || null;
+      setHasOlderMessages(Boolean(page.hasMore));
+      setMessages((previous) => {
+        const existing = new Set(previous.map((message, index) => messageIdentity(message, index)));
+        const older = page.messages.filter((message, index) => !existing.has(messageIdentity(message, index)));
+        return [...older, ...previous];
+      });
+    } catch (err) {
+      if (isCurrent(accountId, operation)) setError(err instanceof Error ? err.message : "OLDER_MESSAGES_LOAD_FAILED");
+    } finally {
+      loadingOlderRef.current = false;
+      setLoadingOlderMessages(false);
+    }
+  };
+
   const searchMatches = searchQuery.trim()
     ? messages.map((message, index) => ({ id: messageIdentity(message, index), text: message.text }))
       .filter((message) => message.text.toLocaleLowerCase().includes(searchQuery.trim().toLocaleLowerCase()))
@@ -1348,7 +1416,21 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
           </div>
         </aside>
       </div>}
-      <div ref={messagesContainerRef} className="min-h-0 flex-1 flex flex-col gap-3 overflow-y-auto overscroll-contain px-1 py-2">
+      <div
+        ref={messagesContainerRef}
+        onScroll={(event) => {
+          const container = event.currentTarget;
+          const distanceFromBottom = container.scrollHeight - container.scrollTop - container.clientHeight;
+          stickToBottomRef.current = distanceFromBottom < 100;
+          if (container.scrollTop < 90 && hasOlderMessages) void loadOlderMessages();
+        }}
+        className="min-h-0 flex-1 flex flex-col gap-3 overflow-y-auto overscroll-contain px-1 py-2"
+      >
+        {hasOlderMessages && <div className="flex justify-center py-1">
+          <button type="button" onClick={() => void loadOlderMessages()} disabled={loadingOlderMessages || busy} className="rounded-full border border-gray-200 px-4 py-2 text-xs font-medium text-gray-500 transition hover:border-emerald-400 hover:text-emerald-700 disabled:opacity-50 dark:border-[#24554b] dark:hover:text-emerald-200">
+            {loadingOlderMessages ? "جارٍ تحميل الرسائل الأقدم..." : "تحميل رسائل أقدم"}
+          </button>
+        </div>}
         {!messages.length && <p className="py-12 text-center text-sm text-gray-500">احكيلي شو بدك، وبساعدك.</p>}
         {error && <div className="flex items-start gap-2 rounded-xl bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950/30 dark:text-red-300"><AlertCircle className="h-4 w-4 shrink-0" /><span>{error}</span></div>}
         {messages.map((message, index) => {
