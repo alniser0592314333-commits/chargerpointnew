@@ -24,9 +24,10 @@ BEGIN
     RAISE EXCEPTION 'Authenticated session required' USING ERRCODE = '28000';
   END IF;
 
-  IF p_orders IS NULL
-     OR pg_catalog.jsonb_typeof(p_orders) <> 'array'
-     OR pg_catalog.jsonb_array_length(p_orders) < 2
+  IF p_orders IS NULL OR pg_catalog.jsonb_typeof(p_orders) IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'Batch must be a JSON array' USING ERRCODE = '22023';
+  END IF;
+  IF pg_catalog.jsonb_array_length(p_orders) < 2
      OR pg_catalog.jsonb_array_length(p_orders) > 10 THEN
     RAISE EXCEPTION 'Batch must contain between two and ten customer orders' USING ERRCODE = '22023';
   END IF;
@@ -66,9 +67,11 @@ BEGIN
       RAISE EXCEPTION 'Every batch entry requires a unique request id' USING ERRCODE = '22023';
     END IF;
 
-    IF pg_catalog.jsonb_typeof(v_order->'items') IS DISTINCT FROM 'array'
-       OR COALESCE(pg_catalog.jsonb_array_length(v_order->'items'), 0) < 1
-       OR COALESCE(pg_catalog.jsonb_array_length(v_order->'items'), 0) > 10 THEN
+    IF pg_catalog.jsonb_typeof(v_order->'items') IS DISTINCT FROM 'array' THEN
+      RAISE EXCEPTION 'Each order items field must be a JSON array' USING ERRCODE = '22023';
+    END IF;
+    IF pg_catalog.jsonb_array_length(v_order->'items') < 1
+       OR pg_catalog.jsonb_array_length(v_order->'items') > 10 THEN
       RAISE EXCEPTION 'Each order must contain between one and ten items' USING ERRCODE = '22023';
     END IF;
 
