@@ -10,6 +10,7 @@ const policy = (overrides: Partial<SarahPlanPolicy> = {}): SarahPlanPolicy => ({
     "get_device_catalog",
     "get_customer_financial_history",
     "audit_customer_payment_allocations",
+    "get_customer_account_statement",
     "create_order_with_items",
     "create_orders_batch",
     "adjust_customer_finances",
@@ -25,6 +26,7 @@ const policy = (overrides: Partial<SarahPlanPolicy> = {}): SarahPlanPolicy => ({
     "get_device_catalog",
     "get_customer_financial_history",
     "audit_customer_payment_allocations",
+    "get_customer_account_statement",
     "create_order_with_items",
     "create_orders_batch",
     "adjust_customer_finances",
@@ -40,10 +42,12 @@ const policy = (overrides: Partial<SarahPlanPolicy> = {}): SarahPlanPolicy => ({
     "get_device_catalog",
     "get_customer_financial_history",
     "audit_customer_payment_allocations",
+    "get_customer_account_statement",
   ]),
   readPrerequisites: {
     get_customer_orders: ["lookup_customers"],
     audit_customer_payment_allocations: [],
+    get_customer_account_statement: ["lookup_customers"],
   },
   mutationPrerequisites: {
     create_order_with_items: ["lookup_customers", "get_device_catalog"],
@@ -317,5 +321,20 @@ describe("Sarah multi-customer preparation", () => {
       policy().readOnlyCapabilityNames,
       4,
     )).toEqual([0, 1, 2, 3]);
+  });
+});
+
+
+describe("Sarah single-call account statement planning", () => {
+  it("waits for customer identity, then uses the statement read without redundant financial reads", () => {
+    const result = buildSarahExecutionPlan([
+      { name: "lookup_customers", args: { query: "محمد" }, stepId: id("81") },
+      { name: "get_customer_account_statement", args: { customer_code: "A123" }, stepId: id("82") },
+    ], policy());
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.plan.executionOrder).toEqual([0, 1]);
+    expect(result.plan.steps[1].dependsOnStepIds).toEqual([id("81")]);
+    expect(result.plan.steps[1].missingPrerequisites).toEqual([]);
   });
 });
