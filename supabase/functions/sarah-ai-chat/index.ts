@@ -8,6 +8,7 @@ import { buildSarahExecutionPlan, selectIndependentReadBatch } from "./taskPlan.
 import { resolveSarahFastReadRoute, formatSarahFastReadAnswer } from "./fastReadRouter.ts";
 import { sanitizeSarahCheckpointState, compactSarahPaymentAuditForCheckpoint } from "./checkpointState.ts";
 import { resolveSarahProviderCapabilities } from "./capabilityRouter.ts";
+import { canSafelyResumeSarahInterruptedTask } from "./taskRecovery.ts";
 
 const MAX_BODY_BYTES = 160 * 1024;
 const MAX_PROVIDER_RESPONSE_BYTES = 128 * 1024;
@@ -3325,21 +3326,88 @@ Deno.serve(async (req) => {
         partialProgress: buildPartialProgress(),
       });
     }
-    // Unexpected orchestration/transport failures are retryable from the last
-    // durable checkpoint. Do not terminally fail a task after an uncertain step.
+    // A transport interruption is not terminal by itself. Resume automatically
+    // only when the in-flight step is a read or a mutation whose RPC uses the
+    // deterministic action request ID. Never blindly replay an unkeyed write.
+    const interruptedCapability = safeText(taskState.currentCapability, 80) || null;
+    const requestedCalls = Array.isArray(taskState.requestedCalls)
+      ? taskState.requestedCalls as Array<Record<string, unknown>>
+      : [];
+    const resultsByIndex = taskState.resultsByIndex && typeof taskState.resultsByIndex === "object"
+      && !Array.isArray(taskState.resultsByIndex)
+      ? taskState.resultsByIndex as Record<string, unknown>
+      : {};
+    const canResumeSafely = canSafelyResumeSarahInterruptedTask({
+      currentCapability: interruptedCapability,
+      requestedCalls,
+      resultsByIndex,
+      readOnlyCapabilities: readOnlyCapabilityNames,
+    });
+    if (canResumeSafely) {
+      const retries = Number(taskState.interruptionRetryCount || 0) + 1;
+      if (retries <= 3) {
+        try {
+          await checkpointTask("RUNNING", {
+            ...taskState,
+            phase: "INTERRUPTED",
+            interruptionRetryCount: retries,
+            lastInterruptionAt: new Date().toISOString(),
+          });
+          console.warn("[SarahTiming]", {
+            requestId,
+            stage: "safe_interruption_resume_scheduled",
+            retry: retries,
+            capability: interruptedCapability || "MODEL_CONTINUATION",
+          });
+          return pendingTaskResponse(Math.min(4000, 900 * (2 ** (retries - 1))));
+        } catch (checkpointError) {
+          console.error("Sarah interruption checkpoint failed", {
+            requestId,
+            phase: safeText(taskState.phase, 40) || "UNKNOWN",
+            errorName: checkpointError instanceof Error ? checkpointError.name : "UNKNOWN",
+          });
+          return respond(503, { ok: false, error: "AI_TASK_CHECKPOINT_UNAVAILABLE" });
+        }
+      }
+      await markTaskFailed("AI_TASK_INTERRUPTED_RETRY_LIMIT");
+      return respond(503, {
+        ok: false,
+        error: "AI_TASK_INTERRUPTED_RETRY_LIMIT",
+        partialProgress: buildPartialProgress(),
+      });
+    }
+
+    const unresolvedCallIndex = interruptedCapability
+      ? requestedCalls.findIndex((call, index) =>
+        call.name === interruptedCapability && !Object.prototype.hasOwnProperty.call(resultsByIndex, String(index))
+      )
+      : -1;
+    const unresolvedCall = unresolvedCallIndex >= 0 ? requestedCalls[unresolvedCallIndex] : null;
+    const unresolvedStepId = safeText(unresolvedCall?.stepId, 80);
+    if (interruptedCapability && unresolvedStepId) {
+      appendStepOutcome(unresolvedStepId, interruptedCapability, "unknown", "OUTCOME_UNKNOWN");
+    }
     try {
-      await checkpointTask("RUNNING", {
+      await checkpointTask("FAILED", {
         ...taskState,
-        phase: "INTERRUPTED",
-        lastInterruptionAt: new Date().toISOString(),
+        phase: "FAILED",
+        failureCode: "AI_TASK_OUTCOME_UNKNOWN",
+        executionOutcome: "OUTCOME_UNKNOWN",
+        failedAt: new Date().toISOString(),
+        currentCapability: null,
+        stepLedger: readStepLedger(),
       });
     } catch (checkpointError) {
-      console.error("Sarah interruption checkpoint failed", {
+      console.error("Sarah uncertain outcome checkpoint failed", {
         requestId,
-        phase: safeText(taskState.phase, 40) || "UNKNOWN",
+        capability: interruptedCapability || "UNKNOWN",
         errorName: checkpointError instanceof Error ? checkpointError.name : "UNKNOWN",
       });
     }
-    return respond(503, { ok: false, error: "AI_TASK_INTERRUPTED" });
+    return respond(409, {
+      ok: false,
+      error: "AI_TASK_OUTCOME_UNKNOWN",
+      partialProgress: buildPartialProgress(),
+    });
   }
 });
