@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowUp, Sparkles, AlertCircle, X, LogOut, MessageSquare, ClipboardCopy, Check, Search, ChevronUp, ChevronDown } from "lucide-react";
+import { ArrowUp, Sparkles, AlertCircle, X, LogOut, MessageSquare, ClipboardCopy, Check, Search, ChevronUp, ChevronDown, Mic, Square, Play, LoaderCircle } from "lucide-react";
 import { sarahChatService, SarahPartialTaskError, SarahServiceError, type SarahPendingBinAction, type SarahTaskProgress } from "../../services/ai/sarahChatService";
 import { sendSmsUsingSystemDefaultSim } from "../../services/nativeSms";
 import { UserSession } from "../../services/auth/authService";
@@ -14,6 +14,7 @@ import { isBinRequiredOutboxCommand } from "../../infrastructure/sync/binAuthori
 import { globalSyncBridge } from "../../infrastructure/sync/syncBridge";
 import { invokeSupabaseRpc, subscribeToOwnAdminPermissionEpoch } from "../../services/supabase/client";
 import type { SarahLocalSyncActionResult, SarahLocalSyncContext } from "../../services/ai/sarahChatService";
+import { sarahVoiceService } from "../../services/ai/sarahVoiceService";
 
 type Message = {
   role: "user" | "assistant";
@@ -24,6 +25,10 @@ type Message = {
   statusText?: string;
   archiveKey?: string;
   messageId?: string;
+  messageType?: "text" | "audio";
+  audioObjectPath?: string;
+  audioMimeType?: string;
+  audioDurationMs?: number;
 };
 type SarahTaskProgressView = { statusText: string; status: string; steps: Array<{ label: string; status: string }> };
 type PendingBinAction = {
@@ -62,6 +67,44 @@ const dailyConversationTitle = (date: string) => new Intl.DateTimeFormat("ar", {
 const messageTime = (value?: string) => value
   ? new Intl.DateTimeFormat("ar", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Gaza" }).format(new Date(value))
   : "";
+
+const formatAudioDuration = (durationMs?: number) => {
+  const seconds = Math.max(0, Math.floor((durationMs || 0) / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+};
+
+const SarahAudioPlayer: React.FC<{ accountId: string; path: string; durationMs?: number }> = ({ accountId, path, durationMs }) => {
+  const [audioUrl, setAudioUrl] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => () => {
+    if (audioUrl) URL.revokeObjectURL(audioUrl);
+  }, [audioUrl]);
+  const play = async () => {
+    if (audioUrl || loading) return;
+    setLoading(true);
+    setFailed(false);
+    try {
+      const blob = await sarahVoiceService.download(accountId, path);
+      setAudioUrl(URL.createObjectURL(blob));
+    } catch {
+      setFailed(true);
+    } finally {
+      setLoading(false);
+    }
+  };
+  return (
+    <div className="mt-2 flex min-w-0 items-center gap-2 rounded-xl border border-current/20 px-3 py-2">
+      {audioUrl
+        ? <audio controls autoPlay preload="none" src={audioUrl} className="h-9 min-w-0 max-w-full flex-1" />
+        : <button type="button" onClick={() => void play()} disabled={loading} className="inline-flex items-center gap-2 text-xs font-semibold disabled:opacity-50">
+            {loading ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+            {failed ? "تعذر تحميل التسجيل — حاول مجدداً" : "تشغيل التسجيل"}
+          </button>}
+      {!audioUrl && <span className="ms-auto shrink-0 text-[10px] opacity-70">{formatAudioDuration(durationMs)}</span>}
+    </div>
+  );
+};
 
 const describePendingBinAction = (action?: SarahPendingBinAction) => {
   if (!action) return "عملية تتطلب تأكيدًا أمنيًا";
@@ -122,6 +165,17 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     if (stickToBottomRef.current) container.scrollTop = container.scrollHeight;
   }, [messages, selectedDate, taskProgressByQueueId]);
   const [text, setText] = useState("");
+  const [isRecording, setIsRecording] = useState(false);
+  const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
+  const [audioPreviewUrl, setAudioPreviewUrl] = useState<string | null>(null);
+  const [audioDurationMs, setAudioDurationMs] = useState(0);
+  const [audioMimeType, setAudioMimeType] = useState("");
+  const [audioUploading, setAudioUploading] = useState(false);
+  const [uploadedAudioPath, setUploadedAudioPath] = useState<string | null>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const recordingStreamRef = useRef<MediaStream | null>(null);
+  const recordingChunksRef = useRef<Blob[]>([]);
+  const recordingStartedAtRef = useRef(0);
   const [busy, setBusy] = useState(false);
   const [busyStatus, setBusyStatus] = useState("سارة جاهزة لمساعدتك");
   const [error, setError] = useState("");
@@ -679,10 +733,13 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     }
   };
 
-  const send = async () => {
+  const send = async (
+    textOverride?: string,
+    audioMetadata?: { audioObjectPath: string; audioMimeType: string; audioDurationMs: number },
+  ) => {
     const accountId = session?.authUserId || null;
-    const clean = text.trim();
-    if (!clean || busy || pendingBinAction || !canUse || !accountId || !isCurrent(accountId) || hydratedAccount !== accountId || hydratedDate !== selectedDate) return;
+    const clean = (textOverride ?? text).trim();
+    if (!clean || busy || (audioUploading && !audioMetadata) || pendingBinAction || !canUse || !accountId || !isCurrent(accountId) || hydratedAccount !== accountId || hydratedDate !== selectedDate) return;
     const retryIntent = /^(?:أعد\s*المحاولة|اعِد\s*المحاولة|اعد\s*المحاولة|كرر\s*المحاولة|retry|كمل|تابع)[.!؟\s]*$/iu.test(clean);
     if (retryIntent) {
       const failedTasks = pending.filter((row) =>
@@ -748,6 +805,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         status: navigator.onLine ? "sending" : "offline",
         queueId: id,
         statusText: navigator.onLine ? "جارٍ الإرسال" : "بانتظار عودة الاتصال",
+        ...(audioMetadata ? { messageType: "audio" as const, ...audioMetadata } : {}),
       }];
       setMessages(optimisticMessages);
       setTaskProgressByQueueId((previous) => ({ ...previous, [id]: { statusText: "جارٍ إرسال طلبك إلى سارة...", status: "RUNNING", steps: [] } }));
@@ -764,6 +822,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
           status: "offline" as const,
           queueId: id,
           statusText: "بانتظار عودة الاتصال",
+          ...(audioMetadata ? { messageType: "audio" as const, ...audioMetadata } : {}),
         }];
         setMessages(offlineMessages);
         await sarahConversationStore.saveDaily(accountId, selectedDate, offlineMessages, conversationGenerationRef.current, dailyConversationTitle(selectedDate));
@@ -812,7 +871,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         await sarahInputQueue.transition(accountId, id, "SENT_TO_AI", { resultRef: correlationId });
         const completedMessages = [
           ...baseMessages,
-          { role: "user" as const, text: clean, createdAt: messageCreatedAt, queueId: id },
+          { role: "user" as const, text: clean, createdAt: messageCreatedAt, queueId: id, ...(audioMetadata ? { messageType: "audio" as const, ...audioMetadata } : {}) },
           { role: "assistant" as const, text: response.answer, createdAt: new Date().toISOString(), queueId: id },
         ];
         await sarahConversationStore.saveDaily(accountId, selectedDate, completedMessages, conversationGenerationRef.current, dailyConversationTitle(selectedDate));
@@ -845,6 +904,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
             status: offline ? "offline" : "failed",
             queueId: id,
             statusText: offline ? "بانتظار عودة الاتصال" : partialSummary ? "توقفت بعد تنفيذ بعض الخطوات؛ راجع التقرير" : "توقفت قبل وصول الرد النهائي؛ يمكن استكمالها من آخر نقطة محفوظة",
+            ...(audioMetadata ? { messageType: "audio" as const, ...audioMetadata } : {}),
           },
           {
             role: "assistant" as const,
