@@ -13,6 +13,7 @@ const policy = (overrides: Partial<SarahPlanPolicy> = {}): SarahPlanPolicy => ({
     "get_customer_account_statement",
     "create_order_with_items",
     "create_orders_batch",
+    "add_order_items_batch",
     "adjust_customer_finances",
     "repair_customer_payment_allocations",
     "deliver_order_item",
@@ -52,6 +53,7 @@ const policy = (overrides: Partial<SarahPlanPolicy> = {}): SarahPlanPolicy => ({
   mutationPrerequisites: {
     create_order_with_items: ["lookup_customers", "get_device_catalog"],
     create_orders_batch: ["lookup_customers", "get_device_catalog"],
+    add_order_items_batch: ["lookup_customers", "get_customer_orders", "get_device_catalog"],
     adjust_customer_finances: ["lookup_customers"],
     repair_customer_payment_allocations: ["audit_customer_payment_allocations"],
     deliver_order_item: ["lookup_customers", "get_customer_orders"],
