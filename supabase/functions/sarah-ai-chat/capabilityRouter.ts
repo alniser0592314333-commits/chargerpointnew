@@ -1,0 +1,176 @@
+type SarahCapabilityLike = { name: string };
+
+const CUSTOMER_REPORT_CAPABILITIES = [
+  "lookup_customers",
+  "get_customer_profile",
+  "get_customer_orders",
+  "get_customer_financial_summary",
+  "get_customer_financial_history",
+  "audit_customer_payment_allocations",
+  "list_pending_payments",
+];
+
+const ORDER_READ_CAPABILITIES = [
+  "lookup_customers",
+  "get_customer_profile",
+  "get_customer_orders",
+  "get_device_catalog",
+  "get_business_day_orders",
+];
+
+const ORDER_CREATE_CAPABILITIES = [
+  "create_order_with_items",
+  "add_item_to_existing_order",
+];
+
+const ORDER_EDIT_CAPABILITIES = [
+  "get_customer_orders",
+  "add_item_to_existing_order",
+  "deliver_order_item",
+  "cancel_order_item",
+  "cancel_order",
+  "renumber_day_orders",
+];
+
+const FINANCE_READ_CAPABILITIES = [
+  "get_financial_summary",
+  "get_customer_financial_summary",
+  "get_customer_financial_history",
+  "audit_customer_payment_allocations",
+  "list_pending_payments",
+  "list_customers_above_debt_threshold",
+];
+
+const FINANCE_WRITE_CAPABILITIES = [
+  "record_and_approve_customer_payment",
+  "approve_payment_submission",
+  "reject_payment_submission",
+  "adjust_customer_finances",
+  "repair_customer_payment_allocations",
+];
+
+const GOAL_CAPABILITIES = [
+  "get_customer_goal_proposal",
+  "create_customer_goal",
+  "approve_goal_request",
+  "reject_goal_request",
+  "update_customer_goal",
+  "cancel_customer_goal",
+  "review_goal_cancellation",
+  "get_goals_overview",
+];
+
+const ADMIN_CAPABILITIES = [
+  "list_subordinate_admins",
+  "get_admin_custom_permissions",
+  "get_admin_audit_logs",
+  "set_admin_permission",
+  "suspend_admin",
+  "activate_admin",
+];
+
+const DEVICE_CAPABILITIES = [
+  "get_device_catalog",
+  "create_device_type",
+  "update_device_type",
+  "retire_device_type",
+];
+
+const CUSTOMER_WRITE_CAPABILITIES = [
+  "lookup_customers",
+  "lookup_customer_accounts",
+  "create_customer",
+  "update_customer_profile",
+  "update_customer_protected_settings",
+  "set_customer_active_status",
+];
+
+const SETTINGS_CAPABILITIES = [
+  "get_business_hours_settings",
+  "update_business_hours_settings",
+  "get_jawwal_pay_recipient",
+  "update_jawwal_pay_recipient",
+  "get_sarah_ai_provider_settings",
+  "update_sarah_ai_provider_settings",
+  "test_sarah_ai_provider_connection",
+  "clear_sarah_ai_provider_settings",
+];
+
+const normalizeSarahIntentText = (value: string): string =>
+  value.normalize("NFKC")
+    .toLowerCase()
+    .replace(/[ًٌٍَُِّْٰـ]/g, "")
+    .replace(/[أإآٱ]/g, "ا")
+    .replace(/ى/g, "ي")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/**
+ * Narrow the model-visible tool declarations to the user's likely task domain.
+ * The full permission-filtered list remains the server execution allowlist.
+ * Ambiguous operational requests retain every enabled capability.
+ */
+export const resolveSarahProviderCapabilities = <T extends SarahCapabilityLike>(
+  userText: string,
+  enabledCapabilities: T[],
+): T[] => {
+  const text = normalizeSarahIntentText(userText);
+  const selected = new Set<string>();
+  const has = (pattern: RegExp) => pattern.test(text);
+  const customerContext = has(/عميل|زبون|حساب|customer|client/);
+  const reportIntent = has(/كشف|تقرير|حساب|رصيد|مديون|دفعات|مدفوعات|حركه|financial report|account report/);
+  const orderIntent = has(/طلب|طلبات|اوردر|order|شحن|جهاز/);
+  const financeIntent = has(/دفع|دفعه|دفعات|سداد|رصيد|مديون|محفظه|تحويل|خصم|زياده|مبلغ|شيكل|payment|balance|debt|finance/);
+  const writeIntent = has(/اضف|ضيف|سجل|اعمل|انشئ|عدل|تعديل|صحح|تصحيح|وافق|اعتمد|ارفض|الغ|الغاء|احذف|حذف|سلم|تسليم|وزع|اصلاح|زود|خصم|create|add|edit|update|approve|reject|cancel|delete|deliver|repair/);
+
+  if (customerContext && reportIntent) {
+    CUSTOMER_REPORT_CAPABILITIES.forEach((name) => selected.add(name));
+    FINANCE_READ_CAPABILITIES.forEach((name) => selected.add(name));
+  }
+
+  if (orderIntent) {
+    ORDER_READ_CAPABILITIES.forEach((name) => selected.add(name));
+    if (writeIntent) {
+      ORDER_CREATE_CAPABILITIES.forEach((name) => selected.add(name));
+      ORDER_EDIT_CAPABILITIES.forEach((name) => selected.add(name));
+    }
+  }
+
+  if (financeIntent) {
+    FINANCE_READ_CAPABILITIES.forEach((name) => selected.add(name));
+    if (writeIntent) FINANCE_WRITE_CAPABILITIES.forEach((name) => selected.add(name));
+    if (customerContext) selected.add("lookup_customers");
+  }
+
+  if (has(/هدف|اهداف|مكافاه|goal|bonus/)) {
+    GOAL_CAPABILITIES.forEach((name) => selected.add(name));
+    if (customerContext) selected.add("lookup_customers");
+  }
+
+  if (has(/مدير|مشرف|صلاحيات|صلاحيه|حساب اداري|admin|permission/)) {
+    ADMIN_CAPABILITIES.forEach((name) => selected.add(name));
+  }
+
+  if (has(/كتالوج|نوع جهاز|تسعيره|سعر الجهاز|device catalog|device type/)) {
+    DEVICE_CAPABILITIES.forEach((name) => selected.add(name));
+  }
+
+  if (has(/ساعات العمل|دوام|جوال باي|مستلم التحويل|اعدادات ساره|مزود الذكاء|gemini settings|provider settings/)) {
+    SETTINGS_CAPABILITIES.forEach((name) => selected.add(name));
+  }
+
+  if (has(/انشاء عميل|اضف عميل|ضيف عميل|تعديل بيانات عميل|تعطيل عميل|تفعيل عميل|customer profile/)) {
+    CUSTOMER_WRITE_CAPABILITIES.forEach((name) => selected.add(name));
+  }
+
+  if (selected.size > 0) {
+    return enabledCapabilities.filter((capability) => selected.has(capability.name));
+  }
+
+  // Clearly conversational messages do not need 58 tool schemas. Unknown
+  // operational requests deliberately keep the full enabled capability set.
+  const hasBusinessDomain = has(/عميل|زبون|حساب|طلب|اوردر|جهاز|شحن|دفع|دفعة|رصيد|مديون|محفظة|تحويل|هدف|مكافأة|مدير|مشرف|صلاحية|كتالوج|تسعيرة|ساعات العمل|جوال باي|admin|customer|order|payment|balance|goal|device|finance|sync|مزامنة/);
+  const hasActionVerb = has(/اضف|ضيف|سجل|اعمل|انشئ|عدل|صحح|وافق|اعتمد|ارفض|الغ|احذف|سلم|وزع|ارفع|نزّل|نفذ|شغل|حدث|create|add|edit|update|approve|reject|cancel|delete|deliver|run|sync/);
+  if (!hasBusinessDomain && !hasActionVerb) return [];
+  return enabledCapabilities;
+};
