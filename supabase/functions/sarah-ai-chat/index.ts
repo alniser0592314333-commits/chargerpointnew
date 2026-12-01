@@ -1637,6 +1637,67 @@ Deno.serve(async (req) => {
       });
       toolResult = result.data;
       toolError = result.error;
+    } else if (toolName === "add_order_items_batch") {
+      const rawItems = args.items;
+      const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      if (!Array.isArray(rawItems) || rawItems.length < 2 || rawItems.length > 20) {
+        return { response: respond(400, { ok: false, error: "ORDER_ITEM_BATCH_INPUT_INVALID" }) };
+      }
+      const batchItems: Array<Record<string, unknown>> = [];
+      const seenRequestIds = new Set<string>();
+      const occurrenceByPayload = new Map<string, number>();
+      for (const rawItem of rawItems) {
+        if (!rawItem || typeof rawItem !== "object" || Array.isArray(rawItem)) {
+          return { response: respond(400, { ok: false, error: "ORDER_ITEM_BATCH_ENTRY_INVALID" }) };
+        }
+        const item = rawItem as Record<string, unknown>;
+        const customerCode = safeText(item.customer_code, 4).toUpperCase();
+        const rawNameHint = item.name_hint;
+        const nameHint = typeof rawNameHint === "string" ? safeText(rawNameHint, 64) : null;
+        const orderId = safeText(item.order_id, 36);
+        const deviceTypeId = safeText(item.device_type_id, 36);
+        const chargerInput = item.has_charger ?? item.hasCharger;
+        const hasCharger = chargerInput === true;
+        const manualPrice = item.manual_price_minor ?? item.manualPriceMinor;
+        if (!/^[A-F0-9]{4}$/.test(customerCode)
+          || !uuidPattern.test(orderId)
+          || !uuidPattern.test(deviceTypeId)
+          || (rawNameHint !== undefined && rawNameHint !== null
+            && (typeof rawNameHint !== "string" || !nameHint || nameHint.length < 2))
+          || (chargerInput !== undefined && chargerInput !== null && typeof chargerInput !== "boolean")
+          || (manualPrice !== undefined && manualPrice !== null
+            && (typeof manualPrice !== "number" || !Number.isSafeInteger(manualPrice) || manualPrice <= 0))) {
+          return { response: respond(400, { ok: false, error: "ORDER_ITEM_BATCH_ENTRY_INVALID" }) };
+        }
+        const normalizedItem = {
+          customer_code: customerCode,
+          name_hint: nameHint,
+          order_id: orderId,
+          device_type_id: deviceTypeId,
+          has_charger: hasCharger,
+          manual_price_minor: manualPrice ?? null,
+        };
+        const fingerprint = JSON.stringify(normalizedItem);
+        const occurrence = occurrenceByPayload.get(fingerprint) || 0;
+        occurrenceByPayload.set(fingerprint, occurrence + 1);
+        const childRequestId = await deriveActionRequestId("add_item_to_existing_order", {
+          ...normalizedItem,
+          occurrence,
+        });
+        if (seenRequestIds.has(childRequestId)) {
+          return { response: respond(400, { ok: false, error: "ORDER_ITEM_BATCH_DUPLICATE_ACTION" }) };
+        }
+        seenRequestIds.add(childRequestId);
+        batchItems.push({
+          request_id: childRequestId,
+          ...normalizedItem,
+        });
+      }
+      const result = await caller.rpc("sarah_ai_add_order_items_batch", {
+        p_items: batchItems,
+      });
+      toolResult = result.data;
+      toolError = result.error;
     } else if (toolName === "add_item_to_existing_order") {
       const customerCode = safeText(args.customer_code, 4);
       const rawNameHint = args.name_hint;
