@@ -3,7 +3,7 @@ import { ArrowLeft, CheckCircle2, RotateCcw, Save } from 'lucide-react';
 import { useI18n } from '../../i18n/i18nContext';
 
 const STORAGE_KEY = 'chargerpoint.balanceTopUpSmsTemplate.v1';
-const DEFAULT_TEMPLATE = 'عزيزنا المشترك {customer_name}، تم إضافة رصيد إلى حسابك بقيمة {amount}. رصيدك الحالي بعد الإضافة: {current_balance}. شكراً لثقتك بنا.';
+const DEFAULT_TEMPLATE = 'عزيزنا المشترك {customer_name}، تم إضافة رصيد إلى حسابك بقيمة {amount}. رصيدك قبل العملية: {previous_balance}. رصيدك الحالي بعد الإضافة: {current_balance}. شكراً لثقتك بنا.';
 
 export const BalanceTopUpSmsTemplatePage: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const { locale } = useI18n();
@@ -16,6 +16,7 @@ export const BalanceTopUpSmsTemplatePage: React.FC<{ onBack: () => void }> = ({ 
   const preview = template
     .replace(/\{customer_name\}/g, ar ? 'محمد أحمد' : 'Mohammed Ahmed')
     .replace(/\{amount\}/g, ar ? '50.00 شيكل' : 'ILS 50.00')
+    .replace(/\{previous_balance\}/g, ar ? '75.00 شيكل' : 'ILS 75.00')
     .replace(/\{current_balance\}/g, ar ? '125.00 شيكل' : 'ILS 125.00');
 
   const save = () => {
@@ -47,6 +48,7 @@ export const BalanceTopUpSmsTemplatePage: React.FC<{ onBack: () => void }> = ({ 
         <div className="grid gap-2 text-xs text-gray-600 dark:text-[#a8c8b0]">
           <p><code>{'{customer_name}'}</code> — {ar ? 'اسم الزبون' : 'Customer name'}</p>
           <p><code>{'{amount}'}</code> — {ar ? 'قيمة الرصيد المضاف' : 'Amount added'}</p>
+          <p><code>{'{previous_balance}'}</code> — {ar ? 'الرصيد قبل العملية' : 'Balance before the transaction'}</p>
           <p><code>{'{current_balance}'}</code> — {ar ? 'الرصيد بعد الإضافة' : 'Balance after top-up'}</p>
         </div>
       </div>
