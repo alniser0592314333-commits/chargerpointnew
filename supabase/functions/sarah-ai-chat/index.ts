@@ -558,6 +558,7 @@ Deno.serve(async (req) => {
   ) => {
     const sanitized = sanitizeSarahCheckpointState(nextState);
     const safeState = sanitized.state;
+    if (activeModelId.startsWith("gemini-")) safeState.activeModelId = activeModelId;
     const stateBytes = new TextEncoder().encode(JSON.stringify(safeState)).byteLength;
     const phase = safeText(safeState.phase, 40) || "UNKNOWN";
     console.info("[SarahTiming]", {
@@ -830,6 +831,7 @@ Deno.serve(async (req) => {
   const generation = (config.generation_config as Record<string, unknown>) || {};
   const timeoutMs = Math.min(Math.max(Number(generation.timeoutMs || 30000), 5000), 120000);
   const modelId = confirmationMode ? "secure-bin-confirmation" : fastReadRoute ? "deterministic-read" : safeText(config.model_id, 128);
+  let activeModelId = safeText(taskState.activeModelId, 128) || modelId;
   if (!confirmationMode && !fastReadRoute && !/^[A-Za-z0-9._:-]{1,128}$/.test(modelId)) {
     return respond(503, { ok: false, error: "AI_PROVIDER_CONFIGURATION_INVALID" });
   }
@@ -2355,7 +2357,8 @@ Deno.serve(async (req) => {
     ? [{ functionDeclarations: providerCapabilities.map((capability) => capability.declaration) }]
     : undefined;
 
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent`;
+  const endpointForModel = (targetModelId: string) =>
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(targetModelId)}:generateContent`;
   // Supabase Free Edge Functions have a 150s wall-clock ceiling. Keep each
   // provider call bounded and split long orchestrations into durable chunks.
   const requestDeadline = Date.now() + 120_000;
@@ -2366,7 +2369,7 @@ Deno.serve(async (req) => {
     generationConfig: buildSarahGeminiGenerationConfig(modelId, generation),
   };
 
-  const callGemini = async (payload: Record<string, unknown>) => {
+  const callGemini = async (payload: Record<string, unknown>, targetModelId = activeModelId) => {
     geminiCallsThisRequest += 1;
     const remainingMs = requestDeadline - Date.now() - 10_000;
     if (remainingMs < 1_000) throw new DOMException("Sarah request chunk deadline reached", "AbortError");
@@ -2382,13 +2385,13 @@ Deno.serve(async (req) => {
       requestId,
       stage: "gemini_request",
       call: geminiCallsThisRequest,
-      modelId,
+      modelId: targetModelId,
       payloadBytes,
       toolCount,
       contentCount,
     });
     try {
-      const response = await fetch(endpoint, {
+      const response = await fetch(endpointForModel(targetModelId), {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
         signal: controller.signal,
@@ -2398,7 +2401,7 @@ Deno.serve(async (req) => {
         requestId,
         stage: "gemini_response",
         call: geminiCallsThisRequest,
-        modelId,
+        modelId: targetModelId,
         status: response.status,
         durationMs: Date.now() - providerStartedAt,
       });
@@ -2408,7 +2411,7 @@ Deno.serve(async (req) => {
         requestId,
         stage: "gemini_transport_failure",
         call: geminiCallsThisRequest,
-        modelId,
+        modelId: targetModelId,
         errorName: error instanceof Error ? error.name : "UNKNOWN",
         durationMs: Date.now() - providerStartedAt,
       });
@@ -2420,6 +2423,40 @@ Deno.serve(async (req) => {
       clearTimeout(timer);
     }
   };
+  const callGeminiWithFallback = async (payload: Record<string, unknown>) => {
+    const primaryModelId = activeModelId;
+    const primaryResponse = await callGemini(payload, primaryModelId);
+    if (primaryResponse.status !== 429 && primaryResponse.status < 500) return primaryResponse;
+
+    const fallbackModelId = primaryModelId === "gemini-3.5-flash-lite"
+      ? "gemini-3.1-flash-lite"
+      : "gemini-3.5-flash-lite";
+    if (!fallbackModelId.startsWith("gemini-") || fallbackModelId === primaryModelId) return primaryResponse;
+
+    await primaryResponse.body?.cancel().catch(() => undefined);
+    console.warn("[SarahTiming]", {
+      requestId,
+      stage: "model_fallback_started",
+      primaryModelId,
+      fallbackModelId,
+      primaryStatus: primaryResponse.status,
+    });
+    activeModelId = fallbackModelId;
+    const fallbackPayload = {
+      ...payload,
+      generationConfig: buildSarahGeminiGenerationConfig(fallbackModelId, generation),
+    };
+    const fallbackResponse = await callGemini(fallbackPayload, fallbackModelId);
+    console.info("[SarahTiming]", {
+      requestId,
+      stage: "model_fallback_completed",
+      primaryModelId,
+      fallbackModelId,
+      status: fallbackResponse.status,
+    });
+    return fallbackResponse;
+  };
+
   const handleGeminiResponseFailure = async (status: number): Promise<Response> => {
     const errorCode = mapGeminiError(status);
     if (status === 429 || status >= 500) {
@@ -2590,7 +2627,7 @@ Deno.serve(async (req) => {
         currentCapability: null,
         modelRequestStartedAt: new Date().toISOString(),
       });
-      const firstResponse = await callGemini(firstPayload);
+      const firstResponse = await callGeminiWithFallback(firstPayload);
       if (!firstResponse.ok) {
         await firstResponse.body?.cancel().catch(() => undefined);
         return await handleGeminiResponseFailure(firstResponse.status);
@@ -3132,7 +3169,7 @@ Deno.serve(async (req) => {
           { role: "user", parts: functionResponses },
         ];
 
-        const followUpResponse = await callGemini({
+        const followUpResponse = await callGeminiWithFallback({
           ...basePayload,
           contents: currentContents,
           tools,
