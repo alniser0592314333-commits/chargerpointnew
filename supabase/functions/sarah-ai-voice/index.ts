@@ -203,21 +203,15 @@ Deno.serve(async (request: Request) => {
           contents: [{
             role: "user",
             parts: [{
-              text: [
-                "أنتِ سارة، مساعدة افتراضية بصوت امرأة فلسطينية.",
-                "اقرئي النص التالي كما هو دون حذف أو تلخيص أو تغيير المعنى.",
-                "استخدمي لهجة فلسطينية محكية طبيعية قريبة من اللهجة الغزّية والفلسطينية اليومية، وليست المصرية أو الخليجية أو الفصحى المتكلّفة.",
-                "استخدمي إيقاعاً فلسطينياً دافئاً وواضحاً وودوداً، مع نطق فلسطيني طبيعي للقاف حسب الكلمة والسياق.",
-                "الصوت أنثوي بوضوح، ناعم ودافئ وناضج، وليس صوت رجل أو صوتاً طفولياً مبالغاً فيه.",
-                "حافظي على الأسماء المحلية وأسماء الأجهزة والأرقام والمبالغ كما كُتبت، ولا تغيّري أي معلومة.",
-                "النص المطلوب قراءته:",
-                text,
-              ].join("\\n"),
+              text,
+              speechMetadata: {
+                style: "Speak as Sarah in a clearly feminine, warm, mature Palestinian Arabic voice, using natural everyday Palestinian speech close to the Gazan dialect. Keep the Palestinian accent and rhythm; do not sound Egyptian, Gulf Arabic, or formal Modern Standard Arabic. Pronounce names, device models, numbers, and amounts accurately. Read the supplied text verbatim without adding or omitting words.",
+              },
             }],
           }],
           generationConfig: {
             responseModalities: ["AUDIO"],
-            speechConfig: { languageCode: "ar", voiceConfig: { prebuiltVoiceConfig: { voiceName: "Sulafat" } } },
+            speechConfig: { voiceConfig: { voice: "Sulafat" } },
           },
         }),
         signal: AbortSignal.timeout(45000),
