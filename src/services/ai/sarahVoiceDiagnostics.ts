@@ -34,7 +34,7 @@ export const diagnoseSarahVoiceError = (error: unknown): SarahVoiceDiagnostic =>
     readString(nested.status),
   ].filter(Boolean).join(" | ");
   const name = readString(root.name);
-  const text = raw || name || "VOICE_CONNECTION_FAILED";
+  const text = [name, raw].filter(Boolean).join(" | ") || "VOICE_CONNECTION_FAILED";
   const upper = text.toUpperCase();
   let code = "VOICE_CONNECTION_FAILED";
   let category: SarahVoiceDiagnostic["category"] = "unknown";
