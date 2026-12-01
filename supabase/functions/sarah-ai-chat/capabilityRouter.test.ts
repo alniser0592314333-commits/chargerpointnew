@@ -80,6 +80,17 @@ describe("Sarah model-visible capability routing", () => {
     expect(selectedNames).toContain("create_orders_batch");
   });
 
+  it("exposes the existing-order item batch for edits across customer orders", () => {
+    const selectedNames = resolveSarahProviderCapabilities(
+      "ضيفي جوال على طلب محمد وجوال على طلب ختام",
+      enabled,
+    ).map((item) => item.name);
+    expect(selectedNames).toContain("lookup_customers");
+    expect(selectedNames).toContain("get_customer_orders");
+    expect(selectedNames).toContain("get_device_catalog");
+    expect(selectedNames).toContain("add_order_items_batch");
+  });
+
   it("combines order and finance tools for a multi-part request", () => {
     const selected = resolveSarahProviderCapabilities("ضيف طلب للزبون وسجل دفعة نقدية", enabled);
     const selectedNames = selected.map((item) => item.name);
