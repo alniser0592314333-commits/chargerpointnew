@@ -4,7 +4,7 @@ import { LoaderCircle, Mic, MicOff, PhoneOff, Volume2, X } from "lucide-react";
 import { sarahVoiceService } from "../../services/ai/sarahVoiceService";
 
 type LiveSession = {
-  sendRealtimeInput: (input: { media?: Blob; audioStreamEnd?: boolean }) => void;
+  sendRealtimeInput: (input: { audio?: { data: string; mimeType: string }; audioStreamEnd?: boolean }) => void;
   close: () => void;
 };
 
@@ -15,17 +15,26 @@ type Props = {
   disabled?: boolean;
 };
 
-const pcm16Blob = (samples: Float32Array, sourceRate: number): Blob => {
+const pcm16Audio = (samples: Float32Array, sourceRate: number): { data: string; mimeType: string } => {
   const targetRate = 16000;
   const ratio = sourceRate / targetRate;
   const outputLength = Math.max(1, Math.floor(samples.length / ratio));
   const pcm = new Int16Array(outputLength);
   for (let index = 0; index < outputLength; index++) {
-    const sourceIndex = Math.min(samples.length - 1, Math.floor(index * ratio));
-    const sample = Math.max(-1, Math.min(1, samples[sourceIndex] || 0));
+    const start = Math.floor(index * ratio);
+    const end = Math.min(samples.length, Math.max(start + 1, Math.floor((index + 1) * ratio)));
+    let total = 0;
+    for (let sampleIndex = start; sampleIndex < end; sampleIndex++) total += samples[sampleIndex] || 0;
+    const sample = Math.max(-1, Math.min(1, total / (end - start)));
     pcm[index] = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
   }
-  return new Blob([pcm.buffer.slice(0) as ArrayBuffer], { type: "audio/pcm;rate=16000" });
+  const bytes = new Uint8Array(pcm.buffer);
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + chunkSize, bytes.length)));
+  }
+  return { data: btoa(binary), mimeType: "audio/pcm;rate=16000" };
 };
 
 const splitForSpeech = (value: string, maxLength = 1000): string[] => {
@@ -199,8 +208,8 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
       processor.onaudioprocess = (event) => {
         if (!activeRef.current || !micEnabledRef.current || processingRef.current || !sessionRef.current) return;
         const channel = event.inputBuffer.getChannelData(0);
-        const audio = pcm16Blob(channel, context.sampleRate);
-        try { sessionRef.current.sendRealtimeInput({ media: audio }); }
+        const audio = pcm16Audio(channel, context.sampleRate);
+        try { sessionRef.current.sendRealtimeInput({ audio }); }
         catch { setError("تعذر إرسال الصوت. تحقق من الاتصال بالإنترنت."); }
       };
       source.connect(processor);
