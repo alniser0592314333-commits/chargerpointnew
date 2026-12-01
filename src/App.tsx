@@ -898,7 +898,7 @@ export default function App() {
         return <DeepCustomerDeletionPage
           initialCustomerId={initialCustomerId}
           initialCustomerName={initialCustomerName}
-          onBack={() => initialCustomerId ? navigate(`/app/customers/${initialCustomerId}`, true) : goBack('/app/settings')}
+          onBack={() => initialCustomerId ? navigate('/app/customers', true) : goBack('/app/settings')}
         />;
       }
       case '/app/settings/deep-cleanup': {
