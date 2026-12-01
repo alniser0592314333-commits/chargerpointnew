@@ -235,6 +235,20 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     scrollRestoreRef.current = null;
     stickToBottomRef.current = true;
     setText("");
+    if (recordingStopTimerRef.current) window.clearTimeout(recordingStopTimerRef.current);
+    if (recorderRef.current?.state === "recording") recorderRef.current.stop();
+    recordingStreamRef.current?.getTracks().forEach((track) => track.stop());
+    recordingStreamRef.current = null;
+    recorderRef.current = null;
+    if (audioPreviewUrlRef.current) URL.revokeObjectURL(audioPreviewUrlRef.current);
+    audioPreviewUrlRef.current = null;
+    setIsRecording(false);
+    setAudioBlob(null);
+    setAudioPreviewUrl(null);
+    setAudioDurationMs(0);
+    setAudioMimeType("");
+    setAudioUploading(false);
+    setUploadedAudioPath(null);
     setBusy(false);
     setBusyStatus("سارة جاهزة لمساعدتك");
     setError("");
@@ -1657,6 +1671,9 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
           const bubble = <div
             className={`max-w-full whitespace-pre-wrap rounded-2xl px-4 py-3 text-sm leading-7 ${message.role === "user" ? "ms-auto bg-emerald-600 text-white" : "me-auto bg-gray-100 text-gray-900 dark:bg-[#0c312b] dark:text-[#daf1de]"}`}>
             <SarahMessageContent text={message.text} />
+            {message.role === "user" && message.messageType === "audio" && message.audioObjectPath && session?.authUserId && (
+              <SarahAudioPlayer accountId={session.authUserId} path={message.audioObjectPath} durationMs={message.audioDurationMs} />
+            )}
             {message.role === "assistant" && message.statusText && <div className="mt-2 border-t border-current/10 pt-2 text-[11px] opacity-80">{message.statusText}</div>}
             {message.role === "user" && (message.status === "failed" || message.status === "offline") && message.queueId && pending.find((item) => item.id === message.queueId) && (
               <button type="button" disabled={busy || !navigator.onLine} onClick={() => {
@@ -1726,7 +1743,25 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
       </div>}
 
       {copyNotice && <div role="status" aria-live="polite" className="text-center text-xs text-emerald-700 dark:text-emerald-300">{copyNotice}</div>}
+      {isRecording && <div role="status" aria-live="polite" className="flex items-center justify-between gap-3 rounded-2xl border border-red-300/70 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/20 dark:text-red-200">
+        <span className="flex items-center gap-2"><i className="h-2 w-2 animate-pulse rounded-full bg-red-500" /> جارٍ تسجيل رسالتك الصوتية — الحد الأقصى دقيقتان</span>
+        <button type="button" onClick={stopAudioRecording} className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-red-600 px-3 py-2 text-xs font-semibold text-white"><Square className="h-3.5 w-3.5" /> إيقاف</button>
+      </div>}
+      {audioBlob && audioPreviewUrl && <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 p-3 dark:border-[#24554b] dark:bg-[#092923]">
+        <div className="min-w-0 flex-1">
+          <div className="mb-1 text-xs font-semibold text-emerald-800 dark:text-emerald-200">التسجيل جاهز للإرسال · {formatAudioDuration(audioDurationMs)}</div>
+          <audio controls preload="metadata" src={audioPreviewUrl} className="h-9 w-full max-w-full" />
+        </div>
+        <button type="button" disabled={audioUploading || busy} onClick={() => void discardAudioDraft()} className="rounded-xl border border-gray-300 px-3 py-2 text-xs dark:border-[#31554f]">إلغاء</button>
+        <button type="button" disabled={audioUploading || busy || !navigator.onLine} onClick={() => void sendAudioMessage()} className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white disabled:opacity-40">
+          {audioUploading ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <ArrowUp className="h-4 w-4" />}
+          {audioUploading ? "جارٍ التحويل..." : "إرسال الصوت"}
+        </button>
+      </div>}
       <form onSubmit={(event) => { event.preventDefault(); void send(); }} className="flex items-end gap-2 rounded-2xl border border-gray-200 bg-white p-2 shadow-sm focus-within:border-emerald-500 dark:border-[#123832] dark:bg-[#061f1c]">
+        <button type="button" onClick={isRecording ? stopAudioRecording : () => void startAudioRecording()} disabled={busy || audioUploading || Boolean(audioBlob) || Boolean(pendingBinAction) || hydratedAccount !== session?.authUserId} aria-label={isRecording ? "إيقاف التسجيل" : "تسجيل رسالة صوتية"} title={isRecording ? "إيقاف التسجيل" : "تسجيل رسالة صوتية"} className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl transition disabled:opacity-40 ${isRecording ? "bg-red-600 text-white" : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-[#0c312b] dark:text-emerald-200"}`}>
+          {isRecording ? <Square className="h-4 w-4" /> : <Mic className="h-5 w-5" />}
+        </button>
         <textarea
           rows={2}
           maxLength={20000}
@@ -1741,12 +1776,12 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
           placeholder="اكتب رسالتك لسارة..."
           aria-label="رسالتك إلى سارة"
           className="max-h-40 min-h-[48px] flex-1 resize-y bg-transparent p-2 text-sm leading-6 outline-none"
-          disabled={busy || Boolean(pendingBinAction) || hydratedAccount !== session?.authUserId}
+          disabled={busy || audioUploading || isRecording || Boolean(audioBlob) || Boolean(pendingBinAction) || hydratedAccount !== session?.authUserId}
         />
-        <Button type="submit" disabled={busy || Boolean(pendingBinAction) || !text.trim() || hydratedAccount !== session?.authUserId} className="h-11 min-w-11" aria-label="إرسال الرسالة"><ArrowUp className="h-4 w-4" /></Button>
+        <Button type="submit" disabled={busy || audioUploading || isRecording || Boolean(audioBlob) || Boolean(pendingBinAction) || !text.trim() || hydratedAccount !== session?.authUserId} className="h-11 min-w-11" aria-label="إرسال الرسالة"><ArrowUp className="h-4 w-4" /></Button>
       </form>
       <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-        <span className="text-[10px] text-gray-400">Enter للإرسال · Shift+Enter لسطر جديد</span>
+        <span className="text-[10px] text-gray-400">Enter للإرسال · Shift+Enter لسطر جديد · المايك للرسائل الصوتية</span>
         <button type="button" disabled={busy || hydratedAccount !== session?.authUserId || hydratedDate !== selectedDate} onClick={() => void clearTranscript()} className="text-xs text-red-600 underline disabled:opacity-40">مسح محادثة اليوم</button>
       </div>
       <p className="text-center text-[11px] text-gray-500">تُنفّذ سارة العمليات وفق صلاحيات حسابك الحالية.</p>
