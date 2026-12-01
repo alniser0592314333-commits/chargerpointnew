@@ -530,6 +530,36 @@ export const capabilityRegistry = [
       },
     },
     {
+      name: "add_order_items_batch",
+      requiredPermissionGroups: [["customers:view", "customers:read"], ["orders:view", "orders:read"], ["orders:edit", "orders:write"], ["devices:view"]],
+      declaration: {
+        name: "add_order_items_batch",
+        description: "Add devices to multiple existing customer orders in ONE database batch. Use when one message explicitly asks to add items to two or more existing orders, or several items across customer orders. First resolve each customer with lookup_customers, fetch each exact target order with get_customer_orders, and fetch the active device catalog. Pass only exact customer_code, matching name_hint, order_id, and device_type_id from those reads. Expand quantities into one item entry per physical device. For generic phones, use the Xiaomi catalog device ID; for a specified brand/model, use its exact catalog ID and ask if unavailable rather than substituting. has_charger=true only when explicitly requested; otherwise false. Never use this to create a new order. Supports 2 to 20 item additions; each item is independently confirmed and idempotent. Partial failures do not imply other items failed.",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            items: {
+              type: "ARRAY",
+              description: "Two to twenty device additions. One object per physical device.",
+              items: {
+                type: "OBJECT",
+                properties: {
+                  customer_code: { type: "STRING", description: "Exact four-character customer code returned by lookup_customers." },
+                  name_hint: { type: "STRING", description: "Optional matching name fragment from lookup_customers." },
+                  order_id: { type: "STRING", description: "Exact existing order ID returned by get_customer_orders for this customer." },
+                  device_type_id: { type: "STRING", description: "Exact active catalog device_type_id returned by get_device_catalog." },
+                  has_charger: { type: "BOOLEAN", description: "True only when the user explicitly requests a charger." },
+                  manual_price_minor: { type: "INTEGER", description: "Optional positive ILS minor units, only for catalog Other." },
+                },
+                required: ["customer_code", "order_id", "device_type_id"],
+              },
+            },
+          },
+          required: ["items"],
+        },
+      },
+    },
+    {
       name: "add_item_to_existing_order",
       requiredPermissionGroups: [["customers:view", "customers:read"], ["orders:view", "orders:read"], ["orders:edit", "orders:write"], ["devices:view"]],
       declaration: {
@@ -979,6 +1009,7 @@ export const readOnlyCapabilityNames = new Set<string>([
   export const deferredMutationPrerequisites: Record<string, string[]> = {
     create_order_with_items: ["lookup_customers", "get_device_catalog"],
     create_orders_batch: ["lookup_customers", "get_device_catalog"],
+    add_order_items_batch: ["lookup_customers", "get_customer_orders", "get_device_catalog"],
     add_item_to_existing_order: ["lookup_customers", "get_customer_orders", "get_device_catalog"],
     record_and_approve_customer_payment: ["lookup_customers"],
     approve_payment_submission: ["list_pending_payments"],
