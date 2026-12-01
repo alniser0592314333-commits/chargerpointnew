@@ -49,6 +49,7 @@ Deno.serve(async (request: Request) => {
     ...(typeof startedAt === "number" ? { durationMs: Date.now() - startedAt } : {}),
     ...details,
   });
+  logVoiceTiming("request_started", requestStartedAt);
   const url = Deno.env.get("SUPABASE_URL") || "";
   const serviceKey = Deno.env.get("auth_supabase_secret_key")
     || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
@@ -72,6 +73,10 @@ Deno.serve(async (request: Request) => {
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("invalid");
     body = parsed as Record<string, unknown>;
   } catch { return respond(400, { ok: false, error: "INVALID_REQUEST" }); }
+
+  const action = safeText(body.action, 32);
+  timingAction = action || "unknown";
+  logVoiceTiming("request_parsed", requestStartedAt, { bodyBytes: raw.byteLength });
 
   const caller = createClient(url, anonKey, {
     global: { headers: { Authorization: `Bearer ${bearer}` } },
@@ -113,9 +118,6 @@ Deno.serve(async (request: Request) => {
   const admin = createClient(url, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
-  const action = safeText(body.action, 32);
-  timingAction = action || "unknown";
-  logVoiceTiming("request_received", requestStartedAt, { bodyBytes: raw.byteLength });
 
   if (action === "transcribe") {
     const path = safeText(body.path, 500);
