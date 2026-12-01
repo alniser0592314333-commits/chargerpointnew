@@ -6,6 +6,8 @@ import { capabilityRegistry, readOnlyCapabilityNames, readPrerequisites, deferre
 import { asksAboutActionOutcome, asksAboutPreviousTaskStatus, hasPriorFinancialMutationAttempt, providerRetryDelayMs, hasExplicitCustomerCreationIntent, buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, type SarahStepRecord, type SarahStepStatus } from "./taskState.ts";
 import { buildSarahExecutionPlan, selectIndependentReadBatch } from "./taskPlan.ts";
 import { resolveSarahFastReadRoute, formatSarahFastReadAnswer } from "./fastReadRouter.ts";
+import { sanitizeSarahCheckpointState, compactSarahPaymentAuditForCheckpoint } from "./checkpointState.ts";
+import { resolveSarahProviderCapabilities } from "./capabilityRouter.ts";
 
 const MAX_BODY_BYTES = 160 * 1024;
 const MAX_PROVIDER_RESPONSE_BYTES = 128 * 1024;
@@ -260,6 +262,9 @@ Deno.serve(async (req) => {
       return respond(503, { ok: false, error: "AI_TASK_PROGRESS_UNAVAILABLE" });
     }
     const progressRow = progressResult.data as Record<string, unknown>;
+    if (progressRow.available === false) {
+      return respond(200, { ok: true, progress: null });
+    }
     const rawPlan = progressRow.execution_plan && typeof progressRow.execution_plan === "object"
       ? progressRow.execution_plan as Record<string, unknown> : {};
     const rawSteps = Array.isArray(rawPlan.steps) ? rawPlan.steps as Array<Record<string, unknown>> : [];
@@ -442,99 +447,24 @@ Deno.serve(async (req) => {
     return respond(409, { ok: false, error: "AI_TASK_CHECKPOINT_INVALID" });
   }
 
-  const compactPaymentAudit = (value: Record<string, unknown>): Record<string, unknown> => {
-    const sourceRows = Array.isArray(value.customers) ? value.customers as Array<Record<string, unknown>> : [];
-    const rows = sourceRows.slice(0, 200).map((row) => {
-      const rawPayments = Array.isArray(row.unallocated_payments)
-        ? row.unallocated_payments
-        : Array.isArray(row.payments) ? row.payments : [];
-      const rawItems = Array.isArray(row.due_items)
-        ? row.due_items
-        : Array.isArray(row.items) ? row.items : [];
-      const rawAllocations = Array.isArray(row.allocations) ? row.allocations : [];
-      const paymentHistory = rawPayments.filter((item) => item && typeof item === "object" && !Array.isArray(item))
-        .map((item) => {
-          const p = item as Record<string, unknown>;
-          return {
-            payment_id: safeText(p.payment_id, 36),
-            amount_minor: Number(p.amount_minor || 0),
-            allocated_minor: Number(p.allocated_minor || 0),
-            unallocated_minor: Number(p.unallocated_minor || 0),
-            payment_method: safeText(p.payment_method, 40),
-            created_at: safeText(p.created_at, 40),
-          };
-        }).slice(0, 100);
-      const payments = paymentHistory.filter((p) => p.unallocated_minor > 0);
-      const items = rawItems.filter((item) => item && typeof item === "object" && !Array.isArray(item))
-        .map((item) => {
-          const i = item as Record<string, unknown>;
-          return {
-            item_id: safeText(i.item_id, 36),
-            order_id: safeText(i.order_id, 36),
-            order_number: Number(i.order_number || 0),
-            item_name: safeText(i.item_name ?? i.device_name_snapshot, 80),
-            charge_minor: Number(i.charge_minor ?? i.final_charge_snapshot_minor ?? 0),
-            allocated_minor: Number(i.allocated_minor || 0),
-            due_minor: Number(i.due_minor || 0),
-            payment_status: safeText(i.payment_status, 24),
-            created_at: safeText(i.created_at, 40),
-          };
-        }).filter((i) => i.due_minor > 0).slice(0, 100);
-      const allocations = rawAllocations.filter((item) => item && typeof item === "object" && !Array.isArray(item))
-        .map((item) => {
-          const a = item as Record<string, unknown>;
-          return {
-            payment_id: safeText(a.payment_id, 36),
-            order_number: Number(a.order_number || 0),
-            item_name: safeText(a.item_name, 80),
-            allocated_amount_minor: Number(a.allocated_amount_minor || 0),
-            allocated_at: safeText(a.allocated_at, 40),
-          };
-        }).filter((a) => a.allocated_amount_minor > 0).slice(0, 100);
-      return {
-        customer_name: safeText(row.customer_name, 80),
-        customer_code: safeText(row.customer_code, 4),
-        balance_minor: Number(row.balance_minor || 0),
-        payments_total_minor: Number(row.payments_total_minor || 0),
-        allocated_total_minor: Number(row.allocated_total_minor || 0),
-        unallocated_minor: Number(row.unallocated_minor || 0),
-        outstanding_items_minor: Number(row.outstanding_items_minor || 0),
-        safe_repair_minor: Number(row.safe_repair_minor || 0),
-        retained_credit_minor: Number(row.retained_credit_minor || 0),
-        allocation_integrity_errors: Number(row.allocation_integrity_errors || 0),
-        payment_status_mismatches: Number(row.payment_status_mismatches || 0),
-        classification: safeText(row.classification, 40),
-        details_available: row.details_available === true,
-        details_scope: safeText(row.details_scope, 64),
-        details_truncated: row.details_truncated === true || rawPayments.length > 100 || rawItems.length > 100 || rawAllocations.length > 100,
-        payment_history: paymentHistory,
-        unallocated_payments: payments,
-        due_items: items,
-        allocations,
-      };
-    });
-    return {
-      customer_filter: safeText(value.customer_filter, 24),
-      customers_scanned: Number(value.customers_scanned || 0),
-      customers_with_findings: Number(value.customers_with_findings || 0),
-      safe_repair_customers: Number(value.safe_repair_customers || 0),
-      manual_review_customers: Number(value.manual_review_customers || 0),
-      credit_remainder_customers: Number(value.credit_remainder_customers || 0),
-      payment_status_mismatches: Number(value.payment_status_mismatches || 0),
-      unallocated_payments_minor: Number(value.unallocated_payments_minor || 0),
-      safely_repairable_minor: Number(value.safely_repairable_minor || 0),
-      retained_credit_minor: Number(value.retained_credit_minor || 0),
-      retained_credit_customers: Number(value.retained_credit_customers || 0),
-      findings_truncated: value.findings_truncated === true,
-      customers: rows,
-    };
-  };
-
   const formatAuditMoney = (minor: unknown): string => {
     const amount = typeof minor === "number" && Number.isFinite(minor) ? Math.trunc(minor) : 0;
     const absolute = Math.abs(amount);
     return (amount < 0 ? "-" : "") + "₪" + Math.floor(absolute / 100) + "." + String(absolute % 100).padStart(2, "0");
   };
+
+  const summarizePaymentAuditEvidence = (item: Record<string, unknown>): Record<string, unknown> => ({
+    ...item,
+    customers: (Array.isArray(item.customers) ? item.customers : []).map((row) => ({
+      ...(row as Record<string, unknown>),
+      details_available: false,
+      details_truncated: true,
+      payment_history: [],
+      unallocated_payments: [],
+      due_items: [],
+      allocations: [],
+    })),
+  });
 
   const buildVerifiedPaymentAuditAnswer = (evidence: Array<Record<string, unknown>>): string | null => {
     if (evidence.length === 0) return null;
@@ -639,16 +569,44 @@ Deno.serve(async (req) => {
     status: "RUNNING" | "WAITING_CONFIRMATION" | "WAITING_CLARIFICATION" | "COMPLETED" | "FAILED",
     nextState: Record<string, unknown>,
   ) => {
+    const sanitized = sanitizeSarahCheckpointState(nextState);
+    const safeState = sanitized.state;
+    if (activeModelId.startsWith("gemini-")) safeState.activeModelId = activeModelId;
+    const stateBytes = new TextEncoder().encode(JSON.stringify(safeState)).byteLength;
+    const phase = safeText(safeState.phase, 40) || "UNKNOWN";
+    console.info("[SarahTiming]", {
+      requestId,
+      stage: "checkpoint_payload",
+      phase,
+      status,
+      stateBytes,
+      removedSensitiveKeyCount: sanitized.removedSensitiveKeyCount,
+    });
+    // The database hard limit is 512 KiB. Keep a safety margin for JSONB
+    // representation overhead rather than discovering the limit at the RPC.
+    if (stateBytes > 480_000) {
+      console.error("[SarahTiming]", { requestId, stage: "checkpoint_payload_rejected", phase, stateBytes, reason: "PAYLOAD_TOO_LARGE" });
+      throw new Error("AI_TASK_CHECKPOINT_TOO_LARGE");
+    }
     const saved = await admin.rpc("sarah_ai_task_gateway_checkpoint", {
       p_actor_id: taskActor,
       p_session_id: taskSession,
       p_request_id: requestId,
       p_expected_version: taskVersion,
       p_status: status,
-      p_state: nextState,
+      p_state: safeState,
     });
     if (saved.error || !saved.data || typeof saved.data !== "object") {
-      throw new Error("AI_TASK_CHECKPOINT_WRITE_FAILED");
+      console.error("[SarahTiming]", {
+        requestId,
+        stage: "checkpoint_rpc_rejected",
+        phase,
+        dbCode: typeof saved.error?.code === "string" ? saved.error.code : "UNKNOWN",
+        stateBytes,
+      });
+      throw new Error(saved.error?.code === "22023"
+        ? "AI_TASK_CHECKPOINT_INVALID_OR_TOO_LARGE"
+        : "AI_TASK_CHECKPOINT_WRITE_FAILED");
     }
     const row = saved.data as Record<string, unknown>;
     const nextVersion = Number(row.version);
@@ -657,7 +615,7 @@ Deno.serve(async (req) => {
     }
     taskVersion = nextVersion;
     taskStatus = status;
-    taskState = nextState;
+    taskState = safeState;
   };
 
   const markTaskFailed = async (failureCode: string) => {
@@ -886,6 +844,7 @@ Deno.serve(async (req) => {
   const generation = (config.generation_config as Record<string, unknown>) || {};
   const timeoutMs = Math.min(Math.max(Number(generation.timeoutMs || 30000), 5000), 120000);
   const modelId = confirmationMode ? "secure-bin-confirmation" : fastReadRoute ? "deterministic-read" : safeText(config.model_id, 128);
+  let activeModelId = safeText(taskState.activeModelId, 128) || modelId;
   if (!confirmationMode && !fastReadRoute && !/^[A-Za-z0-9._:-]{1,128}$/.test(modelId)) {
     return respond(503, { ok: false, error: "AI_PROVIDER_CONFIGURATION_INVALID" });
   }
@@ -2401,7 +2360,9 @@ Deno.serve(async (req) => {
   // The complete enabled set remains the server authorization allowlist.
   const providerCapabilities = fastReadRoute
     ? enabledCapabilities.filter((capability) => capability.name === fastReadRoute.capability)
-    : enabledCapabilities;
+    : phoneDirectoryRead
+      ? enabledCapabilities.filter((capability) => ["lookup_customers", "list_customers_with_phone"].includes(capability.name))
+      : resolveSarahProviderCapabilities(text, enabledCapabilities);
   if (fastReadRoute) {
     console.info("[SarahTiming]", { requestId, stage: "deterministic_route", route: fastReadRoute.route, capability: fastReadRoute.capability, geminiCalls: 0, historyCount: 0, capabilityCount: 1 });
   }
@@ -2409,7 +2370,8 @@ Deno.serve(async (req) => {
     ? [{ functionDeclarations: providerCapabilities.map((capability) => capability.declaration) }]
     : undefined;
 
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent`;
+  const endpointForModel = (targetModelId: string) =>
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(targetModelId)}:generateContent`;
   // Supabase Free Edge Functions have a 150s wall-clock ceiling. Keep each
   // provider call bounded and split long orchestrations into durable chunks.
   const requestDeadline = Date.now() + 120_000;
@@ -2420,7 +2382,7 @@ Deno.serve(async (req) => {
     generationConfig: buildSarahGeminiGenerationConfig(modelId, generation),
   };
 
-  const callGemini = async (payload: Record<string, unknown>) => {
+  const callGemini = async (payload: Record<string, unknown>, targetModelId = activeModelId) => {
     geminiCallsThisRequest += 1;
     const remainingMs = requestDeadline - Date.now() - 10_000;
     if (remainingMs < 1_000) throw new DOMException("Sarah request chunk deadline reached", "AbortError");
@@ -2428,18 +2390,31 @@ Deno.serve(async (req) => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), callTimeoutMs);
     const providerStartedAt = Date.now();
+    const serializedPayload = JSON.stringify(payload);
+    const payloadBytes = new TextEncoder().encode(serializedPayload).byteLength;
+    const toolCount = Array.isArray(payload.tools) ? payload.tools.length : 0;
+    const contentCount = Array.isArray(payload.contents) ? payload.contents.length : 0;
+    console.info("[SarahTiming]", {
+      requestId,
+      stage: "gemini_request",
+      call: geminiCallsThisRequest,
+      modelId: targetModelId,
+      payloadBytes,
+      toolCount,
+      contentCount,
+    });
     try {
-      const response = await fetch(endpoint, {
+      const response = await fetch(endpointForModel(targetModelId), {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
         signal: controller.signal,
-        body: JSON.stringify(payload),
+        body: serializedPayload,
       });
       console.info("[SarahTiming]", {
         requestId,
         stage: "gemini_response",
         call: geminiCallsThisRequest,
-        modelId,
+        modelId: targetModelId,
         status: response.status,
         durationMs: Date.now() - providerStartedAt,
       });
@@ -2449,7 +2424,7 @@ Deno.serve(async (req) => {
         requestId,
         stage: "gemini_transport_failure",
         call: geminiCallsThisRequest,
-        modelId,
+        modelId: targetModelId,
         errorName: error instanceof Error ? error.name : "UNKNOWN",
         durationMs: Date.now() - providerStartedAt,
       });
@@ -2461,6 +2436,43 @@ Deno.serve(async (req) => {
       clearTimeout(timer);
     }
   };
+  const callGeminiWithFallback = async (payload: Record<string, unknown>) => {
+    const primaryModelId = activeModelId;
+    const primaryPayload = primaryModelId === modelId
+      ? payload
+      : { ...payload, generationConfig: buildSarahGeminiGenerationConfig(primaryModelId, generation) };
+    const primaryResponse = await callGemini(primaryPayload, primaryModelId);
+    if (primaryResponse.status !== 429 && primaryResponse.status < 500) return primaryResponse;
+
+    const fallbackModelId = primaryModelId === "gemini-3.5-flash-lite"
+      ? "gemini-3.1-flash-lite"
+      : "gemini-3.5-flash-lite";
+    if (!fallbackModelId.startsWith("gemini-") || fallbackModelId === primaryModelId) return primaryResponse;
+
+    await primaryResponse.body?.cancel().catch(() => undefined);
+    console.warn("[SarahTiming]", {
+      requestId,
+      stage: "model_fallback_started",
+      primaryModelId,
+      fallbackModelId,
+      primaryStatus: primaryResponse.status,
+    });
+    activeModelId = fallbackModelId;
+    const fallbackPayload = {
+      ...payload,
+      generationConfig: buildSarahGeminiGenerationConfig(fallbackModelId, generation),
+    };
+    const fallbackResponse = await callGemini(fallbackPayload, fallbackModelId);
+    console.info("[SarahTiming]", {
+      requestId,
+      stage: "model_fallback_completed",
+      primaryModelId,
+      fallbackModelId,
+      status: fallbackResponse.status,
+    });
+    return fallbackResponse;
+  };
+
   const handleGeminiResponseFailure = async (status: number): Promise<Response> => {
     const errorCode = mapGeminiError(status);
     if (status === 429 || status >= 500) {
@@ -2624,14 +2636,14 @@ Deno.serve(async (req) => {
         firstPayload.tools = tools;
         firstPayload.toolConfig = { functionCallingConfig: { mode: "AUTO" } };
       }
-      console.info("[SarahTiming]", { requestId, stage: "pre_provider", durationMs: Date.now() - requestStartedAt, historyCount: history.length, capabilityCount: enabledCapabilities.length, promptChars: systemPromptWithLocalContext.length });
+      console.info("[SarahTiming]", { requestId, stage: "pre_provider", durationMs: Date.now() - requestStartedAt, historyCount: history.length, capabilityCount: enabledCapabilities.length, providerCapabilityCount: providerCapabilities.length, promptChars: systemPromptWithLocalContext.length });
       await checkpointTask("RUNNING", {
         ...taskState,
         phase: "MODEL_THINKING",
         currentCapability: null,
         modelRequestStartedAt: new Date().toISOString(),
       });
-      const firstResponse = await callGemini(firstPayload);
+      const firstResponse = await callGeminiWithFallback(firstPayload);
       if (!firstResponse.ok) {
         await firstResponse.body?.cancel().catch(() => undefined);
         return await handleGeminiResponseFailure(firstResponse.status);
@@ -3045,13 +3057,21 @@ Deno.serve(async (req) => {
           const actionResult = execution.result && typeof execution.result === "object" && !Array.isArray(execution.result)
             ? execution.result as Record<string, unknown>
             : {};
+          let checkpointResult = sanitizeSarahCheckpointState({ result: execution.result }).state.result;
           if (requestedCall.name === "audit_customer_payment_allocations" && actionResult.ok === true) {
             paymentAuditAttempted = true;
             paymentAuditFailure = "";
-            paymentAuditEvidence = [...paymentAuditEvidence, compactPaymentAudit(actionResult)].slice(-20);
+            const compactedAudit = compactSarahPaymentAuditForCheckpoint(actionResult);
+            const nextAuditEvidence = [...paymentAuditEvidence, compactedAudit].slice(-30);
+            paymentAuditEvidence = nextAuditEvidence.map((item, index) =>
+              index < nextAuditEvidence.length - 4 ? summarizePaymentAuditEvidence(item) : item
+            );
             taskState.paymentAuditEvidence = paymentAuditEvidence;
             taskState.paymentAuditAttempted = true;
             taskState.paymentAuditFailure = null;
+            // Never checkpoint the unbounded raw audit payload. The compact
+            // version retains the figures and a clearly marked sample of detail.
+            checkpointResult = compactedAudit;
           }
           if (actionResult.requires_bin === true && binProtectedCapabilityNames.has(requestedCall.name)) {
             const actionRequestId = await deriveActionRequestId(requestedCall.name, requestedCall.args);
@@ -3081,7 +3101,7 @@ Deno.serve(async (req) => {
             });
             return respond(428, { ok: false, error: "BIN_REQUIRED", pendingAction });
           }
-          resultsByIndex.set(requestedCall.index, execution.result);
+          resultsByIndex.set(requestedCall.index, checkpointResult);
           const stepStatus = classifySarahStepResult(execution.result, {
             readOnly: readOnlyCapabilityNames.has(requestedCall.name),
             successMode: capabilitySuccessModes[requestedCall.name],
@@ -3168,7 +3188,7 @@ Deno.serve(async (req) => {
           { role: "user", parts: functionResponses },
         ];
 
-        const followUpResponse = await callGemini({
+        const followUpResponse = await callGeminiWithFallback({
           ...basePayload,
           contents: currentContents,
           tools,
@@ -3271,10 +3291,14 @@ Deno.serve(async (req) => {
     });
     return respond(200, { ok: true, answer, modelId, executionOutcome: executionOutcomeCode });
   } catch (error) {
+    const safeErrorCode = error instanceof Error && /^[A-Z0-9_]{1,80}$/.test(error.message)
+      ? error.message
+      : "UNCLASSIFIED_ERROR";
     console.error("Sarah task orchestration interrupted", {
       requestId,
       phase: safeText(taskState.phase, 40) || "UNKNOWN",
       errorName: error instanceof Error ? error.name : "UNKNOWN",
+      errorCode: safeErrorCode,
     });
     if (error instanceof DOMException && error.name === "AbortError") {
       const retries = Number(taskState.providerRetryCount || 0) + 1;

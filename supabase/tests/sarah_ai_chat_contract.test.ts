@@ -55,6 +55,14 @@ const jawwalRecipientMigration = read("supabase/migrations/20261024130000_admin_
 
 
 describe("Sarah chat gateway security contract", () => {
+  it("falls back to an alternate supported Gemini Flash-Lite model on provider overload", () => {
+    expect(source).toContain("callGeminiWithFallback");
+    expect(source).toContain("model_fallback_started");
+    expect(source).toContain('"gemini-3.5-flash-lite"');
+    expect(source).toContain("activeModelId = fallbackModelId");
+    expect(source).toContain("safeState.activeModelId = activeModelId");
+  });
+
   it("authenticates the bearer and derives the actor from the verified Auth identity", () => {
     expect(source).toContain("auth.getUser(bearer)");
     expect(source).toContain('caller.rpc("sarah_ai_get_chat_access_context"');

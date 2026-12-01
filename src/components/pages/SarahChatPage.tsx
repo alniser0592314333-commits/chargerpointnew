@@ -168,8 +168,8 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   const [text, setText] = useState("");
   const [isRecording, setIsRecording] = useState(false);
   const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
-  const [audioPreviewUrl, setAudioPreviewUrl] = useState<string | null>(null);
   const [audioDurationMs, setAudioDurationMs] = useState(0);
+  const [waveformBars, setWaveformBars] = useState<number[]>(() => Array.from({ length: 34 }, () => 0.08));
   const [audioMimeType, setAudioMimeType] = useState("");
   const [audioUploading, setAudioUploading] = useState(false);
   const [uploadedAudioPath, setUploadedAudioPath] = useState<string | null>(null);
@@ -179,7 +179,13 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   const recordingChunksRef = useRef<Blob[]>([]);
   const recordingStartedAtRef = useRef(0);
   const recordingStopTimerRef = useRef<number | null>(null);
-  const audioPreviewUrlRef = useRef<string | null>(null);
+  const waveformAnalyserRef = useRef<AnalyserNode | null>(null);
+  const waveformAudioContextRef = useRef<AudioContext | null>(null);
+  const waveformFrameRef = useRef<number | null>(null);
+  const waveformLastUpdateRef = useRef(0);
+  const cancelRecordingRef = useRef(false);
+  const sendAfterRecordingRef = useRef(false);
+  const cancelTranscriptionRef = useRef(false);
   const [busy, setBusy] = useState(false);
   const [busyStatus, setBusyStatus] = useState("سارة جاهزة لمساعدتك");
   const [error, setError] = useState("");
@@ -237,16 +243,23 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     scrollRestoreRef.current = null;
     stickToBottomRef.current = true;
     setText("");
+    cancelRecordingRef.current = true;
+    sendAfterRecordingRef.current = false;
+    cancelTranscriptionRef.current = true;
     if (recordingStopTimerRef.current) window.clearTimeout(recordingStopTimerRef.current);
+    if (waveformFrameRef.current !== null) cancelAnimationFrame(waveformFrameRef.current);
+    waveformFrameRef.current = null;
+    waveformAnalyserRef.current = null;
+    void waveformAudioContextRef.current?.close().catch(() => undefined);
+    waveformAudioContextRef.current = null;
     if (recorderRef.current?.state === "recording") recorderRef.current.stop();
+    else cancelRecordingRef.current = false;
     recordingStreamRef.current?.getTracks().forEach((track) => track.stop());
     recordingStreamRef.current = null;
     recorderRef.current = null;
-    if (audioPreviewUrlRef.current) URL.revokeObjectURL(audioPreviewUrlRef.current);
-    audioPreviewUrlRef.current = null;
+    setWaveformBars(Array.from({ length: 34 }, () => 0.08));
     setIsRecording(false);
     setAudioBlob(null);
-    setAudioPreviewUrl(null);
     setAudioDurationMs(0);
     setAudioMimeType("");
     setAudioUploading(false);
@@ -592,6 +605,14 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   ) => {
     const progressController = new AbortController();
     const progressLoop = (async () => {
+      // Let the initial send create its durable task row before the first poll.
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, 700);
+        progressController.signal.addEventListener("abort", () => {
+          clearTimeout(timer);
+          resolve();
+        }, { once: true });
+      });
       while (!progressController.signal.aborted) {
         try {
           const progress = await sarahChatService.getProgress(accountId, correlationId, progressController.signal);
@@ -601,7 +622,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         }
         if (progressController.signal.aborted) break;
         await new Promise<void>((resolve) => {
-          const timer = setTimeout(resolve, 1200);
+          const timer = setTimeout(resolve, 2000);
           progressController.signal.addEventListener("abort", () => {
             clearTimeout(timer);
             resolve();
@@ -752,16 +773,34 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     }
   };
 
+  const clearWaveformResources = () => {
+    if (waveformFrameRef.current !== null) cancelAnimationFrame(waveformFrameRef.current);
+    waveformFrameRef.current = null;
+    waveformAnalyserRef.current = null;
+    const context = waveformAudioContextRef.current;
+    waveformAudioContextRef.current = null;
+    if (context && context.state !== "closed") void context.close().catch(() => undefined);
+    setWaveformBars(Array.from({ length: 34 }, () => 0.08));
+  };
+
   const discardAudioDraft = async (deleteUploaded = true) => {
     const accountId = session?.authUserId || null;
+    const recorder = recorderRef.current;
+    const wasRecording = Boolean(recorder && recorder.state === "recording");
+    cancelRecordingRef.current = true;
+    sendAfterRecordingRef.current = false;
+    cancelTranscriptionRef.current = true;
+    if (recordingStopTimerRef.current) window.clearTimeout(recordingStopTimerRef.current);
+    if (wasRecording) recorder?.stop();
+    else cancelRecordingRef.current = false;
+    recordingStreamRef.current?.getTracks().forEach((track) => track.stop());
+    recordingStreamRef.current = null;
+    recorderRef.current = null;
+    clearWaveformResources();
     if (deleteUploaded && uploadedAudioPath && accountId) {
       await sarahVoiceService.remove(accountId, [uploadedAudioPath]).catch(() => undefined);
     }
-    if (audioPreviewUrlRef.current) {
-      URL.revokeObjectURL(audioPreviewUrlRef.current);
-      audioPreviewUrlRef.current = null;
-    }
-    setAudioPreviewUrl(null);
+    setIsRecording(false);
     setAudioBlob(null);
     setAudioDurationMs(0);
     setAudioMimeType("");
@@ -771,18 +810,23 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
 
   const stopAudioRecording = () => {
     const recorder = recorderRef.current;
+    if (recordingStopTimerRef.current) window.clearTimeout(recordingStopTimerRef.current);
+    recordingStopTimerRef.current = null;
     if (recorder && recorder.state === "recording") recorder.stop();
   };
 
   const startAudioRecording = async () => {
     const accountId = session?.authUserId || null;
-    if (!accountId || busy || audioUploading || isRecording || hydratedAccount !== accountId
+    if (!accountId || busy || audioUploading || isRecording || audioBlob || hydratedAccount !== accountId
       || hydratedDate !== selectedDate || pendingBinAction) return;
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
       setError("تسجيل الصوت غير مدعوم في هذا المتصفح. جرّب متصفحاً أحدث أو استخدم الكتابة.");
       return;
     }
     setError("");
+    cancelRecordingRef.current = false;
+    cancelTranscriptionRef.current = false;
+    sendAfterRecordingRef.current = false;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
@@ -793,6 +837,41 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
       recordingStreamRef.current = stream;
       recordingChunksRef.current = [];
       recordingStartedAtRef.current = Date.now();
+      try {
+        if (typeof window.AudioContext !== "undefined") {
+          const context = new window.AudioContext();
+          await context.resume().catch(() => undefined);
+          const source = context.createMediaStreamSource(stream);
+          const analyser = context.createAnalyser();
+          analyser.fftSize = 128;
+          analyser.smoothingTimeConstant = 0.78;
+          source.connect(analyser);
+          waveformAudioContextRef.current = context;
+          waveformAnalyserRef.current = analyser;
+          waveformLastUpdateRef.current = 0;
+          const samples = new Uint8Array(analyser.frequencyBinCount);
+          const updateWaveform = (timestamp: number) => {
+            if (!waveformAnalyserRef.current) return;
+            if (timestamp - waveformLastUpdateRef.current >= 70) {
+              analyser.getByteFrequencyData(samples);
+              const bars = Array.from({ length: 34 }, (_, index) => {
+                const startIndex = Math.floor(index * samples.length / 34);
+                const endIndex = Math.max(startIndex + 1, Math.floor((index + 1) * samples.length / 34));
+                let total = 0;
+                for (let sample = startIndex; sample < endIndex; sample++) total += samples[sample] || 0;
+                return Math.max(0.08, Math.min(1, (total / (endIndex - startIndex)) / 145));
+              });
+              setWaveformBars(bars);
+              waveformLastUpdateRef.current = timestamp;
+            }
+            waveformFrameRef.current = requestAnimationFrame(updateWaveform);
+          };
+          waveformFrameRef.current = requestAnimationFrame(updateWaveform);
+        }
+      } catch {
+        // Recording remains available if this WebView cannot expose AudioContext.
+        clearWaveformResources();
+      }
       recorder.ondataavailable = (event) => {
         if (event.data && event.data.size > 0) recordingChunksRef.current.push(event.data);
       };
@@ -800,15 +879,28 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         setError("حدث خطأ أثناء تسجيل الصوت. تأكد من إذن المايك وحاول مرة أخرى.");
         setIsRecording(false);
         stream.getTracks().forEach((track) => track.stop());
+        recordingStreamRef.current = null;
+        clearWaveformResources();
       };
       recorder.onstop = () => {
+        if (recordingStopTimerRef.current) window.clearTimeout(recordingStopTimerRef.current);
+        recordingStopTimerRef.current = null;
+        const shouldSend = sendAfterRecordingRef.current;
+        sendAfterRecordingRef.current = false;
+        const wasCancelled = cancelRecordingRef.current;
+        cancelRecordingRef.current = false;
         const elapsed = Math.max(1, Math.min(120000, Date.now() - recordingStartedAtRef.current));
         const actualMime = (recorder.mimeType || recordingChunksRef.current[0]?.type || "audio/webm").split(";")[0].toLowerCase();
         const blob = new Blob(recordingChunksRef.current, { type: actualMime });
         stream.getTracks().forEach((track) => track.stop());
         recordingStreamRef.current = null;
         recorderRef.current = null;
+        clearWaveformResources();
         setIsRecording(false);
+        if (wasCancelled) {
+          recordingChunksRef.current = [];
+          return;
+        }
         if (!blob.size) {
           setError("التسجيل فارغ. حاول تسجيل الرسالة مرة أخرى.");
           return;
@@ -820,9 +912,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         setAudioBlob(blob);
         setAudioDurationMs(elapsed);
         setAudioMimeType(actualMime);
-        const preview = URL.createObjectURL(blob);
-        audioPreviewUrlRef.current = preview;
-        setAudioPreviewUrl(preview);
+        void sendAudioMessage(blob, elapsed, actualMime, shouldSend);
       };
       recorderRef.current = recorder;
       recorder.start(250);
@@ -833,6 +923,8 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     } catch (recordError) {
       recordingStreamRef.current?.getTracks().forEach((track) => track.stop());
       recordingStreamRef.current = null;
+      recorderRef.current = null;
+      clearWaveformResources();
       setIsRecording(false);
       const name = recordError instanceof DOMException ? recordError.name : "";
       setError(name === "NotAllowedError" || name === "SecurityError"
@@ -841,21 +933,27 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     }
   };
 
-  const sendAudioMessage = async () => {
+  const sendAudioMessage = async (
+    blobOverride?: Blob,
+    durationOverride?: number,
+    mimeOverride?: string,
+    sendAfterTranscription = false,
+  ) => {
     const accountId = session?.authUserId || null;
-    if (!audioBlob || !accountId || busy || audioUploading || isRecording || !navigator.onLine
+    const blob = blobOverride || audioBlob;
+    if (!blob || !accountId || busy || audioUploading || isRecording || !navigator.onLine
       || hydratedAccount !== accountId || hydratedDate !== selectedDate || !isCurrent(accountId)) {
-      if (!navigator.onLine) setError("يلزم اتصال بالإنترنت لإرسال التسجيل. أبقِ الصفحة مفتوحة حتى يعود الاتصال ولا تغلقها قبل الإرسال.");
+      if (!navigator.onLine) setError("يلزم اتصال بالإنترنت لتحويل التسجيل إلى نص. أبقِ الصفحة مفتوحة حتى يعود الاتصال.");
       return;
     }
-    const blob = audioBlob;
-    const durationMs = audioDurationMs;
-    const mimeType = audioMimeType;
+    const durationMs = durationOverride ?? audioDurationMs;
+    const mimeType = mimeOverride || audioMimeType || blob.type.split(";")[0] || "audio/webm";
     setAudioUploading(true);
+    cancelTranscriptionRef.current = false;
     setError("");
-    setBusyStatus("جارٍ رفع التسجيل وتحويله إلى نص...");
+    setBusyStatus("جارٍ تحويل التسجيل إلى نص...");
+    let path = uploadedAudioPath;
     try {
-      let path = uploadedAudioPath;
       if (!path) {
         const uploaded = await sarahVoiceService.upload(accountId, selectedDate, blob, durationMs);
         if (!isCurrent(accountId)) return;
@@ -864,25 +962,39 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
       }
       const transcript = await sarahVoiceService.transcribe(accountId, path, mimeType);
       if (!isCurrent(accountId)) return;
-      if (busy || pendingBinAction || hydratedDate !== selectedDate || hydratedAccount !== accountId) {
-        setError("سارة مشغولة أو تغيّر اليوم المحدد. بقي التسجيل محفوظاً؛ أرسله بعد انتهاء العملية الحالية.");
+      if (cancelTranscriptionRef.current) {
+        await sarahVoiceService.remove(accountId, [path]).catch(() => undefined);
+        setAudioBlob(null);
+        setAudioDurationMs(0);
+        setAudioMimeType("");
+        setUploadedAudioPath(null);
         return;
       }
-      setAudioUploading(false);
-      await send(transcript, {
-        audioObjectPath: path,
-        audioMimeType: mimeType,
-        audioDurationMs: durationMs,
-      });
-      await discardAudioDraft(false);
+      if (busy || pendingBinAction || (sendAfterTranscription && !canUse) || hydratedDate !== selectedDate || hydratedAccount !== accountId) {
+        setText(transcript);
+        setError("سارة مشغولة أو تغيّرت صلاحية الحساب أو اليوم المحدد. وضعت النص في خانة الكتابة حتى لا تفقده.");
+        return;
+      }
+      setAudioBlob(null);
+      setAudioDurationMs(0);
+      setAudioMimeType("");
+      setUploadedAudioPath(null);
+      recordingChunksRef.current = [];
+      await sarahVoiceService.remove(accountId, [path]).catch(() => undefined);
+      if (sendAfterTranscription) {
+        setText(transcript);
+        await send(transcript, undefined, undefined, true);
+      } else {
+        setText((current) => current.trim() ? current.trimEnd() + "\n" + transcript : transcript);
+      }
     } catch (audioError) {
       if (isCurrent(accountId)) {
         const code = audioError instanceof Error ? audioError.message : "";
         setError(code === "AUDIO_TRANSCRIPTION_EMPTY"
-          ? "لم أستطع تمييز كلام واضح في التسجيل. جرّب تسجيله مرة أخرى."
+          ? "لم أستطع تمييز كلام واضح في التسجيل. بقي التسجيل هنا؛ جرّب إعادة التحويل أو سجّل رسالة جديدة."
           : code === "GEMINI_QUOTA_OR_RATE_LIMIT"
             ? "وصلنا إلى حد طلبات تحويل الصوت مؤقتاً. التسجيل محفوظ؛ حاول بعد قليل."
-            : "تعذر رفع التسجيل أو تحويله إلى نص. التسجيل ما زال محفوظاً هنا ويمكنك إعادة المحاولة.");
+            : "تعذر تحويل التسجيل إلى نص. التسجيل ما زال محفوظاً هنا ويمكنك إعادة المحاولة.");
       }
     } finally {
       setAudioUploading(false);
@@ -891,21 +1003,29 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   };
 
   useEffect(() => () => {
+    cancelRecordingRef.current = true;
+    sendAfterRecordingRef.current = false;
+    cancelTranscriptionRef.current = true;
     if (recordingStopTimerRef.current) window.clearTimeout(recordingStopTimerRef.current);
     const recorder = recorderRef.current;
     if (recorder && recorder.state === "recording") recorder.stop();
     recordingStreamRef.current?.getTracks().forEach((track) => track.stop());
-    if (audioPreviewUrlRef.current) URL.revokeObjectURL(audioPreviewUrlRef.current);
+    if (waveformFrameRef.current !== null) cancelAnimationFrame(waveformFrameRef.current);
+    waveformFrameRef.current = null;
+    waveformAnalyserRef.current = null;
+    void waveformAudioContextRef.current?.close().catch(() => undefined);
+    waveformAudioContextRef.current = null;
   }, []);
 
   const send = async (
     textOverride?: string,
     audioMetadata?: { audioObjectPath: string; audioMimeType: string; audioDurationMs: number },
     onAssistantResponse?: (answer: string) => Promise<void>,
+    allowDuringAudioTranscription = false,
   ) => {
     const accountId = session?.authUserId || null;
     const clean = (textOverride ?? text).trim();
-    if (!clean || busy || (audioUploading && !audioMetadata) || pendingBinAction || !canUse || !accountId || !isCurrent(accountId) || hydratedAccount !== accountId || hydratedDate !== selectedDate) return;
+    if (!clean || busy || (audioUploading && !audioMetadata && !allowDuringAudioTranscription) || pendingBinAction || !canUse || !accountId || !isCurrent(accountId) || hydratedAccount !== accountId || hydratedDate !== selectedDate) return;
     const retryIntent = /^(?:أعد\s*المحاولة|اعِد\s*المحاولة|اعد\s*المحاولة|كرر\s*المحاولة|retry|كمل|تابع)[.!؟\s]*$/iu.test(clean);
     if (retryIntent) {
       const failedTasks = pending.filter((row) =>
@@ -1761,45 +1881,76 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         onSendTranscript={(recognizedText, onAssistantResponse) => send(recognizedText, undefined, onAssistantResponse)}
       />}
       {copyNotice && <div role="status" aria-live="polite" className="text-center text-xs text-emerald-700 dark:text-emerald-300">{copyNotice}</div>}
-      {isRecording && <div role="status" aria-live="polite" className="flex items-center justify-between gap-3 rounded-2xl border border-red-300/70 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/20 dark:text-red-200">
-        <span className="flex items-center gap-2"><i className="h-2 w-2 animate-pulse rounded-full bg-red-500" /> جارٍ تسجيل رسالتك الصوتية — الحد الأقصى دقيقتان</span>
-        <button type="button" onClick={stopAudioRecording} className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-red-600 px-3 py-2 text-xs font-semibold text-white"><Square className="h-3.5 w-3.5" /> إيقاف</button>
-      </div>}
-      {audioBlob && audioPreviewUrl && <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 p-3 dark:border-[#24554b] dark:bg-[#092923]">
-        <div className="min-w-0 flex-1">
-          <div className="mb-1 text-xs font-semibold text-emerald-800 dark:text-emerald-200">التسجيل جاهز للإرسال · {formatAudioDuration(audioDurationMs)}</div>
-          <audio controls preload="metadata" src={audioPreviewUrl} className="h-9 w-full max-w-full" />
-        </div>
-        <button type="button" disabled={audioUploading || busy} onClick={() => void discardAudioDraft()} className="rounded-xl border border-gray-300 px-3 py-2 text-xs dark:border-[#31554f]">إلغاء</button>
-        <button type="button" disabled={audioUploading || busy || !navigator.onLine} onClick={() => void sendAudioMessage()} className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white disabled:opacity-40">
-          {audioUploading ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <ArrowUp className="h-4 w-4" />}
-          {audioUploading ? "جارٍ التحويل..." : "إرسال الصوت"}
-        </button>
-      </div>}
-      <form onSubmit={(event) => { event.preventDefault(); void send(); }} className="flex items-end gap-2 rounded-2xl border border-gray-200 bg-white p-2 shadow-sm focus-within:border-emerald-500 dark:border-[#123832] dark:bg-[#061f1c]">
+      <form onSubmit={(event) => {
+        event.preventDefault();
+        if (isRecording) {
+          sendAfterRecordingRef.current = true;
+          stopAudioRecording();
+          return;
+        }
+        if (audioBlob) {
+          void sendAudioMessage();
+          return;
+        }
+        void send();
+      }} className="flex items-end gap-2 rounded-2xl border border-gray-200 bg-white p-2 shadow-sm focus-within:border-emerald-500 dark:border-[#123832] dark:bg-[#061f1c]">
         <button type="button" onClick={() => setVoiceCallOpen((open) => !open)} disabled={busy || audioUploading || isRecording || Boolean(audioBlob) || voiceCallOpen || Boolean(pendingBinAction) || hydratedAccount !== session?.authUserId} aria-label="فتح الاتصال الصوتي مع سارة" title="اتصال صوتي مع سارة" className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-sky-50 text-sky-700 transition hover:bg-sky-100 disabled:opacity-40 dark:bg-[#0c312b] dark:text-sky-200">
           <Phone className="h-4 w-4" />
         </button>
-        <button type="button" onClick={isRecording ? stopAudioRecording : () => void startAudioRecording()} disabled={busy || audioUploading || Boolean(audioBlob) || Boolean(pendingBinAction) || hydratedAccount !== session?.authUserId} aria-label={isRecording ? "إيقاف التسجيل" : "تسجيل رسالة صوتية"} title={isRecording ? "إيقاف التسجيل" : "تسجيل رسالة صوتية"} className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl transition disabled:opacity-40 ${isRecording ? "bg-red-600 text-white" : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-[#0c312b] dark:text-emerald-200"}`}>
-          {isRecording ? <Square className="h-4 w-4" /> : <Mic className="h-5 w-5" />}
-        </button>
-        <textarea
-          rows={2}
-          maxLength={20000}
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-              event.preventDefault();
-              if (!busy && !pendingBinAction && text.trim() && hydratedAccount === session?.authUserId) void send();
-            }
-          }}
-          placeholder="اكتب رسالتك لسارة..."
-          aria-label="رسالتك إلى سارة"
-          className="max-h-40 min-h-[48px] flex-1 resize-y bg-transparent p-2 text-sm leading-6 outline-none"
-          disabled={busy || audioUploading || isRecording || Boolean(audioBlob) || voiceCallOpen || Boolean(pendingBinAction) || hydratedAccount !== session?.authUserId}
-        />
-        <Button type="submit" disabled={busy || audioUploading || isRecording || Boolean(audioBlob) || voiceCallOpen || Boolean(pendingBinAction) || !text.trim() || hydratedAccount !== session?.authUserId} className="h-11 min-w-11" aria-label="إرسال الرسالة"><ArrowUp className="h-4 w-4" /></Button>
+        {isRecording ? (
+          <div role="status" aria-live="polite" className="flex min-h-12 min-w-0 flex-1 items-center gap-2 rounded-full border border-red-300 bg-red-50 px-3 py-1.5 dark:border-red-900/60 dark:bg-red-950/30">
+            <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-red-500" />
+            <div className="flex h-9 min-w-0 flex-1 items-center justify-center gap-[3px] overflow-hidden" aria-label="موجة الصوت أثناء التسجيل">
+              {waveformBars.map((level, index) => <span key={index} className="w-[3px] shrink-0 rounded-full bg-red-500/90 transition-[height] duration-75" style={{ height: `${Math.max(4, Math.round(level * 30))}px` }} />)}
+            </div>
+            <button type="button" onClick={() => void discardAudioDraft()} aria-label="إلغاء التسجيل وحذفه" title="إلغاء التسجيل" className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-gray-500 transition hover:bg-black/5 hover:text-red-600 dark:hover:bg-white/10">
+              <X className="h-4 w-4" />
+            </button>
+            <button type="button" onClick={stopAudioRecording} aria-label="إيقاف التسجيل وتحويله إلى نص" title="إيقاف التسجيل" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-red-600 text-white shadow-sm transition hover:bg-red-700">
+              <Square className="h-4 w-4" />
+            </button>
+          </div>
+        ) : audioUploading ? (
+          <div role="status" aria-live="polite" className="flex min-h-12 min-w-0 flex-1 items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-4 text-sm text-emerald-800 dark:border-[#24554b] dark:bg-[#092923] dark:text-emerald-200">
+            <LoaderCircle className="h-4 w-4 animate-spin" />
+            <span>جارٍ تحويل التسجيل إلى نص...</span>
+          </div>
+        ) : audioBlob ? (
+          <div className="flex min-h-12 min-w-0 flex-1 items-center gap-2 rounded-full border border-amber-300 bg-amber-50 px-3 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/20 dark:text-amber-200">
+            <span className="min-w-0 flex-1">التسجيل محفوظ · {formatAudioDuration(audioDurationMs)} — تعذّر التحويل</span>
+            <button type="button" onClick={() => void discardAudioDraft()} aria-label="حذف التسجيل" title="حذف التسجيل" className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-gray-500 hover:bg-black/5">
+              <X className="h-4 w-4" />
+            </button>
+            <button type="button" disabled={busy || !navigator.onLine} onClick={() => void sendAudioMessage()} aria-label="إعادة تحويل التسجيل" title="إعادة التحويل" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-emerald-700 text-white disabled:opacity-40">
+              <ArrowUp className="h-4 w-4" />
+            </button>
+          </div>
+        ) : (
+          <>
+            <button type="button" onClick={() => void startAudioRecording()} disabled={busy || audioUploading || voiceCallOpen || Boolean(pendingBinAction) || hydratedAccount !== session?.authUserId} aria-label="تسجيل رسالة صوتية" title="تسجيل رسالة صوتية" className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-40 dark:bg-[#0c312b] dark:text-emerald-200">
+              <Mic className="h-5 w-5" />
+            </button>
+            <textarea
+              rows={2}
+              maxLength={20000}
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  if (!busy && !pendingBinAction && text.trim() && hydratedAccount === session?.authUserId) void send();
+                }
+              }}
+              placeholder="اكتب رسالتك لسارة..."
+              aria-label="رسالتك إلى سارة"
+              className="max-h-40 min-h-[48px] flex-1 resize-y bg-transparent p-2 text-sm leading-6 outline-none"
+              disabled={busy || voiceCallOpen || Boolean(pendingBinAction) || hydratedAccount !== session?.authUserId}
+            />
+          </>
+        )}
+        <Button type="submit" disabled={busy || audioUploading || (!isRecording && !audioBlob && !text.trim()) || (Boolean(audioBlob) && !isRecording) || voiceCallOpen || Boolean(pendingBinAction) || hydratedAccount !== session?.authUserId} className="h-11 min-w-11" aria-label={isRecording ? "إيقاف التسجيل وإرسال النص بعد تحويله" : audioBlob ? "إعادة تحويل التسجيل" : "إرسال الرسالة"} title={isRecording ? "إيقاف التسجيل وإرسال النص مباشرة" : "إرسال الرسالة"}>
+          {audioUploading ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <ArrowUp className="h-4 w-4" />}
+        </Button>
       </form>
       <div className="flex flex-wrap items-center justify-between gap-2 px-1">
         <span className="text-[10px] text-gray-400">Enter للإرسال · Shift+Enter لسطر جديد · المايك للرسائل الصوتية</span>

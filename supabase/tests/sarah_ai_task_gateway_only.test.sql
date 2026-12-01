@@ -114,6 +114,13 @@ BEGIN
     RAISE EXCEPTION 'Progress gateway leaked or omitted its sanitized task snapshot: %',v;
   END IF;
 
+  v := public.sarah_ai_task_gateway_read_progress(
+    v_actor,v_session,'70000000-0000-4000-8000-000000000097'
+  );
+  IF v->>'available'<>'false' OR v ? 'state' THEN
+    RAISE EXCEPTION 'A progress poll before task creation must return a safe unavailable result: %',v;
+  END IF;
+
   BEGIN
     PERFORM public.sarah_ai_task_gateway_resume(
       '10000000-0000-4000-8000-000000000099',
