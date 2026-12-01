@@ -24,6 +24,8 @@ describe("Sarah cloud conversation archive", () => {
     expect(migration).toContain("sarah_conversation_load_page");
     expect(migration).toContain("limit (v_limit + 1)");
     expect(migration).toContain("jsonb_array_length(p_messages) > 50");
+    expect(migration).toContain("CONVERSATION_GENERATION_CONFLICT");
+    expect(migration).toContain("p_generation bigint");
     expect(migration).toContain("sarah_conversation_search");
     expect(migration).toContain("sarah_conversation_messages_search_idx");
   });
@@ -40,6 +42,7 @@ describe("Sarah cloud conversation archive", () => {
     expect(store).toContain('const PAGE_SIZE = 25');
     expect(store).toContain("messages.length > 500");
     expect(store).toContain("cloudMigrated");
+    expect(store).toContain("cloudGeneration");
     expect(store).toContain("sarahConversationArchiveService.saveMessages");
     expect(store).toContain("async loadOlderDaily");
     expect(store).toContain("async searchArchive");
