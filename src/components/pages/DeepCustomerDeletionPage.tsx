@@ -196,7 +196,20 @@ export const DeepCustomerDeletionPage: React.FC<{ onBack: () => void; initialCus
       await processStorageQueue();
       await loadCustomers(query);
     } catch (e: any) {
-      setError(e?.message || (ar ? "تعذر إكمال الحذف العميق." : "Deep deletion failed."));
+      const message = String(e?.message || "");
+      const isStatementTimeout = message.includes("57014") || /statement timeout|canceling statement/i.test(message);
+      if (isStatementTimeout) {
+        // The delete RPC is one PostgreSQL transaction. A statement timeout aborts
+        // that transaction, so do not leave a stale preview/hash on screen.
+        setPreview(null);
+        setTypedName("");
+        setBin("");
+        setError(ar
+          ? "أوقفت قاعدة البيانات العملية بسبب انتهاء مهلة التنفيذ. لم تُعتمد عملية الحذف لأن التنفيذ معاملة واحدة. أعد المعاينة ثم حاول مرة أخرى."
+          : "The database stopped the operation because it exceeded the execution time limit. The deletion transaction was rolled back. Refresh the preview before trying again.");
+      } else {
+        setError(message || (ar ? "تعذر إكمال الحذف العميق." : "Deep deletion failed."));
+      }
     } finally {
       setBin("");
       setExecuting(false);
