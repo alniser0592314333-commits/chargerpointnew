@@ -2425,7 +2425,10 @@ Deno.serve(async (req) => {
   };
   const callGeminiWithFallback = async (payload: Record<string, unknown>) => {
     const primaryModelId = activeModelId;
-    const primaryResponse = await callGemini(payload, primaryModelId);
+    const primaryPayload = primaryModelId === modelId
+      ? payload
+      : { ...payload, generationConfig: buildSarahGeminiGenerationConfig(primaryModelId, generation) };
+    const primaryResponse = await callGemini(primaryPayload, primaryModelId);
     if (primaryResponse.status !== 429 && primaryResponse.status < 500) return primaryResponse;
 
     const fallbackModelId = primaryModelId === "gemini-3.5-flash-lite"
