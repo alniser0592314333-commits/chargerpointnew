@@ -210,6 +210,6 @@ export function hasExplicitCustomerCreationIntent(text: string): boolean {
   const verb = "(?:اضف|اضيف|ضيف|ضيفلي|زيد|سجل|سجلي|انشئ|انشي|اعمل|اعملي|سوي|سويلي)";
   const direct = new RegExp("(?:^| )" + verb + "\\s*(?:لي\\s*)?(?:عميل|زبون|زبائن|زباين)(?:\\s+(?:جديد|جديده))?(?: |$)", "u");
   const named = new RegExp("(?:^| )(?:بدي\\s+|اريد\\s+|لو\\s+سمحت\\s+)?" + verb + "\\s+.{1,64}\\s+(?:ك|بصفته|باعتباره)\\s*(?:عميل|زبون)(?:\\s+جديد)?(?: |$)", "u");
-  const account = /(?:^| )(?:افتح|افتحي|اعمل|اعملي|سوي|سويلي)\\s+(?:لي\\s+)?حساب\\s+جديد(?:\\s+(?:باسم|لعميل|لزبون))?(?: |$)/u;
+  const account = /(?:^| )(?:افتح|افتحي|اعمل|اعملي|سوي|سويلي)\s+(?:لي\s+)?حساب\s+جديد(?:\s+(?:باسم|لعميل|لزبون))?(?: |$)/u;
   return direct.test(normalized) || named.test(normalized) || account.test(normalized);
 }
