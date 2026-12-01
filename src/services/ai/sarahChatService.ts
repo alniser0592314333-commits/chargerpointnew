@@ -252,12 +252,18 @@ export const sarahChatService = {
       signal,
     });
     if (response.status === 404) return null;
-    if (!response.ok) return null;
+    if (!response.ok) {
+      console.warn("[SarahClientTiming]", { requestId, stage: "task_progress_http_failure", status: response.status });
+      throw new Error(`AI_PROGRESS_HTTP_${response.status}`);
+    }
     const data = await response.json().catch(() => null) as Record<string, unknown> | null;
     const raw = data?.progress && typeof data.progress === "object" && !Array.isArray(data.progress)
       ? data.progress as Record<string, unknown>
       : null;
-    if (data?.ok !== true || !raw) return null;
+    if (data?.ok !== true || !raw) {
+      console.warn("[SarahClientTiming]", { requestId, stage: "task_progress_invalid_response" });
+      throw new Error("AI_PROGRESS_RESPONSE_INVALID");
+    }
     const rawSteps = Array.isArray(raw.steps) ? raw.steps : [];
     return {
       status: typeof raw.status === "string" ? raw.status : "RUNNING",
