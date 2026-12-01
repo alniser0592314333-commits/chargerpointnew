@@ -85,7 +85,8 @@ const mapMessage = (row: Record<string, unknown>): SarahArchiveMessage => ({
   messageType: row.message_type === "audio" ? "audio" : "text",
   audioObjectPath: typeof row.audio_object_path === "string" ? row.audio_object_path : undefined,
   audioMimeType: typeof row.audio_mime_type === "string" ? row.audio_mime_type : undefined,
-  audioDurationMs: Number.isSafeInteger(Number(row.audio_duration_ms)) ? Number(row.audio_duration_ms) : undefined,
+  audioDurationMs: typeof row.audio_duration_ms === "number" && Number.isSafeInteger(row.audio_duration_ms)
+    ? row.audio_duration_ms : undefined,
 });
 
 export const sarahConversationArchiveService = {
