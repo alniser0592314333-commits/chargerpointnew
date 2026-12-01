@@ -265,11 +265,14 @@ Deno.serve(async (request: Request) => {
     const newSessionExpireTime = new Date(now + 60 * 1000).toISOString();
     const liveConfig = {
       responseModalities: ["TEXT"],
-      inputAudioTranscription: { languageCodes: ["ar"], mode: "VERBATIM" },
-      systemInstruction: {
-        parts: [{
-          text: "هذه جلسة تفريغ صوتي فقط. لا تجب عن المستخدم ولا تلخص ولا تنفذ أي شيء. أرسل التفريغ النصي الدقيق للكلام المسموع فقط، مع الحفاظ على اللهجة الفلسطينية والأسماء والأرقام."
-        }],
+      inputAudioTranscription: {
+        languageCodes: [],
+        mode: "VERBATIM",
+        customVocabulary: [
+          "نقطة الشحن", "سارة", "آيفون", "سامسونج", "شاومي", "ريدمي",
+          "أوبو", "هواوي", "شاحن", "بطارية", "رصيد", "دفعة",
+          "طلب", "تم التسليم", "قيد الشحن", "BIN",
+        ],
       },
     };
     let tokenResponse: Response;
