@@ -217,7 +217,7 @@ describe("Sarah structured execution plans", () => {
     if (mutations.ok) expect(mutations.plan.executionOrder).toEqual([0, 1]);
   });
 
-  it("batches only independent prerequisite-free reads and caps concurrency at three", () => {
+  it("batches independent prerequisite-free reads and caps concurrency at four", () => {
     const result = buildSarahExecutionPlan([
       { name: "lookup_customers", args: { query: "أحمد" }, stepId: id("30") },
       { name: "get_device_catalog", args: {}, stepId: id("31") },
@@ -230,7 +230,7 @@ describe("Sarah structured execution plans", () => {
       result.plan.executionOrder,
       result.plan.steps,
       policy().readOnlyCapabilityNames,
-    )).toEqual([0, 1, 2]);
+    )).toEqual([0, 1, 2, 3]);
     expect(selectIndependentReadBatch(
       [0, 1, 2],
       result.plan.steps,
