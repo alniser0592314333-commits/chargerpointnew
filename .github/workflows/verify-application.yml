@@ -11,6 +11,7 @@ on:
       - fix/integrated-goals-and-safe-renumbering-20261009
       - fix/reliable-incremental-sync
       - security/root-cause-hardening-2026-10-17
+      - feature/sarah-safe-batch-order-execution-2026-12-02
   pull_request:
     branches:
       - main
