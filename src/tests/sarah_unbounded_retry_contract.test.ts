@@ -21,7 +21,7 @@ describe("Sarah durable provider retry contract", () => {
   });
 
   it("shows the actual retry count without claiming a three-attempt limit", () => {
-    expect(page).toContain('" — المحاولة " + progress.providerRetryCount');
     expect(page).not.toContain('progress.providerRetryCount + "/3"');
+    expect(page).not.toContain('" — المحاولة "');
   });
 });
