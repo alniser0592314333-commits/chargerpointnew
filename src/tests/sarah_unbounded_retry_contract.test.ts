@@ -20,6 +20,20 @@ describe("Sarah durable provider retry contract", () => {
     expect(taskState).toContain("Math.min(Number.MAX_SAFE_INTEGER, current + 1)");
   });
 
+  it("keeps the client task poll alive until the durable server task completes", () => {
+    expect(page).toContain("while (response.taskPending)");
+    expect(page).toContain("response.retryAfterMs || 900");
+    expect(page).toContain("correlationId,\n        undefined,\n        continuationContext,\n        undefined,\n        true,");
+    expect(page).not.toMatch(/taskPending[\\s\\S]{0,500}retryCount\\s*>?=\\s*3/);
+  });
+
+  it("does not treat a transient provider retry as a failed queue item", () => {
+    expect(page).toContain('taskStatus === "FAILED"');
+    expect(page).toContain('taskStatus === "COMPLETED"');
+    expect(page).toContain('taskStatus === "WAITING_CONFIRMATION"');
+    expect(page).toContain('taskStatus === "RUNNING"');
+  });
+
   it("shows the actual retry count without claiming a three-attempt limit", () => {
     expect(page).not.toContain('progress.providerRetryCount + "/3"');
     expect(page).not.toContain('" — المحاولة "');
