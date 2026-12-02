@@ -23,6 +23,18 @@ export function providerRetryDelayMs(retryCount: number): number {
   const count = Number.isFinite(retryCount) ? Math.max(1, Math.min(4, Math.trunc(retryCount))) : 1;
   return Math.min(5000, 900 * (2 ** (count - 1)));
 }
+
+/**
+ * Retryable provider/network interruptions stay pending until the provider
+ * responds or a non-retryable error is returned. The count is diagnostic only;
+ * it must never become a task-age or retry-limit failure condition.
+ */
+export function nextSarahRetryCount(retryCount: unknown): number {
+  const current = typeof retryCount === "number" && Number.isSafeInteger(retryCount)
+    ? Math.max(0, retryCount)
+    : 0;
+  return Math.min(Number.MAX_SAFE_INTEGER, current + 1);
+}
 /**
  * Recognize short Arabic/English follow-ups that ask whether a recent task
  * actually happened. These are history lookups, never permission to replay it.
