@@ -37,7 +37,7 @@ jobs:
           # Pure diagnostic classification/redaction tests; no network or production access.
           VITE_SUPABASE_URL: ''
           VITE_SUPABASE_ANON_KEY: ''
-        run: npx vitest run src/services/ai/sarahVoiceDiagnostics.test.ts
+        run: npx vitest run src/services/ai/sarahVoiceDiagnostics.test.ts src/tests/sarah_voice_connect_timing_contract.test.ts
       - name: Run offline customer payment BIN authorization regressions
         env:
           # These tests use local repositories and mocked BIN verifiers only.
