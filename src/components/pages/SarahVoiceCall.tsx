@@ -86,6 +86,8 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
   const micEnabledRef = useRef(false);
   const playbackSourceRef = useRef<AudioBufferSourceNode | null>(null);
   const activeRef = useRef(false);
+  const firstAudioSentAtRef = useRef<number | null>(null);
+  const firstTranscriptLoggedRef = useRef(false);
 
   const playAnswer = async (answer: string) => {
     const chunks = splitForSpeech(answer);
@@ -178,6 +180,10 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
         if (!activeRef.current || !micEnabledRef.current || processingRef.current || !sessionRef.current) return;
         const channel = event.inputBuffer.getChannelData(0);
         const audio = pcm16Audio(channel, context.sampleRate);
+        if (firstAudioSentAtRef.current === null) {
+          firstAudioSentAtRef.current = performance.now();
+          recordSarahDiagnostic("voice-call", "first_audio_frame_sent");
+        }
         try { sessionRef.current.sendRealtimeInput({ audio }); }
         catch (streamError) {
           setVoiceFailure(streamError);
@@ -204,20 +210,29 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
     setConnecting(true);
     setError("");
     setDiagnostic(null);
+    const connectStartedAt = performance.now();
+    firstAudioSentAtRef.current = null;
+    firstTranscriptLoggedRef.current = false;
+    recordSarahDiagnostic("voice-call", "connect_started");
     try {
       await stopCall();
       if (!navigator.mediaDevices?.getUserMedia || typeof AudioContext === "undefined") {
         throw new Error("VOICE_DEVICE_UNSUPPORTED");
       }
+      const audioContextStartedAt = performance.now();
       const context = new AudioContext();
       contextRef.current = context;
       await context.resume();
+      recordSarahDiagnostic("voice-call", "audio_context_ready", `durationMs=${Math.round(performance.now() - audioContextStartedAt)}`);
+      const tokenStartedAt = performance.now();
       const credentials = await sarahVoiceService.requestLiveToken(accountId);
+      recordSarahDiagnostic("voice-call", "live_token_ready", `durationMs=${Math.round(performance.now() - tokenStartedAt)}`);
       const ai = new GoogleGenAI({
         apiKey: credentials.token,
         httpOptions: { apiVersion: "v1beta" },
       });
       activeRef.current = true;
+      const liveConnectStartedAt = performance.now();
       const session = await ai.live.connect({
         model: credentials.model,
         config: {
@@ -233,6 +248,7 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
         },
         callbacks: {
           onopen: () => {
+            recordSarahDiagnostic("voice-call", "live_socket_open", `durationMs=${Math.round(performance.now() - liveConnectStartedAt)}`);
             if (activeRef.current) setConnected(true);
           },
           onmessage: (message) => {
@@ -244,6 +260,10 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
             const interimText = typeof interim?.text === "string" ? interim.text.trim() : "";
             const input = (serverContent.inputTranscription || serverContent.input_transcription) as Record<string, unknown> | undefined;
             const finalText = typeof input?.text === "string" ? input.text.trim() : "";
+            if ((interimText || finalText) && firstAudioSentAtRef.current !== null && !firstTranscriptLoggedRef.current) {
+              firstTranscriptLoggedRef.current = true;
+              recordSarahDiagnostic("voice-call", "first_transcription_received", `durationMs=${Math.round(performance.now() - firstAudioSentAtRef.current)}`);
+            }
             if (interimText && !finalText) setTranscript(interimText);
             if (finalText && finalText !== lastFinalTranscriptRef.current) {
               lastFinalTranscriptRef.current = finalText;
@@ -266,8 +286,11 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
       sessionRef.current = session as unknown as LiveSession;
       activeRef.current = true;
       setConnected(true);
+      const microphoneStartedAt = performance.now();
       await attachMicrophone();
+      recordSarahDiagnostic("voice-call", "microphone_ready", `durationMs=${Math.round(performance.now() - microphoneStartedAt)}; totalMs=${Math.round(performance.now() - connectStartedAt)}`);
     } catch (startError) {
+      recordSarahDiagnostic("voice-call", "connect_failed", `totalMs=${Math.round(performance.now() - connectStartedAt)}; error=${startError instanceof Error ? startError.name : "UNKNOWN"}`);
       setVoiceFailure(startError);
       await stopCall();
     } finally {
