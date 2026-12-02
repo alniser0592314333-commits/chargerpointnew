@@ -3,7 +3,7 @@ import { readBoundedRequestBody, readBoundedResponseBody } from "../_shared/http
 import { buildSarahConversationContext } from "./conversationContext.ts";
 import { buildSarahGeminiGenerationConfig } from "./generationConfig.ts";
 import { capabilityRegistry, readOnlyCapabilityNames, readPrerequisites, deferredMutationPrerequisites, binProtectedCapabilityNames, capabilitySuccessModes, requiredArgumentPermissions, shouldPreflightBin } from "./capabilityRegistry.ts";
-import { asksAboutActionOutcome, asksAboutPreviousTaskStatus, hasPriorFinancialMutationAttempt, providerRetryDelayMs, hasExplicitCustomerCreationIntent, buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, type SarahStepRecord, type SarahStepStatus } from "./taskState.ts";
+import { asksAboutActionOutcome, asksAboutPreviousTaskStatus, hasPriorFinancialMutationAttempt, providerRetryDelayMs, nextSarahRetryCount, hasExplicitCustomerCreationIntent, buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, type SarahStepRecord, type SarahStepStatus } from "./taskState.ts";
 import { buildSarahExecutionPlan, selectIndependentReadBatch } from "./taskPlan.ts";
 import { resolveSarahFastReadRoute, formatSarahFastReadAnswer } from "./fastReadRouter.ts";
 import { sanitizeSarahCheckpointState, compactSarahPaymentAuditForCheckpoint } from "./checkpointState.ts";
@@ -2565,7 +2565,7 @@ Deno.serve(async (req) => {
     geminiCallsThisRequest += 1;
     const remainingMs = requestDeadline - Date.now() - 10_000;
     if (remainingMs < 1_000) throw new DOMException("Sarah request chunk deadline reached", "AbortError");
-    const callTimeoutMs = Math.min(timeoutMs, 45_000, remainingMs);
+    const callTimeoutMs = Math.min(timeoutMs, remainingMs);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), callTimeoutMs);
     const providerStartedAt = Date.now();
@@ -2655,17 +2655,18 @@ Deno.serve(async (req) => {
   const handleGeminiResponseFailure = async (status: number): Promise<Response> => {
     const errorCode = mapGeminiError(status);
     if (status === 429 || status >= 500) {
-      const retries = Number(taskState.providerRetryCount || 0) + 1;
-      if (retries <= 3) {
-        await checkpointTask("RUNNING", {
-          ...taskState,
-          phase: "PROVIDER_RETRY",
-          providerRetryCount: retries,
-          lastProviderError: errorCode,
-          lastProviderErrorAt: new Date().toISOString(),
-        });
-        return pendingTaskResponse(providerRetryDelayMs(retries));
-      }
+      // Rate limits and provider/server errors are transient task states. Keep
+      // the durable task pending and let the client resume it; never fail it
+      // solely because a retry counter was reached.
+      const retries = nextSarahRetryCount(taskState.providerRetryCount);
+      await checkpointTask("RUNNING", {
+        ...taskState,
+        phase: "PROVIDER_RETRY",
+        providerRetryCount: retries,
+        lastProviderError: errorCode,
+        lastProviderErrorAt: new Date().toISOString(),
+      });
+      return pendingTaskResponse(providerRetryDelayMs(retries));
     }
     await checkpointTask("FAILED", {
       ...taskState,
@@ -3488,29 +3489,25 @@ Deno.serve(async (req) => {
       errorCode: safeErrorCode,
     });
     if (error instanceof DOMException && error.name === "AbortError") {
-      const retries = Number(taskState.providerRetryCount || 0) + 1;
-      if (retries <= 3) {
-        try {
-          await checkpointTask("RUNNING", {
-            ...taskState,
-            phase: "PROVIDER_RETRY",
-            providerRetryCount: retries,
-          });
-        } catch (checkpointError) {
-          console.error("Sarah provider retry checkpoint failed", {
-            requestId,
-            errorName: checkpointError instanceof Error ? checkpointError.name : "UNKNOWN",
-          });
-          return respond(503, { ok: false, error: "AI_TASK_CHECKPOINT_UNAVAILABLE" });
-        }
-        return pendingTaskResponse(providerRetryDelayMs(retries));
+      // A per-invocation Edge Function deadline is not the lifetime of the
+      // durable task. Persist the retry and resume on the next client poll.
+      const retries = nextSarahRetryCount(taskState.providerRetryCount);
+      try {
+        await checkpointTask("RUNNING", {
+          ...taskState,
+          phase: "PROVIDER_RETRY",
+          providerRetryCount: retries,
+          lastProviderError: "AI_REQUEST_TIMEOUT",
+          lastProviderErrorAt: new Date().toISOString(),
+        });
+      } catch (checkpointError) {
+        console.error("Sarah provider retry checkpoint failed", {
+          requestId,
+          errorName: checkpointError instanceof Error ? checkpointError.name : "UNKNOWN",
+        });
+        return respond(503, { ok: false, error: "AI_TASK_CHECKPOINT_UNAVAILABLE" });
       }
-      await markTaskFailed("AI_REQUEST_TIMEOUT");
-      return respond(504, {
-        ok: false,
-        error: "AI_REQUEST_TIMEOUT",
-        partialProgress: buildPartialProgress(),
-      });
+      return pendingTaskResponse(providerRetryDelayMs(retries));
     }
     // A transport interruption is not terminal by itself. Resume automatically
     // only when the in-flight step is a read or a mutation whose RPC uses the
@@ -3530,37 +3527,29 @@ Deno.serve(async (req) => {
       readOnlyCapabilities: readOnlyCapabilityNames,
     });
     if (canResumeSafely) {
-      const retries = Number(taskState.interruptionRetryCount || 0) + 1;
-      if (retries <= 3) {
-        try {
-          await checkpointTask("RUNNING", {
-            ...taskState,
-            phase: "INTERRUPTED",
-            interruptionRetryCount: retries,
-            lastInterruptionAt: new Date().toISOString(),
-          });
-          console.warn("[SarahTiming]", {
-            requestId,
-            stage: "safe_interruption_resume_scheduled",
-            retry: retries,
-            capability: interruptedCapability || "MODEL_CONTINUATION",
-          });
-          return pendingTaskResponse(Math.min(4000, 900 * (2 ** (retries - 1))));
-        } catch (checkpointError) {
-          console.error("Sarah interruption checkpoint failed", {
-            requestId,
-            phase: safeText(taskState.phase, 40) || "UNKNOWN",
-            errorName: checkpointError instanceof Error ? checkpointError.name : "UNKNOWN",
-          });
-          return respond(503, { ok: false, error: "AI_TASK_CHECKPOINT_UNAVAILABLE" });
-        }
+      const retries = nextSarahRetryCount(taskState.interruptionRetryCount);
+      try {
+        await checkpointTask("RUNNING", {
+          ...taskState,
+          phase: "INTERRUPTED",
+          interruptionRetryCount: retries,
+          lastInterruptionAt: new Date().toISOString(),
+        });
+        console.warn("[SarahTiming]", {
+          requestId,
+          stage: "safe_interruption_resume_scheduled",
+          retry: retries,
+          capability: interruptedCapability || "MODEL_CONTINUATION",
+        });
+        return pendingTaskResponse(Math.min(4000, 900 * (2 ** Math.min(2, retries - 1))));
+      } catch (checkpointError) {
+        console.error("Sarah interruption checkpoint failed", {
+          requestId,
+          phase: safeText(taskState.phase, 40) || "UNKNOWN",
+          errorName: checkpointError instanceof Error ? checkpointError.name : "UNKNOWN",
+        });
+        return respond(503, { ok: false, error: "AI_TASK_CHECKPOINT_UNAVAILABLE" });
       }
-      await markTaskFailed("AI_TASK_INTERRUPTED_RETRY_LIMIT");
-      return respond(503, {
-        ok: false,
-        error: "AI_TASK_INTERRUPTED_RETRY_LIMIT",
-        partialProgress: buildPartialProgress(),
-      });
     }
 
     const unresolvedCallIndex = interruptedCapability
