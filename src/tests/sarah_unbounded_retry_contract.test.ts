@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 const gateway = readFileSync("supabase/functions/sarah-ai-chat/index.ts", "utf8");
 const page = readFileSync("src/components/pages/SarahChatPage.tsx", "utf8");
 const taskState = readFileSync("supabase/functions/sarah-ai-chat/taskState.ts", "utf8");
+const checkpointMigration = readFileSync("supabase/migrations/20261127296000_sarah_ai_durable_task_checkpoints.sql", "utf8");
 
 describe("Sarah durable provider retry contract", () => {
   it("does not convert a retry counter into a terminal task failure", () => {
@@ -32,6 +33,12 @@ describe("Sarah durable provider retry contract", () => {
     expect(page).toContain('taskStatus === "COMPLETED"');
     expect(page).toContain('taskStatus === "WAITING_CONFIRMATION"');
     expect(page).toContain('taskStatus === "RUNNING"');
+  });
+
+  it("keeps resumable checkpoints for seven days and renews retention on progress", () => {
+    expect(checkpointMigration).toContain("expires_at timestamptz NOT NULL DEFAULT (now() + interval '7 days')");
+    expect(checkpointMigration).toContain("expires_at = now() + interval '7 days'");
+    expect(checkpointMigration).toContain("AND expires_at > now()");
   });
 
   it("shows the actual retry count without claiming a three-attempt limit", () => {
