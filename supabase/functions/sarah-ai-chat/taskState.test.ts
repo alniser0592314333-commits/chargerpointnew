@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, asksAboutActionOutcome, asksAboutPreviousTaskStatus, hasPriorFinancialMutationAttempt, providerRetryDelayMs, hasExplicitCustomerCreationIntent } from "./taskState";
+import { buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, asksAboutActionOutcome, asksAboutPreviousTaskStatus, hasPriorFinancialMutationAttempt, providerRetryDelayMs, hasExplicitCustomerCreationIntent, nextSarahRetryCount } from "./taskState";
 
 
 describe("Sarah colloquial previous-task status detection", () => {
@@ -48,6 +48,15 @@ describe("Sarah provider retry backoff", () => {
     expect(providerRetryDelayMs(3)).toBe(3600);
     expect(providerRetryDelayMs(4)).toBe(5000);
     expect(providerRetryDelayMs(0)).toBe(900);
+    expect(providerRetryDelayMs(1000)).toBe(5000);
+  });
+
+  it("keeps retryable task interruptions pending without a retry-count cutoff", () => {
+    expect(nextSarahRetryCount(0)).toBe(1);
+    expect(nextSarahRetryCount(3)).toBe(4);
+    expect(nextSarahRetryCount(1000)).toBe(1001);
+    expect(nextSarahRetryCount("invalid")).toBe(1);
+    expect(nextSarahRetryCount(Number.MAX_SAFE_INTEGER)).toBe(Number.MAX_SAFE_INTEGER);
   });
 });
 
