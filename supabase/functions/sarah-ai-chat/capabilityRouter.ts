@@ -7,6 +7,7 @@ const CUSTOMER_REPORT_CAPABILITIES = [
   "get_customer_financial_summary",
   "get_customer_financial_history",
   "audit_customer_payment_allocations",
+  "get_customer_account_statement",
   "list_pending_payments",
 ];
 
@@ -20,12 +21,14 @@ const ORDER_READ_CAPABILITIES = [
 
 const ORDER_CREATE_CAPABILITIES = [
   "create_order_with_items",
+  "create_orders_batch",
   "add_item_to_existing_order",
 ];
 
 const ORDER_EDIT_CAPABILITIES = [
   "get_customer_orders",
   "add_item_to_existing_order",
+  "add_order_items_batch",
   "deliver_order_item",
   "cancel_order_item",
   "cancel_order",
@@ -37,6 +40,7 @@ const FINANCE_READ_CAPABILITIES = [
   "get_customer_financial_summary",
   "get_customer_financial_history",
   "audit_customer_payment_allocations",
+  "get_customer_account_statement",
   "list_pending_payments",
   "list_customers_above_debt_threshold",
 ];
@@ -119,13 +123,22 @@ export const resolveSarahProviderCapabilities = <T extends SarahCapabilityLike>(
   const has = (pattern: RegExp) => pattern.test(text);
   const customerContext = has(/عميل|زبون|حساب|customer|client/);
   const reportIntent = has(/كشف|تقرير|حساب|رصيد|مديون|دفعات|مدفوعات|حركه|financial report|account report/);
-  const orderIntent = has(/طلب|طلبات|اوردر|order|شحن|جهاز/);
+  const singleCustomerStatementIntent = customerContext
+    && has(/كشف حساب|account statement|customer statement/)
+    && !has(/كل العملاء|جميع العملاء|كل الزبائن|جميع الزبائن|all customers|global scan/);
+  const orderIntent = has(/طلب|طلبات|اوردر|order|شحن|جهاز/)
+    || (has(/جوال|موبايل|هاتف|phone|mobile/) && has(/اضف|اضيف|ضيف|سجل|اعمل|انشئ|create|add|edit|update/));
   const financeIntent = has(/دفع|دفعه|دفعات|سداد|رصيد|مديون|محفظه|تحويل|خصم|زياده|مبلغ|شيكل|payment|balance|debt|finance/);
-  const writeIntent = has(/اضف|ضيف|سجل|اعمل|انشئ|عدل|تعديل|صحح|تصحيح|وافق|اعتمد|ارفض|الغ|الغاء|احذف|حذف|سلم|تسليم|وزع|اصلاح|زود|خصم|create|add|edit|update|approve|reject|cancel|delete|deliver|repair/);
+  const writeIntent = has(/اضف|اضيف|ضيف|سجل|اعمل|انشئ|عدل|تعديل|صحح|تصحيح|وافق|اعتمد|ارفض|الغ|الغاء|احذف|حذف|سلم|تسليم|وزع|اصلاح|زود|خصم|create|add|edit|update|approve|reject|cancel|delete|deliver|repair/);
 
   if (customerContext && reportIntent) {
-    CUSTOMER_REPORT_CAPABILITIES.forEach((name) => selected.add(name));
-    FINANCE_READ_CAPABILITIES.forEach((name) => selected.add(name));
+    if (singleCustomerStatementIntent) {
+      selected.add("lookup_customers");
+      selected.add("get_customer_account_statement");
+    } else {
+      CUSTOMER_REPORT_CAPABILITIES.forEach((name) => selected.add(name));
+      FINANCE_READ_CAPABILITIES.forEach((name) => selected.add(name));
+    }
   }
 
   if (orderIntent) {
@@ -137,9 +150,11 @@ export const resolveSarahProviderCapabilities = <T extends SarahCapabilityLike>(
   }
 
   if (financeIntent) {
-    FINANCE_READ_CAPABILITIES.forEach((name) => selected.add(name));
+    if (!singleCustomerStatementIntent) {
+      FINANCE_READ_CAPABILITIES.forEach((name) => selected.add(name));
+    }
     selected.add("lookup_customers");
-    if (has(/سجل|اضف|ضيف|ادخل|اعمل|record|add payment/)) {
+    if (has(/سجل|اضف|اضيف|ضيف|ادخل|اعمل|record|add payment/)) {
       FINANCE_PAYMENT_WRITE_CAPABILITIES.forEach((name) => selected.add(name));
     }
     if (has(/وافق|اعتمد|ارفض|رفض|approve|reject/)) {
@@ -202,7 +217,7 @@ export const resolveSarahProviderCapabilities = <T extends SarahCapabilityLike>(
   // Clearly conversational messages do not need 58 tool schemas. Unknown
   // operational requests deliberately keep the full enabled capability set.
   const hasBusinessDomain = has(/عميل|زبون|حساب|طلب|اوردر|جهاز|شحن|دفع|دفعة|رصيد|مديون|محفظة|تحويل|هدف|مكافأة|مدير|مشرف|صلاحية|كتالوج|تسعيرة|ساعات العمل|جوال باي|admin|customer|order|payment|balance|goal|device|finance|sync|مزامنة/);
-  const hasActionVerb = has(/اضف|ضيف|سجل|اعمل|انشئ|عدل|صحح|وافق|اعتمد|ارفض|الغ|احذف|سلم|وزع|ارفع|نزّل|نفذ|شغل|حدث|create|add|edit|update|approve|reject|cancel|delete|deliver|run|sync/);
+  const hasActionVerb = has(/اضف|اضيف|ضيف|سجل|اعمل|انشئ|عدل|صحح|وافق|اعتمد|ارفض|الغ|احذف|سلم|وزع|ارفع|نزّل|نفذ|شغل|حدث|create|add|edit|update|approve|reject|cancel|delete|deliver|run|sync/);
   if (!hasBusinessDomain && !hasActionVerb) return [];
   return enabledCapabilities;
 };

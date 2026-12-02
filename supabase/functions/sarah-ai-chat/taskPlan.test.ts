@@ -10,7 +10,10 @@ const policy = (overrides: Partial<SarahPlanPolicy> = {}): SarahPlanPolicy => ({
     "get_device_catalog",
     "get_customer_financial_history",
     "audit_customer_payment_allocations",
+    "get_customer_account_statement",
     "create_order_with_items",
+    "create_orders_batch",
+    "add_order_items_batch",
     "adjust_customer_finances",
     "repair_customer_payment_allocations",
     "deliver_order_item",
@@ -24,7 +27,10 @@ const policy = (overrides: Partial<SarahPlanPolicy> = {}): SarahPlanPolicy => ({
     "get_device_catalog",
     "get_customer_financial_history",
     "audit_customer_payment_allocations",
+    "get_customer_account_statement",
     "create_order_with_items",
+    "create_orders_batch",
+    "add_order_items_batch",
     "adjust_customer_finances",
     "repair_customer_payment_allocations",
     "deliver_order_item",
@@ -38,13 +44,17 @@ const policy = (overrides: Partial<SarahPlanPolicy> = {}): SarahPlanPolicy => ({
     "get_device_catalog",
     "get_customer_financial_history",
     "audit_customer_payment_allocations",
+    "get_customer_account_statement",
   ]),
   readPrerequisites: {
     get_customer_orders: ["lookup_customers"],
     audit_customer_payment_allocations: [],
+    get_customer_account_statement: ["lookup_customers"],
   },
   mutationPrerequisites: {
     create_order_with_items: ["lookup_customers", "get_device_catalog"],
+    create_orders_batch: ["lookup_customers", "get_device_catalog"],
+    add_order_items_batch: ["lookup_customers", "get_customer_orders", "get_device_catalog"],
     adjust_customer_finances: ["lookup_customers"],
     repair_customer_payment_allocations: ["audit_customer_payment_allocations"],
     deliver_order_item: ["lookup_customers", "get_customer_orders"],
@@ -214,9 +224,10 @@ describe("Sarah structured execution plans", () => {
     if (mutations.ok) expect(mutations.plan.executionOrder).toEqual([0, 1]);
   });
 
-  it("batches only independent prerequisite-free reads and caps concurrency at three", () => {
+  it("batches independent prerequisite-free reads and caps concurrency at four", () => {
     const result = buildSarahExecutionPlan([
       { name: "lookup_customers", args: { query: "أحمد" }, stepId: id("30") },
+      { name: "lookup_customer_accounts", args: {}, stepId: id("32") },
       { name: "get_device_catalog", args: {}, stepId: id("31") },
       { name: "get_customer_financial_history", args: {}, stepId: id("33") },
       { name: "audit_customer_payment_allocations", args: {}, stepId: id("34") },
@@ -227,7 +238,7 @@ describe("Sarah structured execution plans", () => {
       result.plan.executionOrder,
       result.plan.steps,
       policy().readOnlyCapabilityNames,
-    )).toEqual([0, 1, 2]);
+    )).toEqual([0, 1, 2, 3]);
     expect(selectIndependentReadBatch(
       [0, 1, 2],
       result.plan.steps,
@@ -268,4 +279,95 @@ describe("Sarah structured execution plans", () => {
     )).toEqual([]);
   });
 
+});
+
+
+describe("Sarah multi-customer order batch planning", () => {
+  it("defers the whole batch until customer lookups and catalog reads are verified", () => {
+    const result = buildSarahExecutionPlan([
+      { name: "create_orders_batch", args: { orders: [] }, stepId: id("61") },
+    ], policy());
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.plan.executionOrder).toEqual([]);
+    expect(result.plan.deferredMutationIndices).toEqual([0]);
+    expect(result.plan.steps[0].missingPrerequisites).toEqual(["lookup_customers", "get_device_catalog"]);
+  });
+
+  it("allows the batch only after both prerequisite classes are verified", () => {
+    const result = buildSarahExecutionPlan([
+      { name: "create_orders_batch", args: { orders: [] }, stepId: id("62") },
+    ], policy({
+      verifiedPrerequisiteNames: new Set(["lookup_customers", "get_device_catalog"]),
+    }));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.plan.executionOrder).toEqual([0]);
+    expect(result.plan.steps[0].missingPrerequisites).toEqual([]);
+  });
+});
+
+
+describe("Sarah multi-customer preparation", () => {
+  it("runs three separate customer lookups and the catalog read in one concurrent wave", () => {
+    const result = buildSarahExecutionPlan([
+      { name: "lookup_customers", args: { query: "محمد" }, stepId: id("71") },
+      { name: "lookup_customers", args: { query: "فترس" }, stepId: id("72") },
+      { name: "lookup_customers", args: { query: "ختام" }, stepId: id("73") },
+      { name: "get_device_catalog", args: {}, stepId: id("74") },
+    ], policy());
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(selectIndependentReadBatch(
+      result.plan.executionOrder,
+      result.plan.steps,
+      policy().readOnlyCapabilityNames,
+      4,
+    )).toEqual([0, 1, 2, 3]);
+  });
+});
+
+
+describe("Sarah single-call account statement planning", () => {
+  it("waits for customer identity, then uses the statement read without redundant financial reads", () => {
+    const result = buildSarahExecutionPlan([
+      { name: "lookup_customers", args: { query: "محمد" }, stepId: id("81") },
+      { name: "get_customer_account_statement", args: { customer_code: "A123" }, stepId: id("82") },
+    ], policy());
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.plan.executionOrder).toEqual([0, 1]);
+    expect(result.plan.steps[1].dependsOnStepIds).toEqual([id("81")]);
+    expect(result.plan.steps[1].missingPrerequisites).toEqual([]);
+  });
+});
+
+
+describe("Sarah existing-order item batch planning", () => {
+  it("waits for customer, order and catalog reads before the batch edit", () => {
+    const result = buildSarahExecutionPlan([
+      { name: "add_order_items_batch", args: { items: [] }, stepId: id("91") },
+    ], policy());
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.plan.executionOrder).toEqual([]);
+    expect(result.plan.deferredMutationIndices).toEqual([0]);
+    expect(result.plan.steps[0].missingPrerequisites).toEqual([
+      "lookup_customers",
+      "get_customer_orders",
+      "get_device_catalog",
+    ]);
+  });
+
+  it("unblocks the batch only after all three prerequisite reads are verified", () => {
+    const result = buildSarahExecutionPlan([
+      { name: "add_order_items_batch", args: { items: [] }, stepId: id("92") },
+    ], policy({
+      verifiedPrerequisiteNames: new Set(["lookup_customers", "get_customer_orders", "get_device_catalog"]),
+    }));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.plan.executionOrder).toEqual([0]);
+    expect(result.plan.steps[0].missingPrerequisites).toEqual([]);
+  });
 });

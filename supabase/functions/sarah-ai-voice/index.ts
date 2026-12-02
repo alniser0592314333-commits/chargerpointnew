@@ -322,8 +322,19 @@ Deno.serve(async (request: Request) => {
   }
 
   if (action === "live_token") {
-    const { data: runtimeConfig, error: runtimeError } = await admin.rpc("sarah_ai_get_runtime_config");
-    const { data: providerSecret, error: secretError } = await admin.rpc("sarah_ai_get_provider_secret");
+    const providerConfigStartedAt = Date.now();
+    const [runtimeResult, secretResult] = await Promise.all([
+      admin.rpc("sarah_ai_get_runtime_config"),
+      admin.rpc("sarah_ai_get_provider_secret"),
+    ]);
+    const runtimeConfig = runtimeResult.data;
+    const runtimeError = runtimeResult.error;
+    const providerSecret = secretResult.data;
+    const secretError = secretResult.error;
+    logVoiceTiming("provider_config", providerConfigStartedAt, {
+      enabled: runtimeConfig?.enabled === true,
+      secretAvailable: !secretError && typeof providerSecret === "string" && providerSecret.length > 0,
+    });
     if (runtimeError || !runtimeConfig || runtimeConfig.enabled !== true || runtimeConfig.provider_id !== "gemini") {
       return respond(503, { ok: false, error: "AI_PROVIDER_NOT_CONFIGURED" });
     }
@@ -346,6 +357,7 @@ Deno.serve(async (request: Request) => {
       },
     };
     const liveTokenStartedAt = Date.now();
+    logVoiceTiming("live_token_request_started", undefined, { model: "gemini-3.5-transcribe-live" });
     let tokenResponse: Response;
     try {
       tokenResponse = await fetch("https://generativelanguage.googleapis.com/v1beta/auth_tokens", {
@@ -363,13 +375,24 @@ Deno.serve(async (request: Request) => {
         signal: AbortSignal.timeout(15000),
       });
     } catch (error) {
+      logVoiceTiming("live_token_transport_error", liveTokenStartedAt, {
+        errorName: error instanceof Error ? error.name : "UNKNOWN",
+      });
       console.error("Sarah live token upstream transport failed", {
         errorName: error instanceof Error ? error.name : "UNKNOWN",
         durationMs: Date.now() - liveTokenStartedAt,
       });
       return respond(503, { ok: false, error: "LIVE_TOKEN_UNAVAILABLE" });
     }
+    logVoiceTiming("live_token_provider_response", liveTokenStartedAt, {
+      status: tokenResponse.status,
+      ok: tokenResponse.ok,
+    });
+    const tokenParseStartedAt = Date.now();
     const tokenData = await tokenResponse.json().catch(() => null) as Record<string, unknown> | null;
+    logVoiceTiming("live_token_response_parsed", tokenParseStartedAt, {
+      tokenPresent: typeof tokenData?.name === "string",
+    });
     if (!tokenResponse.ok || typeof tokenData?.name !== "string") {
       const providerError = tokenData?.error && typeof tokenData.error === "object"
         ? tokenData.error as Record<string, unknown> : {};
@@ -383,6 +406,10 @@ Deno.serve(async (request: Request) => {
         error: tokenResponse.status === 429 ? "GEMINI_QUOTA_OR_RATE_LIMIT" : "LIVE_TOKEN_UNAVAILABLE",
       });
     }
+    logVoiceTiming("live_token_created", requestStartedAt, {
+      providerDurationMs: Date.now() - liveTokenStartedAt,
+      model: "gemini-3.5-transcribe-live",
+    });
     console.info("Sarah live token created", {
       durationMs: Date.now() - liveTokenStartedAt,
       model: "gemini-3.5-transcribe-live",

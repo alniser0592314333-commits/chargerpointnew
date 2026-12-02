@@ -8,7 +8,7 @@ export const capabilityRegistry = [
       requiredPermissionGroups: [["customers:view", "customers:read"]],
       declaration: {
         name: "lookup_customers",
-        description: "Find active ChargerPoint customers using ONLY a customer-name fragment or exact four-character customer code. Extract the customer name from the user sentence first; never include action words, payment verbs, amounts, dates, filler words, or the rest of the sentence in query. Example: for «الزبون تجريب دفع عشرة» search query «تجريب» only. Uses typo-tolerant Arabic candidate matching for common spelling/keyboard variants and returns up to five candidate names and codes. Resolve one uniquely strong match automatically when the only differences are harmless Arabic orthographic variants (hamza/alif forms, ya/alif maqsura, spacing, tatweel/diacritics, or a minor obvious typo) and the full name otherwise clearly identifies the same person. Ask the administrator only when multiple candidates exist or the difference could indicate a different person. Never create a customer as a fallback for an unsuccessful or ambiguous lookup.",
+        description: "Find active ChargerPoint customers using ONLY a customer-name fragment or exact four-character customer code. Extract the customer name from the user sentence first; never include action words, payment verbs, amounts, dates, filler words, or the rest of the sentence in query. Example: for «الزبون تجريب دفع عشرة» search query «تجريب» only. Uses typo-tolerant Arabic candidate matching for common spelling/keyboard variants and returns up to five candidate names and codes. Resolve one uniquely strong match automatically when the only differences are harmless Arabic orthographic variants (hamza/alif forms, ya/alif maqsura, spacing, tatweel/diacritics, or a minor obvious typo) and the full name otherwise clearly identifies the same person. Ask the administrator only when multiple candidates exist or the difference could indicate a different person. For one message mentioning multiple different customers, issue one independent lookup_customers call per customer in the SAME model response so the executor can run those lookups concurrently; do not look them up one at a time. Never create a customer as a fallback for an unsuccessful or ambiguous lookup.",
         parameters: {
           type: "OBJECT",
           properties: {
@@ -384,6 +384,22 @@ export const capabilityRegistry = [
       },
     },
     {
+      name: "get_customer_account_statement",
+      requiredPermissionGroups: [["customers:view", "customers:read"], ["customers:financial-view", "finance:view", "finances:read"], ["orders:view", "orders:read"]],
+      declaration: {
+        name: "get_customer_account_statement",
+        description: "Return one customer's account statement through ONE tool call after lookup_customers. Internally it runs the authoritative customer-scoped payment-allocation audit and the latest financial-ledger history read in parallel. It includes current authoritative balance, total payments, allocated/unallocated amounts, all payment/order-item/allocation details, due amounts, statuses, timestamps, plus up to the latest 20 ledger movements (including credits/refunds when present). The payment/order/allocation detail is the full customer-scoped history; the separate ledger-movement list is bounded to 20 entries, so disclose that limit and never claim it is the full ledger history. Prefer this for a single-customer request such as «اعمل كشف حساب لمحمد». Do NOT also call get_customer_financial_summary, get_customer_financial_history, or audit_customer_payment_allocations for the same customer unless this result is explicitly incomplete or truncated. Never repair or modify data; this is read-only. Requires the exact customer_code and optional matching name_hint returned by lookup_customers.",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            customer_code: { type: "STRING", description: "Required exact four-character customer code returned by lookup_customers." },
+            name_hint: { type: "STRING", description: "Optional exact name fragment returned by lookup_customers to disambiguate a code collision." },
+          },
+          required: ["customer_code"],
+        },
+      },
+    },
+    {
       name: "repair_customer_payment_allocations",
       requiredPermissionGroups: [["customers:view", "customers:read"], ["customers:financial-view", "finance:view", "finances:read"], ["orders:view", "orders:read"], ["finance:correction"]],
       declaration: {
@@ -434,7 +450,7 @@ export const capabilityRegistry = [
       requiredPermissionGroups: [["customers:view", "customers:read"], ["orders:view", "orders:read"]],
       declaration: {
         name: "get_customer_orders",
-        description: "Read up to ten recent orders and their item delivery/financial statuses for one customer. First call lookup_customers and use the exact returned four-character code; if it collides, provide a name_hint. No order changes are performed.",
+        description: "Read up to ten recent orders and their item delivery/financial statuses for one customer. First call lookup_customers and use the exact returned four-character code; if it collides, provide a name_hint. When the user asks about orders for multiple customers, issue one get_customer_orders call per customer in the SAME model response after the lookups are verified, so independent order reads can run concurrently. No order changes are performed.",
         parameters: {
           type: "OBJECT",
           properties: {
@@ -471,6 +487,75 @@ export const capabilityRegistry = [
             notes: { type: "STRING", description: "Optional order notes, up to 500 characters." },
           },
           required: ["customer_code", "items"],
+        },
+      },
+    },
+    {
+      name: "create_orders_batch",
+      requiredPermissionGroups: [["customers:view", "customers:read"], ["orders:create"], ["orders:edit", "orders:write"]],
+      declaration: {
+        name: "create_orders_batch",
+        description: "Create orders for multiple DIFFERENT customers in one database batch. Use this when one user message explicitly requests new orders for two or more customers. First resolve every customer with lookup_customers and fetch the active device catalog; pass each exact customer_code and the matching name_hint when needed. Group all requested items for each customer into that customer's single order. Expand quantities into one item entry per physical device (two phones means two repeated item entries in the same order). If the user specifies a phone brand/model, resolve that exact active catalog type; if it is not available, ask instead of silently changing the brand. Only a generic phone with no specified brand/model defaults to Xiaomi (هاتف شاومي). For non-phone devices use exact active catalog names. Do not include the same customer twice, do not use this for editing existing orders, and do not use it if any customer is ambiguous or unresolved. Set has_charger=true only when explicitly requested, otherwise false. The database returns a separate confirmed result for each customer; partial failures do not imply other customers failed. Supports 2 to 10 customers per batch.",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            orders: {
+              type: "ARRAY",
+              description: "Two to ten distinct customer orders. One object per customer.",
+              items: {
+                type: "OBJECT",
+                properties: {
+                  customer_code: { type: "STRING", description: "Exact four-character code returned by lookup_customers." },
+                  name_hint: { type: "STRING", description: "Optional customer name fragment to disambiguate a code collision." },
+                  items: {
+                    type: "ARRAY",
+                    items: {
+                      type: "OBJECT",
+                      properties: {
+                        device_name: { type: "STRING", description: "Exact active catalog type for non-phone devices. Generic phone defaults to Xiaomi." },
+                        has_charger: { type: "BOOLEAN", description: "True only when the user explicitly says the device has a charger; otherwise false." },
+                        manual_price_minor: { type: "INTEGER", description: "Optional positive ILS minor units, only for the catalog's Other device type." },
+                      },
+                      required: ["device_name"],
+                    },
+                  },
+                  notes: { type: "STRING", description: "Optional order notes, up to 500 characters." },
+                },
+                required: ["customer_code", "items"],
+              },
+            },
+          },
+          required: ["orders"],
+        },
+      },
+    },
+    {
+      name: "add_order_items_batch",
+      requiredPermissionGroups: [["customers:view", "customers:read"], ["orders:view", "orders:read"], ["orders:edit", "orders:write"], ["devices:view"]],
+      declaration: {
+        name: "add_order_items_batch",
+        description: "Add devices to multiple existing customer orders in ONE database batch. Use when one message explicitly asks to add items to two or more existing orders, or several items across customer orders. First resolve each customer with lookup_customers, fetch each exact target order with get_customer_orders, and fetch the active device catalog. Pass only exact customer_code, matching name_hint, order_id, and device_type_id from those reads. Expand quantities into one item entry per physical device. For generic phones, use the Xiaomi catalog device ID; for a specified brand/model, use its exact catalog ID and ask if unavailable rather than substituting. has_charger=true only when explicitly requested; otherwise false. Never use this to create a new order. Supports 2 to 20 item additions; each item is independently confirmed and idempotent. Partial failures do not imply other items failed.",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            items: {
+              type: "ARRAY",
+              description: "Two to twenty device additions. One object per physical device.",
+              items: {
+                type: "OBJECT",
+                properties: {
+                  customer_code: { type: "STRING", description: "Exact four-character customer code returned by lookup_customers." },
+                  name_hint: { type: "STRING", description: "Optional matching name fragment from lookup_customers." },
+                  order_id: { type: "STRING", description: "Exact existing order ID returned by get_customer_orders for this customer." },
+                  device_type_id: { type: "STRING", description: "Exact active catalog device_type_id returned by get_device_catalog." },
+                  has_charger: { type: "BOOLEAN", description: "True only when the user explicitly requests a charger." },
+                  manual_price_minor: { type: "INTEGER", description: "Optional positive ILS minor units, only for catalog Other." },
+                },
+                required: ["customer_code", "order_id", "device_type_id"],
+              },
+            },
+          },
+          required: ["items"],
         },
       },
     },
@@ -907,7 +992,7 @@ export const readOnlyCapabilityNames = new Set<string>([
     "list_customers_above_debt_threshold",
     "get_device_catalog", "get_financial_summary", "list_pending_payments",
     "get_customer_financial_summary", "get_customer_financial_history",
-    "audit_customer_payment_allocations", "get_business_day_orders", "get_customer_orders", "list_customer_history_requests",
+    "audit_customer_payment_allocations", "get_customer_account_statement", "get_business_day_orders", "get_customer_orders", "list_customer_history_requests",
     "get_customer_goal_proposal", "get_goals_overview", "list_subordinate_admins",
     "get_admin_custom_permissions", "get_admin_audit_logs", "get_business_hours_settings",
     "get_jawwal_pay_recipient", "get_local_sync_status", "get_sarah_ai_provider_settings",
@@ -919,9 +1004,12 @@ export const readOnlyCapabilityNames = new Set<string>([
     get_customer_financial_history: ["lookup_customers"],
     get_customer_orders: ["lookup_customers"],
     audit_customer_payment_allocations: [],
+    get_customer_account_statement: ["lookup_customers"],
   };
   export const deferredMutationPrerequisites: Record<string, string[]> = {
     create_order_with_items: ["lookup_customers", "get_device_catalog"],
+    create_orders_batch: ["lookup_customers", "get_device_catalog"],
+    add_order_items_batch: ["lookup_customers", "get_customer_orders", "get_device_catalog"],
     add_item_to_existing_order: ["lookup_customers", "get_customer_orders", "get_device_catalog"],
     record_and_approve_customer_payment: ["lookup_customers"],
     approve_payment_submission: ["list_pending_payments"],

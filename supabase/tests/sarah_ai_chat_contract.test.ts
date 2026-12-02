@@ -1091,3 +1091,17 @@ describe("Sarah bounded phone-directory capability", () => {
     expect(freshReadPolicy).toContain("isPhoneDirectoryReadIntent");
   });
 });
+
+
+describe("Sarah multi-customer order device selection", () => {
+  it("defaults only explicitly generic phone names and rejects missing device names", () => {
+    const batchStart = source.indexOf('toolName === "create_orders_batch"');
+    const batchEnd = source.indexOf('toolName === "create_order_with_items"', batchStart);
+    const batchHandler = source.slice(batchStart, batchEnd);
+    expect(batchStart).toBeGreaterThanOrEqual(0);
+    expect(batchEnd).toBeGreaterThan(batchStart);
+    expect(batchHandler).toContain('typeof rawDeviceName !== "string" || !suppliedDeviceName');
+    expect(batchHandler).toContain('genericPhoneNames.has(suppliedDeviceName.toLocaleLowerCase())');
+    expect(batchHandler).not.toContain('!rawDeviceName || !suppliedDeviceName || genericPhoneNames.has');
+  });
+});

@@ -648,9 +648,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
       ? currentLabel + (progress.failureCode ? " — " + progress.failureCode : "")
       : stale
         ? currentLabel + " — آخر تحديث محفوظ منذ أكثر من 30 ثانية"
-        : phase === "PROVIDER_RETRY"
-          ? currentLabel + " (" + progress.providerRetryCount + "/3)"
-          : currentLabel;
+        : currentLabel;
     const progressSteps = progress.steps.map((step) => ({
       label: capabilityLabels[step.capability] || "خطوة تنفيذ",
       status: step.status,

@@ -12,6 +12,7 @@ const names = [
   "get_customer_financial_summary",
   "get_customer_financial_history",
   "audit_customer_payment_allocations",
+  "get_customer_account_statement",
   "list_pending_payments",
   "record_and_approve_customer_payment",
   "adjust_customer_finances",
@@ -19,7 +20,9 @@ const names = [
   "get_device_catalog",
   "get_business_day_orders",
   "create_order_with_items",
+  "create_orders_batch",
   "add_item_to_existing_order",
+  "add_order_items_batch",
   "deliver_order_item",
   "cancel_order_item",
   "cancel_order",
@@ -54,6 +57,38 @@ describe("Sarah model-visible capability routing", () => {
     expect(selectedNames).not.toContain("record_and_approve_customer_payment");
     expect(selectedNames).not.toContain("adjust_customer_finances");
     expect(selected.length).toBeLessThan(12);
+  });
+
+  it("routes a single-customer account statement through one financial read", () => {
+    const selectedNames = resolveSarahProviderCapabilities("اعمل كشف حساب لمحمد", enabled)
+      .map((item) => item.name);
+    expect(selectedNames).toContain("lookup_customers");
+    expect(selectedNames).toContain("get_customer_account_statement");
+    expect(selectedNames).not.toContain("get_customer_financial_summary");
+    expect(selectedNames).not.toContain("get_customer_financial_history");
+    expect(selectedNames).not.toContain("audit_customer_payment_allocations");
+    expect(selectedNames).not.toContain("list_pending_payments");
+  });
+
+  it("exposes batch order creation when one message targets multiple customers", () => {
+    const selectedNames = resolveSarahProviderCapabilities(
+      "اضيفي جوال لمحمد وجوالين لختام",
+      enabled,
+    ).map((item) => item.name);
+    expect(selectedNames).toContain("lookup_customers");
+    expect(selectedNames).toContain("get_device_catalog");
+    expect(selectedNames).toContain("create_orders_batch");
+  });
+
+  it("exposes the existing-order item batch for edits across customer orders", () => {
+    const selectedNames = resolveSarahProviderCapabilities(
+      "ضيفي جوال على طلب محمد وجوال على طلب ختام",
+      enabled,
+    ).map((item) => item.name);
+    expect(selectedNames).toContain("lookup_customers");
+    expect(selectedNames).toContain("get_customer_orders");
+    expect(selectedNames).toContain("get_device_catalog");
+    expect(selectedNames).toContain("add_order_items_batch");
   });
 
   it("combines order and finance tools for a multi-part request", () => {
