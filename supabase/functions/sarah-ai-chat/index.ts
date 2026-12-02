@@ -1282,16 +1282,19 @@ Deno.serve(async (req) => {
           const rawDeviceName = item.device_name ?? item.deviceName;
           const suppliedDeviceName = typeof rawDeviceName === "string" ? safeText(rawDeviceName, 64) : "";
           const genericPhoneNames = new Set(["جوال", "هاتف", "موبايل", "جهاز جوال", "phone", "mobile", "smartphone", "cellphone"]);
-          const deviceName = !rawDeviceName || !suppliedDeviceName || genericPhoneNames.has(suppliedDeviceName.toLocaleLowerCase())
-            ? "هاتف شاومي"
-            : suppliedDeviceName;
           const chargerInput = item.has_charger ?? item.hasCharger;
           const hasCharger = chargerInput === true;
           const manualPrice = item.manual_price_minor ?? item.manualPriceMinor;
-          if ((chargerInput !== undefined && chargerInput !== null && typeof chargerInput !== "boolean")
-            || (rawDeviceName !== undefined && rawDeviceName !== null && typeof rawDeviceName !== "string")) {
+          // Only an explicitly generic phone request may use the Xiaomi default.
+          // Missing, null, empty, or malformed device names must never become a
+          // guessed catalog item in a multi-customer batch.
+          if (typeof rawDeviceName !== "string" || !suppliedDeviceName
+            || (chargerInput !== undefined && chargerInput !== null && typeof chargerInput !== "boolean")) {
             return { response: respond(400, { ok: false, error: "ORDER_ITEM_INVALID" }) };
           }
+          const deviceName = genericPhoneNames.has(suppliedDeviceName.toLocaleLowerCase())
+            ? "هاتف شاومي"
+            : suppliedDeviceName;
           const cleanItem: Record<string, unknown> = { device_name: deviceName, has_charger: hasCharger };
           if (manualPrice !== undefined && manualPrice !== null) {
             if (typeof manualPrice !== "number" || !Number.isSafeInteger(manualPrice) || manualPrice <= 0) {
