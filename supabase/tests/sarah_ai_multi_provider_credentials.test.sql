@@ -139,12 +139,11 @@ END;
 $denied$;
 RESET ROLE;
 
-INSERT INTO public.admin_custom_permissions(admin_id,permission,is_grant)
-VALUES ('00000000-0000-4000-8000-000000000008','ai:manage',true);
+-- Reuse the fixture's separate ai:manage-only admin so the ai:use-only actor stays isolated.
 SET ROLE authenticated;
 SELECT set_config('request.jwt.claim.role','authenticated',false);
-SELECT set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000008',false);
-SELECT set_config('request.jwt.claim.session_id','20000000-0000-4000-8000-000000000008',false);
+SELECT set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000007',false);
+SELECT set_config('request.jwt.claim.session_id','20000000-0000-4000-8000-000000000007',false);
 DO $manager$
 BEGIN
   IF jsonb_array_length(public.sarah_ai_list_provider_credentials()) <> 2 THEN
