@@ -34,7 +34,7 @@ BEGIN
   v_result := public.sarah_ai_save_provider_credential(
     'groq','llm','llama-3.3-70b-versatile',
     '{"temperature":0.2,"maxOutputTokens":2048,"timeoutMs":15000}'::jsonb,
-    '{}'::jsonb,'groq-test-key-01234567890123456789'
+    '{}'::jsonb,10,'groq-test-key-01234567890123456789'
   );
   IF v_result->>'saved' <> 'true' OR v_result->>'enabled' <> 'false' THEN
     RAISE EXCEPTION 'Provider credential must save disabled pending a connection test';
@@ -44,6 +44,7 @@ BEGIN
   IF jsonb_array_length(v_result) <> 1
      OR v_result->0->>'provider_id' <> 'groq'
      OR v_result->0->>'has_api_key' <> 'true'
+     OR v_result->0->>'priority' <> '10'
      OR v_result->0 ? 'secret_id'
      OR v_result->0 ? 'api_key' THEN
     RAISE EXCEPTION 'Safe provider list leaked a secret or returned incorrect metadata';
