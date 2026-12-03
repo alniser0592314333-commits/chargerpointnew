@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { diagnoseSarahVoiceError, sarahVoiceErrorMessage } from "./sarahVoiceDiagnostics";
 
 describe("Sarah voice diagnostics", () => {
-  it("classifies abnormal websocket closure as a network interruption", () => {
+  it("distinguishes abnormal websocket closure from a confirmed network outage", () => {
     const result = diagnoseSarahVoiceError({ code: 1006, reason: "abnormal closure" });
-    expect(result.code).toBe("VOICE_NETWORK_DISCONNECTED");
+    expect(result.code).toBe("VOICE_WEBSOCKET_HANDSHAKE_FAILED");
     expect(result.closeCode).toBe(1006);
   });
 
