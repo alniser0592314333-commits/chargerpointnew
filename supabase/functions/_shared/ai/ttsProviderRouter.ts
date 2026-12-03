@@ -97,6 +97,7 @@ export async function synthesizeWithProviderFailover(
     },
     {
       timeoutMs: options.timeoutMs ?? 18000,
+      healthScope: "tts",
       onAttempt: (summary) => options.onAttempt?.(summary.providerId, summary.status, summary.durationMs),
     },
   );
