@@ -27,11 +27,16 @@ describe("Sarah capability registry contracts", () => {
   it("keeps Sarah's Super Admin permission editor aligned with the admin UI permission catalog", () => {
     const registrySource = readFileSync("supabase/functions/sarah-ai-chat/capabilityRegistry.ts", "utf8");
     const adminUi = readFileSync("src/components/pages/AdminManagementPage.tsx", "utf8");
+    const gateway = readFileSync("supabase/functions/sarah-ai-chat/index.ts", "utf8");
     const managedPermissionEnum = registrySource.match(/permission:\s*\{\s*type:\s*"STRING",\s*enum:\s*\[([^\]]+)\]/);
+    const executorAllowlist = gateway.match(/const allowedPermissions = new Set\(\[([\s\S]*?)\]\);/);
     expect(managedPermissionEnum).not.toBeNull();
+    expect(executorAllowlist).not.toBeNull();
     const managedPermissions = [...(managedPermissionEnum?.[1] || "").matchAll(/"([^"]+)"/g)].map((match) => match[1]);
     const selectablePermissions = [...adminUi.matchAll(/key:\s*"([^"]+)"/g)].map((match) => match[1]);
+    const executablePermissions = [...(executorAllowlist?.[1] || "").matchAll(/"([^"]+)"/g)].map((match) => match[1]);
     expect(managedPermissions).toEqual(selectablePermissions);
+    expect(managedPermissions).toEqual(executablePermissions);
   });
 
   it("has an explicit prerequisite policy for every registered mutation capability", () => {
