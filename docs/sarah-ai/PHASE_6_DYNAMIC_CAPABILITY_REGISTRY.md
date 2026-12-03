@@ -75,7 +75,7 @@ The following sixty-one bounded capabilities are registered today:
 | list_subordinate_admins | admin:manage | Up to 100 subordinate admin account summaries without credentials |
 | get_admin_custom_permissions | admin:manage AND Super Admin role | Custom permission overrides for one exact subordinate admin; original RPC is Super Admin-only |
 | get_admin_audit_logs | admin:manage | Up to 100 recent admin audit events, optionally filtered to one target |
-| set_admin_permission | admin:manage AND Super Admin role | Grants or explicitly denies one exact system permission through the original RPC; secure BIN required |
+| set_admin_permission | admin:manage AND Super Admin role | Grants or explicitly denies one exact system permission through a database RPC that preserves the target admin's existing effective permissions; validates against the system permission allowlist; secure BIN required |
 | suspend_admin | admin:manage AND Super Admin role | Suspends one subordinate admin through the original RPC; secure BIN required |
 | activate_admin | admin:manage AND Super Admin role | Reactivates one subordinate admin through the original RPC; secure BIN required |
 | get_sarah_ai_provider_settings | ai:manage | Reads sanitized Gemini provider/model/generation settings and whether a key exists; never returns the key |
