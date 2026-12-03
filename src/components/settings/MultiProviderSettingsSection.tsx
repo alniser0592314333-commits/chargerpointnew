@@ -121,7 +121,7 @@ export const MultiProviderSettingsSection: React.FC<{ locale: "ar" | "en" }> = (
       ? "OpenAI API مدفوع حسب الاستخدام. هل توافق على تفعيل هذا المسار عند تعطل المزود الأساسي؟"
       : "OpenAI API is usage-billed. Do you approve enabling it as a fallback when the primary provider is unavailable?")) return;
     setBusy(key); setError(""); setNotice("");
-    try { await aiSettingsService.setProviderEnabled(card.providerId, card.serviceType, enabled); await refresh(); }
+    try { await aiSettingsService.setProviderEnabled(card.providerId, card.serviceType, enabled, enabled && card.providerId === "openai"); await refresh(); }
     catch (e) { setError(errorText(e, ar)); }
     finally { setBusy(null); }
   };
