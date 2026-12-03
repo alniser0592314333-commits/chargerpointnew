@@ -263,12 +263,12 @@ END;
 $function$;
 
 REVOKE ALL ON FUNCTION public.sarah_ai_list_provider_credentials() FROM PUBLIC, anon, service_role;
-REVOKE ALL ON FUNCTION public.sarah_ai_save_provider_credential(text,text,text,jsonb,jsonb,text) FROM PUBLIC, anon, service_role;
+REVOKE ALL ON FUNCTION public.sarah_ai_save_provider_credential(text,text,text,jsonb,jsonb,integer,text) FROM PUBLIC, anon, service_role;
 REVOKE ALL ON FUNCTION public.sarah_ai_get_provider_credential(text,text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.sarah_ai_set_provider_credential_state(text,text,boolean,text) FROM PUBLIC, anon, service_role;
 REVOKE ALL ON FUNCTION public.sarah_ai_delete_provider_credential(text,text) FROM PUBLIC, anon, service_role;
 GRANT EXECUTE ON FUNCTION public.sarah_ai_list_provider_credentials() TO authenticated;
-GRANT EXECUTE ON FUNCTION public.sarah_ai_save_provider_credential(text,text,text,jsonb,jsonb,text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.sarah_ai_save_provider_credential(text,text,text,jsonb,jsonb,integer,text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.sarah_ai_get_provider_credential(text,text) TO service_role;
 GRANT EXECUTE ON FUNCTION public.sarah_ai_set_provider_credential_state(text,text,boolean,text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.sarah_ai_delete_provider_credential(text,text) TO authenticated;
