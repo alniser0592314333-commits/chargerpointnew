@@ -22,6 +22,7 @@ import { globalSyncBridge } from './infrastructure/sync/syncBridge';
 import { syncEventEmitter } from './infrastructure/sync/syncEngine';
 import { HomePage } from './components/pages/HomePage';
 import { SarahChatPage } from './components/pages/SarahChatPage';
+import SarahFloatingAssistant from './components/shell/SarahFloatingAssistant';
 import { DaysOrdersPage } from './components/pages/DaysOrdersPage';
 import { DayDetailPage } from './components/pages/DayDetailPage';
 import { AddOrderPage } from './components/pages/AddOrderPage';
@@ -946,6 +947,7 @@ export default function App() {
       <I18nProvider>
         <ToastProvider>
           <SyncOrderNumberNotice />
+          {isAuthenticated && !bootError && <SarahFloatingAssistant userSession={userSession} currentPath={parseRoute(currentPath).pathname} onNavigate={(path) => navigate(path)} />}
           {isPublicPortalPath(parseRoute(currentPath).pathname) ? (
             <div className="public-portal-host min-h-screen">{renderContent()}</div>
           ) : isSuspended ? (
