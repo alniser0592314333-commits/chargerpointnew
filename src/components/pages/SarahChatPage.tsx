@@ -184,7 +184,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   const sessionPreparationRef = useRef<Promise<void> | null>(null);
   useEffect(() => {
     const accountId = session?.authUserId;
-    if (!accountId) { sessionPreparationRef.current = null; return; }
+    if (!accountId) { sessionPreparationRef.current = null; sarahVoiceService.clearPreparedSession(); return; }
     let active = true;
     recordSarahDiagnostic("connection", "SARAH_CHAT_OPENED", "Preparing authenticated session and read-only provider preflight.");
     const preparation = Promise.allSettled([

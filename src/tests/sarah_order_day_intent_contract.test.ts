@@ -1,0 +1,33 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+const registry = readFileSync("supabase/functions/sarah-ai-chat/capabilityRegistry.ts", "utf8");
+const gateway = readFileSync("supabase/functions/sarah-ai-chat/index.ts", "utf8");
+const migration = readFileSync("supabase/migrations/20261203090000_sarah_ai_order_day_routing_and_secure_reopen.sql", "utf8");
+
+describe("Sarah order day selection and duplicate-order prevention", () => {
+  it("requires a customer order read before create and directs existing same-day orders to item addition", () => {
+    expect(registry).toContain('create_order_with_items: ["lookup_customers", "get_customer_orders", "get_business_day_orders", "get_device_catalog"]');
+    const create = registry.slice(registry.indexOf('name: "create_order_with_items"'), registry.indexOf('name: "create_orders_batch"'));
+    expect(create).toContain("NEVER call this create capability");
+    expect(create).toContain("add_item_to_existing_order");
+    expect(create).toContain("business_date");
+  });
+  it("uses trusted current day by default and passes explicit date only when the user specified one", () => {
+    const create = gateway.slice(gateway.indexOf('toolName === "create_order_with_items"'), gateway.indexOf('toolName === "lookup_customer_accounts"'));
+    expect(create).toContain("explicitDateInRequest ? safeText(rawBusinessDate, 10) : null");
+    expect(create).toContain("p_business_date: businessDate");
+  });
+  it("requires secure confirmation for delivered-order additions and Super Admin to reopen closed days", () => {
+    expect(registry).toContain('return args.requires_bin_confirmation === true');
+    expect(migration).toContain("public.admin_set_business_day_status(v_day_id,false,p_bin)");
+    expect(migration).toContain("public.verify_admin_bin(p_bin)");
+    expect(migration).toContain("BIN_REQUIRED");
+    expect(migration).toContain("business_day_is_closed");
+  });
+  it("does not persist BIN in the create-order idempotency payload", () => {
+    const payload = migration.slice(migration.indexOf("v_payload_marker"), migration.indexOf("v_closed_marker"));
+    expect(payload).not.toContain("p_bin");
+    expect(migration).toContain("'business_date'',p_business_date");
+  });
+});

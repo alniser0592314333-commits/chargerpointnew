@@ -83,6 +83,7 @@ const mapGeminiError = (status: number) =>
 
 const classifyCapabilityFailure = (sqlState: string, message: string): string => {
   if (/INSUFFICIENT_CUSTOMER_CREDIT/i.test(message)) return "INSUFFICIENT_CUSTOMER_CREDIT";
+  if (sqlState === "P4004" || /BIN_REQUIRED/i.test(message)) return "BIN_CONFIRMATION_REQUIRED";
   if (/FINANCIAL_POSTCONDITION_FAILED/i.test(message)) return "FINANCIAL_POSTCONDITION_FAILED";
   if (sqlState === "42501" || sqlState === "P4003") return "AI_CAPABILITY_PERMISSION_REVOKED";
   if (sqlState === "28000") return "SESSION_EXPIRED";
@@ -1377,7 +1378,17 @@ Deno.serve(async (req) => {
       const nameHint = typeof rawNameHint === "string" ? safeText(rawNameHint, 64) : null;
       const invalidNameHint = rawNameHint !== undefined && rawNameHint !== null
         && (typeof rawNameHint !== "string" || nameHint === null || nameHint.length < 2);
+      const rawBusinessDate = args.business_date;
+      const businessDate = explicitDateInRequest ? safeText(rawBusinessDate, 10) : null;
+      const parsedBusinessDate = businessDate ? Date.parse(businessDate + "T00:00:00Z") : NaN;
+      const validBusinessDate = !explicitDateInRequest || (Boolean(businessDate)
+        && /^\\d{4}-\\d{2}-\\d{2}$/.test(businessDate)
+        && Number.isFinite(parsedBusinessDate)
+        && new Date(parsedBusinessDate).toISOString().slice(0, 10) === businessDate);
       if (!/^[A-Fa-f0-9]{4}$/.test(customerCode) || invalidNameHint
+        || !validBusinessDate
+        || (rawBusinessDate !== undefined && rawBusinessDate !== null && typeof rawBusinessDate !== "string")
+        || (args.requires_bin_confirmation !== undefined && typeof args.requires_bin_confirmation !== "boolean")
         || !Array.isArray(args.items) || args.items.length < 1 || args.items.length > 10) {
         return { response: respond(400, { ok: false, error: "ORDER_INPUT_INVALID" }) };
       }
@@ -1420,6 +1431,8 @@ Deno.serve(async (req) => {
         p_name_hint: nameHint,
         p_items: cleanItems,
         p_notes: notes,
+        p_business_date: businessDate,
+        p_bin: actionBin,
       });
       toolResult = result.data;
       toolError = result.error;
@@ -1783,7 +1796,8 @@ Deno.serve(async (req) => {
         || (chargerInput !== undefined && chargerInput !== null && typeof chargerInput !== "boolean")
         || (rawDeviceName !== undefined && rawDeviceName !== null && typeof rawDeviceName !== "string")
         || (manualPrice !== undefined && manualPrice !== null
-          && (typeof manualPrice !== "number" || !Number.isSafeInteger(manualPrice) || manualPrice <= 0))) {
+          && (typeof manualPrice !== "number" || !Number.isSafeInteger(manualPrice) || manualPrice <= 0))
+        || (args.requires_bin_confirmation !== undefined && typeof args.requires_bin_confirmation !== "boolean")) {
         return { response: respond(400, { ok: false, error: "ADD_ORDER_ITEM_INPUT_INVALID" }) };
       }
       if (!deviceTypeId) {
@@ -1808,6 +1822,7 @@ Deno.serve(async (req) => {
         p_device_type_id: deviceTypeId,
         p_has_charger: hasCharger,
         p_manual_price_minor: manualPrice ?? null,
+        p_bin: actionBin,
       });
       toolResult = result.data;
       toolError = result.error;
