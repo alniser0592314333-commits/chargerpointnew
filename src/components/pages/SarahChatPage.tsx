@@ -1060,9 +1060,9 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     }
     const durationMs = durationOverride ?? audioDurationMs;
     const mimeType = mimeOverride || audioMimeType || blob.type.split(";")[0] || "audio/webm";
-    await sessionPreparationRef.current?.catch(() => undefined);
-    if (!isCurrent(accountId)) return;
     setAudioUploading(true);
+    await sessionPreparationRef.current?.catch(() => undefined);
+    if (!isCurrent(accountId)) { setAudioUploading(false); return; }
     cancelTranscriptionRef.current = false;
     setError("");
     setBusyStatus("جارٍ تحويل التسجيل إلى نص...");
