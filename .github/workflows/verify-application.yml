@@ -1396,6 +1396,14 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/sarah_ai_provider_config.test.sql
+      - name: Apply Sarah multi-provider credential registry migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261203120000_sarah_ai_multi_provider_credentials.sql
+      - name: Verify multi-provider credential isolation, Vault rotation, and enable gating
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/sarah_ai_multi_provider_credentials.test.sql
       - name: Apply Sarah AI actor quota migration
         env:
           PGPASSWORD: postgres
