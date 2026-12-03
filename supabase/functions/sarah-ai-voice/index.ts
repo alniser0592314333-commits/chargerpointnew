@@ -134,25 +134,70 @@ Deno.serve(async (request: Request) => {
     if (secretResult.error || typeof providerSecret !== "string" || !providerSecret) {
       return respond(503, { ok: false, error: "PROVIDER_CREDENTIAL_UNAVAILABLE" });
     }
-    const models = ["gemini-3.8-flash", "gemini-3.5-transcribe-live", "gemini-3.8-flash-tts"];
-    const checks = await Promise.all(models.map(async (model) => {
-      try {
-        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}`, {
-          method: "GET",
-          headers: { "x-goog-api-key": providerSecret },
-          signal: AbortSignal.timeout(10000),
-        });
-        await response.body?.cancel().catch(() => undefined);
-        return response.ok;
-      } catch {
-        return false;
-      }
-    }));
-    if (checks.some((ok) => !ok)) {
+
+    // Mint the exact constrained, single-use token needed by the Live socket.
+    // The client keeps it in memory; neither the provider key nor token is logged or persisted.
+    const now = Date.now();
+    const expiresAt = new Date(now + 15 * 60 * 1000).toISOString();
+    const newSessionExpireTime = new Date(now + 5 * 60 * 1000).toISOString();
+    const liveConfig = {
+      responseModalities: ["TEXT"],
+      inputAudioTranscription: {
+        languageCodes: [],
+        customVocabulary: [
+          "نقطة الشحن", "سارة", "آيفون", "سامسونج", "شاومي", "ريدمي",
+          "أوبو", "هواوي", "شاحن", "بطارية", "رصيد", "دفعة",
+          "طلب", "تم التسليم", "قيد الشحن", "BIN",
+        ],
+      },
+    };
+    let tokenResponse: Response;
+    try {
+      tokenResponse = await fetch("https://generativelanguage.googleapis.com/v1beta/auth_tokens", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": providerSecret },
+        body: JSON.stringify({
+          uses: 1,
+          expireTime: expiresAt,
+          newSessionExpireTime,
+          liveConnectConstraints: {
+            model: "models/gemini-3.5-transcribe-live",
+            config: liveConfig,
+          },
+        }),
+        signal: AbortSignal.timeout(15000),
+      });
+    } catch (error) {
+      logVoiceTiming("provider_preflight_transport_error", preflightStartedAt, {
+        errorName: error instanceof Error ? error.name : "UNKNOWN",
+      });
       return respond(503, { ok: false, error: "VOICE_PROVIDER_PREFLIGHT_UNAVAILABLE" });
     }
-    logVoiceTiming("provider_preflight_ready", preflightStartedAt, { modelChecks: models.length });
-    return respond(200, { ok: true, ready: true });
+    const tokenData = await tokenResponse.json().catch(() => null) as Record<string, unknown> | null;
+    if (!tokenResponse.ok || typeof tokenData?.name !== "string" || !tokenData.name) {
+      const providerError = tokenData?.error && typeof tokenData.error === "object"
+        ? tokenData.error as Record<string, unknown> : {};
+      console.error("Sarah voice preflight token rejected", {
+        providerStatus: tokenResponse.status,
+        providerCode: typeof providerError.status === "string" ? providerError.status : "UNKNOWN",
+      });
+      return respond(tokenResponse.status === 429 ? 429 : 503, {
+        ok: false,
+        error: tokenResponse.status === 429 ? "GEMINI_QUOTA_OR_RATE_LIMIT" : "VOICE_PROVIDER_PREFLIGHT_UNAVAILABLE",
+      });
+    }
+    logVoiceTiming("provider_preflight_ready", preflightStartedAt, {
+      model: "gemini-3.5-transcribe-live",
+      tokenReady: true,
+    });
+    return respond(200, {
+      ok: true,
+      ready: true,
+      liveToken: tokenData.name,
+      model: "gemini-3.5-transcribe-live",
+      expiresAt: typeof tokenData.expireTime === "string" ? tokenData.expireTime : expiresAt,
+      newSessionExpireTime,
+    });
   }
 
   if (action === "transcribe") {

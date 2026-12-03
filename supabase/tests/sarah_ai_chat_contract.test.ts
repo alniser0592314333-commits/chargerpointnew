@@ -1132,7 +1132,10 @@ describe("Sarah provider preflight contract", () => {
     expect(preflight).toContain('admin.rpc("sarah_ai_get_provider_secret")');
     expect(preflight).toContain('method: "GET"');
     expect(preflight).not.toContain("generateContent");
-    expect(preflight).not.toContain("auth_tokens");
+    expect(preflight).toContain("auth_tokens");
+    expect(preflight).toContain("uses: 1");
+    expect(preflight).toContain("newSessionExpireTime");
+    expect(preflight).toContain("liveToken: tokenData.name");
     expect(voiceService).toContain('action: "preflight"');
   });
 

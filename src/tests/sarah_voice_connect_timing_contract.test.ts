@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 const voiceCall = readFileSync("src/components/pages/SarahVoiceCall.tsx", "utf8");
 const voiceEdge = readFileSync("supabase/functions/sarah-ai-voice/index.ts", "utf8");
+const voiceService = readFileSync("src/services/ai/sarahVoiceService.ts", "utf8");
 
 describe("Sarah first live-voice response timing diagnostics", () => {
   it("separates audio context, live token, websocket, and microphone setup time", () => {
@@ -26,5 +27,22 @@ describe("Sarah first live-voice response timing diagnostics", () => {
     expect(liveToken).toContain('logVoiceTiming("live_token_provider_response"');
     expect(liveToken).toContain('logVoiceTiming("live_token_response_parsed"');
     expect(liveToken).not.toContain('logVoiceTiming("live_token_created", undefined, { token: tokenData.name');
+  });
+});
+
+
+describe("Sarah Live token prewarming", () => {
+  it("mints a constrained one-use token during authenticated page preflight", () => {
+    const preflight = voiceEdge.slice(voiceEdge.indexOf('if (action === "preflight")'), voiceEdge.indexOf('if (action === "transcribe")'));
+    expect(preflight).toContain("v1beta/auth_tokens");
+    expect(preflight).toContain("uses: 1");
+    expect(preflight).toContain("models/gemini-3.5-transcribe-live");
+    expect(preflight).toContain("liveToken: tokenData.name");
+  });
+  it("keeps the token in memory and consumes it once before falling back to fresh provisioning", () => {
+    expect(voiceService).toContain("const preparedLiveTokens = new Map");
+    expect(voiceService).toContain("preparedLiveTokens.delete(expectedAuthUserId)");
+    expect(voiceService).toContain("prefetched_reused");
+    expect(voiceService).not.toContain("localStorage.setItem");
   });
 });
