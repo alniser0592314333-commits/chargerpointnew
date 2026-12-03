@@ -1931,6 +1931,8 @@ export interface AdminRow {
   is_active: boolean;
   version: number;
   created_at: string;
+  /** Authoritative effective permissions from rpc_fetch_admins. */
+  permissions?: string[];
   disabled_at?: string | null;
   disabled_by?: string | null;
 }
