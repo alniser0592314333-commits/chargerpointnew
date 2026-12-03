@@ -173,6 +173,12 @@ export const sarahVoiceService = {
     return { path, mimeType: base, durationMs, sizeBytes: blob.size };
   },
 
+  async prepareSession(expectedAuthUserId: string): Promise<void> {
+    const startedAt = performance.now();
+    await invokeVoiceFunction<{ ready?: boolean }>(expectedAuthUserId, { action: "preflight" });
+    recordSarahDiagnostic("voice_preflight", "ready", `durationMs=${Math.round(performance.now() - startedAt)}`);
+  },
+
   async transcribe(expectedAuthUserId: string, path: string, mimeType: string): Promise<string> {
     if (!ALLOWED_MIME_TYPES.has(mimeType)) throw new Error("AUDIO_FORMAT_UNSUPPORTED");
     const startedAt = performance.now();
