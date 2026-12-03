@@ -39,6 +39,10 @@ describe("Sarah phone defaults and secure payment confirmation", () => {
     "supabase/migrations/20261127230000_sarah_ai_customer_financial_adjustments.sql",
     "utf8",
   );
+  const canonicalSyncMigration = readFileSync(
+    "supabase/migrations/00116_restore_canonical_sync_command_contract.sql",
+    "utf8",
+  );
 
 
   it("defaults a generic or unspecified phone to Xiaomi without asking", () => {
@@ -127,6 +131,29 @@ describe("Sarah phone defaults and secure payment confirmation", () => {
     expect(financeAdjustmentMigration).toContain("finance:credit-adjustment");
     expect(financeAdjustmentMigration).toContain("finance:refund");
     expect(financeAdjustmentMigration).toContain("sarah_ai_action_idempotency");
+  });
+
+
+  it("proves protected customer fields are BIN-gated by the canonical database command, not only the Sarah UI", () => {
+    expect(canonicalSyncMigration).toContain("v_required_perm := 'customers:debt-limit'");
+    expect(canonicalSyncMigration).toContain("v_required_perm := 'customers:charger-exemption'");
+    expect(canonicalSyncMigration).toContain("p_payload ? 'debtLimitMinor'");
+    expect(canonicalSyncMigration).toContain("p_payload ? 'chargerFeeExempt'");
+    expect(canonicalSyncMigration).toContain("Authorization required: BIN is required for %");
+    expect(canonicalSyncMigration).toContain("public.verify_admin_bin(v_bin) IS NOT TRUE");
+    expect(canonicalSyncMigration.indexOf("public.verify_admin_bin(v_bin)"))
+      .toBeLessThan(canonicalSyncMigration.indexOf("CASE p_command_type"));
+  });
+
+  it("keeps the canonical database permission and BIN matrix aligned for goals, item edits, delivery, and cancellation", () => {
+    expect(canonicalSyncMigration).toContain("WHEN 'ADD_ORDER_ITEM' THEN");
+    expect(canonicalSyncMigration).toContain("v_required_perm := 'orders:edit'");
+    expect(canonicalSyncMigration).toContain("WHEN 'CREATE_GOAL', 'UPDATE_GOAL_CONFIG', 'UPDATE_GOAL_PROGRESS' THEN");
+    expect(canonicalSyncMigration).toContain("v_required_perm := 'goals:manage'");
+    expect(canonicalSyncMigration).toContain("WHEN 'APPROVE_GOAL_REQUEST', 'REJECT_GOAL_REQUEST' THEN");
+    expect(canonicalSyncMigration).toContain("v_required_perm := 'goals:approve'");
+    expect(canonicalSyncMigration).toContain("p_command_type IN ('DELIVER_ORDER_ITEM','CANCEL_ORDER','CANCEL_ORDER_ITEM','CREATE_CUSTOMER_CREDIT','CREATE_REFUND')");
+    expect(canonicalSyncMigration).not.toContain("p_command_type IN ('CREATE_GOAL','UPDATE_GOAL_CONFIG','APPROVE_GOAL_REQUEST')");
   });
 
 });
