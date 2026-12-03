@@ -2737,6 +2737,9 @@ Deno.serve(async (req) => {
       : { ...payload, generationConfig: buildSarahGeminiGenerationConfig(primaryModelId, generation) };
     const primaryResponse = await callGemini(primaryPayload, primaryModelId);
     if (primaryResponse.status !== 429 && primaryResponse.status < 500) return primaryResponse;
+    // When a tested alternative is enabled, fail over immediately instead of
+    // spending another full model timeout on a second Gemini model.
+    if (llmFallbackProviders.length > 0) return primaryResponse;
 
     const fallbackModelId = primaryModelId === "gemini-3.5-flash-lite"
       ? "gemini-3.1-flash-lite"
