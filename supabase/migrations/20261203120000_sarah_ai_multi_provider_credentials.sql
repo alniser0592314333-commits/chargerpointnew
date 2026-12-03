@@ -88,6 +88,8 @@ BEGIN
     RAISE EXCEPTION 'Unsupported provider or service' USING ERRCODE = '22023';
   END IF;
   IF (p_provider_id = 'gemini' AND p_service_type NOT IN ('llm','stt'))
+     OR (p_provider_id = 'groq' AND p_service_type NOT IN ('llm','stt'))
+     OR (p_provider_id = 'cloudflare' AND p_service_type <> 'stt')
      OR (p_provider_id = 'deepgram' AND p_service_type NOT IN ('stt','tts'))
      OR (p_provider_id = 'elevenlabs' AND p_service_type NOT IN ('tts','stt'))
      OR (p_provider_id = 'openai' AND p_service_type NOT IN ('llm','stt','tts')) THEN
