@@ -70,8 +70,12 @@ describe("Sarah voice startup preflight reuse", () => {
   it("does not repeat provider preflight after the chat page already prepared the session", () => {
     const callSource = readFileSync("src/components/pages/SarahVoiceCall.tsx", "utf8");
     expect(callSource).toContain("await onPrepareSession?.()");
-    expect(readFileSync("src/components/pages/SarahChatPage.tsx", "utf8")).toContain("onPrepareSession={() => sessionPreparationRef.current || Promise.resolve()}");
+    expect(readFileSync("src/components/pages/SarahChatPage.tsx", "utf8")).toContain("onPrepareSession={() => voicePreparationRef.current || Promise.resolve()}");
     expect(callSource).not.toContain("sarahVoiceService.prepareSession");
+    const pageSource = readFileSync("src/components/pages/SarahChatPage.tsx", "utf8");
+    expect(pageSource).toContain("chatPreparationRef.current?.catch(() => undefined)");
+    expect(pageSource).toContain("onPrepareSession={() => voicePreparationRef.current || Promise.resolve()}");
+    expect(pageSource).not.toContain("sessionPreparationRef");
     expect(callSource).toContain("requestLiveToken(accountId)");
     const serviceSource = readFileSync("src/services/ai/sarahVoiceService.ts", "utf8");
     expect(serviceSource).toContain("prefetched_reused");

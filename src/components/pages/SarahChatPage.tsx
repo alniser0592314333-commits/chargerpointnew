@@ -182,27 +182,31 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   const [uploadedAudioPath, setUploadedAudioPath] = useState<string | null>(null);
   const [voiceCallOpen, setVoiceCallOpen] = useState(false);
   const [voicePresenceState, setVoicePresenceState] = useState<SarahPresenceState>("idle");
-  const sessionPreparationRef = useRef<Promise<void> | null>(null);
+  const chatPreparationRef = useRef<Promise<void> | null>(null);
+  const voicePreparationRef = useRef<Promise<void> | null>(null);
   useEffect(() => {
     const accountId = session?.authUserId;
-    if (!accountId) { sessionPreparationRef.current = null; sarahVoiceService.clearPreparedSession(); return; }
+    if (!accountId) {
+      chatPreparationRef.current = null;
+      voicePreparationRef.current = null;
+      sarahVoiceService.clearPreparedSession();
+      return;
+    }
     let active = true;
     recordSarahDiagnostic("connection", "SARAH_CHAT_OPENED", "Preparing authenticated session and read-only provider preflight.");
-    const preparation = Promise.allSettled([
-      sarahChatService.prepareSession(accountId),
-      sarahVoiceService.prepareSession(accountId),
-    ]).then((results) => {
+    const reportFailure = (promise: Promise<void>, isVoice: boolean) => promise.catch((error) => {
       if (!active) return;
-      results.forEach((result, index) => {
-        if (result.status !== "rejected") return;
-        const error = result.reason;
-        const code = error instanceof Error ? error.message.match(/^[A-Z][A-Z0-9_]{2,60}/)?.[0] || error.name : "SESSION_PREPARE_FAILED";
-        recordSarahDiagnostic("connection", code, index === 0
-          ? "Sarah text provider preflight did not complete."
-          : "Sarah voice provider preflight did not complete.");
-      });
+      const code = error instanceof Error
+        ? error.message.match(/^[A-Z][A-Z0-9_]{2,60}/)?.[0] || error.name
+        : "SESSION_PREPARE_FAILED";
+      recordSarahDiagnostic("connection", code, isVoice
+        ? "Sarah voice provider preflight did not complete."
+        : "Sarah text provider preflight did not complete.");
     });
-    sessionPreparationRef.current = preparation;
+    // Warm both paths concurrently, but do not make the first text message wait
+    // for Live-token minting. Each first action waits only for its own preflight.
+    chatPreparationRef.current = reportFailure(sarahChatService.prepareSession(accountId), false);
+    voicePreparationRef.current = reportFailure(sarahVoiceService.prepareSession(accountId), true);
     return () => { active = false; };
   }, [session?.authUserId]);
   const initialLaunchHandledRef = useRef(false);
@@ -1067,7 +1071,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     const durationMs = durationOverride ?? audioDurationMs;
     const mimeType = mimeOverride || audioMimeType || blob.type.split(";")[0] || "audio/webm";
     setAudioUploading(true);
-    await sessionPreparationRef.current?.catch(() => undefined);
+    await chatPreparationRef.current?.catch(() => undefined);
     if (!isCurrent(accountId)) { setAudioUploading(false); return; }
     cancelTranscriptionRef.current = false;
     setError("");
@@ -1193,7 +1197,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     setBusyStatus("جارٍ تجهيز اتصال سارة...");
     // If the page-open preflight is still running, let it finish before the first
     // real request. A failed warm-up is non-blocking; backend checks run normally.
-    await sessionPreparationRef.current?.catch(() => undefined);
+    await chatPreparationRef.current?.catch(() => undefined);
     if (!isCurrent(accountId)) { setBusy(false); return; }
     setBusyStatus("جارٍ إرسال طلبك إلى سارة...");
     const id = crypto.randomUUID();
@@ -2019,7 +2023,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         accountId={session.authUserId}
         disabled={busy || Boolean(pendingBinAction) || hydratedAccount !== session.authUserId}
         onClose={() => setVoiceCallOpen(false)}
-        onPrepareSession={() => sessionPreparationRef.current || Promise.resolve()}
+        onPrepareSession={() => voicePreparationRef.current || Promise.resolve()}
         onSendTranscript={(recognizedText, onAssistantResponse) => send(recognizedText, undefined, onAssistantResponse)}
         onVoiceStateChange={setVoicePresenceState}
       />}
