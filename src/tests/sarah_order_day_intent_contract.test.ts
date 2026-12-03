@@ -17,6 +17,7 @@ describe("Sarah order day selection and duplicate-order prevention", () => {
     const create = gateway.slice(gateway.indexOf('toolName === "create_order_with_items"'), gateway.indexOf('toolName === "lookup_customer_accounts"'));
     expect(create).toContain("explicitDateInRequest ? safeText(rawBusinessDate, 10) : null");
     expect(create).toContain("p_business_date: businessDate");
+    expect(gateway).toContain("\\d{1,2}[/-]\\d{1,2}");
   });
   it("requires secure confirmation for delivered-order additions and Super Admin to reopen closed days", () => {
     expect(registry).toContain('return args.requires_bin_confirmation === true');

@@ -1382,7 +1382,7 @@ Deno.serve(async (req) => {
       const businessDate = explicitDateInRequest ? safeText(rawBusinessDate, 10) : null;
       const parsedBusinessDate = businessDate ? Date.parse(businessDate + "T00:00:00Z") : NaN;
       const validBusinessDate = !explicitDateInRequest || (Boolean(businessDate)
-        && /^\\d{4}-\\d{2}-\\d{2}$/.test(businessDate)
+        && /^\d{4}-\d{2}-\d{2}$/.test(businessDate)
         && Number.isFinite(parsedBusinessDate)
         && new Date(parsedBusinessDate).toISOString().slice(0, 10) === businessDate);
       if (!/^[A-Fa-f0-9]{4}$/.test(customerCode) || invalidNameHint
@@ -2568,7 +2568,7 @@ Deno.serve(async (req) => {
   const gazaDatePart = (type: string) => gazaDateParts.find((part) => part.type === type)?.value || "";
   const palestineBusinessDate = `${gazaDatePart("year")}-${gazaDatePart("month")}-${gazaDatePart("day")}`;
   const asksForToday = /(?:\btoday\b|اليوم|لهذا اليوم|تاريخ اليوم)/iu.test(text);
-  const explicitDateInRequest = text.match(/\b\\d{4}-\\d{2}-\\d{2}\b/)?.[0] || null;
+  const explicitDateInRequest = text.match(/\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?)\b/)?.[0] || null;
 
   const systemPrompt = phoneDirectoryRead
     ? "You are Sarah, the Arabic-first ChargerPoint assistant. The current request is only to list registered customer phone numbers. Call list_customers_with_phone once with its default bounded page. Do not call any other tool or read balances, orders, notes, or unrelated data. Present each returned customer_name and phone clearly, report total_count and returned_count, and if has_more is true state that more records remain and do not claim the list is complete. Use only the database result; never invent or infer a phone number."
@@ -3225,7 +3225,8 @@ Deno.serve(async (req) => {
               });
               return respond(428, { ok: false, error: "LOCAL_SYNC_REQUIRED", action: "manual_sync" });
             }
-            if (execution.response.status === 428 && binProtectedCapabilityNames.has(requestedCall.name)) {
+            if (execution.response.status === 428 && (binProtectedCapabilityNames.has(requestedCall.name)
+              || requiresBinPreflight(requestedCall.name, requestedCall.args))) {
               const actionRequestId = await deriveActionRequestId(requestedCall.name, requestedCall.args);
               if (requestedCalls[requestedCall.index]) requestedCalls[requestedCall.index].stepId = actionRequestId;
               appendStepOutcome(actionRequestId, requestedCall.name, "waiting_confirmation", "BIN_REQUIRED");
