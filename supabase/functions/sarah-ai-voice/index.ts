@@ -288,7 +288,7 @@ Deno.serve(async (request: Request) => {
     if (sttProviders.length > 0) {
       const alternativeStartedAt = Date.now();
       const alternatives = await transcribeWithProviderFailover(
-        sttProviders.slice(0, 2),
+        sttProviders,
         new Uint8Array(await audio.arrayBuffer()),
         actualMime,
         transcriptionPrompt,
