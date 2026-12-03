@@ -2767,6 +2767,54 @@ Deno.serve(async (req) => {
     return fallbackResponse;
   };
 
+  const callAlternativeLLMProviders = async (payload: Record<string, unknown>): Promise<Response | null> => {
+    if (llmFallbackProviders.length === 0) return null;
+    const fallbackStartedAt = Date.now();
+    const fallback = await callLLMProviderFailover(llmFallbackProviders, payload, {
+      timeoutMs: Math.min(timeoutMs, 18000),
+      maxProviders: 2,
+      onAttempt: (providerId, status, durationMs) => console.info("[SarahTiming]", {
+        requestId, stage: "llm_fallback_attempt", providerId, status, durationMs,
+      }),
+    });
+    if (!fallback.ok) {
+      console.warn("[SarahTiming]", {
+        requestId, stage: "llm_fallback_exhausted", errorCode: fallback.errorCode,
+        attempts: fallback.attempts.length, durationMs: Date.now() - fallbackStartedAt,
+      });
+      return null;
+    }
+    console.info("[SarahTiming]", {
+      requestId, stage: "llm_fallback_success", providerId: fallback.providerId,
+      modelId: fallback.modelId, durationMs: Date.now() - fallbackStartedAt,
+    });
+    return fallback.response;
+  };
+
+  const callModelWithFailover = async (payload: Record<string, unknown>): Promise<Response> => {
+    if (confirmationMode || fastReadRoute) return await callGeminiWithFallback(payload);
+    if (!geminiProviderReady) {
+      const alternative = await callAlternativeLLMProviders(payload);
+      return alternative || respond(503, { ok: false, error: "AI_PROVIDER_NOT_CONFIGURED" });
+    }
+    let primaryResponse: Response;
+    try {
+      primaryResponse = await callGeminiWithFallback(payload);
+    } catch (error) {
+      const alternative = await callAlternativeLLMProviders(payload);
+      if (alternative) return alternative;
+      throw error;
+    }
+    const shouldFailover = primaryResponse.status === 401 || primaryResponse.status === 403
+      || primaryResponse.status === 408 || primaryResponse.status === 425
+      || primaryResponse.status === 429 || primaryResponse.status >= 500;
+    if (!shouldFailover) return primaryResponse;
+    const alternative = await callAlternativeLLMProviders(payload);
+    if (!alternative) return primaryResponse;
+    await primaryResponse.body?.cancel().catch(() => undefined);
+    return alternative;
+  };
+
   const handleGeminiResponseFailure = async (status: number): Promise<Response> => {
     const errorCode = mapGeminiError(status);
     if (status === 429 || status >= 500) {
