@@ -9,6 +9,7 @@ import { resolveSarahFastReadRoute, formatSarahFastReadAnswer } from "./fastRead
 import { sanitizeSarahCheckpointState, compactSarahPaymentAuditForCheckpoint } from "./checkpointState.ts";
 import { resolveSarahProviderCapabilities } from "./capabilityRouter.ts";
 import { canSafelyResumeSarahInterruptedTask } from "./taskRecovery.ts";
+import { callLLMProviderFailover, type SarahLLMProviderConfig } from "../_shared/ai/llmProviderRouter.ts";
 
 const MAX_BODY_BYTES = 160 * 1024;
 const MAX_PROVIDER_RESPONSE_BYTES = 128 * 1024;
@@ -865,27 +866,66 @@ Deno.serve(async (req) => {
   const hasEnabledCapabilities = enabledCapabilities.length > 0;
   let config: Record<string, unknown> = {};
   let apiKey = "";
-  // Hour/day quota RPCs currently return unlimited=true and repeat the live
-  // ai:use assertion already performed above. Skip these two serial round trips.
+  let geminiProviderReady = false;
+  let llmFallbackProviders: SarahLLMProviderConfig[] = [];
+  // Read optional, explicitly enabled LLM fallback credentials alongside Gemini.
+  // The DB permissions and Sarah capability executor remain the authority.
   if (!confirmationMode && !fastReadRoute) {
     const providerConfigStartedAt = Date.now();
-    const [runtimeResult, secretResult] = await Promise.all([
+    const [runtimeResult, secretResult, groqResult, openAIResult] = await Promise.all([
       admin.rpc("sarah_ai_get_runtime_config"),
       admin.rpc("sarah_ai_get_provider_secret"),
+      admin.rpc("sarah_ai_get_provider_credential", { p_provider_id: "groq", p_service_type: "llm" }),
+      admin.rpc("sarah_ai_get_provider_credential", { p_provider_id: "openai", p_service_type: "llm" }),
     ]);
-    const runtimeConfig = runtimeResult.data;
-    if (runtimeResult.error || !runtimeConfig || runtimeConfig.enabled !== true || runtimeConfig.provider_id !== "gemini") {
-      await markTaskFailed("AI_PROVIDER_NOT_CONFIGURED");
+    const runtimeConfig = runtimeResult.data as Record<string, unknown> | null;
+    const providerSecret = secretResult.data;
+    const readFallback = (
+      providerId: "groq" | "openai",
+      result: typeof groqResult,
+    ): SarahLLMProviderConfig | null => {
+      const credential = result.data as Record<string, unknown> | null;
+      if (result.error || !credential || credential.enabled !== true
+        || typeof credential.api_key !== "string" || !credential.api_key
+        || typeof credential.model_id !== "string" || !credential.model_id) return null;
+      const generationConfig = credential.generation_config && typeof credential.generation_config === "object"
+        ? credential.generation_config as Record<string, unknown> : {};
+      return {
+        providerId,
+        modelId: credential.model_id,
+        apiKey: credential.api_key,
+        priority: Number.isInteger(credential.priority) ? Number(credential.priority) : 100,
+        generationConfig: {
+          temperature: typeof generationConfig.temperature === "number" ? generationConfig.temperature : undefined,
+          maxOutputTokens: typeof generationConfig.maxOutputTokens === "number" ? generationConfig.maxOutputTokens : undefined,
+        },
+      };
+    };
+    llmFallbackProviders = [
+      readFallback("groq", groqResult),
+      readFallback("openai", openAIResult),
+    ].filter((item): item is SarahLLMProviderConfig => item !== null);
+
+    geminiProviderReady = !runtimeResult.error && !secretResult.error
+      && runtimeConfig?.enabled === true && runtimeConfig.provider_id === "gemini"
+      && typeof providerSecret === "string" && providerSecret.length > 0;
+    if (geminiProviderReady) {
+      config = runtimeConfig as Record<string, unknown>;
+      apiKey = providerSecret as string;
+    } else if (llmFallbackProviders.length > 0) {
+      const selected = [...llmFallbackProviders].sort((a, b) => (a.priority ?? 100) - (b.priority ?? 100))[0];
+      config = { model_id: selected.modelId, generation_config: selected.generationConfig || {} };
+    } else {
+      await markTaskFailed(runtimeResult.error || !runtimeConfig ? "AI_PROVIDER_NOT_CONFIGURED" : "PROVIDER_CREDENTIAL_UNAVAILABLE");
       return respond(503, { ok: false, error: "AI_PROVIDER_NOT_CONFIGURED" });
     }
-    const providerSecret = secretResult.data;
-    if (secretResult.error || typeof providerSecret !== "string" || !providerSecret) {
-      await markTaskFailed("PROVIDER_CREDENTIAL_UNAVAILABLE");
-      return respond(503, { ok: false, error: "PROVIDER_CREDENTIAL_UNAVAILABLE" });
-    }
-    config = runtimeConfig as Record<string, unknown>;
-    apiKey = providerSecret;
-    console.info("[SarahTiming]", { requestId, stage: "provider_preflight", durationMs: Date.now() - providerConfigStartedAt });
+    console.info("[SarahTiming]", {
+      requestId,
+      stage: "provider_preflight",
+      durationMs: Date.now() - providerConfigStartedAt,
+      geminiReady: geminiProviderReady,
+      enabledLLMFallbacks: llmFallbackProviders.map((provider) => provider.providerId),
+    });
   }
 
   const generation = (config.generation_config as Record<string, unknown>) || {};
