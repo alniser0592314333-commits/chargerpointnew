@@ -207,6 +207,12 @@ jobs:
         run: deno check --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/sarah-ai-settings/index.ts
       - name: Test provider-neutral Gemini adapter
         run: deno test --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/_shared/ai/geminiProviderAdapter_test.ts
+      - name: Test Sarah provider failover policy
+        run: deno test --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/_shared/ai/providerFailover_test.ts
+      - name: Test OpenAI-compatible Sarah tool-call bridge
+        run: deno test --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/_shared/ai/openAICompatibleBridge_test.ts
+      - name: Validate Groq provider adapter
+        run: deno check --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/_shared/ai/groqProviderAdapter.ts
       - name: Type-check shared business-hours Edge Function
         run: deno check --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/business-hours/index.ts
       - name: Type-check authenticated debt reminder Edge Function
