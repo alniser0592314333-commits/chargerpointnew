@@ -9,7 +9,7 @@ describe("Sarah native Android SMS capability", () => {
     const edge = read("supabase/functions/sarah-ai-chat/index.ts");
     const adminUi = read("src/components/pages/AdminManagementPage.tsx");
     const registry = read("supabase/functions/sarah-ai-chat/capabilityRegistry.ts");
-    expect(edge).toContain('name: "send_sms"');
+    expect(registry).toContain('name: "send_sms"');
     expect(edge).toContain('requiredPermissionGroups: [["customers:send-sms"]]');
     expect(adminUi).toContain('key: "customers:send-sms"');
     expect(registry).toContain('"customers:send-sms","customers:create"');
@@ -23,6 +23,7 @@ describe("Sarah native Android SMS capability", () => {
   it("hands the exact requested phone and message to the existing Android SMS bridge", () => {
     const edge = read("supabase/functions/sarah-ai-chat/index.ts");
     const page = read("src/components/pages/SarahChatPage.tsx");
+    const registry = read("supabase/functions/sarah-ai-chat/capabilityRegistry.ts");
     expect(edge).toContain('error: "LOCAL_SMS_REQUIRED"');
     expect(registry).toContain('name: "send_sms"');
     expect(page).toContain("sendSmsUsingSystemDefaultSim(phone, messageText)");
