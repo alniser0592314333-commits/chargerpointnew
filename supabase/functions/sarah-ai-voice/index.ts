@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { readBoundedRequestBody } from "../_shared/http/requestBodyLimit.ts";
+import { transcribeWithProviderFailover, type SarahSTTProviderConfig } from "../_shared/ai/sttProviderRouter.ts";
 
 const MAX_BODY_BYTES = 12 * 1024;
 const MAX_AUDIO_BYTES = 8 * 1024 * 1024;
@@ -213,17 +214,39 @@ Deno.serve(async (request: Request) => {
     }
 
     const providerConfigStartedAt = Date.now();
-    const { data: runtimeConfig, error: runtimeError } = await admin.rpc("sarah_ai_get_runtime_config");
-    const { data: providerSecret, error: secretError } = await admin.rpc("sarah_ai_get_provider_secret");
-    logVoiceTiming("provider_config", providerConfigStartedAt, {
-      enabled: runtimeConfig?.enabled === true,
-      secretAvailable: !secretError && typeof providerSecret === "string" && providerSecret.length > 0,
+    const sttProviderIds = ["groq", "deepgram", "cloudflare", "elevenlabs", "openai"] as const;
+    const [runtimeResult, geminiSecretResult, ...sttCredentialResults] = await Promise.all([
+      admin.rpc("sarah_ai_get_runtime_config"),
+      admin.rpc("sarah_ai_get_provider_secret"),
+      ...sttProviderIds.map((providerId) => admin.rpc("sarah_ai_get_provider_credential", {
+        p_provider_id: providerId,
+        p_service_type: "stt",
+      })),
+    ]);
+    const runtimeConfig = runtimeResult.data;
+    const providerSecret = geminiSecretResult.data;
+    const sttProviders: SarahSTTProviderConfig[] = sttCredentialResults.flatMap((result, index) => {
+      const credential = result.data;
+      if (result.error || !credential || credential.enabled !== true
+        || typeof credential.api_key !== "string" || !credential.api_key
+        || typeof credential.model_id !== "string" || !credential.model_id) return [];
+      return [{
+        providerId: sttProviderIds[index],
+        modelId: credential.model_id,
+        apiKey: credential.api_key,
+        extraConfig: credential.extra_config && typeof credential.extra_config === "object"
+          ? credential.extra_config as Record<string, unknown> : {},
+      }];
     });
-    if (runtimeError || !runtimeConfig || runtimeConfig.enabled !== true || runtimeConfig.provider_id !== "gemini") {
+    const geminiReady = !runtimeResult.error && !geminiSecretResult.error
+      && runtimeConfig?.enabled === true && runtimeConfig.provider_id === "gemini"
+      && typeof providerSecret === "string" && providerSecret.length > 0;
+    logVoiceTiming("provider_config", providerConfigStartedAt, {
+      geminiEnabled: geminiReady,
+      enabledSTTProviders: sttProviders.map((provider) => provider.providerId),
+    });
+    if (!geminiReady && sttProviders.length === 0) {
       return respond(503, { ok: false, error: "AI_PROVIDER_NOT_CONFIGURED" });
-    }
-    if (secretError || typeof providerSecret !== "string" || !providerSecret) {
-      return respond(503, { ok: false, error: "PROVIDER_CREDENTIAL_UNAVAILABLE" });
     }
 
     const storageDownloadStartedAt = Date.now();
@@ -261,12 +284,51 @@ Deno.serve(async (request: Request) => {
       "إذا لم يكن هناك كلام مفهوم، أخرج سلسلة فارغة.",
     ].join(" ");
 
+    if (sttProviders.length > 0) {
+      const alternativeStartedAt = Date.now();
+      const alternatives = await transcribeWithProviderFailover(
+        sttProviders.slice(0, 2),
+        new Uint8Array(await audio.arrayBuffer()),
+        actualMime,
+        transcriptionPrompt,
+        {
+          timeoutMs: 10000,
+          onAttempt: (providerId, status, durationMs) => logVoiceTiming("stt_provider_attempt", undefined, {
+            providerId, providerHttpStatus: status, durationMs,
+          }),
+        },
+      );
+      if (alternatives.ok) {
+        logVoiceTiming("stt_provider_success", alternativeStartedAt, {
+          providerId: alternatives.providerId,
+          transcriptChars: alternatives.transcript.length,
+        });
+        return respond(200, { ok: true, transcript: alternatives.transcript });
+      }
+      const lastAttempt = alternatives.attempts[alternatives.attempts.length - 1];
+      logVoiceTiming("stt_provider_chain_finished", alternativeStartedAt, {
+        attempts: alternatives.attempts.length,
+        errorCode: alternatives.errorCode,
+        lastFailureClass: lastAttempt?.failureClass || null,
+      });
+      if (lastAttempt?.failureClass === "REQUEST_REJECTED") {
+        return respond(422, { ok: false, error: alternatives.errorCode });
+      }
+      if (!geminiReady) {
+        return respond(503, { ok: false, error: alternatives.errorCode || "AUDIO_TRANSCRIPTION_UNAVAILABLE" });
+      }
+    }
+
+    if (!geminiReady || typeof providerSecret !== "string") {
+      return respond(503, { ok: false, error: "AI_PROVIDER_NOT_CONFIGURED" });
+    }
+
     let providerResponse: Response | null = null;
     const providerStartedAt = Date.now();
     let lastProviderStatus = 0;
     let providerTransportError: unknown = null;
     logVoiceTiming("provider_request", undefined, {
-      model: "gemini-3.8-flash",
+      model: runtimeConfig?.model_id || "gemini-3.8-flash",
       audioBytes: audio.size,
       encodedChars: encoded.length,
     });
