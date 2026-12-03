@@ -188,7 +188,10 @@ export const AdminManagementPage: React.FC = () => {
         const found = customPermissions.find(
           (cp) => cp.admin_id === admin.id && cp.permission === p.key
         );
-        const isGranted = found ? found.is_grant : false;
+        const effectivePermissions = Array.isArray(admin.permissions) ? admin.permissions : null;
+        const isGranted = effectivePermissions
+          ? effectivePermissions.includes(p.key)
+          : found?.is_grant === true;
         map[p.key] = isGranted;
         if (isGranted) activeCount++;
       });
@@ -485,9 +488,17 @@ export const AdminManagementPage: React.FC = () => {
 
     try {
       await requireOnlineSuperAdmin();
-      const activeKeys = Object.entries(tempPermissions)
-        .filter(([_, isGranted]) => isGranted === true)
-        .map(([key]) => key);
+      const knownPermissionKeys = new Set(SYSTEM_PERMISSIONS.map((permission) => permission.key));
+      const preservedUnknownPermissions = (selectedAdmin.permissions || [])
+        .filter((permission): permission is string =>
+          typeof permission === "string" && permission.length > 0 && !knownPermissionKeys.has(permission)
+        );
+      const activeKeys = Array.from(new Set([
+        ...preservedUnknownPermissions,
+        ...Object.entries(tempPermissions)
+          .filter(([_, isGranted]) => isGranted === true)
+          .map(([key]) => key),
+      ]));
 
       const res = await rpcSetAdminCustomPermissions(
         selectedAdmin.id,
