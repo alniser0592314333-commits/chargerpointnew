@@ -303,12 +303,13 @@ Deno.serve(async (request: Request) => {
       extraConfig: credential.extra_config && typeof credential.extra_config === "object"
         ? credential.extra_config as Record<string, unknown> : {},
     }, credential.api_key);
-    await caller.rpc("sarah_ai_set_provider_credential_state", {
+    const { error: stateError } = await caller.rpc("sarah_ai_set_provider_credential_state", {
       p_provider_id: providerId,
       p_service_type: serviceType,
       p_enabled: false,
       p_test_status: result.connected ? "connected" : "failed",
     });
+    if (stateError) return respond(503, { ok: false, error: "PROVIDER_TEST_STATE_SAVE_FAILED" });
     return respond(200, {
       ok: true, connected: result.connected, providerId, serviceType,
       ...(result.error ? { error: result.error } : {}),
