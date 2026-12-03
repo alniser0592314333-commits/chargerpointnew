@@ -185,11 +185,23 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     const accountId = session?.authUserId;
     if (!accountId) return;
     let active = true;
-    recordSarahDiagnostic("connection", "SARAH_CHAT_OPENED", "Preparing authenticated session; no provider generation request is sent.");
-    void sarahChatService.prepareSession(accountId).catch((error) => {
-      if (!active) return;
-      const code = error instanceof Error ? error.message.match(/^[A-Z][A-Z0-9_]{2,60}/)?.[0] || error.name : "SESSION_PREPARE_FAILED";
-      recordSarahDiagnostic("connection", code, "Sarah session preflight did not complete.");
+    setProviderReady(false);
+    setProviderWarmupFailed(false);
+    setBusyStatus("جارٍ تجهيز سارة والاتصال بالمزوّد...");
+    recordSarahDiagnostic("connection", "SARAH_CHAT_OPENED", "Preparing authenticated session and warming chat and voice providers.");
+    void Promise.all([sarahChatService.prepareSession(accountId), sarahVoiceService.warmup(accountId)]).then(() => {
+      if (!active || session?.authUserId !== accountId) return;
+      setProviderReady(true);
+      setProviderWarmupFailed(false);
+      setBusyStatus("سارة جاهزة لمساعدتك");
+      recordSarahDiagnostic("connection", "SARAH_PROVIDERS_READY", "Chat and voice providers completed authenticated warmup.");
+    }).catch((error) => {
+      if (!active || session?.authUserId !== accountId) return;
+      const code = error instanceof Error ? error.message.match(/^[A-Z][A-Z0-9_]{2,80}/)?.[0] || error.name : "PROVIDER_WARMUP_FAILED";
+      setProviderWarmupFailed(true);
+      setProviderReady(false);
+      setBusyStatus("تعذر تجهيز اتصال سارة؛ أعد المحاولة قبل الإرسال.");
+      recordSarahDiagnostic("connection", code, "Sarah provider warmup did not complete; first-message actions remain gated.");
     });
     return () => { active = false; };
   }, [session?.authUserId]);
@@ -221,7 +233,9 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   const sendAfterRecordingRef = useRef(false);
   const cancelTranscriptionRef = useRef(false);
   const [busy, setBusy] = useState(false);
-  const [busyStatus, setBusyStatus] = useState("سارة جاهزة لمساعدتك");
+  const [providerReady, setProviderReady] = useState(false);
+  const [providerWarmupFailed, setProviderWarmupFailed] = useState(false);
+  const [busyStatus, setBusyStatus] = useState("جارٍ تجهيز سارة...");
   const [error, setErrorState] = useState("");
   const setError = (message: string) => {
     if (message) {
@@ -922,7 +936,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
 
   const startAudioRecording = async () => {
     const accountId = session?.authUserId || null;
-    if (!accountId || busy || audioUploading || isRecording || audioBlob || hydratedAccount !== accountId
+    if (!accountId || !providerReady || busy || audioUploading || isRecording || audioBlob || hydratedAccount !== accountId
       || hydratedDate !== selectedDate || pendingBinAction) return;
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
       setError("تسجيل الصوت غير مدعوم في هذا المتصفح. جرّب متصفحاً أحدث أو استخدم الكتابة.");
@@ -1047,7 +1061,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   ) => {
     const accountId = session?.authUserId || null;
     const blob = blobOverride || audioBlob;
-    if (!blob || !accountId || busy || audioUploading || isRecording || !navigator.onLine
+    if (!blob || !accountId || !providerReady || busy || audioUploading || isRecording || !navigator.onLine
       || hydratedAccount !== accountId || hydratedDate !== selectedDate || !isCurrent(accountId)) {
       if (!navigator.onLine) setError("يلزم اتصال بالإنترنت لتحويل التسجيل إلى نص. أبقِ الصفحة مفتوحة حتى يعود الاتصال.");
       return;
@@ -1133,7 +1147,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   ) => {
     const accountId = session?.authUserId || null;
     const clean = (textOverride ?? text).trim();
-    if (!clean || busy || (audioUploading && !audioMetadata && !allowDuringAudioTranscription) || pendingBinAction || !canUse || !accountId || !isCurrent(accountId) || hydratedAccount !== accountId || hydratedDate !== selectedDate) return;
+    if (!clean || !providerReady || busy || (audioUploading && !audioMetadata && !allowDuringAudioTranscription) || pendingBinAction || !canUse || !accountId || !isCurrent(accountId) || hydratedAccount !== accountId || hydratedDate !== selectedDate) return;
     const retryIntent = /^(?:أعد\s*المحاولة|اعِد\s*المحاولة|اعد\s*المحاولة|كرر\s*المحاولة|retry|كمل|تابع)[.!؟\s]*$/iu.test(clean);
     if (retryIntent) {
       const failedTasks = pending.filter((row) =>
@@ -1998,12 +2012,33 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
 
       {voiceCallOpen && session?.authUserId && <SarahVoiceCall
         accountId={session.authUserId}
-        disabled={busy || Boolean(pendingBinAction) || hydratedAccount !== session.authUserId}
+        disabled={!providerReady || busy || Boolean(pendingBinAction) || hydratedAccount !== session.authUserId}
         onClose={() => setVoiceCallOpen(false)}
         onSendTranscript={(recognizedText, onAssistantResponse) => send(recognizedText, undefined, onAssistantResponse)}
         onVoiceStateChange={setVoicePresenceState}
       />}
       {copyNotice && <div role="status" aria-live="polite" className="text-center text-xs text-emerald-700 dark:text-emerald-300">{copyNotice}</div>}
+      {!providerReady && <div role="status" aria-live="polite" className="flex items-center justify-center gap-2 rounded-xl border border-amber-300/60 bg-amber-50/70 px-3 py-2 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-200">
+        <LoaderCircle className="h-3.5 w-3.5 shrink-0 animate-spin" />
+        <span>{providerWarmupFailed ? "لم يكتمل تجهيز اتصال سارة والصوت؛ لن نرسل أول رسالة قبل نجاح التجهيز." : "جارٍ تجهيز الاتصال بسارة ومزوّد النص والصوت قبل أول رسالة..."}</span>
+        {providerWarmupFailed && <button type="button" onClick={() => {
+          const accountId = session?.authUserId;
+          if (!accountId) return;
+          setProviderWarmupFailed(false);
+          setBusyStatus("جارٍ إعادة تجهيز سارة...");
+          void Promise.all([sarahChatService.prepareSession(accountId), sarahVoiceService.warmup(accountId)]).then(() => {
+            if (session?.authUserId !== accountId) return;
+            setProviderReady(true);
+            setBusyStatus("سارة جاهزة لمساعدتك");
+            recordSarahDiagnostic("connection", "SARAH_PROVIDERS_READY", "Manual provider warmup retry completed.");
+          }).catch((error) => {
+            if (session?.authUserId !== accountId) return;
+            setProviderWarmupFailed(true);
+            setProviderReady(false);
+            recordSarahDiagnostic("connection", error instanceof Error ? error.name : "PROVIDER_WARMUP_FAILED");
+          });
+        }} className="shrink-0 font-semibold underline">إعادة التجهيز</button>}
+      </div>}
       <form onSubmit={(event) => {
         event.preventDefault();
         if (isRecording) {
@@ -2050,7 +2085,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
           </div>
         ) : (
           <>
-            <button type="button" onClick={() => void startAudioRecording()} disabled={busy || audioUploading || voiceCallOpen || Boolean(pendingBinAction) || hydratedAccount !== session?.authUserId} aria-label="تسجيل رسالة صوتية" title="تسجيل رسالة صوتية" className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-40 dark:bg-[#0c312b] dark:text-emerald-200">
+            <button type="button" onClick={() => void startAudioRecording()} disabled={!providerReady || busy || audioUploading || voiceCallOpen || Boolean(pendingBinAction) || hydratedAccount !== session?.authUserId} aria-label="تسجيل رسالة صوتية" title="تسجيل رسالة صوتية" className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-40 dark:bg-[#0c312b] dark:text-emerald-200">
               <Mic className="h-5 w-5" />
             </button>
             <textarea
@@ -2073,11 +2108,11 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
               placeholder={locale === "en" ? "Message Sarah..." : "اكتب رسالتك لسارة..."}
               aria-label={locale === "en" ? "Message Sarah" : "رسالتك إلى سارة"}
               className="max-h-40 min-h-[48px] flex-1 resize-none overflow-y-hidden bg-transparent p-2 text-sm leading-6 outline-none"
-              disabled={busy || voiceCallOpen || Boolean(pendingBinAction) || hydratedAccount !== session?.authUserId}
+              disabled={!providerReady || busy || voiceCallOpen || Boolean(pendingBinAction) || hydratedAccount !== session?.authUserId}
             />
           </>
         )}
-        <Button type="submit" disabled={busy || audioUploading || (!isRecording && !audioBlob && !text.trim()) || (Boolean(audioBlob) && !isRecording) || voiceCallOpen || Boolean(pendingBinAction) || hydratedAccount !== session?.authUserId} className="h-11 min-w-11" aria-label={isRecording ? "إيقاف التسجيل وإرسال النص بعد تحويله" : audioBlob ? "إعادة تحويل التسجيل" : "إرسال الرسالة"} title={isRecording ? "إيقاف التسجيل وإرسال النص مباشرة" : "إرسال الرسالة"}>
+        <Button type="submit" disabled={!providerReady || busy || audioUploading || (!isRecording && !audioBlob && !text.trim()) || (Boolean(audioBlob) && !isRecording) || voiceCallOpen || Boolean(pendingBinAction) || hydratedAccount !== session?.authUserId} className="h-11 min-w-11" aria-label={isRecording ? "إيقاف التسجيل وإرسال النص بعد تحويله" : audioBlob ? "إعادة تحويل التسجيل" : "إرسال الرسالة"} title={isRecording ? "إيقاف التسجيل وإرسال النص مباشرة" : "إرسال الرسالة"}>
           {audioUploading ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <ArrowUp className="h-4 w-4" />}
         </Button>
       </form>
