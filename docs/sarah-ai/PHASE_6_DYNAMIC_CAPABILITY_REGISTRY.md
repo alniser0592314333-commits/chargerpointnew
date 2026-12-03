@@ -22,14 +22,19 @@
 
 ## Current capability inventory
 
-The following fifty-three bounded capabilities are registered today:
+The following sixty-one bounded capabilities are registered today:
 
 | Tool | Required application permission | Data returned |
 |---|---|---|
 | lookup_customers | customers:view OR customers:read | Up to five active customer names and display codes |
+| send_sms | customers:send-sms | Sends the exact requested text through the active Admin APK SIM; recipient resolution is permission-checked in PostgreSQL |
+| list_customers_with_phone | customers:view OR customers:read | Up to 200 non-deleted customer names and phone numbers only; paginated |
 | get_customer_profile | customers:view OR customers:read | Up to five bounded non-financial profile matches after a same-session lookup proof |
 | get_customer_financial_summary | (customers:view OR customers:read) AND (customers:financial-view OR finance:view OR finances:read) | One authoritative customer balance in ILS minor units |
 | get_customer_financial_history | (customers:view OR customers:read) AND (customers:financial-view OR finance:view OR finances:read) | Up to twenty recent authoritative ledger entries with bounded references |
+| audit_customer_payment_allocations | customers:view AND customer financial-view AND orders:view | Bounded read-only reconciliation evidence for payment allocations and recognized due items |
+| get_customer_account_statement | customers:view AND customer financial-view AND orders:view | Bounded customer statement with authoritative balance, payment, allocation, and order-item evidence |
+| repair_customer_payment_allocations | customers:view AND customer financial-view AND orders:view AND finance:correction | Repairs only database-proven safe allocations; preserves genuine credit, requires secure BIN, and records an audit run |
 | adjust_customer_finances | customers:view AND (customers:financial-view OR finance:view) AND (finance:credit-adjustment OR finance:refund), with the database enforcing the exact action permission | Adds/consumes customer credit or refunds a specific positive payment entry; refund caps and secure BIN are enforced server-side |
 | get_business_day_orders | orders:view | Up to 200 orders for one business date, with exact IDs, display numbers, versions and customer names |
 | renumber_day_orders | orders:view AND orders:renumber-day | Reorders the complete order set for one open day through the canonical command with version and set validation |
@@ -41,7 +46,9 @@ The following fifty-three bounded capabilities are registered today:
 | request_manual_sync | sync:manage | Requests the existing current-device manual sync cycle; the server and client both recheck the live permission before local execution |
 | get_customer_orders | (customers:view OR customers:read) AND (orders:view OR orders:read) | Up to ten recent orders and bounded item status/charge details |
 | create_order_with_items | (customers:view OR customers:read) AND orders:create AND (orders:edit OR orders:write) | One atomic order with up to ten catalog-resolved items; today's day is opened only with settings:manage |
+| create_orders_batch | (customers:view OR customers:read) AND orders:create AND (orders:edit OR orders:write) | Two to ten distinct customer orders; each child operation rechecks canonical permissions and returns an independent outcome |
 | add_item_to_existing_order | (customers:view OR customers:read) AND (orders:view OR orders:read) AND (orders:edit OR orders:write) AND devices:view | Adds one active catalog device to the exact existing customer order returned by the same-session order lookup; canonical pricing and charger-fee rules apply |
+| add_order_items_batch | (customers:view OR customers:read) AND (orders:view OR orders:read) AND (orders:edit OR orders:write) AND devices:view | Adds 2–20 catalog devices to exact existing orders; each item is independently checked and idempotent |
 | lookup_customer_accounts | (customers:view OR customers:read) AND customers:deactivate | Up to five active or inactive account names, codes, and active states; creates same-session proof |
 | set_customer_active_status | (customers:view OR customers:read) AND (customers:edit OR customers:write) AND customers:deactivate | Activates/deactivates one exact account through canonical UPDATE_CUSTOMER |
 | update_customer_protected_settings | (customers:view OR customers:read) AND (customers:edit OR customers:write), with the database checking the exact field permission | Updates only the protected field for which the admin has the granular permission; requires separate secure BIN and redacted canonical audit logging |
@@ -52,6 +59,7 @@ The following fifty-three bounded capabilities are registered today:
 | update_device_type | devices:manage, with additional database checks for devices:pricing and devices:charger-policy when those fields change | Updates one exact catalog item using its returned version |
 | retire_device_type | devices:manage | Retires one exact catalog item through the canonical command; order history is preserved |
 | get_financial_summary | finance:view OR reports:view | Aggregate ledger record count, net balance, and generation time |
+| list_customers_above_debt_threshold | customers:view AND (customers:financial-view OR finance:view OR finances:read) | Up to 100 active customers above a threshold using authoritative balances |
 | list_pending_payments | finance:approve-payment OR finance:create-payment | Up to twenty pending manual, customer QR, and Jawwal Pay submissions |
 | record_and_approve_customer_payment | customers:view AND finance:create-payment AND finance:approve-payment | One manual CASH payment through the existing pending-submission + approval workflow; requires secure BIN |
 | approve_payment_submission | finance:approve-payment AND finance:create-payment | Approves one existing pending submission using its ID and amount; requires secure BIN |
@@ -68,8 +76,6 @@ The following fifty-three bounded capabilities are registered today:
 | set_admin_permission | admin:manage AND Super Admin role | Grants or explicitly denies one exact system permission through the original RPC; secure BIN required |
 | suspend_admin | admin:manage AND Super Admin role | Suspends one subordinate admin through the original RPC; secure BIN required |
 | activate_admin | admin:manage AND Super Admin role | Reactivates one subordinate admin through the original RPC; secure BIN required |
-| get_local_sync_status | sync:manage | Reads only sanitized device-local sync counts, last pull time, online state, and error classes; no outbox payloads or customer IDs |
-| request_manual_sync | sync:manage | Hands off to the existing device-local manual sync bridge after the database validates the active session and sync:manage permission |
 | get_sarah_ai_provider_settings | ai:manage | Reads sanitized Gemini provider/model/generation settings and whether a key exists; never returns the key |
 | update_sarah_ai_provider_settings | ai:manage | Updates model and generation settings while preserving an existing secret; if no key exists, directs the admin to the secure settings screen |
 | test_sarah_ai_provider_connection | ai:manage | Tests the configured provider without exposing credentials |
