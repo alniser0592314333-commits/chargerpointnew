@@ -567,6 +567,8 @@ describe("Sarah chat gateway security contract", () => {
     expect(capabilityRegistrySource).toContain('name: "activate_admin"');
     expect(source).toContain('caller.rpc("rpc_fetch_admins")');
     expect(source).toContain('caller.rpc("rpc_fetch_custom_permissions")');
+    expect(source).toContain('effective_permissions: effectivePermissions');
+    expect(source).toContain('caller.rpc("rpc_fetch_admins")');
     expect(source).toContain('caller.rpc("rpc_fetch_admin_audit_logs")');
     expect(source).toContain('caller.rpc("sarah_ai_set_admin_permission"');
     const singlePermissionMigration = readFileSync("supabase/migrations/20261203093100_sarah_ai_single_admin_permission_update.sql", "utf8");
