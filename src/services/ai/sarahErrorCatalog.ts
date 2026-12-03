@@ -148,6 +148,7 @@ export const SARAH_ERROR_MESSAGES: Readonly<Record<string, string>> = {
         AI_CAPABILITY_DATABASE_RULE_REJECTED: "قاعدة البيانات رفضت العملية بسبب قاعدة عمل أو حالة غير مسموح بها.",
         AI_CAPABILITY_PERMISSION_REVOKED: "الصلاحية المطلوبة غير متاحة لهذا الحساب أو تم سحبها قبل التنفيذ.",
         BIN_REQUIRED: "تتطلب هذه الخطوة تأكيدًا أمنيًا عبر نافذة BIN.",
+        BIN_CONFIRMATION_REQUIRED: "هذه العملية تحتاج تأكيدًا أمنيًا. أدخل BIN في نافذة التأكيد الآمنة لمتابعة التنفيذ.",
         BIN_INVALID: "رمز BIN غير صحيح. لم تُعتمد العملية بهذا الرمز.",
         BIN_VERIFICATION_UNAVAILABLE: "تعذر التحقق من رمز الأمان الآن؛ لم تُنفذ العملية. أعد المحاولة بعد استعادة الاتصال.",
         BIN_CONFIRMATION_EXPIRED: "انتهت صلاحية طلب التأكيد الأمني؛ ابدأ العملية من جديد بعد التحقق من حالتها.",
@@ -336,6 +337,10 @@ const metadata: Readonly<Record<string, Omit<SarahErrorDefinition, "code" | "mes
   GEMINI_QUOTA_OR_RATE_LIMIT: {
     category: "PROVIDER", retryable: true, executionOutcome: "UNKNOWN",
     nextAction: "انتظر فترة قصيرة ثم استكمل المهمة نفسها من نقطة الحفظ.",
+  },
+  BIN_CONFIRMATION_REQUIRED: {
+    category: "SECURITY_CONFIRMATION", retryable: true, executionOutcome: "NOT_EXECUTED",
+    nextAction: "اطلب إدخال BIN عبر واجهة التأكيد الآمنة ثم استأنف المهمة المحفوظة دون إعادة الخطوات الناجحة.",
   },
   BIN_INVALID: {
     category: "SECURITY_CONFIRMATION", retryable: true, executionOutcome: "NOT_EXECUTED",

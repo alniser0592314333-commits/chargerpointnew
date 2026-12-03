@@ -1117,7 +1117,7 @@ describe("Sarah provider preflight contract", () => {
     expect(source.indexOf('permissions.includes("ai:use")')).toBeLessThan(source.indexOf("if (preflightOnly)"));
     expect(preflight).toContain('admin.rpc("sarah_ai_get_runtime_config")');
     expect(preflight).toContain('admin.rpc("sarah_ai_get_provider_secret")');
-    expect(preflight).toContain('method: "POST"');
+    expect(preflight).toContain('method: "GET"');
     expect(preflight).not.toContain("generateContent");
     expect(preflight).not.toContain("task_gateway");
     expect(preflight).not.toContain("apiKey");
