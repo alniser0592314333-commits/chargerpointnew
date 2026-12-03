@@ -49,6 +49,7 @@ type PendingBinAction = {
 const accountScopeIdentity = (accountId?: string | null, authUserId?: string) =>
   accountId ? `${accountId}:${authUserId || "unverified"}` : null;
 const binErrorMessage = (code?: string): string => {
+  if (code === "BIN_CONFIRMATION_REQUIRED" || code === "BIN_REQUIRED") return "هذه العملية تحتاج تأكيدًا أمنيًا. أدخل BIN في نافذة التأكيد الآمنة للمتابعة.";
   if (code === "BIN_INVALID") return "رمز BIN غير صحيح. حاول مرة أخرى.";
   if (code === "BIN_VERIFICATION_UNAVAILABLE") return "تعذر التحقق من BIN الآن؛ لم تُنفذ العملية. حاول مرة أخرى بعد قليل.";
   return "";
