@@ -96,7 +96,7 @@ async function requestTranscript(
       : provider.providerId === "openai"
       ? "https://api.openai.com/v1/audio/transcriptions"
       : "https://api.groq.com/openai/v1/audio/transcriptions";
-    const headers = provider.providerId === "elevenlabs"
+    const headers: Record<string, string> = provider.providerId === "elevenlabs"
       ? { "xi-api-key": provider.apiKey }
       : { Authorization: `Bearer ${provider.apiKey}` };
     if (provider.providerId === "elevenlabs") {
