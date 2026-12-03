@@ -157,6 +157,7 @@ export async function transcribeWithProviderFailover(
     },
     {
       timeoutMs: options.timeoutMs ?? 18000,
+      healthScope: "stt",
       onAttempt: (summary) => options.onAttempt?.(summary.providerId, summary.status, summary.durationMs),
     },
   );
