@@ -24,6 +24,8 @@
 
 The following sixty-one bounded capabilities are registered today:
 
+**Actor boundary:** The Sarah chat and voice gateways require an authenticated, active administrator profile and the effective `ai:use` permission (Super Admin is exempt from the per-permission check). Customer/public identities are rejected before capability dispatch. This inventory does not grant customer accounts access to the admin assistant; any future customer-facing assistant must use a separate, smaller customer-scoped capability set and customer-session authorization.
+
 | Tool | Required application permission | Data returned |
 |---|---|---|
 | lookup_customers | customers:view OR customers:read | Up to five active customer names and display codes |
