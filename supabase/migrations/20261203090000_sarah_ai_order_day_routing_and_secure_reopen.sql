@@ -30,9 +30,15 @@ SELECT o.id,o.display_number,o.status
   IF FOUND THEN
     PERFORM public._cp_assert_active_admin_permission('orders:view');
     PERFORM public._cp_assert_active_admin_permission('devices:view');
-    IF lower(COALESCE(v_existing_order_status,'')) IN ('delivered','completed','complete','تم التسليم')
-       OR v_day_closed IS TRUE OR v_day_status IS DISTINCT FROM 'OPEN' THEN
-      IF p_bin IS NULL OR p_bin !~ '^[0-9]{4,32}
+    IF lower(COALESCE(v_existing_order_status,'')) IN ('delivered','completed','complete','تم التسليم') THEN
+      IF p_bin IS NULL OR p_bin !~ '^[0-9]{4,32}$' THEN
+        RAISE EXCEPTION 'BIN_REQUIRED' USING ERRCODE='P4004';
+      END IF;
+      v_bin_ok := public.verify_admin_bin(p_bin);
+      IF v_bin_ok IS NOT TRUE THEN
+        RAISE EXCEPTION 'BIN_INVALID' USING ERRCODE='P0003';
+      END IF;
+    END IF;
 
     v_item_index:=0;
     FOR v_item IN SELECT value FROM pg_catalog.jsonb_array_elements(v_resolved_items)
