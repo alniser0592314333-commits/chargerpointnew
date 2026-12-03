@@ -1,88 +1,35 @@
 .sarah-avatar {
-  --sarah-orb-size: 44px;
-  position: relative;
+  --sarah-mark-size: 42px;
   display: inline-grid;
-  width: var(--sarah-orb-size);
-  height: var(--sarah-orb-size);
+  width: var(--sarah-mark-size);
+  height: var(--sarah-mark-size);
   flex: 0 0 auto;
   place-items: center;
-  isolation: isolate;
-  border-radius: 9999px;
-  background: radial-gradient(circle at 32% 24%, rgba(219,255,241,.96), rgba(81,190,161,.8) 34%, rgba(22,105,98,.94) 68%, rgba(8,42,54,.98));
-  box-shadow: 0 5px 18px rgba(13, 110, 91, .24), inset 0 1px 4px rgba(255,255,255,.72);
-  overflow: visible;
+  color: #16765f;
+  background: transparent;
 }
-.sarah-avatar--sm { --sarah-orb-size: 34px; }
-.sarah-avatar--lg { --sarah-orb-size: 64px; }
-.sarah-avatar__core {
-  position: absolute;
-  inset: 3px;
-  overflow: hidden;
-  border-radius: inherit;
-  background: radial-gradient(circle at 34% 28%, #e7fff6 0%, #8de2ca 22%, #278e87 52%, #123c52 100%);
-  box-shadow: inset 0 0 12px rgba(255,255,255,.35);
+.sarah-avatar--sm { --sarah-mark-size: 26px; }
+.sarah-avatar--md { --sarah-mark-size: 42px; }
+.sarah-avatar--lg { --sarah-mark-size: 42px; }
+.sarah-avatar__portrait {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.45;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: opacity .18s ease, transform .18s ease;
 }
-.sarah-avatar__aura {
-  position: absolute;
-  inset: -15%;
-  border-radius: inherit;
-  background: conic-gradient(from 0deg, rgba(119,242,207,0), rgba(97,227,205,.58), rgba(114,162,255,.18), rgba(119,242,207,0));
-  filter: blur(7px);
-  opacity: .58;
-  animation: sarah-orb-spin 9s linear infinite;
-}
-.sarah-avatar__mist {
-  position: absolute;
-  width: 72%;
-  height: 54%;
-  left: 14%;
-  top: 24%;
-  border-radius: 48% 52% 58% 42%;
-  background: radial-gradient(ellipse, rgba(242,255,250,.9), rgba(151,246,222,.38) 44%, transparent 72%);
-  filter: blur(5px);
-  opacity: .65;
-  animation: sarah-orb-drift 4.2s ease-in-out infinite alternate;
-}
-.sarah-avatar__mist--two {
-  width: 62%; height: 74%; left: 26%; top: 8%;
-  background: radial-gradient(ellipse, rgba(215,255,245,.78), rgba(102,218,201,.26) 48%, transparent 73%);
-  animation-delay: -1.4s;
-}
-.sarah-avatar__mist--three {
-  width: 54%; height: 52%; left: 8%; top: 42%;
-  background: radial-gradient(ellipse, rgba(185,244,232,.72), rgba(102,182,255,.24) 52%, transparent 76%);
-  animation-delay: -2.1s;
-}
-.sarah-avatar__light {
-  position: absolute;
-  width: 24%; height: 24%; left: 36%; top: 34%;
-  border-radius: 50%;
-  background: rgba(255,255,255,.82);
-  filter: blur(5px);
-  opacity: .6;
-  box-shadow: 0 0 12px 5px rgba(224,255,246,.45);
-}
-.sarah-avatar__ring {
-  position: absolute;
-  inset: -2px;
-  border: 1px solid rgba(177,255,231,.42);
-  border-radius: inherit;
-  pointer-events: none;
-}
-.sarah-avatar--connecting .sarah-avatar__aura,
-.sarah-avatar--thinking .sarah-avatar__aura { animation-duration: 2.2s; opacity: .95; }
-.sarah-avatar--listening .sarah-avatar__ring { animation: sarah-orb-listen 1.5s ease-out infinite; }
-.sarah-avatar--speaking .sarah-avatar__mist { animation: sarah-orb-speak .72s ease-in-out infinite alternate; opacity: .98; }
-.sarah-avatar--speaking .sarah-avatar__mist--two { animation-delay: -.24s; }
-.sarah-avatar--speaking .sarah-avatar__mist--three { animation-delay: -.48s; }
-.sarah-avatar--error { filter: saturate(.55); }
-@keyframes sarah-orb-spin { to { transform: rotate(360deg); } }
-@keyframes sarah-orb-drift { from { transform: translate(-5%, 4%) scale(.88) rotate(-12deg); } to { transform: translate(7%, -5%) scale(1.12) rotate(14deg); } }
-@keyframes sarah-orb-speak { from { transform: translateY(8%) scale(.82, .76); } to { transform: translateY(-8%) scale(1.12, 1.18); } }
-@keyframes sarah-orb-listen { 0% { transform: scale(1); opacity: .7; } 80%,100% { transform: scale(1.22); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) {
-  .sarah-avatar__aura, .sarah-avatar__mist, .sarah-avatar__ring { animation: none !important; }
-}
+.sarah-avatar--connecting .sarah-avatar__portrait,
+.sarah-avatar--thinking .sarah-avatar__portrait { animation: sarah-mark-breathe 1.8s ease-in-out infinite; }
+.sarah-avatar--listening .sarah-avatar__portrait { transform: scale(1.04); }
+.sarah-avatar--speaking .sarah-avatar__portrait { animation: sarah-mark-speak .55s ease-in-out infinite alternate; }
+.sarah-avatar--error { color: #9b5148; }
+@keyframes sarah-mark-breathe { 50% { opacity: .58; transform: translateY(-1px); } }
+@keyframes sarah-mark-speak { to { transform: translateY(-1px) scale(1.035); } }
+@media (prefers-reduced-motion: reduce) { .sarah-avatar__portrait { animation: none !important; } }
 
 .sarah-send-shimmer {
   display: inline-block;
