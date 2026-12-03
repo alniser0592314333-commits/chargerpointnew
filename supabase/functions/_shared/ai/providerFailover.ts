@@ -114,15 +114,26 @@ export async function executeProviderChain<T>(
     lastProviderId = providerId;
     const startedAt = now();
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    let timeout: ReturnType<typeof setTimeout> | undefined;
     let result: ProviderHttpResult<T> | null = null;
     let thrown: unknown = null;
     try {
-      result = await invoke(providerId, controller.signal);
+      // Enforce the deadline even if an adapter accidentally ignores AbortSignal.
+      // Aborting alone is advisory; Promise.race makes the caller's latency bound real.
+      const deadline = new Promise<never>((_, reject) => {
+        timeout = setTimeout(() => {
+          controller.abort();
+          reject(new DOMException("Provider request timed out", "AbortError"));
+        }, timeoutMs);
+      });
+      result = await Promise.race([
+        invoke(providerId, controller.signal),
+        deadline,
+      ]);
     } catch (error) {
       thrown = error;
     } finally {
-      clearTimeout(timeout);
+      if (timeout !== undefined) clearTimeout(timeout);
     }
 
     const durationMs = Math.max(0, now() - startedAt);
