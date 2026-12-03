@@ -105,4 +105,123 @@ GRANT EXECUTE ON FUNCTION public.sarah_ai_set_admin_permission(uuid, text, boole
 
 NOTIFY pgrst, 'reload schema';
 
+
+-- Admin Management must display the effective permission set, not just rows
+-- from the custom override table. This keeps legacy/base-permission accounts
+-- visible and editable through the same authoritative permission projection.
+CREATE OR REPLACE FUNCTION public.rpc_fetch_admins__session_guarded_impl()
+RETURNS SETOF jsonb
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = 'public', 'pg_temp'
+AS $function$
+  SELECT jsonb_build_object(
+    'id', a.id,
+    'username', a.username,
+    'full_name', a.full_name,
+    'email', a.email,
+    'role', a.role,
+    'is_active', a.is_active,
+    'version', a.version,
+    'created_at', a.created_at,
+    'permissions', COALESCE(
+      (
+        SELECT jsonb_agg(ep.permission ORDER BY ep.permission)
+        FROM public.get_effective_permissions__session_guarded_impl(a.id) AS ep
+      ),
+      '[]'::jsonb
+    )
+  )
+  FROM public.admins AS a
+  WHERE public.current_admin_id() IS NOT NULL
+  ORDER BY a.created_at;
+$function$;
+
+-- Preserve an explicit empty override set. Without the false rows below, an
+-- empty custom table falls back to admins.permissions and silently restores
+-- legacy base permissions when Super Admin unchecks every permission.
+CREATE OR REPLACE FUNCTION public.rpc_set_admin_custom_permissions__session_guarded_impl(
+  p_target_admin_id uuid,
+  p_permissions text[],
+  p_bin text
+)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_caller_id uuid;
+  v_target_role text;
+  v_requested_permissions text[];
+  v_base_permissions text[];
+BEGIN
+  v_caller_id := public.authorize_super_admin_admin_management(p_bin);
+
+  SELECT a.role
+    INTO v_target_role
+  FROM public.admins AS a
+  WHERE a.id = p_target_admin_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Target admin not found'
+      USING ERRCODE = '23503';
+  END IF;
+
+  IF upper(replace(trim(coalesce(v_target_role, '')), ' ', '_')) = 'SUPER_ADMIN' THEN
+    RAISE EXCEPTION 'Super Admin permissions cannot be overridden'
+      USING ERRCODE = '42501';
+  END IF;
+
+  SELECT COALESCE(array_agg(DISTINCT trim(input.permission) ORDER BY trim(input.permission)), ARRAY[]::text[])
+    INTO v_requested_permissions
+  FROM unnest(COALESCE(p_permissions, ARRAY[]::text[])) AS input(permission)
+  WHERE input.permission IS NOT NULL
+    AND trim(input.permission) <> '';
+
+  DELETE FROM public.admin_custom_permissions
+  WHERE admin_id = p_target_admin_id;
+
+  IF cardinality(v_requested_permissions) > 0 THEN
+    INSERT INTO public.admin_custom_permissions (admin_id, permission, is_grant)
+    SELECT p_target_admin_id, requested.permission, TRUE
+    FROM unnest(v_requested_permissions) AS requested(permission)
+    ON CONFLICT (admin_id, permission) DO UPDATE
+      SET is_grant = TRUE;
+  ELSE
+    SELECT COALESCE(array_agg(DISTINCT trim(base.permission) ORDER BY trim(base.permission)), ARRAY[]::text[])
+      INTO v_base_permissions
+    FROM public.admins AS a
+    CROSS JOIN LATERAL unnest(COALESCE(a.permissions, ARRAY[]::text[])) AS base(permission)
+    WHERE a.id = p_target_admin_id
+      AND base.permission IS NOT NULL
+      AND trim(base.permission) <> '';
+
+    -- These explicit denials keep custom_state present while making the
+    -- effective set empty, even when the target has legacy base permissions.
+    INSERT INTO public.admin_custom_permissions (admin_id, permission, is_grant)
+    SELECT p_target_admin_id, base.permission, FALSE
+    FROM unnest(v_base_permissions) AS base(permission)
+    ON CONFLICT (admin_id, permission) DO UPDATE
+      SET is_grant = FALSE;
+  END IF;
+
+  INSERT INTO public.admin_audit_logs (
+    actor_admin_id,
+    action,
+    target_admin_id,
+    metadata
+  ) VALUES (
+    v_caller_id,
+    'ADMIN_CUSTOM_PERMISSIONS_UPDATED',
+    p_target_admin_id,
+    jsonb_build_object(
+      'permissions_count', cardinality(v_requested_permissions),
+      'timestamp', now()
+    )
+  );
+END;
+$function$;
+
 COMMIT;
