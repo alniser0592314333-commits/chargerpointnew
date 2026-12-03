@@ -2011,7 +2011,7 @@ Deno.serve(async (req) => {
         || !allowedPermissions.has(permission) || typeof isGrant !== "boolean") {
         return { response: respond(400, { ok: false, error: "ADMIN_PERMISSION_INPUT_INVALID" }) };
       }
-      const result = await caller.rpc("rpc_grant_custom_permission", {
+      const result = await caller.rpc("sarah_ai_set_admin_permission", {
         p_target_admin_id: targetAdminId,
         p_permission: permission,
         p_is_grant: isGrant,
