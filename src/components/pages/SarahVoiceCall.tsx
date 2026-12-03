@@ -15,6 +15,7 @@ type Props = {
   onSendTranscript: (text: string, onAssistantResponse: (answer: string) => Promise<void>) => Promise<void>;
   onClose: () => void;
   disabled?: boolean;
+  onPrepareSession?: () => Promise<void>;
   onVoiceStateChange?: (state: "idle" | "connecting" | "listening" | "thinking" | "speaking" | "error") => void;
 };
 
@@ -57,7 +58,7 @@ const splitForSpeech = (value: string, maxLength = 1000): string[] => {
   return chunks;
 };
 
-const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose, disabled = false, onVoiceStateChange }) => {
+const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose, disabled = false, onPrepareSession, onVoiceStateChange }) => {
   const [connecting, setConnecting] = useState(false);
   const [connected, setConnected] = useState(false);
   const [micEnabled, setMicEnabled] = useState(false);
@@ -215,9 +216,10 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
     firstTranscriptLoggedRef.current = false;
     recordSarahDiagnostic("voice-call", "connect_started");
     try {
-      // The chat page preflight already prepared a one-use Live token on open.
-      // Consume it immediately; requestLiveToken fetches a fresh one only if expired or absent.
+      // Wait for the shared page-open preflight; do not start a second preflight.
+      // If it failed, requestLiveToken safely provisions a fresh token on this explicit action.
       // Microphone permission is still requested only after the user starts the call.
+      await onPrepareSession?.().catch(() => undefined);
       await stopCall();
       if (!navigator.mediaDevices?.getUserMedia || typeof AudioContext === "undefined") {
         throw new Error("VOICE_DEVICE_UNSUPPORTED");
