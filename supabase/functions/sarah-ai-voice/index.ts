@@ -245,7 +245,7 @@ Deno.serve(async (request: Request) => {
       && typeof providerSecret === "string" && providerSecret.length > 0;
     logVoiceTiming("provider_config", providerConfigStartedAt, {
       geminiEnabled: geminiReady,
-      enabledSTTProviders: sttProviders.map((provider) => provider.providerId),
+      enabledSTTProviders: sttProviders.map((provider) => provider.providerId).join(","),
     });
     if (!geminiReady && sttProviders.length === 0) {
       return respond(503, { ok: false, error: "AI_PROVIDER_NOT_CONFIGURED" });
@@ -468,7 +468,7 @@ Deno.serve(async (request: Request) => {
       && typeof providerSecret === "string" && providerSecret.length > 0;
     logVoiceTiming("tts_provider_config", providerConfigStartedAt, {
       geminiEnabled: geminiReady,
-      enabledTTSProviders: ttsProviders.map((provider) => provider.providerId),
+      enabledTTSProviders: ttsProviders.map((provider) => provider.providerId).join(","),
     });
 
     if (ttsProviders.length > 0) {
