@@ -75,7 +75,7 @@ Deno.serve(async (request: Request) => {
   } catch { return respond(400, { ok: false, error: "INVALID_REQUEST" }); }
 
   const requestedAction = safeText(body.action, 32);
-  const action = ["transcribe", "speak", "live_token"].includes(requestedAction) ? requestedAction : "unknown";
+  const action = ["transcribe", "speak", "live_token", "warmup"].includes(requestedAction) ? requestedAction : "unknown";
   timingAction = action;
   logVoiceTiming("request_parsed", requestStartedAt, { bodyBytes: raw.byteLength });
 
@@ -119,6 +119,39 @@ Deno.serve(async (request: Request) => {
   const admin = createClient(url, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+
+  if (action === "warmup") {
+    const warmupStartedAt = Date.now();
+    const [runtimeResult, secretResult] = await Promise.all([
+      admin.rpc("sarah_ai_get_runtime_config"),
+      admin.rpc("sarah_ai_get_provider_secret"),
+    ]);
+    const runtimeConfig = runtimeResult.data;
+    const providerSecret = secretResult.data;
+    if (runtimeResult.error || !runtimeConfig || runtimeConfig.enabled !== true || runtimeConfig.provider_id !== "gemini") {
+      return respond(503, { ok: false, error: "AI_PROVIDER_NOT_CONFIGURED" });
+    }
+    if (secretResult.error || typeof providerSecret !== "string" || !providerSecret) return respond(503, { ok: false, error: "PROVIDER_CREDENTIAL_UNAVAILABLE" });
+    let warmResponse: Response;
+    try {
+      warmResponse = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": providerSecret },
+        signal: AbortSignal.timeout(15000),
+        body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "Reply with READY only." }] }], generationConfig: { temperature: 0, maxOutputTokens: 1 } }),
+      });
+    } catch (error) {
+      logVoiceTiming("provider_warmup_transport_failure", warmupStartedAt, { errorName: error instanceof Error ? error.name : "UNKNOWN" });
+      return respond(503, { ok: false, error: "GEMINI_PROVIDER_UNAVAILABLE" });
+    }
+    logVoiceTiming("provider_warmup", warmupStartedAt, { status: warmResponse.status, model: "gemini-3.8-flash" });
+    if (!warmResponse.ok) {
+      await warmResponse.body?.cancel().catch(() => undefined);
+      return respond(warmResponse.status === 429 ? 429 : 503, { ok: false, error: warmResponse.status === 429 ? "GEMINI_QUOTA_OR_RATE_LIMIT" : "GEMINI_PROVIDER_UNAVAILABLE" });
+    }
+    await warmResponse.body?.cancel().catch(() => undefined);
+    return respond(200, { ok: true, ready: true, modelId: "gemini-3.8-flash" });
+  }
 
   if (action === "transcribe") {
     const path = safeText(body.path, 500);
