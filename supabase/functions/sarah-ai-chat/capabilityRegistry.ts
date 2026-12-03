@@ -818,7 +818,7 @@ export const capabilityRegistry = [
       superAdminOnly: true,
       declaration: {
         name: "set_admin_permission",
-        description: "Grant or explicitly revoke one permission for a subordinate admin through the original super-admin-only RPC. First list admins and current custom permissions; use the exact target ID and change only the permission explicitly requested. The database requires the secure super-admin BIN prompt.",
+        description: "Grant or explicitly revoke one permission for a subordinate admin through the dedicated database RPC. It preserves every permission the account currently inherits before applying the single requested change, validates the permission against the database allowlist, and remains super-admin-only. First list admins and current custom permissions; use the exact target ID and change only the permission explicitly requested. The database requires the secure super-admin BIN prompt.",
         parameters: {
           type: "OBJECT",
           properties: {
