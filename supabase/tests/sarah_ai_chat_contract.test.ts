@@ -1149,3 +1149,15 @@ describe("Sarah provider preflight contract", () => {
     expect(sarahChatPageSource).not.toContain("sessionPreparationRef");
   });
 });
+
+
+describe("Sarah Charger Point brand identity", () => {
+  it("uses the exact Arabic and English brand names in every response mode", () => {
+    expect(source).toContain("PRODUCT BRAND NAME (MANDATORY)");
+    expect(source).toContain("«نقطة الشحن»");
+    expect(source).toContain("«نظام نقطة الشحن»");
+    expect(source).toContain("«Charger Point»");
+    expect(source).toContain("«شار بار بوينت»");
+    expect(source).toContain("phoneDirectoryRead");
+  });
+});
