@@ -196,6 +196,7 @@ function errorText(error: unknown, ar: boolean) {
     ELEVENLABS_VOICE_NOT_FOUND: ["Voice ID غير موجود أو غير متاح لهذا المفتاح.", "The ElevenLabs Voice ID was not found or is unavailable to this key."],
     ELEVENLABS_QUOTA_OR_RATE_LIMIT: ["وصلت إلى حد الاستخدام في ElevenLabs.", "ElevenLabs quota or rate limit was reached."],
     OPENAI_API_KEY_REJECTED: ["مفتاح OpenAI غير صحيح أو لا يملك الصلاحية.", "OpenAI rejected this API key."],
+    OPENAI_MODEL_NOT_FOUND: ["الموديل المحدد غير متاح لهذا المفتاح.", "The selected OpenAI model is unavailable to this API key."],
     OPENAI_QUOTA_OR_RATE_LIMIT: ["وصلت إلى حد الاستخدام في OpenAI.", "OpenAI quota or rate limit was reached."],
     GROQ_API_KEY_REJECTED: ["مفتاح Groq غير صحيح أو لا يملك الصلاحية.", "Groq rejected this API key."],
     GROQ_QUOTA_OR_RATE_LIMIT: ["وصلت إلى حد الاستخدام في Groq.", "Groq quota or rate limit was reached."],
