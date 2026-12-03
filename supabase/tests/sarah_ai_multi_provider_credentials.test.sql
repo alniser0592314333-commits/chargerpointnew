@@ -11,9 +11,9 @@ BEGIN
      OR has_function_privilege('service_role','public.sarah_ai_list_provider_credentials()','EXECUTE') THEN
     RAISE EXCEPTION 'Provider list RPC grants are incorrect';
   END IF;
-  IF NOT has_function_privilege('authenticated','public.sarah_ai_save_provider_credential(text,text,text,jsonb,jsonb,text)','EXECUTE')
-     OR has_function_privilege('anon','public.sarah_ai_save_provider_credential(text,text,text,jsonb,jsonb,text)','EXECUTE')
-     OR has_function_privilege('service_role','public.sarah_ai_save_provider_credential(text,text,text,jsonb,jsonb,text)','EXECUTE') THEN
+  IF NOT has_function_privilege('authenticated','public.sarah_ai_save_provider_credential(text,text,text,jsonb,jsonb,integer,text)','EXECUTE')
+     OR has_function_privilege('anon','public.sarah_ai_save_provider_credential(text,text,text,jsonb,jsonb,integer,text)','EXECUTE')
+     OR has_function_privilege('service_role','public.sarah_ai_save_provider_credential(text,text,text,jsonb,jsonb,integer,text)','EXECUTE') THEN
     RAISE EXCEPTION 'Provider save RPC grants are incorrect';
   END IF;
   IF has_function_privilege('authenticated','public.sarah_ai_get_provider_credential(text,text)','EXECUTE')
@@ -64,12 +64,12 @@ BEGIN
 
   PERFORM public.sarah_ai_save_provider_credential(
     'groq','llm','llama-3.3-70b-versatile','{}'::jsonb,'{}'::jsonb,
-    'groq-rotated-key-01234567890123456789'
+    10,'groq-rotated-key-01234567890123456789'
   );
   BEGIN
     PERFORM public.sarah_ai_save_provider_credential(
       'cloudflare','stt','@cf/openai/whisper-large-v3-turbo','{}'::jsonb,'{}'::jsonb,
-      'cloudflare-test-token-123456789'
+      30,'cloudflare-test-token-123456789'
     );
     RAISE EXCEPTION 'Cloudflare credential accepted without required Account ID';
   EXCEPTION WHEN invalid_parameter_value THEN NULL;
