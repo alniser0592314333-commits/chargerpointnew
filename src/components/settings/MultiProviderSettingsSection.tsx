@@ -139,7 +139,7 @@ export const MultiProviderSettingsSection: React.FC<{ locale: "ar" | "en" }> = (
     <div className="flex items-start gap-3">
       <div className="w-10 h-10 rounded-xl bg-sky-50 dark:bg-[#0c312b] flex items-center justify-center text-sky-700 dark:text-[#8eb698]"><ShieldCheck className="w-5 h-5" /></div>
       <div><h3 className="text-base font-bold text-gray-900 dark:text-[#daf1de]">{ar ? "مركز مزوّدي الذكاء الاصطناعي" : "AI Provider Center"}</h3>
-        <p className="text-xs leading-6 text-gray-500 dark:text-[#8eb698]">{ar ? "أدخل مفاتيح الخدمات مرة واحدة، اختبرها، ثم فعّلها بعد اكتمال ربط المسار. المفاتيح تحفظ في الخادم ولا تعود للواجهة." : "Add service credentials once, test them, and enable only after the runtime route is integrated. Secrets remain server-side."}</p></div>
+        <p className="text-xs leading-6 text-gray-500 dark:text-[#8eb698]">{ar ? "أدخل مفاتيح الخدمات مرة واحدة، اختبرها، ثم فعّل المسارات التي تريد استخدامها. المفاتيح تحفظ في الخادم ولا تعود للواجهة." : "Add service credentials once, test them, then enable the routes you want to use. Secrets remain server-side."}</p></div>
     </div>
     {error && <div className="rounded-lg bg-red-50 dark:bg-red-950/30 p-3 text-sm text-red-700 dark:text-red-300 flex gap-2"><AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />{error}</div>}
     {notice && <div className="rounded-lg bg-emerald-50 dark:bg-emerald-950/20 p-3 text-sm text-emerald-800 dark:text-emerald-200 flex gap-2"><CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />{notice}</div>}
@@ -177,7 +177,7 @@ export const MultiProviderSettingsSection: React.FC<{ locale: "ar" | "en" }> = (
         </div>;
       })}
     </div>
-    <p className="text-[11px] leading-5 text-gray-500 dark:text-[#8eb698]">{ar ? "ملاحظة: حفظ المفتاح واختبار الاتصال لا يعني أن الخدمة دخلت مسار سارة تلقائياً. لن يتم تحويل أي طلب فعلي إليها قبل ربط واختبار محول الخدمة، وهذا يحمي العمليات المالية من تغيير مسار غير مكتمل." : "Saving and testing credentials does not automatically route Sarah traffic. Runtime routing stays disabled until each adapter is integrated and tested, protecting financial operations from incomplete failover."}</p>
+    <p className="text-[11px] leading-5 text-gray-500 dark:text-[#8eb698]">{ar ? "المسارات المفعّلة بعد نجاح الاختبار تدخل سلسلة التحويل عند تعطل المزود الأساسي، مع بقاء صلاحيات سارة وفحوصات قاعدة البيانات كما هي. جلسات الصوت المباشر تبقى على Gemini حالياً؛ البدائل تغطي التفريغ الصوتي المسجّل وتوليد الرد الصوتي." : "Enabled, tested routes join failover when the primary provider is unavailable; Sarah's permissions and database checks remain unchanged. Live voice sessions still use Gemini; alternatives cover recorded transcription and generated speech."}</p>
   </section>;
 };
 
