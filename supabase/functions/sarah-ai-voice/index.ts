@@ -1,6 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { readBoundedRequestBody } from "../_shared/http/requestBodyLimit.ts";
 import { transcribeWithProviderFailover, type SarahSTTProviderConfig } from "../_shared/ai/sttProviderRouter.ts";
+import { synthesizeWithProviderFailover, type SarahTTSProviderConfig } from "../_shared/ai/ttsProviderRouter.ts";
 
 const MAX_BODY_BYTES = 12 * 1024;
 const MAX_AUDIO_BYTES = 8 * 1024 * 1024;
@@ -436,13 +437,72 @@ Deno.serve(async (request: Request) => {
   if (action === "speak") {
     const text = safeText(body.text, 2400);
     if (!text) return respond(400, { ok: false, error: "SPEECH_TEXT_REQUIRED" });
-    const { data: runtimeConfig, error: runtimeError } = await admin.rpc("sarah_ai_get_runtime_config");
-    const { data: providerSecret, error: secretError } = await admin.rpc("sarah_ai_get_provider_secret");
-    if (runtimeError || !runtimeConfig || runtimeConfig.enabled !== true || runtimeConfig.provider_id !== "gemini") {
-      return respond(503, { ok: false, error: "AI_PROVIDER_NOT_CONFIGURED" });
+    const providerConfigStartedAt = Date.now();
+    const ttsProviderIds = ["elevenlabs", "deepgram", "openai"] as const;
+    const [runtimeResult, geminiSecretResult, ...ttsCredentialResults] = await Promise.all([
+      admin.rpc("sarah_ai_get_runtime_config"),
+      admin.rpc("sarah_ai_get_provider_secret"),
+      ...ttsProviderIds.map((providerId) => admin.rpc("sarah_ai_get_provider_credential", {
+        p_provider_id: providerId,
+        p_service_type: "tts",
+      })),
+    ]);
+    const runtimeConfig = runtimeResult.data;
+    const providerSecret = geminiSecretResult.data;
+    const ttsProviders: SarahTTSProviderConfig[] = ttsCredentialResults.flatMap((result, index) => {
+      const credential = result.data;
+      if (result.error || !credential || credential.enabled !== true
+        || typeof credential.api_key !== "string" || !credential.api_key
+        || typeof credential.model_id !== "string" || !credential.model_id) return [];
+      return [{
+        providerId: ttsProviderIds[index],
+        modelId: credential.model_id,
+        priority: Number.isInteger(credential.priority) ? Number(credential.priority) : 100,
+        apiKey: credential.api_key,
+        extraConfig: credential.extra_config && typeof credential.extra_config === "object"
+          ? credential.extra_config as Record<string, unknown> : {},
+      }];
+    });
+    const geminiReady = !runtimeResult.error && !geminiSecretResult.error
+      && runtimeConfig?.enabled === true && runtimeConfig.provider_id === "gemini"
+      && typeof providerSecret === "string" && providerSecret.length > 0;
+    logVoiceTiming("tts_provider_config", providerConfigStartedAt, {
+      geminiEnabled: geminiReady,
+      enabledTTSProviders: ttsProviders.map((provider) => provider.providerId),
+    });
+
+    if (ttsProviders.length > 0) {
+      const alternativeStartedAt = Date.now();
+      const alternative = await synthesizeWithProviderFailover(ttsProviders, text, {
+        timeoutMs: 18000,
+        maxProviders: 2,
+        onAttempt: (providerId, status, durationMs) => logVoiceTiming("tts_provider_attempt", undefined, {
+          providerId, providerHttpStatus: status, durationMs,
+        }),
+      });
+      if (alternative.ok) {
+        const audioBase64 = base64(alternative.audioBytes);
+        if (audioBase64.length > 8 * 1024 * 1024) return respond(413, { ok: false, error: "SPEECH_AUDIO_TOO_LARGE" });
+        logVoiceTiming("tts_provider_success", alternativeStartedAt, {
+          providerId: alternative.providerId,
+          audioBytes: alternative.audioBytes.length,
+        });
+        return respond(200, { ok: true, audioBase64, mimeType: alternative.mimeType });
+      }
+      const lastAttempt = alternative.attempts[alternative.attempts.length - 1];
+      logVoiceTiming("tts_provider_chain_finished", alternativeStartedAt, {
+        attempts: alternative.attempts.length,
+        errorCode: alternative.errorCode,
+        lastFailureClass: lastAttempt?.failureClass || null,
+      });
+      if (lastAttempt?.failureClass === "REQUEST_REJECTED") {
+        return respond(422, { ok: false, error: alternative.errorCode });
+      }
+      if (!geminiReady) return respond(503, { ok: false, error: alternative.errorCode || "SPEECH_GENERATION_UNAVAILABLE" });
     }
-    if (secretError || typeof providerSecret !== "string" || !providerSecret) {
-      return respond(503, { ok: false, error: "PROVIDER_CREDENTIAL_UNAVAILABLE" });
+
+    if (!geminiReady || typeof providerSecret !== "string") {
+      return respond(503, { ok: false, error: "AI_PROVIDER_NOT_CONFIGURED" });
     }
     let speechResponse: Response;
     try {
