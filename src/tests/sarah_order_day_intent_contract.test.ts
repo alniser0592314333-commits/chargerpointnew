@@ -38,6 +38,11 @@ describe("Sarah order day selection and duplicate-order prevention", () => {
     expect(migration).toContain("target_day.business_date = p_business_date");
     expect(migration).toContain("public.verify_admin_bin(p_bin)");
   });
+  it("shows a clear secure BIN prompt when the database requires confirmation", () => {
+    const chatPage = readFileSync("src/components/pages/SarahChatPage.tsx", "utf8");
+    expect(chatPage).toContain('code === "BIN_CONFIRMATION_REQUIRED" || code === "BIN_REQUIRED"');
+    expect(chatPage).toContain("نافذة التأكيد الآمنة");
+  });
   it("does not persist BIN in the create-order idempotency payload", () => {
     const payload = migration.slice(migration.indexOf("v_payload_marker"), migration.indexOf("v_closed_marker"));
     expect(payload).not.toContain("p_bin");
