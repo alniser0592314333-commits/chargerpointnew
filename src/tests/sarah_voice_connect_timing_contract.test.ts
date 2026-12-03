@@ -36,7 +36,8 @@ describe("Sarah Live token prewarming", () => {
   const serviceSource = readFileSync("src/services/ai/sarahVoiceService.ts", "utf8");
   it("mints a constrained one-use token during authenticated page preflight", () => {
     const preflight = edgeSource.slice(edgeSource.indexOf('if (action === "preflight")'), edgeSource.indexOf('if (action === "transcribe")'));
-    expect(preflight).toContain("v1beta/auth_tokens");
+    expect(preflight).toContain("v1alpha/auth_tokens");
+    expect(preflight).not.toContain("v1beta/auth_tokens");
     expect(preflight).toContain("uses: 1");
     expect(preflight).toContain("models/gemini-3.5-transcribe-live");
     expect(preflight).toContain("liveToken: tokenData.name");
@@ -80,5 +81,13 @@ describe("Sarah voice startup preflight reuse", () => {
     const serviceSource = readFileSync("src/services/ai/sarahVoiceService.ts", "utf8");
     expect(serviceSource).toContain("prefetched_reused");
     expect(serviceSource).toContain("prefetch_expired_or_missing");
+  });
+});
+
+describe("Sarah ephemeral Live API version compatibility", () => {
+  it("uses v1alpha for both token creation and the constrained WebSocket client", () => {
+    expect(voiceEdge).toContain("https://generativelanguage.googleapis.com/v1alpha/auth_tokens");
+    expect(voiceEdge).not.toContain("https://generativelanguage.googleapis.com/v1beta/auth_tokens");
+    expect(voiceCall).toContain('httpOptions: { apiVersion: "v1alpha" }');
   });
 });
