@@ -187,16 +187,21 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     if (!accountId) { sessionPreparationRef.current = null; return; }
     let active = true;
     recordSarahDiagnostic("connection", "SARAH_CHAT_OPENED", "Preparing authenticated session and read-only provider preflight.");
-    const preparation = Promise.all([
+    const preparation = Promise.allSettled([
       sarahChatService.prepareSession(accountId),
       sarahVoiceService.prepareSession(accountId),
-    ]).then(() => undefined);
-    sessionPreparationRef.current = preparation;
-    void preparation.catch((error) => {
+    ]).then((results) => {
       if (!active) return;
-      const code = error instanceof Error ? error.message.match(/^[A-Z][A-Z0-9_]{2,60}/)?.[0] || error.name : "SESSION_PREPARE_FAILED";
-      recordSarahDiagnostic("connection", code, "Sarah session preflight did not complete.");
+      results.forEach((result, index) => {
+        if (result.status !== "rejected") return;
+        const error = result.reason;
+        const code = error instanceof Error ? error.message.match(/^[A-Z][A-Z0-9_]{2,60}/)?.[0] || error.name : "SESSION_PREPARE_FAILED";
+        recordSarahDiagnostic("connection", code, index === 0
+          ? "Sarah text provider preflight did not complete."
+          : "Sarah voice provider preflight did not complete.");
+      });
     });
+    sessionPreparationRef.current = preparation;
     return () => { active = false; };
   }, [session?.authUserId]);
   const initialLaunchHandledRef = useRef(false);
