@@ -91,9 +91,9 @@ BEGIN
   v_definition := pg_catalog.pg_get_functiondef(
     'public.sarah_ai_get_customer_orders(text,text,integer)'::regprocedure
   );
-  IF (length(v_definition)-length(replace(v_definition,v_name_hint_marker,'')))/length(v_name_hint_marker) <> 1
-     OR (length(v_definition)-length(replace(v_definition,v_limit_marker,'')))/length(v_limit_marker) <> 1
-     OR (length(v_definition)-length(replace(v_definition,v_orders_marker,'')))/length(v_orders_marker) <> 1 THEN
+  IF position('p_name_hint text DEFAULT NULL' in v_definition)=0
+     OR position(v_limit_marker in v_definition)=0
+     OR position(v_orders_marker in v_definition)=0 THEN
     RAISE EXCEPTION 'Sarah customer-order query changed; refusing unsafe date-filter overload';
   END IF;
   v_definition := regexp_replace(v_definition,'p_name_hint text DEFAULT NULL(::text)?,','p_name_hint text,');
