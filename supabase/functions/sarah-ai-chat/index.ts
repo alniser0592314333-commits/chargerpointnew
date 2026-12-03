@@ -84,6 +84,7 @@ const mapGeminiError = (status: number) =>
 const classifyCapabilityFailure = (sqlState: string, message: string): string => {
   if (/INSUFFICIENT_CUSTOMER_CREDIT/i.test(message)) return "INSUFFICIENT_CUSTOMER_CREDIT";
   if (sqlState === "P4004" || /BIN_REQUIRED/i.test(message)) return "BIN_CONFIRMATION_REQUIRED";
+  if (sqlState === "P0003" || /BIN_INVALID/i.test(message)) return "BIN_INVALID";
   if (/FINANCIAL_POSTCONDITION_FAILED/i.test(message)) return "FINANCIAL_POSTCONDITION_FAILED";
   if (sqlState === "42501" || sqlState === "P4003") return "AI_CAPABILITY_PERMISSION_REVOKED";
   if (sqlState === "28000") return "SESSION_EXPIRED";
