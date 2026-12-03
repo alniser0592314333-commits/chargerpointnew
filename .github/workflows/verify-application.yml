@@ -213,6 +213,8 @@ jobs:
         run: deno test --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/_shared/ai/sttProviderRouter_test.ts
       - name: Test Sarah LLM failover and tool-call normalization
         run: deno test --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/_shared/ai/llmProviderRouter_test.ts
+      - name: Test Sarah TTS failover and no-replay policy
+        run: deno test --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/_shared/ai/ttsProviderRouter_test.ts
       - name: Test OpenAI-compatible Sarah tool-call bridge
         run: deno test --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/_shared/ai/openAICompatibleBridge_test.ts
       - name: Validate Groq provider adapter
