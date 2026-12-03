@@ -112,7 +112,7 @@ BEGIN
       v_code,'Sarah Existing Order Fixture',
       'ccab0000-0000-4000-8000-000000000001',
       '30000000-0000-4000-8000-000000000001',
-      true,NULL,''
+      true,NULL,NULL
     );
     RAISE EXCEPTION 'Closed-day existing-order addition unexpectedly bypassed BIN';
   EXCEPTION WHEN SQLSTATE 'P4004' THEN NULL;
@@ -141,7 +141,7 @@ BEGIN
       v_code,'Sarah Existing Order Fixture',
       'ccab0000-0000-4000-8000-000000000001',
       '30000000-0000-4000-8000-000000000001',
-      true,NULL,''
+      true,NULL,NULL
     );
     RAISE EXCEPTION 'Delivered-order existing-order addition unexpectedly bypassed BIN';
   EXCEPTION WHEN SQLSTATE 'P4004' THEN NULL;
