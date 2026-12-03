@@ -145,3 +145,35 @@ BEGIN
   END IF;
 END;
 $add_item_rpc_acl$;
+
+-- The BIN-aware overload is the only route for delivered/closed-day item additions.
+-- The legacy 7-argument wrapper remains for safe open, non-delivered batch adds.
+DO $add_item_bin_overload_contract$
+DECLARE
+  v_function regprocedure := to_regprocedure(
+    'public.sarah_ai_add_item_to_existing_order(uuid,text,text,uuid,uuid,boolean,bigint,text)'
+  );
+  v_definition text;
+BEGIN
+  IF v_function IS NULL THEN
+    RAISE EXCEPTION 'BIN-aware existing-order item RPC overload is missing';
+  END IF;
+  IF NOT has_function_privilege('authenticated',v_function,'EXECUTE')
+     OR has_function_privilege('anon',v_function,'EXECUTE')
+     OR has_function_privilege('service_role',v_function,'EXECUTE') THEN
+    RAISE EXCEPTION 'BIN-aware existing-order RPC grants are incorrect';
+  END IF;
+  SELECT pg_get_functiondef(v_function) INTO v_definition;
+  IF position('p_bin text' in v_definition)=0
+     OR position('BIN_REQUIRED' in v_definition)=0
+     OR position('public.admin_set_business_day_status(v_day_id,false,p_bin)' in v_definition)=0
+     OR position('public.verify_admin_bin(p_bin)' in v_definition)=0
+     OR position('Business day did not reopen successfully' in v_definition)=0 THEN
+    RAISE EXCEPTION 'Existing-order RPC does not securely handle delivered or closed-day additions';
+  END IF;
+  IF position('jsonb_build_object(''bin'',p_bin' in v_definition)>0
+     OR position('jsonb_build_object(''adminBin'',p_bin' in v_definition)>0 THEN
+    RAISE EXCEPTION 'Raw BIN must never be persisted in existing-order command payloads';
+  END IF;
+END;
+$add_item_bin_overload_contract$;
