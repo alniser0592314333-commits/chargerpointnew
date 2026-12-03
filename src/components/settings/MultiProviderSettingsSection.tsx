@@ -73,6 +73,7 @@ export const MultiProviderSettingsSection: React.FC<{ locale: "ar" | "en" }> = (
     const key = keyOf(card.providerId, card.serviceType);
     const draft = drafts[key];
     if (!draft?.modelId.trim()) { setError(ar ? "أدخل اسم الموديل." : "Enter a model ID."); return; }
+    if (!Number.isInteger(Number(draft.priority)) || Number(draft.priority) < 1 || Number(draft.priority) > 1000) { setError(ar ? "الأولوية يجب أن تكون رقماً صحيحاً بين 1 و1000." : "Priority must be an integer between 1 and 1000."); return; }
     if (!saved.some((row) => row.providerId === card.providerId && row.serviceType === card.serviceType && row.hasApiKey) && !draft.apiKey.trim()) {
       setError(ar ? "أدخل مفتاح API أولاً." : "Enter an API key first."); return;
     }
