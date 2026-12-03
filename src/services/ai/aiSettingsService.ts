@@ -8,6 +8,7 @@ export interface SarahAIManagedProviderConfig {
   providerId: SarahAIProviderId;
   serviceType: SarahAIServiceType;
   modelId: string;
+  priority: number;
   generationConfig: SarahAIGenerationConfig;
   extraConfig: Record<string, unknown>;
   enabled: boolean;
@@ -128,6 +129,7 @@ export const aiSettingsService = {
       providerId: String(item.provider_id) as SarahAIProviderId,
       serviceType: String(item.service_type) as SarahAIServiceType,
       modelId: String(item.model_id || ""),
+      priority: Number(item.priority || 100),
       generationConfig: (item.generation_config || {}) as SarahAIGenerationConfig,
       extraConfig: item.extra_config && typeof item.extra_config === "object" ? item.extra_config as Record<string, unknown> : {},
       enabled: item.enabled === true,
@@ -142,6 +144,7 @@ export const aiSettingsService = {
     providerId: SarahAIProviderId;
     serviceType: SarahAIServiceType;
     modelId: string;
+    priority?: number;
     generationConfig?: SarahAIGenerationConfig;
     extraConfig?: Record<string, unknown>;
     apiKey?: string;
@@ -150,6 +153,7 @@ export const aiSettingsService = {
       providerId: input.providerId,
       serviceType: input.serviceType,
       modelId: input.modelId.trim(),
+      priority: input.priority ?? 100,
       generationConfig: input.generationConfig || {},
       extraConfig: input.extraConfig || {},
       ...(input.apiKey ? { apiKey: input.apiKey } : {}),
