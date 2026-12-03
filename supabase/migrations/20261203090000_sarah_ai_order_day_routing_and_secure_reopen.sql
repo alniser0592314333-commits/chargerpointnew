@@ -14,22 +14,9 @@ DECLARE
     RETURN v_result;
   END IF;
 $old$;
-  v_duplicate_marker text := $duplicate$
-IF EXISTS(
+  v_duplicate_anchor text := $duplicate_anchor$IF EXISTS(
     SELECT 1 FROM public.orders o
-    WHERE o.day_id=v_day_id AND o.customer_id=v_customer_id
-      AND o.deleted_at IS NULL AND COALESCE(o.status,'')<>'cancelled'
-  ) THEN
-    SELECT o.display_number INTO v_order_number
-    FROM public.orders o
-    WHERE o.day_id=v_day_id AND o.customer_id=v_customer_id
-      AND o.deleted_at IS NULL AND COALESCE(o.status,'')<>'cancelled'
-    ORDER BY o.created_at DESC,o.id
-    LIMIT 1;
-    v_result:=jsonb_build_object('ok',false,'error','ORDER_ALREADY_EXISTS','customer_name',v_customer_name,'order_number',v_order_number,'business_date',v_day_date);
-    RETURN v_result;
-  END IF;
-$duplicate$;
+    WHERE o.day_id=v_day_id AND o.customer_id=v_customer_id$duplicate_anchor$;
   v_duplicate_replacement text := $append$
 SELECT o.id,o.display_number,o.status
   INTO v_order_id,v_order_number,v_existing_order_status
@@ -127,11 +114,14 @@ BEGIN
   v_definition := replace(v_definition, v_payload_marker,
     'v_request_payload:=jsonb_build_object(''customer_code'',v_code,''name_hint'',v_name_hint,''items'',p_items,''notes'',p_notes,''business_date'',p_business_date);');
   v_definition := replace(v_definition, v_closed_marker, v_closed_replacement);
-  IF position('v_order_number integer;' in v_definition)=0 OR position(v_duplicate_marker in v_definition)=0 THEN
-    RAISE EXCEPTION 'Sarah order duplicate branch changed; refusing safe append patch';
+  IF position('v_order_number integer;' in v_definition)=0
+     OR (length(v_definition)-length(replace(v_definition,v_duplicate_anchor,'')))/length(v_duplicate_anchor) <> 1 THEN
+    RAISE EXCEPTION 'Sarah order duplicate anchor changed; refusing safe append patch';
   END IF;
   v_definition := replace(v_definition, 'v_order_number integer;', 'v_order_number integer; v_existing_order_status text; v_bin_ok boolean;');
-  v_definition := replace(v_definition, v_duplicate_marker, v_duplicate_replacement);
+  -- Insert the safe append path before the legacy duplicate rejection branch.
+  -- The old branch remains intact as a final guard if the pre-check ever changes.
+  v_definition := replace(v_definition, v_duplicate_anchor, v_duplicate_replacement || v_duplicate_anchor);
   EXECUTE v_definition;
 END;
 $create_order_overload$;
