@@ -19,7 +19,6 @@ import SarahAvatar, { type SarahPresenceState } from "./SarahAvatar";
 import { useI18n } from "../../i18n/i18nContext";
 import SarahVoiceCall from "./SarahVoiceCall";
 import SarahDiagnosticsButton from "./SarahDiagnosticsButton";
-import SarahFloatingAssistant from "../shell/SarahFloatingAssistant";
 import { recordSarahDiagnostic } from "../../services/ai/sarahDiagnosticsJournal";
 
 type Message = {
@@ -2085,7 +2084,6 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         </button>
       </form>
 
-      <SarahFloatingAssistant userSession={session} currentPath="/app/sarah" onNavigate={() => undefined} />
     </section>
   );
 };
