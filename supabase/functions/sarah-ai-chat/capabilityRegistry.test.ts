@@ -18,7 +18,7 @@ describe("Sarah capability registry contracts", () => {
 
   it("keeps the documented capability inventory in exact parity with the live registry", () => {
     const documentation = readFileSync("docs/sarah-ai/PHASE_6_DYNAMIC_CAPABILITY_REGISTRY.md", "utf8");
-    const documentedNames = [...documentation.matchAll(/^\\|\\s*([a-z][a-z0-9_]*)\\s*\\|/gm)].map((match) => match[1]);
+    const documentedNames = [...documentation.matchAll(/^\|\s*([a-z][a-z0-9_]*)\s*\|/gm)].map((match) => match[1]);
     const registeredNames = capabilityRegistry.map((entry) => entry.name);
     expect(new Set(documentedNames).size).toBe(documentedNames.length);
     expect([...documentedNames].sort()).toEqual([...registeredNames].sort());
