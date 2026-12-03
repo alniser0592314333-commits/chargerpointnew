@@ -415,7 +415,9 @@ Deno.serve(async (req) => {
       await warmResponse.body?.cancel().catch(() => undefined);
       return respond(warmResponse.status === 429 ? 429 : 503, { ok: false, error: mapGeminiError(warmResponse.status) });
     }
-    await warmResponse.body?.cancel().catch(() => undefined);
+    const warmData = await warmResponse.json().catch(() => null) as Record<string, unknown> | null;
+    const warmCandidates = Array.isArray(warmData?.candidates) ? warmData.candidates : [];
+    if (warmCandidates.length === 0) return respond(503, { ok: false, error: "GEMINI_PROVIDER_UNAVAILABLE" });
     return respond(200, { ok: true, ready: true, modelId: warmModelId });
   }
 
