@@ -127,6 +127,13 @@ export type SarahVoiceUpload = {
 };
 
 export const sarahVoiceService = {
+  async warmup(expectedAuthUserId: string): Promise<void> {
+    const startedAt = performance.now();
+    await invokeVoiceFunction<{ ready?: boolean }>(expectedAuthUserId, { action: "warmup" });
+    const durationMs = Math.round(performance.now() - startedAt);
+    recordSarahDiagnostic("timing", "SARAH_TIMING_VOICE_PROVIDER_WARMUP", `durationMs=${durationMs}`);
+    console.info("[SarahClientTiming]", { stage: "voice_provider_warmup", durationMs, ready: true });
+  },
   async upload(
     expectedAuthUserId: string,
     conversationDate: string,
