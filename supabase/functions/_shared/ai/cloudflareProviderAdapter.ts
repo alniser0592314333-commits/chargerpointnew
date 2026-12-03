@@ -16,7 +16,7 @@ export const cloudflareProviderAdapter: AIProviderAdapter = {
     const timeout = setTimeout(() => controller.abort(), 12000);
     try {
       const response = await fetch(
-        `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${encodeURIComponent(profile.modelId)}`,
+        `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${profile.modelId}`,
         { method: "POST", headers: { Authorization: `Bearer ${apiToken}`, "Content-Type": "application/json" },
           body: JSON.stringify({ audio: "" }), signal: controller.signal },
       );
