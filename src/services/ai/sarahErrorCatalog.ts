@@ -275,6 +275,10 @@ const metadata: Readonly<Record<string, Omit<SarahErrorDefinition, "code" | "mes
     category: "DATA_INTEGRITY", retryable: false, executionOutcome: "UNKNOWN",
     nextAction: "أعد قراءة العميل وسجله المالي الحالي. لا تكرر أي دفعة أو تعديل مالي.",
   },
+  AI_AUDIT_CONTINUATION_NOT_VERIFIED: {
+    category: "DATA_INTEGRITY", retryable: false, executionOutcome: "UNKNOWN",
+    nextAction: "أعد قراءة تدقيق توزيع الدفعات من قاعدة البيانات. لا تعتمد أي تفاصيل إضافية من المحادثة السابقة.",
+  },
   AI_TASK_PLAN_INVALID: {
     category: "INPUT", retryable: false, executionOutcome: "NOT_EXECUTED",
     nextAction: "أعد صياغة الطلب أو وضّح الهدف؛ لم تبدأ أي خطوة من الخطة غير المعتمدة.",
