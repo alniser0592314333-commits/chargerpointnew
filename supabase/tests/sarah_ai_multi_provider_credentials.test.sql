@@ -147,13 +147,14 @@ SELECT set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000008'
 SELECT set_config('request.jwt.claim.session_id','20000000-0000-4000-8000-000000000008',false);
 DO $manager$
 BEGIN
-  IF jsonb_array_length(public.sarah_ai_list_provider_credentials()) <> 1 THEN
+  IF jsonb_array_length(public.sarah_ai_list_provider_credentials()) <> 2 THEN
     RAISE EXCEPTION 'Admin with explicit ai:manage could not list providers';
   END IF;
 END;
 $manager$;
 
 SELECT public.sarah_ai_delete_provider_credential('groq','llm');
+SELECT public.sarah_ai_delete_provider_credential('openai','llm');
 RESET ROLE;
 DO $deleted$
 BEGIN
