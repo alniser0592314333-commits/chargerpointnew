@@ -12,10 +12,10 @@ describe("Sarah native Android SMS capability", () => {
     expect(edge).toContain('requiredPermissionGroups: [["customers:send-sms"]]');
     expect(adminUi).toContain('key: "customers:send-sms"');
     expect(edge).toContain('"customers:send-sms","customers:create"');
-    const managedPermissionEnum = edge.match(/permission:\\s*\\{\\s*type:\\s*"STRING",\\s*enum:\\s*\\[([^\\]]+)\\]/);
+    const managedPermissionEnum = edge.match(/permission:\s*\{\s*type:\s*"STRING",\s*enum:\s*\[([^\]]+)\]/);
     expect(managedPermissionEnum).not.toBeNull();
     const managedPermissions = [...(managedPermissionEnum?.[1] || "").matchAll(/"([^"]+)"/g)].map((match) => match[1]);
-    const selectablePermissions = [...adminUi.matchAll(/key:\\s*"([^"]+)"/g)].map((match) => match[1]);
+    const selectablePermissions = [...adminUi.matchAll(/key:\s*"([^"]+)"/g)].map((match) => match[1]);
     expect(managedPermissions).toEqual(selectablePermissions);
   });
 
