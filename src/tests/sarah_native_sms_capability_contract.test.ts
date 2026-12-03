@@ -8,11 +8,12 @@ describe("Sarah native Android SMS capability", () => {
   it("exposes SMS only to accounts with the dedicated live permission", () => {
     const edge = read("supabase/functions/sarah-ai-chat/index.ts");
     const adminUi = read("src/components/pages/AdminManagementPage.tsx");
+    const registry = read("supabase/functions/sarah-ai-chat/capabilityRegistry.ts");
     expect(edge).toContain('name: "send_sms"');
     expect(edge).toContain('requiredPermissionGroups: [["customers:send-sms"]]');
     expect(adminUi).toContain('key: "customers:send-sms"');
-    expect(edge).toContain('"customers:send-sms","customers:create"');
-    const managedPermissionEnum = edge.match(/permission:\s*\{\s*type:\s*"STRING",\s*enum:\s*\[([^\]]+)\]/);
+    expect(registry).toContain('"customers:send-sms","customers:create"');
+    const managedPermissionEnum = registry.match(/permission:\s*\{\s*type:\s*"STRING",\s*enum:\s*\[([^\]]+)\]/);
     expect(managedPermissionEnum).not.toBeNull();
     const managedPermissions = [...(managedPermissionEnum?.[1] || "").matchAll(/"([^"]+)"/g)].map((match) => match[1]);
     const selectablePermissions = [...adminUi.matchAll(/key:\s*"([^"]+)"/g)].map((match) => match[1]);
