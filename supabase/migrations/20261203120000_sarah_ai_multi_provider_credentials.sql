@@ -98,7 +98,7 @@ BEGIN
   IF p_priority IS NULL OR p_priority NOT BETWEEN 1 AND 1000 THEN
     RAISE EXCEPTION 'Provider priority must be between 1 and 1000' USING ERRCODE = '22023';
   END IF;
-  IF p_model_id IS NULL OR p_model_id !~ '^[A-Za-z0-9@._:/-]{1,128} OR p_model_id LIKE '%..%' THEN
+  IF p_model_id IS NULL OR p_model_id !~ '^[A-Za-z0-9@._:/-]{1,128}$' OR p_model_id LIKE '%..%' THEN
     RAISE EXCEPTION 'Invalid model identifier' USING ERRCODE = '22023';
   END IF;
   IF p_generation_config IS NULL OR pg_catalog.jsonb_typeof(p_generation_config) <> 'object'
@@ -116,7 +116,17 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'Unsupported extra provider setting' USING ERRCODE = '22023';
   END IF;
-  IF p_provider_id = 'cloudflare' AND COALESCE(p_extra_config->>'accountId','') !~ '^[a-f0-9]{32}
+  IF p_provider_id = 'cloudflare' AND COALESCE(p_extra_config->>'accountId','') !~ '^[a-f0-9]{32}$' THEN
+    RAISE EXCEPTION 'Cloudflare account ID is required' USING ERRCODE = '22023';
+  END IF;
+  IF p_provider_id = 'elevenlabs' AND p_service_type = 'tts'
+     AND COALESCE(p_extra_config->>'voiceId','') !~ '^[A-Za-z0-9_-]{1,128}$' THEN
+    RAISE EXCEPTION 'ElevenLabs voice ID is required for TTS' USING ERRCODE = '22023';
+  END IF;
+  IF p_provider_id = 'openai' AND p_service_type = 'tts'
+     AND COALESCE(p_extra_config->>'voice','alloy') !~ '^[A-Za-z0-9_-]{1,40}$' THEN
+    RAISE EXCEPTION 'Invalid OpenAI TTS voice' USING ERRCODE = '22023';
+  END IF;
 
   SELECT * INTO v_existing
   FROM public.sarah_ai_provider_credentials
