@@ -16,6 +16,11 @@ BEGIN
      OR has_function_privilege('service_role','public.sarah_ai_save_provider_credential(text,text,text,jsonb,jsonb,integer,text)','EXECUTE') THEN
     RAISE EXCEPTION 'Provider save RPC grants are incorrect';
   END IF;
+  IF NOT has_function_privilege('authenticated','public.sarah_ai_set_provider_credential_state(text,text,boolean,text,boolean)','EXECUTE')
+     OR has_function_privilege('anon','public.sarah_ai_set_provider_credential_state(text,text,boolean,text,boolean)','EXECUTE')
+     OR has_function_privilege('service_role','public.sarah_ai_set_provider_credential_state(text,text,boolean,text,boolean)','EXECUTE') THEN
+    RAISE EXCEPTION 'Provider enable RPC grants are incorrect';
+  END IF;
   IF has_function_privilege('authenticated','public.sarah_ai_get_provider_credential(text,text)','EXECUTE')
      OR NOT has_function_privilege('service_role','public.sarah_ai_get_provider_credential(text,text)','EXECUTE') THEN
     RAISE EXCEPTION 'Provider secret retrieval must be service-role only';
@@ -61,6 +66,25 @@ BEGIN
   v_result := public.sarah_ai_list_provider_credentials();
   IF v_result->0->>'enabled' <> 'true' THEN
     RAISE EXCEPTION 'Tested provider could not be enabled';
+  END IF;
+
+  PERFORM public.sarah_ai_save_provider_credential(
+    'openai','llm','gpt-4.1-mini','{}'::jsonb,'{}'::jsonb,
+    50,'openai-test-key-01234567890123456789'
+  );
+  PERFORM public.sarah_ai_set_provider_credential_state('openai','llm',false,'connected');
+  BEGIN
+    PERFORM public.sarah_ai_set_provider_credential_state('openai','llm',true,NULL,false);
+    RAISE EXCEPTION 'OpenAI was enabled without explicit cost approval';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  PERFORM public.sarah_ai_set_provider_credential_state('openai','llm',true,NULL,true);
+  IF NOT EXISTS (
+    SELECT 1 FROM public.sarah_ai_provider_credentials
+    WHERE provider_id = 'openai' AND service_type = 'llm'
+      AND enabled IS TRUE AND cost_approved_at IS NOT NULL
+  ) THEN
+    RAISE EXCEPTION 'OpenAI cost approval was not persisted before enabling';
   END IF;
 
   PERFORM public.sarah_ai_save_provider_credential(
