@@ -169,8 +169,9 @@ Deno.serve(async (req) => {
   }
 
   const progressOnly = body.progressOnly === true;
+  const warmupOnly = body.warmup === true;
   const text = safeText(body.text, 20000);
-  if (!text && !progressOnly) return respond(400, { ok: false, error: "TEXT_REQUIRED" });
+  if (!text && !progressOnly && !warmupOnly) return respond(400, { ok: false, error: "TEXT_REQUIRED" });
   if (text && /\bBIN\b\s*[:：]?\s*\d{4,32}/i.test(text)) {
     return respond(400, { ok: false, error: "BIN_MUST_USE_SECURE_PROMPT" });
   }
@@ -374,6 +375,48 @@ Deno.serve(async (req) => {
   const localSyncActionResult = canManageSync ? suppliedLocalSyncActionResult : null;
   if (!isSuperAdmin && !permissions.includes("ai:use")) {
     return respond(403, { ok: false, error: "AI_USE_PERMISSION_REQUIRED" });
+  }
+
+  // A real, minimal provider request warms the configured chat model without creating a task or invoking capabilities.
+  if (warmupOnly) {
+    if (text || confirmationMode || progressOnly) return respond(400, { ok: false, error: "AI_WARMUP_REQUEST_INVALID" });
+    const warmupStartedAt = Date.now();
+    const [runtimeResult, secretResult] = await Promise.all([
+      admin.rpc("sarah_ai_get_runtime_config"),
+      admin.rpc("sarah_ai_get_provider_secret"),
+    ]);
+    const runtimeConfig = runtimeResult.data;
+    const providerSecret = secretResult.data;
+    if (runtimeResult.error || !runtimeConfig || runtimeConfig.enabled !== true || runtimeConfig.provider_id !== "gemini") {
+      return respond(503, { ok: false, error: "AI_PROVIDER_NOT_CONFIGURED" });
+    }
+    if (secretResult.error || typeof providerSecret !== "string" || !providerSecret) {
+      return respond(503, { ok: false, error: "PROVIDER_CREDENTIAL_UNAVAILABLE" });
+    }
+    const warmModelId = safeText(runtimeConfig.model_id, 128);
+    if (!/^[A-Za-z0-9._:-]{1,128}$/.test(warmModelId)) return respond(503, { ok: false, error: "AI_PROVIDER_CONFIGURATION_INVALID" });
+    let warmResponse: Response;
+    try {
+      warmResponse = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(warmModelId)}:generateContent`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": providerSecret },
+        signal: AbortSignal.timeout(15000),
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: "Reply with READY only." }] }],
+          generationConfig: { temperature: 0, maxOutputTokens: 1 },
+        }),
+      });
+    } catch (error) {
+      console.warn("[SarahTiming]", { requestId, stage: "provider_warmup_transport_failure", durationMs: Date.now() - warmupStartedAt, errorName: error instanceof Error ? error.name : "UNKNOWN" });
+      return respond(503, { ok: false, error: "GEMINI_PROVIDER_UNAVAILABLE" });
+    }
+    console.info("[SarahTiming]", { requestId, stage: "provider_warmup", durationMs: Date.now() - warmupStartedAt, status: warmResponse.status, modelId: warmModelId });
+    if (!warmResponse.ok) {
+      await warmResponse.body?.cancel().catch(() => undefined);
+      return respond(warmResponse.status === 429 ? 429 : 503, { ok: false, error: mapGeminiError(warmResponse.status) });
+    }
+    await warmResponse.body?.cancel().catch(() => undefined);
+    return respond(200, { ok: true, ready: true, modelId: warmModelId });
   }
 
   // Durable task identity is bound to the authenticated user/session by the
