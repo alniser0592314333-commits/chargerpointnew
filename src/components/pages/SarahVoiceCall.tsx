@@ -234,7 +234,8 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
       recordSarahDiagnostic("voice-call", "live_token_ready", `durationMs=${Math.round(performance.now() - tokenStartedAt)}`);
       const ai = new GoogleGenAI({
         apiKey: credentials.token,
-        httpOptions: { apiVersion: "v1beta" },
+        // Ephemeral Live API tokens are issued and consumed through v1alpha.
+        httpOptions: { apiVersion: "v1alpha" },
       });
       activeRef.current = true;
       const liveConnectStartedAt = performance.now();

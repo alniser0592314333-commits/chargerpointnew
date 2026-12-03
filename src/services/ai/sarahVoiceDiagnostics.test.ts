@@ -19,6 +19,12 @@ describe("Sarah voice diagnostics", () => {
     expect(result.detail).not.toContain("AIza123456789012345678901234567890");
   });
 
+  it("classifies the Live API websocket handshake failure separately from internet loss", () => {
+    const result = diagnoseSarahVoiceError({ code: 1006, reason: "abnormal closure" });
+    expect(result.code).toBe("VOICE_WEBSOCKET_HANDSHAKE_FAILED");
+    expect(sarahVoiceErrorMessage(result)).toContain("WebSocket");
+  });
+
   it("preserves provider HTTP status and distinguishes expired auth sessions", () => {
     expect(diagnoseSarahVoiceError({ code: "LIVE_TOKEN_UNAVAILABLE", status: 503 }).code)
       .toBe("VOICE_PROVIDER_UNAVAILABLE");

@@ -153,7 +153,7 @@ Deno.serve(async (request: Request) => {
     };
     let tokenResponse: Response;
     try {
-      tokenResponse = await fetch("https://generativelanguage.googleapis.com/v1beta/auth_tokens", {
+      tokenResponse = await fetch("https://generativelanguage.googleapis.com/v1alpha/auth_tokens", {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-goog-api-key": providerSecret },
         body: JSON.stringify({
@@ -440,7 +440,7 @@ Deno.serve(async (request: Request) => {
     logVoiceTiming("live_token_request_started", undefined, { model: "gemini-3.5-transcribe-live" });
     let tokenResponse: Response;
     try {
-      tokenResponse = await fetch("https://generativelanguage.googleapis.com/v1beta/auth_tokens", {
+      tokenResponse = await fetch("https://generativelanguage.googleapis.com/v1alpha/auth_tokens", {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-goog-api-key": providerSecret },
         body: JSON.stringify({
