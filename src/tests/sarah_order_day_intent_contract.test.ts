@@ -21,6 +21,12 @@ describe("Sarah order day selection and duplicate-order prevention", () => {
     expect(create).toContain("p_business_date: businessDate");
     expect(gateway).toContain("\\d{1,2}[/-]\\d{1,2}");
   });
+  it("filters the customer order read to the exact target day, defaulting to Palestine today for implicit new orders", () => {
+    expect(gateway).toContain("const isOrderCreationRequest =");
+    expect(gateway).toContain("isOrderCreationRequest ? palestineBusinessDate : null");
+    expect(registry).toContain("otherwise pass today's Palestine business date");
+    expect(migration).toContain("COALESCE(p_business_date,(now() AT TIME ZONE ''Asia/Jerusalem'')::date)");
+  });
   it("requires secure confirmation for delivered-order additions and Super Admin to reopen closed days", () => {
     expect(registry).toContain('return args.requires_bin_confirmation === true');
     expect(registry).toContain('"create_order_with_items","add_item_to_existing_order"');
