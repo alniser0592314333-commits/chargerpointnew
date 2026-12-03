@@ -70,14 +70,15 @@ export function isSarahPaymentAuditContinuation(
   if (!continuation.test(current)) return false;
 
   const recentAssistant = history
-    .filter((item) => item && item.role === "assistant" && typeof item.text === "string")
-    .slice(-8);
-  return recentAssistant.some((item) => {
-    const prior = item.text.normalize("NFKC");
+    .filter((item) => item && item.role === "assistant" && typeof item.text === "string");
+  const lastAssistant = recentAssistant[recentAssistant.length - 1];
+  if (!lastAssistant) return false;
+  {
+    const prior = lastAssistant.text.normalize("NFKC");
     const auditContext = /(?:تدقيق\s+(?:توزيع\s+)?الدفعات|تدقيق\s+التوزيع|توزيع\s+الدفعات|payment[ -]allocation\s+audit|allocation\s+audit)/iu.test(prior);
     const truncated = /(?:تفاصيل.{0,50}(?:محدود|وصلنا|استكمال|متبقي|باقي|أكمل|اكمل)|(?:محدود|وصلنا|استكمال|متبقي|باقي).{0,50}تفاصيل|حد\s+التفاصيل|details?\s+(?:limit|truncated|remaining)|continue\s+(?:the\s+)?audit)/iu.test(prior);
     return auditContext && truncated;
-  });
+  }
 }
 
 const financialMutationCapabilities = new Set([
