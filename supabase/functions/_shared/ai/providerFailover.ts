@@ -11,6 +11,7 @@ export type ProviderHttpResult<T> = {
   status: number;
   value?: T;
   errorCode?: string;
+  retryAfterMs?: number;
 };
 
 export type ProviderAttempt<T> = {
@@ -35,6 +36,7 @@ const health = new Map<string, ProviderHealth>();
 const TRANSIENT_FAILURE_THRESHOLD = 2;
 const TRANSIENT_COOLDOWN_MS = 20_000;
 const CREDENTIAL_COOLDOWN_MS = 5 * 60_000;
+const RATE_LIMIT_COOLDOWN_MS = 60_000;
 const MAX_TRACKED_PROVIDERS = 32;
 
 export const classifyProviderFailure = (
@@ -70,11 +72,13 @@ const recordSuccess = (providerId: string) => {
   health.set(providerId, { consecutiveFailures: 0, openUntil: 0, lastFailureClass: null });
 };
 
-const recordFailure = (providerId: string, failureClass: ProviderFailureClass, now: number) => {
+const recordFailure = (providerId: string, failureClass: ProviderFailureClass, now: number, retryAfterMs?: number) => {
   const current = stateFor(providerId);
   const failures = current.consecutiveFailures + 1;
-  const shouldOpen = failureClass === "CREDENTIAL_REJECTED" || failures >= TRANSIENT_FAILURE_THRESHOLD;
-  const cooldown = failureClass === "CREDENTIAL_REJECTED" ? CREDENTIAL_COOLDOWN_MS : TRANSIENT_COOLDOWN_MS;
+  const shouldOpen = failureClass === "CREDENTIAL_REJECTED" || failureClass === "RATE_LIMIT" || failures >= TRANSIENT_FAILURE_THRESHOLD;
+  const cooldown = failureClass === "CREDENTIAL_REJECTED" ? CREDENTIAL_COOLDOWN_MS
+    : failureClass === "RATE_LIMIT" ? Math.min(Math.max(retryAfterMs ?? RATE_LIMIT_COOLDOWN_MS, 15_000), 15 * 60_000)
+    : TRANSIENT_COOLDOWN_MS;
   health.set(providerId, {
     consecutiveFailures: failures,
     openUntil: shouldOpen ? now + cooldown : 0,
@@ -150,7 +154,7 @@ export async function executeProviderChain<T>(
       ? "PROVIDER_REQUEST_REJECTED"
       : "PROVIDER_UNAVAILABLE");
 
-    if (failureClass) recordFailure(providerId, failureClass, now());
+    if (failureClass) recordFailure(providerId, failureClass, now(), result?.retryAfterMs);
     if (!failureClass || !isProviderFailureRetryable(failureClass)) break;
   }
 
