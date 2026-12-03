@@ -792,7 +792,7 @@ export const capabilityRegistry = [
       superAdminOnly: true,
       declaration: {
         name: "get_admin_custom_permissions",
-        description: "Read the existing custom permission overrides for one exact subordinate admin ID returned by list_subordinate_admins.",
+        description: "Read both the authoritative effective permission list and the custom permission overrides for one exact subordinate admin ID returned by list_subordinate_admins. Use effective_permissions as the actual access state; custom_permission_overrides only explains the override rows.",
         parameters: {
           type: "OBJECT",
           properties: { target_admin_id: { type: "STRING" } },
