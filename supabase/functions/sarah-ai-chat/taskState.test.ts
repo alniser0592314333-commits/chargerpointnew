@@ -62,6 +62,10 @@ describe("Sarah payment-allocation audit continuation guard", () => {
     expect(isSarahPaymentAuditContinuation("اعرض تقرير تدقيق التوزيع", [
       { role: "assistant", text: "تفاصيل التدقيق محدودة." },
     ])).toBe(false);
+    expect(isSarahPaymentAuditContinuation("كمل", [
+      { role: "assistant", text: "تقرير تدقيق التوزيع: التفاصيل محدودة." },
+      { role: "assistant", text: "تمام، ما المطلوب الآن؟" },
+    ])).toBe(false);
   });
 });
 
