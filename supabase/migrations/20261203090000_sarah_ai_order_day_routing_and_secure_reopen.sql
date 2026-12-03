@@ -59,7 +59,7 @@ SELECT o.id,o.display_number,o.status
       v_item_index:=v_item_index+1;
       v_item_id:=gen_random_uuid();
       v_item_result:=public.execute_sync_command(
-        v_item_id,'ADD_ORDER_ITEM','order_items',v_order_id,
+        v_item_id,'ADD_ORDER_ITEM','orders',v_order_id,
         pg_catalog.jsonb_strip_nulls(jsonb_build_object(
           'id',v_item_id,
           'orderId',v_order_id,
