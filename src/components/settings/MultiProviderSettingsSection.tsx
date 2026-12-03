@@ -13,24 +13,25 @@ type CardDefinition = {
   title: string;
   serviceLabel: string;
   defaultModel: string;
+  defaultPriority: number;
   note: string;
   needsAccountId?: boolean;
 };
 
 const cards: CardDefinition[] = [
-  { providerId: "groq", serviceType: "llm", title: "Groq", serviceLabel: "LLM · ذكاء نصي", defaultModel: "llama-3.3-70b-versatile", note: "بديل سريع للنصوص وتشغيل الأدوات بعد اكتمال محول التنفيذ." },
-  { providerId: "groq", serviceType: "stt", title: "Groq", serviceLabel: "STT · تحويل الصوت إلى نص", defaultModel: "whisper-large-v3-turbo", note: "Whisper متعدد اللغات؛ سيُستخدم للصوت بعد تفعيل مسار STT." },
-  { providerId: "deepgram", serviceType: "stt", title: "Deepgram", serviceLabel: "STT · تحويل الصوت إلى نص", defaultModel: "nova-3", note: "يحتاج API Key. اختبار الاتصال يتحقق من صلاحية الحساب." },
-  { providerId: "deepgram", serviceType: "tts", title: "Deepgram", serviceLabel: "TTS · تحويل النص إلى صوت", defaultModel: "aura-2-thalia-en", note: "تحقق من دعم العربية واللهجة قبل اختياره للإنتاج." },
-  { providerId: "elevenlabs", serviceType: "tts", title: "ElevenLabs", serviceLabel: "TTS · تحويل النص إلى صوت", defaultModel: "eleven_multilingual_v2", note: "يجب اختبار نطق العربية واللهجة الفلسطينية قبل اعتماده." },
-  { providerId: "elevenlabs", serviceType: "stt", title: "ElevenLabs", serviceLabel: "STT · تحويل الصوت إلى نص", defaultModel: "scribe_v2", note: "خيار إضافي للتفريغ الصوتي." },
-  { providerId: "openai", serviceType: "llm", title: "OpenAI", serviceLabel: "LLM · ذكاء نصي", defaultModel: "gpt-4.1-mini", note: "مزود اختياري؛ واجهة إعداد فقط حتى ربط محول الأدوات." },
-  { providerId: "openai", serviceType: "stt", title: "OpenAI", serviceLabel: "STT · تحويل الصوت إلى نص", defaultModel: "gpt-4o-mini-transcribe", note: "مزود اختياري لتحويل التسجيلات إلى نص." },
-  { providerId: "openai", serviceType: "tts", title: "OpenAI", serviceLabel: "TTS · تحويل النص إلى صوت", defaultModel: "gpt-4o-mini-tts", note: "مزود اختياري للصوت؛ لا يُفعّل تلقائياً." },
-  { providerId: "cloudflare", serviceType: "stt", title: "Cloudflare Workers AI", serviceLabel: "STT · تحويل الصوت إلى نص", defaultModel: "@cf/openai/whisper-large-v3-turbo", note: "يتطلب API Token وAccount ID من Cloudflare.", needsAccountId: true },
+  { providerId: "groq", serviceType: "llm", title: "Groq", serviceLabel: "LLM · ذكاء نصي", defaultModel: "llama-3.3-70b-versatile", defaultPriority: 10, note: "بديل سريع للنصوص وتشغيل الأدوات بعد اكتمال محول التنفيذ." },
+  { providerId: "groq", serviceType: "stt", title: "Groq", serviceLabel: "STT · تحويل الصوت إلى نص", defaultModel: "whisper-large-v3-turbo", defaultPriority: 10, note: "Whisper متعدد اللغات؛ سيُستخدم للصوت بعد تفعيل مسار STT." },
+  { providerId: "deepgram", serviceType: "stt", title: "Deepgram", serviceLabel: "STT · تحويل الصوت إلى نص", defaultModel: "nova-3", defaultPriority: 20, note: "يحتاج API Key. اختبار الاتصال يتحقق من صلاحية الحساب." },
+  { providerId: "deepgram", serviceType: "tts", title: "Deepgram", serviceLabel: "TTS · تحويل النص إلى صوت", defaultModel: "aura-2-thalia-en", defaultPriority: 20, note: "تحقق من دعم العربية واللهجة قبل اختياره للإنتاج." },
+  { providerId: "elevenlabs", serviceType: "tts", title: "ElevenLabs", serviceLabel: "TTS · تحويل النص إلى صوت", defaultModel: "eleven_multilingual_v2", defaultPriority: 40, note: "يجب اختبار نطق العربية واللهجة الفلسطينية قبل اعتماده." },
+  { providerId: "elevenlabs", serviceType: "stt", title: "ElevenLabs", serviceLabel: "STT · تحويل الصوت إلى نص", defaultModel: "scribe_v2", defaultPriority: 40, note: "خيار إضافي للتفريغ الصوتي." },
+  { providerId: "openai", serviceType: "llm", title: "OpenAI", serviceLabel: "LLM · ذكاء نصي", defaultModel: "gpt-4.1-mini", defaultPriority: 50, note: "مزود اختياري؛ واجهة إعداد فقط حتى ربط محول الأدوات." },
+  { providerId: "openai", serviceType: "stt", title: "OpenAI", serviceLabel: "STT · تحويل الصوت إلى نص", defaultModel: "gpt-4o-mini-transcribe", defaultPriority: 50, note: "مزود اختياري لتحويل التسجيلات إلى نص." },
+  { providerId: "openai", serviceType: "tts", title: "OpenAI", serviceLabel: "TTS · تحويل النص إلى صوت", defaultModel: "gpt-4o-mini-tts", defaultPriority: 50, note: "مزود اختياري للصوت؛ لا يُفعّل تلقائياً." },
+  { providerId: "cloudflare", serviceType: "stt", title: "Cloudflare Workers AI", serviceLabel: "STT · تحويل الصوت إلى نص", defaultModel: "@cf/openai/whisper-large-v3-turbo", defaultPriority: 30, note: "يتطلب API Token وAccount ID من Cloudflare.", needsAccountId: true },
 ];
 
-type Draft = { modelId: string; apiKey: string; accountId: string };
+type Draft = { modelId: string; apiKey: string; accountId: string; priority: string };
 const keyOf = (providerId: string, serviceType: string) => providerId + ":" + serviceType;
 
 export const MultiProviderSettingsSection: React.FC<{ locale: "ar" | "en" }> = ({ locale }) => {
@@ -52,9 +53,11 @@ export const MultiProviderSettingsSection: React.FC<{ locale: "ar" | "en" }> = (
         if (!next[key]) next[key] = {
           modelId: existing?.modelId || card.defaultModel,
           apiKey: "",
+          priority: String(existing?.priority || card.defaultPriority),
           accountId: typeof existing?.extraConfig.accountId === "string" ? existing.extraConfig.accountId : "",
         };
         else if (existing) next[key] = { ...next[key], modelId: existing.modelId,
+          priority: String(existing.priority || card.defaultPriority),
           accountId: typeof existing.extraConfig.accountId === "string" ? existing.extraConfig.accountId : next[key].accountId };
       }
       return next;
@@ -64,7 +67,7 @@ export const MultiProviderSettingsSection: React.FC<{ locale: "ar" | "en" }> = (
   useEffect(() => { void refresh().catch(() => setError(ar ? "تعذر تحميل قائمة المزوّدين." : "Could not load provider settings.")); }, []);
 
   const updateDraft = (key: string, field: keyof Draft, value: string) =>
-    setDrafts((current) => ({ ...current, [key]: { ...(current[key] || { modelId: "", apiKey: "", accountId: "" }), [field]: value } }));
+    setDrafts((current) => ({ ...current, [key]: { ...(current[key] || { modelId: "", apiKey: "", accountId: "", priority: "100" }), [field]: value } }));
 
   const save = async (card: CardDefinition) => {
     const key = keyOf(card.providerId, card.serviceType);
@@ -77,6 +80,7 @@ export const MultiProviderSettingsSection: React.FC<{ locale: "ar" | "en" }> = (
     try {
       await aiSettingsService.saveProvider({
         providerId: card.providerId, serviceType: card.serviceType, modelId: draft.modelId,
+        priority: Number(draft.priority),
         apiKey: draft.apiKey.trim() || undefined,
         extraConfig: card.needsAccountId ? { accountId: draft.accountId.trim() } : {},
         generationConfig: { timeoutMs: 15000 },
@@ -128,7 +132,7 @@ export const MultiProviderSettingsSection: React.FC<{ locale: "ar" | "en" }> = (
     <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
       {cards.map((card) => {
         const key = keyOf(card.providerId, card.serviceType);
-        const draft = drafts[key] || { modelId: card.defaultModel, apiKey: "", accountId: "" };
+        const draft = drafts[key] || { modelId: card.defaultModel, apiKey: "", accountId: "", priority: String(card.defaultPriority) };
         const row = saved.find((item) => item.providerId === card.providerId && item.serviceType === card.serviceType);
         const working = busy === key;
         return <div key={key} className="rounded-xl border border-gray-200 dark:border-[#17443c] p-4 space-y-3">
@@ -138,6 +142,8 @@ export const MultiProviderSettingsSection: React.FC<{ locale: "ar" | "en" }> = (
           </div>
           <div><label className="block text-xs text-gray-600 dark:text-[#8eb698] mb-1">{ar ? "اسم الموديل" : "Model ID"}</label>
             <input value={draft.modelId} onChange={(e) => updateDraft(key, "modelId", e.target.value)} dir="ltr" autoComplete="off" className="w-full rounded-lg border border-gray-200 dark:border-[#17443c] bg-white dark:bg-[#071f1b] px-3 py-2 text-sm text-gray-900 dark:text-[#daf1de]" /></div>
+          <div><label className="block text-xs text-gray-600 dark:text-[#8eb698] mb-1">{ar ? "أولوية المزوّد (رقم أقل = أولوية أعلى)" : "Provider priority (lower number = higher priority)"}</label>
+            <input type="number" min="1" max="1000" step="1" value={draft.priority} onChange={(e) => updateDraft(key, "priority", e.target.value)} dir="ltr" className="w-full rounded-lg border border-gray-200 dark:border-[#17443c] bg-white dark:bg-[#071f1b] px-3 py-2 text-sm text-gray-900 dark:text-[#daf1de]" /></div>
           {card.needsAccountId && <div><label className="block text-xs text-gray-600 dark:text-[#8eb698] mb-1">Cloudflare Account ID</label>
             <input value={draft.accountId} onChange={(e) => updateDraft(key, "accountId", e.target.value)} dir="ltr" autoComplete="off" className="w-full rounded-lg border border-gray-200 dark:border-[#17443c] bg-white dark:bg-[#071f1b] px-3 py-2 text-sm text-gray-900 dark:text-[#daf1de]" /></div>}
           <div><label className="block text-xs text-gray-600 dark:text-[#8eb698] mb-1 flex items-center gap-1"><KeyRound className="w-3 h-3" />API Key / Token</label>
