@@ -142,7 +142,7 @@ describe("Sarah phone defaults and secure payment confirmation", () => {
     expect(canonicalSyncMigration).toContain("Authorization required: BIN is required for %");
     expect(canonicalSyncMigration).toContain("public.verify_admin_bin(v_bin) IS NOT TRUE");
     expect(canonicalSyncMigration.indexOf("public.verify_admin_bin(v_bin)"))
-      .toBeLessThan(canonicalSyncMigration.indexOf("CASE p_command_type"));
+      .toBeLessThan(canonicalSyncMigration.indexOf("-- 5. ROUTE BY CANONICAL COMMAND TYPE"));
   });
 
   it("keeps the canonical database permission and BIN matrix aligned for goals, item edits, delivery, and cancellation", () => {
