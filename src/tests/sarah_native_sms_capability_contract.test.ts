@@ -11,6 +11,7 @@ describe("Sarah native Android SMS capability", () => {
     expect(edge).toContain('name: "send_sms"');
     expect(edge).toContain('requiredPermissionGroups: [["customers:send-sms"]]');
     expect(adminUi).toContain('key: "customers:send-sms"');
+    expect(edge).toContain('"customers:send-sms","customers:create"');
   });
 
   it("hands the exact requested phone and message to the existing Android SMS bridge", () => {
