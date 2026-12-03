@@ -87,6 +87,7 @@ export async function callLLMProviderFailover(
     },
     {
       timeoutMs: options.timeoutMs ?? 18000,
+      healthScope: "llm",
       onAttempt: (summary) => options.onAttempt?.(summary.providerId, summary.status, summary.durationMs),
     },
   );
