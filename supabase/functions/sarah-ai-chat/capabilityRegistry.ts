@@ -1053,7 +1053,7 @@ export const readOnlyCapabilityNames = new Set<string>([
     "record_and_approve_customer_payment","approve_payment_submission","adjust_customer_finances",
     "update_customer_protected_settings","deliver_order_item","cancel_order_item","cancel_order",
     "set_customer_active_status","set_admin_permission","suspend_admin","activate_admin",
-    "repair_customer_payment_allocations",
+    "repair_customer_payment_allocations","create_order_with_items","add_item_to_existing_order",
   ]);
 
 /** Payment wrappers verify BIN inside their own transaction AFTER idempotency lookup. Skipping the separate preflight lets a completed request replay its saved result without asking for BIN again; invalid attempts are still committed by the wrapper. */

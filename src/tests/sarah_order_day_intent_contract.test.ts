@@ -23,6 +23,7 @@ describe("Sarah order day selection and duplicate-order prevention", () => {
   });
   it("requires secure confirmation for delivered-order additions and Super Admin to reopen closed days", () => {
     expect(registry).toContain('return args.requires_bin_confirmation === true');
+    expect(registry).toContain('"create_order_with_items","add_item_to_existing_order"');
     expect(migration).toContain("public.admin_set_business_day_status(v_day_id,false,p_bin)");
     expect(migration).toContain("public.verify_admin_bin(p_bin)");
     expect(migration).toContain("BIN_REQUIRED");
