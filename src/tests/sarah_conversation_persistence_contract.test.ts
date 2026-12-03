@@ -5,6 +5,8 @@ const store = readFileSync("src/application/ai/sarahConversationStore.ts", "utf8
 const page = readFileSync("src/components/pages/SarahChatPage.tsx", "utf8");
 const queue = readFileSync("src/application/ai/sarahInputQueue.ts", "utf8");
 const app = readFileSync("src/App.tsx", "utf8");
+const floating = readFileSync("src/components/shell/SarahFloatingAssistant.tsx", "utf8");
+const avatar = readFileSync("src/components/pages/SarahAvatar.tsx", "utf8");
 
 describe("Sarah daily conversation persistence", () => {
   it("stores conversations by account and Palestine-local date in durable IndexedDB", () => {
@@ -61,11 +63,10 @@ describe("Sarah daily conversation persistence", () => {
     expect(retryComplete).toBeGreaterThan(retrySave);
   });
 
-  it("clears only the selected day's transcript and advances its generation", () => {
+  it("retains the per-day clear store API without exposing a clear-chat action in the composer", () => {
     expect(store).toContain("async clearDaily(accountId: string, date: string, title: string)");
-    expect(page).toContain("sarahConversationStore.clearDaily(accountId, selectedDate");
-    expect(page).toContain("conversationGenerationRef.current = nextGeneration");
-    expect(page).toContain("مسح محادثة هذا اليوم فقط");
+    expect(page).not.toContain("clearTranscript");
+    expect(page).not.toContain("مسح محادثة اليوم");
   });
 
   it("keeps per-day cross-tab clear notifications scoped to the active date", () => {
@@ -140,8 +141,25 @@ describe("Sarah daily conversation persistence", () => {
     expect(page).toContain("jumpToSearchResult");
     expect(page).toContain("messageElementRefs.current[searchMatches[next].id]");
     expect(page).toContain("event.key === \"Enter\" && (event.ctrlKey || event.metaKey)");
-    expect(page).toContain("Enter لسطر جديد");
-    expect(page).toContain("Ctrl+Enter للإرسال");
+    expect(page).toContain("rows={1}");
+    expect(page).not.toContain("Enter لسطر جديد");
+    expect(page).not.toContain("Ctrl+Enter للإرسال");
+  });
+
+  it("keeps Sarah's mark minimal and removes per-reply avatar badges", () => {
+    expect(avatar).toContain("sarah-avatar__portrait");
+    expect(avatar).not.toContain("sarah-avatar__core");
+    expect(page).not.toContain('message.role === "assistant" && <span className="mb-7">');
+    expect(page).toContain('<SarahAvatar state={voicePresenceState} size="md" />');
+  });
+
+  it("shows the floating launcher only after exiting Sarah and supports center-drop dismissal", () => {
+    expect(app).toContain("SarahFloatingAssistant");
+    expect(floating).toContain("const [visible, setVisible] = useState(false)");
+    expect(floating).toContain('previousPath === "/app/sarah"');
+    expect(floating).toContain("distanceToCenter <= DROP_RADIUS");
+    expect(floating).toContain("sarah-floating-assistant__trigger--dismiss");
+    expect(page).not.toContain("<SarahFloatingAssistant");
   });
 
   it("renders rich safe message content and keeps Sarah's new workspace identity", () => {
