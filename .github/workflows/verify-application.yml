@@ -1424,6 +1424,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: bash supabase/tests/sarah_ai_quota_concurrency.test.sh
+      # Keep legacy cap regressions ahead of the policy migration; unlimited-admin behavior is tested below.
       - name: Apply Sarah unlimited admin work quota policy for isolated actor tests
         env:
           PGPASSWORD: postgres
