@@ -30,7 +30,8 @@ describe("Sarah first live-voice response timing diagnostics", () => {
   it("warms the authenticated voice transcription provider before recording is enabled", () => {
     const warmup = voiceEdge.slice(voiceEdge.indexOf('if (action === "warmup")'), voiceEdge.indexOf('if (action === "transcribe")'));
     expect(voiceEdge).toContain('"live_token", "warmup"');
-    expect(voiceEdge.slice(0, voiceEdge.indexOf('if (action === "warmup")')).toContain('caller.rpc("sarah_ai_get_chat_access_context"');
+    const beforeWarmup = voiceEdge.slice(0, voiceEdge.indexOf('if (action === "warmup")'));
+    expect(beforeWarmup).toContain('caller.rpc("sarah_ai_get_chat_access_context"');
     expect(warmup).toContain('admin.rpc("sarah_ai_get_runtime_config")');
     expect(warmup).toContain('admin.rpc("sarah_ai_get_provider_secret")');
     expect(warmup).toContain("gemini-3.8-flash:generateContent");
