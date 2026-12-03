@@ -1130,7 +1130,7 @@ describe("Sarah provider preflight contract", () => {
     expect(voiceEdge.indexOf('permissions.includes("ai:use")')).toBeLessThan(voiceEdge.indexOf('if (action === "preflight")'));
     expect(preflight).toContain('admin.rpc("sarah_ai_get_runtime_config")');
     expect(preflight).toContain('admin.rpc("sarah_ai_get_provider_secret")');
-    expect(preflight).toContain('method: "GET"');
+    expect(preflight).toContain('method: "POST"');
     expect(preflight).not.toContain("generateContent");
     expect(preflight).toContain("auth_tokens");
     expect(preflight).toContain("uses: 1");

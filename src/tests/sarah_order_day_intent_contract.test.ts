@@ -28,6 +28,9 @@ describe("Sarah order day selection and duplicate-order prevention", () => {
     expect(migration).toContain("public.verify_admin_bin(p_bin)");
     expect(migration).toContain("BIN_REQUIRED");
     expect(migration).toContain("business_day_is_closed");
+    expect(migration).toContain("ADDED_TO_EXISTING_ORDER");
+    expect(migration).toContain("target_day.business_date = p_business_date");
+    expect(migration).toContain("public.verify_admin_bin(p_bin)");
   });
   it("does not persist BIN in the create-order idempotency payload", () => {
     const payload = migration.slice(migration.indexOf("v_payload_marker"), migration.indexOf("v_closed_marker"));
