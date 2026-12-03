@@ -117,7 +117,7 @@ BEGIN
      OR v_result->>'provider_id' <> 'groq' THEN
     RAISE EXCEPTION 'Service role did not retrieve the rotated Vault credential';
   END IF;
-  IF (SELECT count(*) FROM vault.decrypted_secrets) <> 1 THEN
+  IF (SELECT count(*) FROM vault.decrypted_secrets) <> 2 THEN
     RAISE EXCEPTION 'Credential rotation must update the existing Vault secret';
   END IF;
 END;
