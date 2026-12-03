@@ -28,15 +28,24 @@ describe("Sarah capability registry contracts", () => {
     const registrySource = readFileSync("supabase/functions/sarah-ai-chat/capabilityRegistry.ts", "utf8");
     const adminUi = readFileSync("src/components/pages/AdminManagementPage.tsx", "utf8");
     const gateway = readFileSync("supabase/functions/sarah-ai-chat/index.ts", "utf8");
+    const databaseMigration = readFileSync("supabase/migrations/20261203093100_sarah_ai_single_admin_permission_update.sql", "utf8");
     const managedPermissionEnum = registrySource.match(/permission:\s*\{\s*type:\s*"STRING",\s*enum:\s*\[([^\]]+)\]/);
     const executorAllowlist = gateway.match(/const allowedPermissions = new Set\(\[([\s\S]*?)\]\);/);
+    const databaseAllowlist = databaseMigration.match(/IF p_permission <> ALL \(ARRAY\[([\s\S]*?)\]::text\[\]\)/);
     expect(managedPermissionEnum).not.toBeNull();
     expect(executorAllowlist).not.toBeNull();
+    expect(databaseAllowlist).not.toBeNull();
     const managedPermissions = [...(managedPermissionEnum?.[1] || "").matchAll(/"([^"]+)"/g)].map((match) => match[1]);
     const selectablePermissions = [...adminUi.matchAll(/key:\s*"([^"]+)"/g)].map((match) => match[1]);
     const executablePermissions = [...(executorAllowlist?.[1] || "").matchAll(/"([^"]+)"/g)].map((match) => match[1]);
+    const databasePermissions = [...(databaseAllowlist?.[1] || "").matchAll(/'([^']+)'/g)].map((match) => match[1]);
     expect(managedPermissions).toEqual(selectablePermissions);
     expect(managedPermissions).toEqual(executablePermissions);
+    expect(managedPermissions).toEqual(databasePermissions);
+    expect(gateway).toContain('caller.rpc("sarah_ai_set_admin_permission"');
+    expect(databaseMigration).toContain("get_effective_permissions__session_guarded_impl(p_target_admin_id)");
+    expect(databaseMigration).toContain("authorize_super_admin_admin_management(p_bin)");
+    expect(databaseMigration).toContain("ADMIN_PERMISSION_REVOKED");
   });
 
   it("has an explicit prerequisite policy for every registered mutation capability", () => {
