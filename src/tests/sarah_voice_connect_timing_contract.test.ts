@@ -32,17 +32,19 @@ describe("Sarah first live-voice response timing diagnostics", () => {
 
 
 describe("Sarah Live token prewarming", () => {
+  const edgeSource = readFileSync("supabase/functions/sarah-ai-voice/index.ts", "utf8");
+  const serviceSource = readFileSync("src/services/ai/sarahVoiceService.ts", "utf8");
   it("mints a constrained one-use token during authenticated page preflight", () => {
-    const preflight = voiceEdge.slice(voiceEdge.indexOf('if (action === "preflight")'), voiceEdge.indexOf('if (action === "transcribe")'));
+    const preflight = edgeSource.slice(edgeSource.indexOf('if (action === "preflight")'), edgeSource.indexOf('if (action === "transcribe")'));
     expect(preflight).toContain("v1beta/auth_tokens");
     expect(preflight).toContain("uses: 1");
     expect(preflight).toContain("models/gemini-3.5-transcribe-live");
     expect(preflight).toContain("liveToken: tokenData.name");
   });
   it("keeps the token in memory and consumes it once before falling back to fresh provisioning", () => {
-    expect(voiceService).toContain("const preparedLiveTokens = new Map");
-    expect(voiceService).toContain("preparedLiveTokens.delete(expectedAuthUserId)");
-    expect(voiceService).toContain("prefetched_reused");
-    expect(voiceService).not.toContain("localStorage.setItem");
+    expect(serviceSource).toContain("const preparedLiveTokens = new Map");
+    expect(serviceSource).toContain("preparedLiveTokens.delete(expectedAuthUserId)");
+    expect(serviceSource).toContain("prefetched_reused");
+    expect(serviceSource).not.toContain("localStorage.setItem");
   });
 });

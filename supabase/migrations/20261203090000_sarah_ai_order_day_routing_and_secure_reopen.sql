@@ -16,9 +16,8 @@ DECLARE
 $old$;
   v_closed_replacement text := $new$
   ELSIF v_day_closed IS TRUE OR v_day_status IS DISTINCT FROM 'OPEN' THEN
-    IF p_bin IS NULL OR p_bin !~ '^\\d{4,32}$' THEN
-      v_result:=jsonb_build_object('ok',false,'error','BIN_REQUIRED','business_date',v_day_date);
-      RETURN v_result;
+    IF p_bin IS NULL OR p_bin !~ '^[0-9]{4,32}$' THEN
+      RAISE EXCEPTION 'BIN_REQUIRED' USING ERRCODE='P4004';
     END IF;
     -- Existing audited RPC is intentionally Super-Admin-only.
     PERFORM public.admin_set_business_day_status(v_day_id,false,p_bin);
@@ -174,12 +173,12 @@ BEGIN
   END IF;
 
   IF COALESCE(v_day_closed,false) IS TRUE OR v_day_status IS DISTINCT FROM 'OPEN' THEN
-    IF p_bin IS NULL OR p_bin !~ '^\\d{4,32}$' THEN
+    IF p_bin IS NULL OR p_bin !~ '^[0-9]{4,32}$' THEN
       RAISE EXCEPTION 'BIN_REQUIRED' USING ERRCODE='P4004';
     END IF;
     PERFORM public.admin_set_business_day_status(v_day_id,false,p_bin);
   ELSIF lower(COALESCE(v_order_status,'')) IN ('delivered','completed','complete','تم التسليم') THEN
-    IF p_bin IS NULL OR p_bin !~ '^\\d{4,32}$' THEN
+    IF p_bin IS NULL OR p_bin !~ '^[0-9]{4,32}$' THEN
       RAISE EXCEPTION 'BIN_REQUIRED' USING ERRCODE='P4004';
     END IF;
     v_bin_ok := public.verify_admin_bin(p_bin);
