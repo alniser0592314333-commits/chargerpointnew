@@ -261,35 +261,67 @@ Deno.serve(async (request: Request) => {
       "إذا لم يكن هناك كلام مفهوم، أخرج سلسلة فارغة.",
     ].join(" ");
 
-    let providerResponse: Response;
+    let providerResponse: Response | null = null;
     const providerStartedAt = Date.now();
+    let lastProviderStatus = 0;
+    let providerTransportError: unknown = null;
     logVoiceTiming("provider_request", undefined, {
       model: "gemini-3.8-flash",
       audioBytes: audio.size,
       encodedChars: encoded.length,
     });
-    try {
-      providerResponse = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": providerSecret },
-        body: JSON.stringify({
-          contents: [{
-            role: "user",
-            parts: [
-              { text: transcriptionPrompt },
-              { inlineData: { mimeType: actualMime, data: encoded } },
-            ],
-          }],
-          generationConfig: { temperature: 0, maxOutputTokens: 2048 },
-        }),
-        signal: AbortSignal.timeout(45000),
-      });
-    } catch (error) {
+
+    // Retry one transient upstream failure only. A saved upload remains reusable,
+    // and the retry is bounded so the UI never waits through an unbounded loop.
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      try {
+        const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": providerSecret },
+          body: JSON.stringify({
+            contents: [{
+              role: "user",
+              parts: [
+                { text: transcriptionPrompt },
+                { inlineData: { mimeType: actualMime, data: encoded } },
+              ],
+            }],
+            generationConfig: { temperature: 0, maxOutputTokens: 2048 },
+          }),
+          signal: AbortSignal.timeout(45000),
+        });
+        providerTransportError = null;
+        if (response.ok || response.status < 500 || attempt === 2) {
+          providerResponse = response;
+          break;
+        }
+        lastProviderStatus = response.status;
+        logVoiceTiming("provider_retry", providerStartedAt, {
+          attempt,
+          providerHttpStatus: response.status,
+          retrying: true,
+        });
+        await response.body?.cancel().catch(() => undefined);
+      } catch (error) {
+        providerTransportError = error;
+        logVoiceTiming("provider_transport_retry", providerStartedAt, {
+          attempt,
+          errorName: error instanceof Error ? error.name : "UNKNOWN",
+          retrying: attempt < 2,
+        });
+        if (attempt === 2) break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 650));
+    }
+
+    if (!providerResponse) {
       logVoiceTiming("provider_transport_error", providerStartedAt, {
-        errorName: error instanceof Error ? error.name : "UNKNOWN",
+        lastProviderStatus,
+        errorName: providerTransportError instanceof Error ? providerTransportError.name : "UNKNOWN",
       });
-      console.error("Sarah audio transcription transport failed", {
-        errorName: error instanceof Error ? error.name : "UNKNOWN",
+      console.error("Sarah audio transcription upstream unavailable", {
+        providerHttpStatus: lastProviderStatus || null,
+        errorName: providerTransportError instanceof Error ? providerTransportError.name : "UNKNOWN",
       });
       return respond(503, { ok: false, error: "AUDIO_TRANSCRIPTION_UNAVAILABLE" });
     }
@@ -300,7 +332,14 @@ Deno.serve(async (request: Request) => {
     });
     if (!providerResponse.ok) {
       const status = providerResponse.status;
-      await providerResponse.body?.cancel().catch(() => undefined);
+      const providerData = await providerResponse.json().catch(() => null) as Record<string, unknown> | null;
+      const providerError = providerData?.error && typeof providerData.error === "object"
+        ? providerData.error as Record<string, unknown> : {};
+      logVoiceTiming("provider_rejected", providerStartedAt, {
+        providerHttpStatus: status,
+        providerStatus: typeof providerError.status === "string" ? providerError.status.slice(0, 48) : "UNKNOWN",
+        providerCode: typeof providerError.code === "number" ? providerError.code : null,
+      });
       return respond(status === 429 ? 429 : status >= 500 ? 503 : 422, {
         ok: false,
         error: status === 429 ? "GEMINI_QUOTA_OR_RATE_LIMIT" : "AUDIO_TRANSCRIPTION_FAILED",
