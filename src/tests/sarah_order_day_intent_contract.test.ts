@@ -39,6 +39,7 @@ describe("Sarah order day selection and duplicate-order prevention", () => {
     expect(migration).toContain("OR v_day_closed IS TRUE OR v_day_status IS DISTINCT FROM 'OPEN'");
     expect(migration).toContain("PERFORM public.admin_set_business_day_status(v_day_id,false,p_bin)");
     expect(migration).toContain("Business day did not reopen successfully");
+    expect(migration).toContain("SELECT bd.is_closed,bd.status INTO v_day_closed,v_day_status");
     expect(migration).toContain("ADDED_TO_EXISTING_ORDER");
     expect(migration).toContain("target_day.business_date = p_business_date");
     expect(migration).toContain("public.verify_admin_bin(p_bin)");

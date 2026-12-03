@@ -305,6 +305,11 @@ BEGIN
       RAISE EXCEPTION 'BIN_REQUIRED' USING ERRCODE='P4004';
     END IF;
     PERFORM public.admin_set_business_day_status(v_day_id,false,p_bin);
+    SELECT bd.is_closed,bd.status INTO v_day_closed,v_day_status
+    FROM public.business_days bd WHERE bd.id=v_day_id FOR UPDATE;
+    IF NOT FOUND OR v_day_closed IS TRUE OR v_day_status IS DISTINCT FROM 'OPEN' THEN
+      RAISE EXCEPTION 'Business day did not reopen successfully' USING ERRCODE='P0409';
+    END IF;
   ELSIF lower(COALESCE(v_order_status,'')) IN ('delivered','completed','complete','تم التسليم') THEN
     IF p_bin IS NULL OR p_bin !~ '^[0-9]{4,32}$' THEN
       RAISE EXCEPTION 'BIN_REQUIRED' USING ERRCODE='P4004';
