@@ -1959,11 +1959,25 @@ Deno.serve(async (req) => {
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(targetAdminId)) {
         return { response: respond(400, { ok: false, error: "ADMIN_TARGET_INVALID" }) };
       }
-      const result = await caller.rpc("rpc_fetch_custom_permissions");
-      toolError = result.error;
-      if (!result.error && Array.isArray(result.data)) {
+      const [customResult, adminsResult] = await Promise.all([
+        caller.rpc("rpc_fetch_custom_permissions"),
+        caller.rpc("rpc_fetch_admins"),
+      ]);
+      toolError = customResult.error || adminsResult.error;
+      if (!toolError && Array.isArray(customResult.data) && Array.isArray(adminsResult.data)) {
+        const targetAdmin = (adminsResult.data as Array<Record<string, unknown>>)
+          .find((admin) => String(admin.id || "") === targetAdminId);
+        if (!targetAdmin) {
+          return { response: respond(404, { ok: false, error: "ADMIN_TARGET_NOT_FOUND" }) };
+        }
+        const effectivePermissions = Array.isArray(targetAdmin.permissions)
+          ? targetAdmin.permissions.filter((permission): permission is string =>
+            typeof permission === "string" && permission.length <= 80
+          )
+          : [];
         toolResult = {
-          permissions: (result.data as Array<Record<string, unknown>>)
+          effective_permissions: effectivePermissions,
+          custom_permission_overrides: (customResult.data as Array<Record<string, unknown>>)
             .filter((row) => String(row.admin_id || "") === targetAdminId)
             .map((row) => ({
               permission: safeText(row.permission, 80),
