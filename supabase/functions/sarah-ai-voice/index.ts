@@ -75,7 +75,7 @@ Deno.serve(async (request: Request) => {
   } catch { return respond(400, { ok: false, error: "INVALID_REQUEST" }); }
 
   const requestedAction = safeText(body.action, 32);
-  const action = ["transcribe", "speak", "live_token"].includes(requestedAction) ? requestedAction : "unknown";
+  const action = ["preflight", "transcribe", "speak", "live_token"].includes(requestedAction) ? requestedAction : "unknown";
   timingAction = action;
   logVoiceTiming("request_parsed", requestStartedAt, { bodyBytes: raw.byteLength });
 
@@ -119,6 +119,41 @@ Deno.serve(async (request: Request) => {
   const admin = createClient(url, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+
+  if (action === "preflight") {
+    const preflightStartedAt = Date.now();
+    const [runtimeResult, secretResult] = await Promise.all([
+      admin.rpc("sarah_ai_get_runtime_config"),
+      admin.rpc("sarah_ai_get_provider_secret"),
+    ]);
+    const runtimeConfig = runtimeResult.data;
+    const providerSecret = secretResult.data;
+    if (runtimeResult.error || !runtimeConfig || runtimeConfig.enabled !== true || runtimeConfig.provider_id !== "gemini") {
+      return respond(503, { ok: false, error: "AI_PROVIDER_NOT_CONFIGURED" });
+    }
+    if (secretResult.error || typeof providerSecret !== "string" || !providerSecret) {
+      return respond(503, { ok: false, error: "PROVIDER_CREDENTIAL_UNAVAILABLE" });
+    }
+    const models = ["gemini-3.8-flash", "gemini-3.5-transcribe-live", "gemini-3.8-flash-tts"];
+    const checks = await Promise.all(models.map(async (model) => {
+      try {
+        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}`, {
+          method: "GET",
+          headers: { "x-goog-api-key": providerSecret },
+          signal: AbortSignal.timeout(10000),
+        });
+        await response.body?.cancel().catch(() => undefined);
+        return response.ok;
+      } catch {
+        return false;
+      }
+    }));
+    if (checks.some((ok) => !ok)) {
+      return respond(503, { ok: false, error: "VOICE_PROVIDER_PREFLIGHT_UNAVAILABLE" });
+    }
+    logVoiceTiming("provider_preflight_ready", preflightStartedAt, { modelChecks: models.length });
+    return respond(200, { ok: true, ready: true });
+  }
 
   if (action === "transcribe") {
     const path = safeText(body.path, 500);
