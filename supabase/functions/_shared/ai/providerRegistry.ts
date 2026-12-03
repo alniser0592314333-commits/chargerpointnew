@@ -3,6 +3,7 @@ import { groqProviderAdapter } from "./groqProviderAdapter.ts";
 import { deepgramProviderAdapter } from "./deepgramProviderAdapter.ts";
 import { elevenLabsProviderAdapter } from "./elevenLabsProviderAdapter.ts";
 import { openAIProviderAdapter } from "./openAIProviderAdapter.ts";
+import { cloudflareProviderAdapter } from "./cloudflareProviderAdapter.ts";
 import type { AIProviderAdapter } from "./providerTypes.ts";
 
 const adapters: ReadonlyMap<string, AIProviderAdapter> = new Map([
@@ -11,6 +12,7 @@ const adapters: ReadonlyMap<string, AIProviderAdapter> = new Map([
   [deepgramProviderAdapter.id, deepgramProviderAdapter],
   [elevenLabsProviderAdapter.id, elevenLabsProviderAdapter],
   [openAIProviderAdapter.id, openAIProviderAdapter],
+  [cloudflareProviderAdapter.id, cloudflareProviderAdapter],
 ]);
 
 export const getAIProviderAdapter = (providerId: string): AIProviderAdapter | null =>
