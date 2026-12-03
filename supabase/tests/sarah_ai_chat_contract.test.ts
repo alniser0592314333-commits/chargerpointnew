@@ -568,7 +568,12 @@ describe("Sarah chat gateway security contract", () => {
     expect(source).toContain('caller.rpc("rpc_fetch_admins")');
     expect(source).toContain('caller.rpc("rpc_fetch_custom_permissions")');
     expect(source).toContain('caller.rpc("rpc_fetch_admin_audit_logs")');
-    expect(source).toContain('caller.rpc("rpc_grant_custom_permission"');
+    expect(source).toContain('caller.rpc("sarah_ai_set_admin_permission"');
+    const singlePermissionMigration = readFileSync("supabase/migrations/20261203093100_sarah_ai_single_admin_permission_update.sql", "utf8");
+    expect(singlePermissionMigration).toContain("authorize_super_admin_admin_management(p_bin)");
+    expect(singlePermissionMigration).toContain("get_effective_permissions__session_guarded_impl(p_target_admin_id)");
+    expect(singlePermissionMigration).toContain("ADMIN_PERMISSION_REVOKED");
+    expect(singlePermissionMigration).toContain("'customers:send-sms'");
     expect(source).toContain('toolName === "suspend_admin" ? "rpc_suspend_admin" : "rpc_activate_admin"');
     expect(capabilityRegistrySource).toContain("superAdminOnly: true");
     expect(source).toContain('capability.superAdminOnly !== true || isSuperAdmin');
