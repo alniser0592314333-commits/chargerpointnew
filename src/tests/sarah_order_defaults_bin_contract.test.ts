@@ -18,7 +18,7 @@ describe("Sarah phone defaults and secure payment confirmation", () => {
   it("defaults a generic or unspecified phone to Xiaomi without asking", () => {
     expect(edge).toContain('const genericPhoneNames = new Set(["جوال", "هاتف", "موبايل"');
     expect(edge).toContain('? "هاتف شاومي"');
-    expect(capabilityRegistry).toContain("the server resolves Xiaomi");
+    expect(capabilityRegistry).toContain("the database also defaults an omitted phone type to Xiaomi");
     expect(migration).toContain("'هاتف شاومي'");
     expect(migration).toContain("'cellphone'");
   });

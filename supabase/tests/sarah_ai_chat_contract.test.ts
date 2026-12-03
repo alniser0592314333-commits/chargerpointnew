@@ -159,7 +159,7 @@ describe("Sarah chat gateway security contract", () => {
     expect(source).toContain("resultsByIndex");
     expect(source).toContain("while (!completed)");
     expect(source).not.toContain("toolStep < 4");
-    expect(capabilityRegistrySource).toContain("create_order_with_items: [\"lookup_customers\", \"get_device_catalog\"]");
+    expect(capabilityRegistrySource).toContain("create_order_with_items: [\"lookup_customers\", \"get_customer_orders\", \"get_business_day_orders\", \"get_device_catalog\"]");
     expect(capabilityRegistrySource).toContain("add_item_to_existing_order: [\"lookup_customers\", \"get_customer_orders\", \"get_device_catalog\"]");
     expect(capabilityRegistrySource).toContain("record_and_approve_customer_payment: [\"lookup_customers\"]");
     expect(capabilityRegistrySource).toContain("deferredMutationPrerequisites");
@@ -342,7 +342,7 @@ describe("Sarah chat gateway security contract", () => {
     expect(source).toContain('caller.rpc("sarah_ai_add_item_to_existing_order"');
     expect(source).toContain("p_order_id: orderId");
     expect(source).toContain("p_device_type_id: deviceTypeId");
-    expect(capabilityRegistrySource).toContain("First call lookup_customers, get_customer_orders, and get_device_catalog");
+    expect(capabilityRegistrySource).toContain("Before creating, ALWAYS call lookup_customers, get_customer_orders, get_business_day_orders, and get_device_catalog");
     expect(source).toContain("never substitute create_order_with_items");
     expect(addExistingOrderItemMigration).toContain("public.sarah_ai_assert_use_permission()");
     expect(addExistingOrderItemMigration).toContain("public.assert_my_account_session_active()");
