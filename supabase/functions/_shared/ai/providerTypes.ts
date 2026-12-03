@@ -1,3 +1,5 @@
+export type AIProviderServiceType = "llm" | "stt" | "tts";
+
 export interface AIProviderGenerationConfig {
   temperature?: number;
   maxOutputTokens?: number;
@@ -6,8 +8,10 @@ export interface AIProviderGenerationConfig {
 
 export interface AIProviderProfile {
   providerId: string;
+  serviceType?: AIProviderServiceType;
   modelId: string;
   endpointUrl?: string | null;
+  extraConfig?: Record<string, unknown>;
   generationConfig: AIProviderGenerationConfig;
 }
 
@@ -24,6 +28,8 @@ export interface AIProviderAdapter {
     structuredOutput: boolean;
     functionCalling: boolean;
     audioInput: "supported" | "model-dependent" | "unsupported";
+    stt?: boolean;
+    tts?: boolean;
   };
   validateModelId(modelId: string): boolean;
   testConnection(
