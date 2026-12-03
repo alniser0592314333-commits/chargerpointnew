@@ -102,7 +102,7 @@ const invokeVoiceFunction = async <T>(
         },
         body: JSON.stringify(payload),
         cache: "no-store",
-        ...(action === "preflight" ? { signal: AbortSignal.timeout(22000) } : {}),
+        ...((action === "preflight" || action === "live_token") ? { signal: AbortSignal.timeout(22000) } : {}),
       });
   } catch (error) {
     recordSarahDiagnostic("voice_edge", "transport_failed", `action=${action}; fetchMs=${Math.round(performance.now() - fetchStartedAt)}; totalMs=${Math.round(performance.now() - requestStartedAt)}; error=${error instanceof Error ? error.name : "UNKNOWN"}`);

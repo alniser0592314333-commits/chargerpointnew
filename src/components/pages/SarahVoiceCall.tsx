@@ -277,9 +277,13 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
             }
           },
           onerror: (event) => {
+            const diagnostic = diagnoseSarahVoiceError(event);
+            recordSarahDiagnostic("voice-call", "live_socket_error", `code=${diagnostic.code}; category=${diagnostic.category}; detail=${diagnostic.detail}`);
             if (activeRef.current) setVoiceFailure(event);
           },
           onclose: (event) => {
+            const diagnostic = diagnoseSarahVoiceError(event);
+            recordSarahDiagnostic("voice-call", "live_socket_closed", `code=${diagnostic.code}; closeCode=${event.code}; wasClean=${event.wasClean}; detail=${diagnostic.detail}`);
             if (activeRef.current) {
               setVoiceFailure(event);
               void stopCall();
@@ -294,7 +298,8 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
       await attachMicrophone();
       recordSarahDiagnostic("voice-call", "microphone_ready", `durationMs=${Math.round(performance.now() - microphoneStartedAt)}; totalMs=${Math.round(performance.now() - connectStartedAt)}`);
     } catch (startError) {
-      recordSarahDiagnostic("voice-call", "connect_failed", `totalMs=${Math.round(performance.now() - connectStartedAt)}; error=${startError instanceof Error ? startError.name : "UNKNOWN"}`);
+      const diagnostic = diagnoseSarahVoiceError(startError);
+      recordSarahDiagnostic("voice-call", "connect_failed", `totalMs=${Math.round(performance.now() - connectStartedAt)}; code=${diagnostic.code}; category=${diagnostic.category}; detail=${diagnostic.detail}`);
       setVoiceFailure(startError);
       await stopCall();
     } finally {

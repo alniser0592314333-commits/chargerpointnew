@@ -48,3 +48,19 @@ describe("Sarah Live token prewarming", () => {
     expect(serviceSource).not.toContain("localStorage.setItem");
   });
 });
+
+
+describe("Sarah Live WebSocket diagnostics", () => {
+  it("distinguishes abnormal WebSocket closure from a confirmed internet outage", () => {
+    const diagnostics = readFileSync("src/services/ai/sarahVoiceDiagnostics.ts", "utf8");
+    expect(diagnostics).toContain("VOICE_WEBSOCKET_HANDSHAKE_FAILED");
+    expect(diagnostics).toContain("closeCode === 1006");
+    expect(diagnostics).toContain("does not necessarily mean the internet is down");
+  });
+  it("records sanitized WebSocket error and close details without logging credentials", () => {
+    const callSource = readFileSync("src/components/pages/SarahVoiceCall.tsx", "utf8");
+    expect(callSource).toContain("live_socket_error");
+    expect(callSource).toContain("live_socket_closed");
+    expect(callSource).toContain("diagnostic.detail");
+  });
+});
