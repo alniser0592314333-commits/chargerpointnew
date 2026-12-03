@@ -15,11 +15,14 @@ CREATE TABLE IF NOT EXISTS public.sarah_ai_provider_credentials (
   enabled boolean NOT NULL DEFAULT false,
   last_tested_at timestamptz,
   last_test_status text CHECK (last_test_status IN ('connected','failed')),
+  cost_approved_at timestamptz,
   updated_by_auth_user_id uuid,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (provider_id, service_type)
 );
+
+ALTER TABLE public.sarah_ai_provider_credentials ADD COLUMN IF NOT EXISTS cost_approved_at timestamptz;
 
 ALTER TABLE public.sarah_ai_provider_credentials ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.sarah_ai_provider_credentials FORCE ROW LEVEL SECURITY;
@@ -256,11 +259,14 @@ BEGIN
 END;
 $function$;
 
-CREATE OR REPLACE FUNCTION public.sarah_ai_set_provider_credential_state(
+DROP FUNCTION IF EXISTS public.sarah_ai_set_provider_credential_state(text,text,boolean,text);
+
+CREATE FUNCTION public.sarah_ai_set_provider_credential_state(
   p_provider_id text,
   p_service_type text,
   p_enabled boolean,
-  p_test_status text DEFAULT NULL
+  p_test_status text DEFAULT NULL,
+  p_cost_approved boolean DEFAULT false
 )
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -275,6 +281,9 @@ BEGIN
   IF p_test_status IS NOT NULL AND p_test_status NOT IN ('connected','failed') THEN
     RAISE EXCEPTION 'Invalid test status' USING ERRCODE = '22023';
   END IF;
+  IF p_provider_id = 'openai' AND p_enabled IS TRUE AND p_cost_approved IS NOT TRUE THEN
+    RAISE EXCEPTION 'Explicit OpenAI cost approval is required' USING ERRCODE = '42501';
+  END IF;
 
   UPDATE public.sarah_ai_provider_credentials
   SET enabled = CASE
@@ -284,6 +293,7 @@ BEGIN
       END,
       last_tested_at = CASE WHEN p_test_status IS NULL THEN last_tested_at ELSE now() END,
       last_test_status = COALESCE(p_test_status, last_test_status),
+      cost_approved_at = CASE WHEN p_provider_id = 'openai' AND p_enabled IS TRUE AND p_cost_approved IS TRUE THEN now() ELSE cost_approved_at END,
       updated_by_auth_user_id = v_actor,
       updated_at = now()
   WHERE provider_id = p_provider_id
@@ -328,13 +338,13 @@ $function$;
 REVOKE ALL ON FUNCTION public.sarah_ai_list_provider_credentials() FROM PUBLIC, anon, service_role;
 REVOKE ALL ON FUNCTION public.sarah_ai_save_provider_credential(text,text,text,jsonb,jsonb,integer,text) FROM PUBLIC, anon, service_role;
 REVOKE ALL ON FUNCTION public.sarah_ai_get_provider_credential(text,text) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.sarah_ai_set_provider_credential_state(text,text,boolean,text) FROM PUBLIC, anon, service_role;
+REVOKE ALL ON FUNCTION public.sarah_ai_set_provider_credential_state(text,text,boolean,text,boolean) FROM PUBLIC, anon, service_role;
 REVOKE ALL ON FUNCTION public.sarah_ai_delete_provider_credential(text,text) FROM PUBLIC, anon, service_role;
 
 GRANT EXECUTE ON FUNCTION public.sarah_ai_list_provider_credentials() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.sarah_ai_save_provider_credential(text,text,text,jsonb,jsonb,integer,text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.sarah_ai_get_provider_credential(text,text) TO service_role;
-GRANT EXECUTE ON FUNCTION public.sarah_ai_set_provider_credential_state(text,text,boolean,text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.sarah_ai_set_provider_credential_state(text,text,boolean,text,boolean) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.sarah_ai_delete_provider_credential(text,text) TO authenticated;
 
 COMMIT;
