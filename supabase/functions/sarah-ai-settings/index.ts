@@ -146,7 +146,7 @@ Deno.serve(async (request: Request) => {
     const adapter = getAIProviderAdapter(providerId);
 
     if (!adapter) return respond(400, { ok: false, error: "PROVIDER_NOT_IMPLEMENTED" });
-    if (!adapter.validateModelId(modelId) || !generationConfig || !Number.isInteger(priority) || priority < 1 || priority > 1000) {
+    if (!adapter.validateModelId(modelId) || !generationConfig) {
       return respond(400, { ok: false, error: "INVALID_PROVIDER_CONFIGURATION" });
     }
     if (body.apiKey !== undefined && (!apiKey || apiKey.length < 20)) {
