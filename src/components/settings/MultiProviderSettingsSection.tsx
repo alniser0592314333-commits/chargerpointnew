@@ -107,6 +107,9 @@ export const MultiProviderSettingsSection: React.FC<{ locale: "ar" | "en" }> = (
 
   const toggle = async (card: CardDefinition, enabled: boolean) => {
     const key = keyOf(card.providerId, card.serviceType);
+    if (enabled && card.providerId === "openai" && !window.confirm(ar
+      ? "OpenAI API مدفوع حسب الاستخدام. هل توافق على تفعيل هذا المسار عند تعطل المزود الأساسي؟"
+      : "OpenAI API is usage-billed. Do you approve enabling it as a fallback when the primary provider is unavailable?")) return;
     setBusy(key); setError(""); setNotice("");
     try { await aiSettingsService.setProviderEnabled(card.providerId, card.serviceType, enabled); await refresh(); }
     catch (e) { setError(errorText(e, ar)); }
