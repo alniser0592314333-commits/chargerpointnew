@@ -2019,7 +2019,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
       />}
       {copyNotice && <div role="status" aria-live="polite" className="text-center text-xs text-emerald-700 dark:text-emerald-300">{copyNotice}</div>}
       {!providerReady && <div role="status" aria-live="polite" className="flex items-center justify-center gap-2 rounded-xl border border-amber-300/60 bg-amber-50/70 px-3 py-2 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-200">
-        <LoaderCircle className="h-3.5 w-3.5 shrink-0 animate-spin" />
+        {providerWarmupFailed ? <AlertCircle className="h-3.5 w-3.5 shrink-0" /> : <LoaderCircle className="h-3.5 w-3.5 shrink-0 animate-spin" />}
         <span>{providerWarmupFailed ? "لم يكتمل تجهيز اتصال سارة والصوت؛ لن نرسل أول رسالة قبل نجاح التجهيز." : "جارٍ تجهيز الاتصال بسارة ومزوّد النص والصوت قبل أول رسالة..."}</span>
         {providerWarmupFailed && <button type="button" onClick={() => {
           const accountId = session?.authUserId;
@@ -2079,7 +2079,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
             <button type="button" onClick={() => void discardAudioDraft()} aria-label="حذف التسجيل" title="حذف التسجيل" className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-gray-500 hover:bg-black/5">
               <X className="h-4 w-4" />
             </button>
-            <button type="button" disabled={busy || !navigator.onLine} onClick={() => void sendAudioMessage()} aria-label="إعادة تحويل التسجيل" title="إعادة التحويل" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-emerald-700 text-white disabled:opacity-40">
+            <button type="button" disabled={!providerReady || busy || !navigator.onLine} onClick={() => void sendAudioMessage()} aria-label="إعادة تحويل التسجيل" title="إعادة التحويل" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-emerald-700 text-white disabled:opacity-40">
               <ArrowUp className="h-4 w-4" />
             </button>
           </div>
