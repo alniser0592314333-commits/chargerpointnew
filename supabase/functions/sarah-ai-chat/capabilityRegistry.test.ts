@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 import {
   capabilityRegistry,
   readOnlyCapabilityNames,
@@ -13,6 +14,14 @@ describe("Sarah capability registry contracts", () => {
     const names = capabilityRegistry.map((entry) => entry.name);
     expect(new Set(names).size).toBe(names.length);
     expect(capabilityRegistry.every((entry) => Array.isArray(entry.requiredPermissionGroups))).toBe(true);
+  });
+
+  it("keeps the documented capability inventory in exact parity with the live registry", () => {
+    const documentation = readFileSync("docs/sarah-ai/PHASE_6_DYNAMIC_CAPABILITY_REGISTRY.md", "utf8");
+    const documentedNames = [...documentation.matchAll(/^\\|\\s*([a-z][a-z0-9_]*)\\s*\\|/gm)].map((match) => match[1]);
+    const registeredNames = capabilityRegistry.map((entry) => entry.name);
+    expect(new Set(documentedNames).size).toBe(documentedNames.length);
+    expect([...documentedNames].sort()).toEqual([...registeredNames].sort());
   });
 
   it("has an explicit prerequisite policy for every registered mutation capability", () => {
