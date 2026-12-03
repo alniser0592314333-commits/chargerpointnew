@@ -74,6 +74,39 @@ BEGIN
 END;
 $customer_order_day_projection$;
 
+
+DO $customer_order_date_overload$
+DECLARE
+  v_definition text;
+  v_name_hint_marker text := 'p_name_hint text DEFAULT NULL::text,';
+  v_limit_marker text := 'p_limit integer DEFAULT 10)';
+  v_orders_marker text := $marker$FROM public.orders
+    WHERE customer_id = v_customer_id AND deleted_at IS NULL$marker$;
+  v_orders_replacement text := $replacement$FROM public.orders
+    WHERE customer_id = v_customer_id AND deleted_at IS NULL
+      AND (p_business_date IS NULL OR EXISTS (
+        SELECT 1 FROM public.business_days target_day
+        WHERE target_day.id = public.orders.day_id AND target_day.business_date = p_business_date
+      ))$replacement$;
+BEGIN
+  v_definition := pg_catalog.pg_get_functiondef(
+    'public.sarah_ai_get_customer_orders(text,text,integer)'::regprocedure
+  );
+  IF (length(v_definition)-length(replace(v_definition,v_name_hint_marker,'')))/length(v_name_hint_marker) <> 1
+     OR (length(v_definition)-length(replace(v_definition,v_limit_marker,'')))/length(v_limit_marker) <> 1
+     OR (length(v_definition)-length(replace(v_definition,v_orders_marker,'')))/length(v_orders_marker) <> 1 THEN
+    RAISE EXCEPTION 'Sarah customer-order query changed; refusing unsafe date-filter overload';
+  END IF;
+  v_definition := replace(v_definition,v_name_hint_marker,'p_name_hint text,');
+  v_definition := replace(v_definition,v_limit_marker,'p_limit integer, p_business_date date)');
+  v_definition := replace(v_definition,v_orders_marker,v_orders_replacement);
+  EXECUTE v_definition;
+END;
+$customer_order_date_overload$;
+
+REVOKE ALL ON FUNCTION public.sarah_ai_get_customer_orders(text,text,integer,date) FROM PUBLIC, anon, service_role;
+GRANT EXECUTE ON FUNCTION public.sarah_ai_get_customer_orders(text,text,integer,date) TO authenticated;
+
 -- Include the closed flag in the existing bounded business-day read.
 DO $business_day_read_projection$
 DECLARE
@@ -81,18 +114,23 @@ DECLARE
   v_decl text := 'v_day_status text;';
   v_select text := 'SELECT d.id,d.status INTO v_day_id,v_day_status';
   v_return text := '''status'',v_day_status,''order_count'',v_order_count';
+  v_customer_anchor text := '''customer_name'',pg_catalog.left(c.name,80),';
+  v_customer_replacement text := '''customer_name'',pg_catalog.left(c.name,80),
+      ''customer_code'',pg_catalog.upper(pg_catalog.left(pg_catalog.replace(c.id::text,''-'',''''),4)),';
 BEGIN
   v_definition := pg_catalog.pg_get_functiondef(
     'public.sarah_ai_get_business_day_orders(date)'::regprocedure
   );
   IF (length(v_definition)-length(replace(v_definition,v_decl,'')))/length(v_decl) <> 1
      OR (length(v_definition)-length(replace(v_definition,v_select,'')))/length(v_select) <> 1
-     OR (length(v_definition)-length(replace(v_definition,v_return,'')))/length(v_return) <> 1 THEN
+     OR (length(v_definition)-length(replace(v_definition,v_return,'')))/length(v_return) <> 1
+     OR (length(v_definition)-length(replace(v_definition,v_customer_anchor,'')))/length(v_customer_anchor) <> 1 THEN
     RAISE EXCEPTION 'Sarah business-day read changed; refusing unsafe status projection patch';
   END IF;
   v_definition := replace(v_definition,v_decl,'v_day_status text; v_day_closed boolean;');
   v_definition := replace(v_definition,v_select,'SELECT d.id,d.status,d.is_closed INTO v_day_id,v_day_status,v_day_closed');
   v_definition := replace(v_definition,v_return,'''status'',v_day_status,''is_closed'',v_day_closed,''order_count'',v_order_count');
+  v_definition := replace(v_definition,v_customer_anchor,v_customer_replacement);
   EXECUTE v_definition;
 END;
 $business_day_read_projection$;
