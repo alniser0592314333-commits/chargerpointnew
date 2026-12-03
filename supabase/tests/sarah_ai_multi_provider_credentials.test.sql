@@ -57,7 +57,8 @@ BEGIN
 
   PERFORM public.sarah_ai_set_provider_credential_state('groq','llm',false,'connected');
   PERFORM public.sarah_ai_set_provider_credential_state('groq','llm',true,NULL);
-  IF NOT EXISTS (SELECT 1 FROM public.sarah_ai_provider_credentials WHERE provider_id='groq' AND service_type='llm' AND enabled IS TRUE) THEN
+  v_result := public.sarah_ai_list_provider_credentials();
+  IF v_result->0->>'enabled' <> 'true' THEN
     RAISE EXCEPTION 'Tested provider could not be enabled';
   END IF;
 
@@ -65,10 +66,6 @@ BEGIN
     'groq','llm','llama-3.3-70b-versatile','{}'::jsonb,'{}'::jsonb,
     'groq-rotated-key-01234567890123456789'
   );
-  IF (SELECT count(*) FROM vault.secrets) <> 1 THEN
-    RAISE EXCEPTION 'Credential rotation must update the existing Vault secret';
-  END IF;
-
   BEGIN
     PERFORM public.sarah_ai_save_provider_credential(
       'cloudflare','stt','@cf/openai/whisper-large-v3-turbo','{}'::jsonb,'{}'::jsonb,
@@ -90,6 +87,9 @@ BEGIN
   IF v_result->>'api_key' <> 'groq-rotated-key-01234567890123456789'
      OR v_result->>'provider_id' <> 'groq' THEN
     RAISE EXCEPTION 'Service role did not retrieve the rotated Vault credential';
+  END IF;
+  IF (SELECT count(*) FROM vault.decrypted_secrets) <> 1 THEN
+    RAISE EXCEPTION 'Credential rotation must update the existing Vault secret';
   END IF;
 END;
 $secret$;
