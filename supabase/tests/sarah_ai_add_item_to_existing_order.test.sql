@@ -94,6 +94,64 @@ BEGIN
 END;
 $verify_existing_order_item$;
 
+-- A closed business day must request BIN before any existing-order mutation.
+UPDATE public.business_days SET is_closed=true,status='CLOSED'
+WHERE id='bbab0000-0000-4000-8000-000000000001';
+SET ROLE authenticated;
+SELECT pg_catalog.set_config('request.jwt.claim.role','authenticated',false);
+SELECT pg_catalog.set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000009',false);
+SELECT pg_catalog.set_config('request.jwt.claim.session_id','20000000-0000-4000-8000-000000000009',false);
+DO $closed_day_requires_bin$
+DECLARE v_lookup jsonb; v_code text;
+BEGIN
+  v_lookup:=public.sarah_ai_lookup_customers('Sarah Existing Order Fixture');
+  v_code:=v_lookup->'matches'->0->>'customer_code';
+  BEGIN
+    PERFORM public.sarah_ai_add_item_to_existing_order(
+      'ddab0000-0000-4000-8000-000000000003',
+      v_code,'Sarah Existing Order Fixture',
+      'ccab0000-0000-4000-8000-000000000001',
+      '30000000-0000-4000-8000-000000000001',
+      true,NULL,''
+    );
+    RAISE EXCEPTION 'Closed-day existing-order addition unexpectedly bypassed BIN';
+  EXCEPTION WHEN SQLSTATE 'P4004' THEN NULL;
+  END;
+END;
+$closed_day_requires_bin$;
+RESET ROLE;
+UPDATE public.business_days SET is_closed=false,status='OPEN'
+WHERE id='bbab0000-0000-4000-8000-000000000001';
+
+-- A delivered order on an open day also requires BIN before it can be reopened for a new item.
+UPDATE public.orders SET status='delivered'
+WHERE id='ccab0000-0000-4000-8000-000000000001';
+SET ROLE authenticated;
+SELECT pg_catalog.set_config('request.jwt.claim.role','authenticated',false);
+SELECT pg_catalog.set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000009',false);
+SELECT pg_catalog.set_config('request.jwt.claim.session_id','20000000-0000-4000-8000-000000000009',false);
+DO $delivered_order_requires_bin$
+DECLARE v_lookup jsonb; v_code text;
+BEGIN
+  v_lookup:=public.sarah_ai_lookup_customers('Sarah Existing Order Fixture');
+  v_code:=v_lookup->'matches'->0->>'customer_code';
+  BEGIN
+    PERFORM public.sarah_ai_add_item_to_existing_order(
+      'ddab0000-0000-4000-8000-000000000004',
+      v_code,'Sarah Existing Order Fixture',
+      'ccab0000-0000-4000-8000-000000000001',
+      '30000000-0000-4000-8000-000000000001',
+      true,NULL,''
+    );
+    RAISE EXCEPTION 'Delivered-order existing-order addition unexpectedly bypassed BIN';
+  EXCEPTION WHEN SQLSTATE 'P4004' THEN NULL;
+  END;
+END;
+$delivered_order_requires_bin$;
+RESET ROLE;
+UPDATE public.orders SET status='charging'
+WHERE id='ccab0000-0000-4000-8000-000000000001';
+
 -- The permission is checked again inside PostgreSQL; revoking it in the same
 -- Auth session immediately prevents the next add-item operation.
 DELETE FROM public.admin_custom_permissions
