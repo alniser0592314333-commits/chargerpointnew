@@ -1277,7 +1277,7 @@ Deno.serve(async (req) => {
         ? safeText(rawBusinessDate, 10)
         : isOrderCreationRequest ? palestineBusinessDate : null;
       const parsedBusinessDate = businessDate ? Date.parse(businessDate + "T00:00:00Z") : NaN;
-      const validBusinessDate = !explicitDateInRequest || (Boolean(businessDate)
+      const validBusinessDate = !explicitDateInRequest || (typeof businessDate === "string" && businessDate.length > 0
         && /^\d{4}-\d{2}-\d{2}$/.test(businessDate)
         && Number.isFinite(parsedBusinessDate)
         && new Date(parsedBusinessDate).toISOString().slice(0, 10) === businessDate);
@@ -1397,7 +1397,7 @@ Deno.serve(async (req) => {
       const rawBusinessDate = args.business_date;
       const businessDate = explicitDateInRequest ? safeText(rawBusinessDate, 10) : null;
       const parsedBusinessDate = businessDate ? Date.parse(businessDate + "T00:00:00Z") : NaN;
-      const validBusinessDate = !explicitDateInRequest || (Boolean(businessDate)
+      const validBusinessDate = !explicitDateInRequest || (typeof businessDate === "string" && businessDate.length > 0
         && /^\d{4}-\d{2}-\d{2}$/.test(businessDate)
         && Number.isFinite(parsedBusinessDate)
         && new Date(parsedBusinessDate).toISOString().slice(0, 10) === businessDate);
