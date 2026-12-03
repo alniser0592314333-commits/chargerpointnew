@@ -58,7 +58,7 @@ BEGIN
 END;
 $function$;
 
-DROP FUNCTION IF EXISTS public.sarah_ai_save_provider_credential(text,text,text,jsonb,jsonb,integer,text);
+DROP FUNCTION IF EXISTS public.sarah_ai_save_provider_credential(text,text,text,jsonb,jsonb,text);
 
 CREATE OR REPLACE FUNCTION public.sarah_ai_save_provider_credential(
   p_provider_id text,
