@@ -228,7 +228,7 @@ Deno.serve(async (req) => {
     text,
   );
   const guardedProviderUserText = requiresPaymentAuditContinuation
-    ? providerUserText + "\\n\\nMANDATORY PAYMENT-AUDIT CONTINUATION: The immediately preceding assistant response disclosed that a payment-allocation audit was truncated. This is not permission to invent or infer missing rows. In THIS request, call audit_customer_payment_allocations exactly once for a fresh global scan with limit=200. Do not rely on conversation history or prior task summaries as evidence. If the database tool does not return successfully, state that continuation could not be verified. Use only the returned database rows; never fabricate customer names, codes, amounts, or IDs."
+    ? providerUserText + "\n\nMANDATORY PAYMENT-AUDIT CONTINUATION: The immediately preceding assistant response disclosed that a payment-allocation audit was truncated. This is not permission to invent or infer missing rows. In THIS request, call audit_customer_payment_allocations exactly once for a fresh global scan with limit=200. Do not rely on conversation history or prior task summaries as evidence. If the database tool does not return successfully, state that continuation could not be verified. Use only the returned database rows; never fabricate customer names, codes, amounts, or IDs."
     : providerUserText;
   const contents: Array<Record<string, unknown>> = [
     { role: "user", parts: [{ text: guardedProviderUserText }] },
