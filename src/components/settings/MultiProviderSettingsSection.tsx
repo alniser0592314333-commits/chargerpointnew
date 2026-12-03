@@ -201,6 +201,7 @@ function errorText(error: unknown, ar: boolean) {
     GROQ_API_KEY_REJECTED: ["مفتاح Groq غير صحيح أو لا يملك الصلاحية.", "Groq rejected this API key."],
     GROQ_QUOTA_OR_RATE_LIMIT: ["وصلت إلى حد الاستخدام في Groq.", "Groq quota or rate limit was reached."],
     CLOUDFLARE_API_TOKEN_REJECTED: ["رمز Cloudflare غير صحيح أو لا يملك الصلاحية.", "Cloudflare rejected this API token."],
+    CLOUDFLARE_MODEL_NOT_FOUND: ["موديل Whisper المحدد غير موجود أو لا يدعم تحويل الصوت.", "The selected Cloudflare model was not found for speech recognition."],
     CLOUDFLARE_QUOTA_OR_RATE_LIMIT: ["وصلت إلى حد الاستخدام في Cloudflare.", "Cloudflare quota or rate limit was reached."],
     INVALID_PROVIDER_CONFIGURATION: ["راجع اسم الموديل والبيانات المطلوبة.", "Check the model ID and required fields."],
   };
