@@ -1142,8 +1142,10 @@ describe("Sarah provider preflight contract", () => {
   it("starts both chat and voice warm-ups on page open and waits before first text or audio action", () => {
     expect(sarahChatPageSource).toContain("sarahChatService.prepareSession(accountId)");
     expect(sarahChatPageSource).toContain("sarahVoiceService.prepareSession(accountId)");
-    expect(sarahChatPageSource).toContain("await sessionPreparationRef.current?.catch(() => undefined)");
-    expect(sarahChatPageSource).toContain("onPrepareSession={() => sessionPreparationRef.current || Promise.resolve()}");
-    expect(sarahChatPageSource).toContain("await sessionPreparationRef.current?.catch(() => undefined);");
+    expect(sarahChatPageSource).toContain("const chatPreparationRef = useRef<Promise<void> | null>(null)");
+    expect(sarahChatPageSource).toContain("const voicePreparationRef = useRef<Promise<void> | null>(null)");
+    expect(sarahChatPageSource).toContain("await chatPreparationRef.current?.catch(() => undefined)");
+    expect(sarahChatPageSource).toContain("onPrepareSession={() => voicePreparationRef.current || Promise.resolve()}");
+    expect(sarahChatPageSource).not.toContain("sessionPreparationRef");
   });
 });
