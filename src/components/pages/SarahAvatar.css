@@ -74,3 +74,23 @@ html.dark .sarah-send-shimmer {
   from { transform: scale(.94); opacity: .6; }
   to { transform: scale(1.26); opacity: 0; }
 }
+
+.sarah-floating-assistant__trigger { touch-action: none; }
+.sarah-floating-assistant__trigger--dismiss {
+  animation: sarah-floating-dissolve .48s cubic-bezier(.2,.75,.25,1) forwards;
+  pointer-events: none;
+}
+.sarah-floating-drop-target { animation: sarah-drop-target-pulse 1.05s ease-in-out infinite; }
+@keyframes sarah-floating-dissolve {
+  0% { opacity: 1; filter: blur(0); transform: scale(1) rotate(0); }
+  45% { opacity: .72; filter: blur(1px); transform: scale(.72) rotate(45deg); }
+  100% { opacity: 0; filter: blur(9px); transform: scale(.06) rotate(140deg); }
+}
+@keyframes sarah-drop-target-pulse {
+  0%,100% { transform: scale(.96); opacity: .78; }
+  50% { transform: scale(1.04); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sarah-floating-assistant__trigger--dismiss,
+  .sarah-floating-drop-target { animation-duration: .01ms; }
+}
