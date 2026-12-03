@@ -1105,3 +1105,42 @@ describe("Sarah multi-customer order device selection", () => {
     expect(batchHandler).not.toContain('!rawDeviceName || !suppliedDeviceName || genericPhoneNames.has');
   });
 });
+
+
+describe("Sarah provider preflight contract", () => {
+  const voiceEdge = read("supabase/functions/sarah-ai-voice/index.ts");
+  const voiceService = read("src/services/ai/sarahVoiceService.ts");
+
+  it("runs chat provider preflight only after authenticated live permission checks and before task creation", () => {
+    const preflight = source.slice(source.indexOf("if (preflightOnly)"), source.indexOf("// Durable task identity"));
+    expect(source.indexOf("auth.getUser(bearer)")).toBeLessThan(source.indexOf('caller.rpc("sarah_ai_get_chat_access_context"'));
+    expect(source.indexOf('permissions.includes("ai:use")')).toBeLessThan(source.indexOf("if (preflightOnly)"));
+    expect(preflight).toContain('admin.rpc("sarah_ai_get_runtime_config")');
+    expect(preflight).toContain('admin.rpc("sarah_ai_get_provider_secret")');
+    expect(preflight).toContain('method: "GET"');
+    expect(preflight).not.toContain("generateContent");
+    expect(preflight).not.toContain("task_gateway");
+    expect(preflight).not.toContain("apiKey");
+    expect(preflight).toContain("return respond(200, { ok: true, ready: true");
+  });
+
+  it("preflights the voice provider after the same authenticated AI permission gate without generating audio", () => {
+    const preflight = voiceEdge.slice(voiceEdge.indexOf('if (action === "preflight")'), voiceEdge.indexOf('if (action === "transcribe")'));
+    expect(voiceEdge.indexOf("auth.getUser(bearer)")).toBeLessThan(voiceEdge.indexOf('if (action === "preflight")'));
+    expect(voiceEdge.indexOf('permissions.includes("ai:use")')).toBeLessThan(voiceEdge.indexOf('if (action === "preflight")'));
+    expect(preflight).toContain('admin.rpc("sarah_ai_get_runtime_config")');
+    expect(preflight).toContain('admin.rpc("sarah_ai_get_provider_secret")');
+    expect(preflight).toContain('method: "GET"');
+    expect(preflight).not.toContain("generateContent");
+    expect(preflight).not.toContain("auth_tokens");
+    expect(voiceService).toContain('action: "preflight"');
+  });
+
+  it("starts both chat and voice warm-ups on page open and waits before first text or audio action", () => {
+    expect(sarahChatPageSource).toContain("sarahChatService.prepareSession(accountId)");
+    expect(sarahChatPageSource).toContain("sarahVoiceService.prepareSession(accountId)");
+    expect(sarahChatPageSource).toContain("await sessionPreparationRef.current?.catch(() => undefined)");
+    expect(sarahChatPageSource).toContain("onPrepareSession={() => sessionPreparationRef.current || Promise.resolve()}");
+    expect(sarahChatPageSource).toContain("await sessionPreparationRef.current?.catch(() => undefined);");
+  });
+});
