@@ -167,8 +167,8 @@ export const aiSettingsService = {
     return { connected: result.connected === true, providerId: result.providerId, error: result.error };
   },
 
-  async setProviderEnabled(providerId: SarahAIProviderId, serviceType: SarahAIServiceType, enabled: boolean): Promise<void> {
-    await invoke<{ enabled: boolean }>("set_provider_enabled", { providerId, serviceType, enabled });
+  async setProviderEnabled(providerId: SarahAIProviderId, serviceType: SarahAIServiceType, enabled: boolean, costApproved = false): Promise<void> {
+    await invoke<{ enabled: boolean }>("set_provider_enabled", { providerId, serviceType, enabled, costApproved });
   },
 
   async deleteProvider(providerId: SarahAIProviderId, serviceType: SarahAIServiceType): Promise<void> {
