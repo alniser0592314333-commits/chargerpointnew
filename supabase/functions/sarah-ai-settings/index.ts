@@ -282,6 +282,7 @@ Deno.serve(async (request: Request) => {
       const { error } = await caller.rpc("sarah_ai_set_provider_credential_state", {
         p_provider_id: providerId, p_service_type: serviceType,
         p_enabled: enabled, p_test_status: null,
+        p_cost_approved: body.costApproved === true,
       });
       if (error) return respond(400, { ok: false, error: "PROVIDER_MUST_PASS_TEST_BEFORE_ENABLE" });
       return respond(200, { ok: true, enabled });
