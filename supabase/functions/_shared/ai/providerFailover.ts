@@ -86,8 +86,10 @@ const recordFailure = (providerId: string, failureClass: ProviderFailureClass, n
   });
 };
 
-export const isProviderCircuitOpen = (providerId: string, now = Date.now()): boolean =>
-  stateFor(providerId).openUntil > now;
+const healthKey = (providerId: string, scope?: string) => scope ? `${scope}:${providerId}` : providerId;
+
+export const isProviderCircuitOpen = (providerId: string, now = Date.now(), scope?: string): boolean =>
+  stateFor(healthKey(providerId, scope)).openUntil > now;
 
 export const resetProviderHealthForTests = () => health.clear();
 
@@ -97,6 +99,7 @@ export async function executeProviderChain<T>(
   options: {
     timeoutMs?: number;
     now?: () => number;
+    healthScope?: string;
     onAttempt?: (summary: ProviderAttemptSummary) => void;
   } = {},
 ): Promise<{ ok: true; providerId: string; value: T; attempts: ProviderAttemptSummary[] } | {
@@ -110,7 +113,8 @@ export async function executeProviderChain<T>(
   let lastErrorCode = "PROVIDERS_UNAVAILABLE";
 
   for (const providerId of providers) {
-    if (!providerId || isProviderCircuitOpen(providerId, now())) continue;
+    if (!providerId || isProviderCircuitOpen(providerId, now(), options.healthScope)) continue;
+    const providerHealthKey = healthKey(providerId, options.healthScope);
     lastProviderId = providerId;
     const startedAt = now();
     const controller = new AbortController();
@@ -148,7 +152,7 @@ export async function executeProviderChain<T>(
     options.onAttempt?.(summary);
 
     if (result?.ok === true && result.value !== undefined) {
-      recordSuccess(providerId);
+      recordSuccess(providerHealthKey);
       return { ok: true, providerId, value: result.value, attempts };
     }
 
@@ -165,7 +169,7 @@ export async function executeProviderChain<T>(
       ? "PROVIDER_REQUEST_REJECTED"
       : "PROVIDER_UNAVAILABLE");
 
-    if (failureClass) recordFailure(providerId, failureClass, now(), result?.retryAfterMs);
+    if (failureClass) recordFailure(providerHealthKey, failureClass, now(), result?.retryAfterMs);
     if (!failureClass || !isProviderFailureRetryable(failureClass)) break;
   }
 
