@@ -3,6 +3,7 @@ import { executeProviderChain, type ProviderHttpResult } from "./providerFailove
 export type SarahSTTProviderConfig = {
   providerId: "groq" | "deepgram" | "elevenlabs" | "openai" | "cloudflare";
   modelId: string;
+  priority?: number;
   apiKey: string;
   extraConfig?: Record<string, unknown>;
 };
@@ -139,7 +140,10 @@ export async function transcribeWithProviderFailover(
   ok: false; errorCode: string; attempts: Array<{ providerId: string; status: number | null; failureClass: string | null; durationMs: number }>;
 }> {
   const byId = new Map(configs.map((item) => [item.providerId, item]));
-  const chain = providerOrder.filter((id) => byId.has(id));
+  const chain = [...configs]
+    .sort((a, b) => (a.priority ?? 100) - (b.priority ?? 100)
+      || providerOrder.indexOf(a.providerId) - providerOrder.indexOf(b.providerId))
+    .map((item) => item.providerId);
   if (!chain.length) return { ok: false, errorCode: "NO_STT_PROVIDER_CONFIGURED", attempts: [] };
 
   const result = await executeProviderChain<string>(
