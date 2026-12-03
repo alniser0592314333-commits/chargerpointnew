@@ -115,6 +115,7 @@ const invokeVoiceFunction = async <T>(
   recordSarahDiagnostic("voice_edge_parse", data ? "completed" : "invalid_json", `action=${action}; parseMs=${Math.round(performance.now() - parseStartedAt)}`);
   if (!response.ok || data?.ok !== true) {
     const code = typeof data?.error === "string" ? data.error : "SARAH_VOICE_REQUEST_FAILED";
+    recordSarahDiagnostic("voice_edge_response", code, `action=${action}; status=${response.status}`);
     const failure = new Error(code) as Error & { code?: string; status?: number };
     failure.code = code;
     failure.status = response.status;
