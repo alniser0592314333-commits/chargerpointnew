@@ -15,16 +15,21 @@ export const cloudflareProviderAdapter: AIProviderAdapter = {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 12000);
     try {
-      const response = await fetch(
-        `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${profile.modelId}`,
-        { method: "POST", headers: { Authorization: `Bearer ${apiToken}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ audio: "" }), signal: controller.signal },
-      );
+      const modelSearch = new URL(`https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/models/search`);
+      modelSearch.searchParams.set("search", profile.modelId);
+      modelSearch.searchParams.set("task", "automatic-speech-recognition");
+      const response = await fetch(modelSearch, {
+        headers: { Authorization: `Bearer ${apiToken}` },
+        signal: controller.signal,
+      });
       if (response.status === 401 || response.status === 403) return { connected: false, error: "CLOUDFLARE_API_TOKEN_REJECTED" };
       if (response.status === 429) return { connected: false, error: "CLOUDFLARE_QUOTA_OR_RATE_LIMIT" };
-      // A validation response still proves that credentials and account routing were accepted.
-      if (response.status === 400 || response.status === 422) return { connected: true };
       if (!response.ok) return { connected: false, error: response.status >= 500 ? "CLOUDFLARE_PROVIDER_UNAVAILABLE" : "CLOUDFLARE_CONNECTION_FAILED" };
+      const payload = await response.json().catch(() => null) as { success?: boolean; result?: Array<Record<string, unknown>> } | null;
+      const models = Array.isArray(payload?.result) ? payload.result : [];
+      if (payload?.success !== true || !models.some((model) => model.name === profile.modelId || model.id === profile.modelId)) {
+        return { connected: false, error: "CLOUDFLARE_MODEL_NOT_FOUND" };
+      }
       return { connected: true };
     } catch (error) {
       return { connected: false, error: error instanceof DOMException && error.name === "AbortError" ? "CLOUDFLARE_CONNECTION_TIMEOUT" : "CLOUDFLARE_CONNECTION_FAILED" };
