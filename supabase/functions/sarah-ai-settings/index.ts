@@ -146,7 +146,7 @@ Deno.serve(async (request: Request) => {
     const adapter = getAIProviderAdapter(providerId);
 
     if (!adapter) return respond(400, { ok: false, error: "PROVIDER_NOT_IMPLEMENTED" });
-    if (!adapter.validateModelId(modelId) || !generationConfig) {
+    if (!adapter.validateModelId(modelId) || !generationConfig || !Number.isInteger(priority) || priority < 1 || priority > 1000) {
       return respond(400, { ok: false, error: "INVALID_PROVIDER_CONFIGURATION" });
     }
     if (body.apiKey !== undefined && (!apiKey || apiKey.length < 20)) {
@@ -219,6 +219,101 @@ Deno.serve(async (request: Request) => {
     const { data, error } = await caller.rpc("sarah_ai_clear_provider_config");
     if (error || data !== true) return respond(503, { ok: false, error: "PROVIDER_CONFIGURATION_CLEAR_FAILED" });
     return respond(200, { ok: true, cleared: true });
+  }
+
+
+  if (action === "list_providers") {
+    const { data, error } = await caller.rpc("sarah_ai_list_provider_credentials");
+    if (error || !Array.isArray(data)) return respond(503, { ok: false, error: "PROVIDER_LIST_UNAVAILABLE" });
+    return respond(200, { ok: true, providers: data });
+  }
+
+  if (action === "save_provider") {
+    const providerId = normalize(body.providerId, 32);
+    const serviceType = normalize(body.serviceType, 8);
+    const modelId = normalize(body.modelId, 128);
+    const generationConfig = parseGenerationConfig(body.generationConfig ?? {});
+    const extraConfig = body.extraConfig && typeof body.extraConfig === "object" && !Array.isArray(body.extraConfig)
+      ? body.extraConfig as Record<string, unknown> : {};
+    const priority = body.priority === undefined ? 100 : Number(body.priority);
+    const apiKey = body.apiKey === undefined ? null : normalize(body.apiKey, 512);
+    const supportedServices: Record<string, string[]> = {
+      gemini: ["llm", "stt"], groq: ["llm", "stt"], deepgram: ["stt", "tts"],
+      elevenlabs: ["stt", "tts"], openai: ["llm", "stt", "tts"], cloudflare: ["stt"],
+    };
+    const adapter = getAIProviderAdapter(providerId);
+    if (!adapter || !supportedServices[providerId]?.includes(serviceType)) {
+      return respond(400, { ok: false, error: "PROVIDER_SERVICE_NOT_IMPLEMENTED" });
+    }
+    if (!adapter.validateModelId(modelId) || !generationConfig || !Number.isInteger(priority) || priority < 1 || priority > 1000) {
+      return respond(400, { ok: false, error: "INVALID_PROVIDER_CONFIGURATION" });
+    }
+    if (body.apiKey !== undefined && (!apiKey || apiKey.length < 12)) {
+      return respond(400, { ok: false, error: "INVALID_API_KEY_FORMAT" });
+    }
+    const { error } = await caller.rpc("sarah_ai_save_provider_credential", {
+      p_provider_id: providerId,
+      p_service_type: serviceType,
+      p_model_id: modelId,
+      p_generation_config: generationConfig,
+      p_extra_config: extraConfig,
+      p_priority: priority,
+      p_api_key: apiKey,
+    });
+    if (error) return respond(400, { ok: false, error: "PROVIDER_CONFIGURATION_REJECTED" });
+    return respond(200, { ok: true, saved: true, enabled: false });
+  }
+
+  if (action === "test_provider" || action === "set_provider_enabled" || action === "delete_provider") {
+    const providerId = normalize(body.providerId, 32);
+    const serviceType = normalize(body.serviceType, 8);
+    if (!providerId || !["llm", "stt", "tts"].includes(serviceType)) {
+      return respond(400, { ok: false, error: "INVALID_PROVIDER_CONFIGURATION" });
+    }
+    if (action === "delete_provider") {
+      const { data, error } = await caller.rpc("sarah_ai_delete_provider_credential", {
+        p_provider_id: providerId, p_service_type: serviceType,
+      });
+      if (error || data !== true) return respond(503, { ok: false, error: "PROVIDER_DELETE_FAILED" });
+      return respond(200, { ok: true, deleted: true });
+    }
+    if (action === "set_provider_enabled") {
+      const enabled = body.enabled === true;
+      const { error } = await caller.rpc("sarah_ai_set_provider_credential_state", {
+        p_provider_id: providerId, p_service_type: serviceType,
+        p_enabled: enabled, p_test_status: null,
+      });
+      if (error) return respond(400, { ok: false, error: "PROVIDER_MUST_PASS_TEST_BEFORE_ENABLE" });
+      return respond(200, { ok: true, enabled });
+    }
+
+    const { data: credential, error: credentialError } = await admin.rpc("sarah_ai_get_provider_credential", {
+      p_provider_id: providerId, p_service_type: serviceType,
+    });
+    if (credentialError || !credential || typeof credential.api_key !== "string" || !credential.api_key) {
+      return respond(400, { ok: false, error: "PROVIDER_NOT_CONFIGURED" });
+    }
+    const adapter = getAIProviderAdapter(providerId);
+    if (!adapter) return respond(400, { ok: false, error: "PROVIDER_NOT_IMPLEMENTED" });
+    const result = await adapter.testConnection({
+      providerId,
+      serviceType: serviceType as "llm" | "stt" | "tts",
+      modelId: String(credential.model_id || ""),
+      generationConfig: (credential.generation_config || {}) as AIProviderGenerationConfig,
+      extraConfig: credential.extra_config && typeof credential.extra_config === "object"
+        ? credential.extra_config as Record<string, unknown> : {},
+    }, credential.api_key);
+    const { error: stateError } = await caller.rpc("sarah_ai_set_provider_credential_state", {
+      p_provider_id: providerId,
+      p_service_type: serviceType,
+      p_enabled: false,
+      p_test_status: result.connected ? "connected" : "failed",
+    });
+    if (stateError) return respond(503, { ok: false, error: "PROVIDER_TEST_STATE_SAVE_FAILED" });
+    return respond(200, {
+      ok: true, connected: result.connected, providerId, serviceType,
+      ...(result.error ? { error: result.error } : {}),
+    });
   }
 
   return respond(404, { ok: false, error: "UNKNOWN_ACTION" });

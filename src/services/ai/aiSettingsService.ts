@@ -1,7 +1,22 @@
 import { config } from "../../config/env";
 import { getFreshSupabaseAuthToken } from "../supabase/client";
 
-export type SarahAIProviderId = "gemini";
+export type SarahAIProviderId = "gemini" | "groq" | "deepgram" | "elevenlabs" | "openai" | "cloudflare";
+export type SarahAIServiceType = "llm" | "stt" | "tts";
+
+export interface SarahAIManagedProviderConfig {
+  providerId: SarahAIProviderId;
+  serviceType: SarahAIServiceType;
+  modelId: string;
+  priority: number;
+  generationConfig: SarahAIGenerationConfig;
+  extraConfig: Record<string, unknown>;
+  enabled: boolean;
+  hasApiKey: boolean;
+  lastTestedAt: string | null;
+  lastTestStatus: "connected" | "failed" | null;
+  updatedAt: string | null;
+}
 
 export interface SarahAIGenerationConfig {
   temperature?: number;
@@ -105,6 +120,59 @@ export const aiSettingsService = {
       modelId: result.modelId,
       error: result.error,
     };
+  },
+
+
+  async listProviders(): Promise<SarahAIManagedProviderConfig[]> {
+    const result = await invoke<{ providers: Array<Record<string, unknown>> }>("list_providers");
+    return (result.providers || []).map((item) => ({
+      providerId: String(item.provider_id) as SarahAIProviderId,
+      serviceType: String(item.service_type) as SarahAIServiceType,
+      modelId: String(item.model_id || ""),
+      priority: Number(item.priority || 100),
+      generationConfig: (item.generation_config || {}) as SarahAIGenerationConfig,
+      extraConfig: item.extra_config && typeof item.extra_config === "object" ? item.extra_config as Record<string, unknown> : {},
+      enabled: item.enabled === true,
+      hasApiKey: item.has_api_key === true,
+      lastTestedAt: typeof item.last_tested_at === "string" ? item.last_tested_at : null,
+      lastTestStatus: item.last_test_status === "connected" || item.last_test_status === "failed" ? item.last_test_status : null,
+      updatedAt: typeof item.updated_at === "string" ? item.updated_at : null,
+    }));
+  },
+
+  async saveProvider(input: {
+    providerId: SarahAIProviderId;
+    serviceType: SarahAIServiceType;
+    modelId: string;
+    priority?: number;
+    generationConfig?: SarahAIGenerationConfig;
+    extraConfig?: Record<string, unknown>;
+    apiKey?: string;
+  }): Promise<void> {
+    await invoke<{ saved: boolean }>("save_provider", {
+      providerId: input.providerId,
+      serviceType: input.serviceType,
+      modelId: input.modelId.trim(),
+      priority: input.priority ?? 100,
+      generationConfig: input.generationConfig || {},
+      extraConfig: input.extraConfig || {},
+      ...(input.apiKey ? { apiKey: input.apiKey } : {}),
+    });
+  },
+
+  async testProvider(providerId: SarahAIProviderId, serviceType: SarahAIServiceType): Promise<SarahAIProviderStatus> {
+    const result = await invoke<{ connected: boolean; providerId?: SarahAIProviderId; error?: string }>(
+      "test_provider", { providerId, serviceType },
+    );
+    return { connected: result.connected === true, providerId: result.providerId, error: result.error };
+  },
+
+  async setProviderEnabled(providerId: SarahAIProviderId, serviceType: SarahAIServiceType, enabled: boolean): Promise<void> {
+    await invoke<{ enabled: boolean }>("set_provider_enabled", { providerId, serviceType, enabled });
+  },
+
+  async deleteProvider(providerId: SarahAIProviderId, serviceType: SarahAIServiceType): Promise<void> {
+    await invoke<{ deleted: boolean }>("delete_provider", { providerId, serviceType });
   },
 
   async clear(): Promise<void> {

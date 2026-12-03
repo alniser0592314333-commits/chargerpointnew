@@ -1,4 +1,4 @@
-name: Verify application
+name: Verify application and Sarah AI providers
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -16,7 +16,7 @@ on:
     branches:
       - main
       - master
-    types: [opened, synchronize, reopened, edited]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
 permissions:
   contents: read
 jobs:
@@ -207,6 +207,20 @@ jobs:
         run: deno check --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/sarah-ai-settings/index.ts
       - name: Test provider-neutral Gemini adapter
         run: deno test --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/_shared/ai/geminiProviderAdapter_test.ts
+      - name: Test Sarah provider failover policy
+        run: deno test --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/_shared/ai/providerFailover_test.ts
+      - name: Test Sarah STT provider failover and no-replay policy
+        run: deno test --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/_shared/ai/sttProviderRouter_test.ts
+      - name: Test Sarah LLM failover and tool-call normalization
+        run: deno test --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/_shared/ai/llmProviderRouter_test.ts
+      - name: Test Sarah TTS failover and no-replay policy
+        run: deno test --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/_shared/ai/ttsProviderRouter_test.ts
+      - name: Test OpenAI-compatible Sarah tool-call bridge
+        run: deno test --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/_shared/ai/openAICompatibleBridge_test.ts
+      - name: Validate Groq provider adapter
+        run: deno check --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/_shared/ai/groqProviderAdapter.ts
+      - name: Type-check Sarah STT, LLM, and TTS provider routers
+        run: deno check --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/_shared/ai/sttProviderRouter.ts supabase/functions/_shared/ai/llmProviderRouter.ts supabase/functions/_shared/ai/ttsProviderRouter.ts
       - name: Type-check shared business-hours Edge Function
         run: deno check --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/business-hours/index.ts
       - name: Type-check authenticated debt reminder Edge Function
@@ -1390,6 +1404,14 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/sarah_ai_provider_config.test.sql
+      - name: Apply Sarah multi-provider credential registry migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261203120000_sarah_ai_multi_provider_credentials.sql
+      - name: Verify multi-provider credential isolation, Vault rotation, and enable gating
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/sarah_ai_multi_provider_credentials.test.sql
       - name: Apply Sarah AI actor quota migration
         env:
           PGPASSWORD: postgres
