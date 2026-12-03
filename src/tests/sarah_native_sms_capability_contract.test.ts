@@ -24,7 +24,7 @@ describe("Sarah native Android SMS capability", () => {
     const edge = read("supabase/functions/sarah-ai-chat/index.ts");
     const page = read("src/components/pages/SarahChatPage.tsx");
     expect(edge).toContain('error: "LOCAL_SMS_REQUIRED"');
-    expect(edge).toContain('name: "send_sms"');
+    expect(registry).toContain('name: "send_sms"');
     expect(page).toContain("sendSmsUsingSystemDefaultSim(phone, messageText)");
     expect(page).toContain("sarah_ai_get_chat_access_context");
   });
