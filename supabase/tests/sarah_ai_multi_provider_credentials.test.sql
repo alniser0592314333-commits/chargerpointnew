@@ -79,14 +79,6 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
   PERFORM public.sarah_ai_set_provider_credential_state('openai','llm',true,NULL,true);
-  IF NOT EXISTS (
-    SELECT 1 FROM public.sarah_ai_provider_credentials
-    WHERE provider_id = 'openai' AND service_type = 'llm'
-      AND enabled IS TRUE AND cost_approved_at IS NOT NULL
-  ) THEN
-    RAISE EXCEPTION 'OpenAI cost approval was not persisted before enabling';
-  END IF;
-
   PERFORM public.sarah_ai_save_provider_credential(
     'groq','llm','llama-3.3-70b-versatile','{}'::jsonb,'{}'::jsonb,
     10,'groq-rotated-key-01234567890123456789'
@@ -102,6 +94,18 @@ BEGIN
 END;
 $save$;
 RESET ROLE;
+
+DO $approval_audit$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM public.sarah_ai_provider_credentials
+    WHERE provider_id = 'openai' AND service_type = 'llm'
+      AND enabled IS TRUE AND cost_approved_at IS NOT NULL
+  ) THEN
+    RAISE EXCEPTION 'OpenAI cost approval was not persisted before enabling';
+  END IF;
+END;
+$approval_audit$;
 
 SET ROLE service_role;
 SELECT set_config('request.jwt.claim.role','service_role',false);
