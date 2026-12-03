@@ -68,3 +68,20 @@ Deno.test("provider failures are classified without exposing upstream bodies", (
   if (classifyProviderFailure(403) !== "CREDENTIAL_REJECTED") throw new Error("403 must be a credential failure.");
   if (classifyProviderFailure(400) !== "REQUEST_REJECTED") throw new Error("400 must be non-retryable.");
 });
+
+Deno.test("provider timeout is enforced even when an adapter ignores AbortSignal", async () => {
+  resetProviderHealthForTests();
+  const visited: string[] = [];
+  const result = await executeProviderChain(
+    ["hung-primary", "backup"],
+    async (providerId) => {
+      visited.push(providerId);
+      if (providerId === "hung-primary") return await new Promise<never>(() => {});
+      return { ok: true, status: 200, value: "backup-result" };
+    },
+    { timeoutMs: 1000 },
+  );
+  if (!result.ok || result.providerId !== "backup" || visited.join(",") !== "hung-primary,backup") {
+    throw new Error("A hung provider must time out and fail over within the configured bound.");
+  }
+});
