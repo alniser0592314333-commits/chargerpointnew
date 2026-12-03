@@ -48,6 +48,17 @@ describe("Sarah capability registry contracts", () => {
     expect(databaseMigration).toContain("ADMIN_PERMISSION_REVOKED");
   });
 
+  it("keeps legacy base permissions visible and supports an explicit empty custom permission set", () => {
+    const adminUi = readFileSync("src/components/pages/AdminManagementPage.tsx", "utf8");
+    const migration = readFileSync("supabase/migrations/20261203093100_sarah_ai_single_admin_permission_update.sql", "utf8");
+    expect(adminUi).toContain("Array.isArray(admin.permissions)");
+    expect(adminUi).toContain("preservedUnknownPermissions");
+    expect(migration).toContain("get_effective_permissions__session_guarded_impl(a.id)");
+    expect(migration).toContain("rpc_set_admin_custom_permissions__session_guarded_impl");
+    expect(migration).toContain("v_base_permissions");
+    expect(migration).toContain("SELECT p_target_admin_id, base.permission, FALSE");
+  });
+
   it("has an explicit prerequisite policy for every registered mutation capability", () => {
     const missing = capabilityRegistry
       .map((entry) => entry.name)
