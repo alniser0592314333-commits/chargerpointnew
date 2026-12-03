@@ -14,6 +14,95 @@ DECLARE
     RETURN v_result;
   END IF;
 $old$;
+  v_duplicate_marker text := $duplicate$
+IF EXISTS(
+    SELECT 1 FROM public.orders o
+    WHERE o.day_id=v_day_id AND o.customer_id=v_customer_id
+      AND o.deleted_at IS NULL AND COALESCE(o.status,'')<>'cancelled'
+  ) THEN
+    SELECT o.display_number INTO v_order_number
+    FROM public.orders o
+    WHERE o.day_id=v_day_id AND o.customer_id=v_customer_id
+      AND o.deleted_at IS NULL AND COALESCE(o.status,'')<>'cancelled'
+    ORDER BY o.created_at DESC,o.id
+    LIMIT 1;
+    v_result:=jsonb_build_object('ok',false,'error','ORDER_ALREADY_EXISTS','customer_name',v_customer_name,'order_number',v_order_number,'business_date',v_day_date);
+    RETURN v_result;
+  END IF;
+$duplicate$;
+  v_duplicate_replacement text := $append$
+SELECT o.id,o.display_number,o.status
+  INTO v_order_id,v_order_number,v_existing_order_status
+  FROM public.orders o
+  WHERE o.day_id=v_day_id AND o.customer_id=v_customer_id
+    AND o.deleted_at IS NULL AND COALESCE(o.status,'')<>'cancelled'
+  ORDER BY o.created_at DESC,o.id
+  LIMIT 1
+  FOR UPDATE;
+
+  IF FOUND THEN
+    PERFORM public._cp_assert_active_admin_permission('orders:view');
+    PERFORM public._cp_assert_active_admin_permission('devices:view');
+    IF lower(COALESCE(v_existing_order_status,'')) IN ('delivered','completed','complete','تم التسليم') THEN
+      IF p_bin IS NULL OR p_bin !~ '^[0-9]{4,32}$' THEN
+        RAISE EXCEPTION 'BIN_REQUIRED' USING ERRCODE='P4004';
+      END IF;
+      v_bin_ok := public.verify_admin_bin(p_bin);
+      IF v_bin_ok IS NOT TRUE THEN
+        RAISE EXCEPTION 'BIN_INVALID' USING ERRCODE='P0003';
+      END IF;
+    END IF;
+
+    v_item_index:=0;
+    FOR v_item IN SELECT value FROM pg_catalog.jsonb_array_elements(v_resolved_items)
+    LOOP
+      v_item_index:=v_item_index+1;
+      v_item_id:=gen_random_uuid();
+      v_item_result:=public.execute_sync_command(
+        v_item_id,'ADD_ORDER_ITEM','order_items',v_order_id,
+        pg_catalog.jsonb_strip_nulls(jsonb_build_object(
+          'id',v_item_id,
+          'orderId',v_order_id,
+          'deviceTypeId',(v_item->>'device_type_id')::uuid,
+          'hasCharger',(v_item->>'has_charger')::boolean,
+          'manualPriceMinor',(v_item->>'manual_price_minor')::bigint
+        )),
+        NULL
+      );
+      IF COALESCE((v_item_result->>'success')::boolean,false) IS NOT TRUE THEN
+        RAISE EXCEPTION 'Canonical ADD_ORDER_ITEM command did not confirm existing-order addition at item %',v_item_index USING ERRCODE='P0001';
+      END IF;
+      v_item_charge:=COALESCE(
+        NULLIF(v_item_result->'result'->>'provisionalFinalChargeMinor','')::bigint,
+        NULLIF(v_item_result->'result'->>'finalChargeMinor','')::bigint,
+        0
+      );
+      v_total_charge:=v_total_charge+v_item_charge;
+      v_created_items:=v_created_items||pg_catalog.jsonb_build_array(jsonb_build_object(
+        'device',v_item->>'device_name',
+        'has_charger',(v_item->>'has_charger')::boolean,
+        'final_charge_minor',v_item_charge,
+        'order_item_id',v_item_result->'result'->>'orderItemId'
+      ));
+    END LOOP;
+
+    v_result:=jsonb_build_object(
+      'ok',true,
+      'action','ADDED_TO_EXISTING_ORDER',
+      'existing_order',true,
+      'order_id',v_order_id,
+      'order_number',v_order_number,
+      'business_date',v_day_date,
+      'customer_name',v_customer_name,
+      'items_added',v_created_items,
+      'total_charge_minor',v_total_charge
+    );
+    UPDATE public.sarah_ai_action_idempotency
+    SET result=v_result
+    WHERE auth_user_id=auth.uid() AND request_id=p_request_id;
+    RETURN v_result;
+  END IF;
+$append$;
   v_closed_replacement text := $new$
   ELSIF v_day_closed IS TRUE OR v_day_status IS DISTINCT FROM 'OPEN' THEN
     IF p_bin IS NULL OR p_bin !~ '^[0-9]{4,32}$' THEN
@@ -44,6 +133,11 @@ BEGIN
   v_definition := replace(v_definition, v_payload_marker,
     'v_request_payload:=jsonb_build_object(''customer_code'',v_code,''name_hint'',v_name_hint,''items'',p_items,''notes'',p_notes,''business_date'',p_business_date);');
   v_definition := replace(v_definition, v_closed_marker, v_closed_replacement);
+  IF position('v_order_number integer;' in v_definition)=0 OR position(v_duplicate_marker in v_definition)=0 THEN
+    RAISE EXCEPTION 'Sarah order duplicate branch changed; refusing safe append patch';
+  END IF;
+  v_definition := replace(v_definition, 'v_order_number integer;', 'v_order_number integer; v_existing_order_status text; v_bin_ok boolean;');
+  v_definition := replace(v_definition, v_duplicate_marker, v_duplicate_replacement);
   EXECUTE v_definition;
 END;
 $create_order_overload$;
