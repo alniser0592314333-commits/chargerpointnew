@@ -35,6 +35,8 @@ export const SARAH_ERROR_MESSAGES: Readonly<Record<string, string>> = {
         AI_PROVIDER_NOT_CONFIGURED: "إعدادات مزود الذكاء الاصطناعي غير مكتملة أو معطلة.",
         PROVIDER_CREDENTIAL_UNAVAILABLE: "تعذر الوصول إلى مفتاح مزود الذكاء الاصطناعي من التخزين الآمن.",
         AI_PROVIDER_CONFIGURATION_INVALID: "إعدادات النموذج تحتوي قيمة غير صالحة.",
+        AI_PROVIDER_PREFLIGHT_UNAVAILABLE: "تعذر تهيئة اتصال Gemini مسبقًا. يمكنك إرسال رسالتك؛ سيحاول الخادم الاتصال مجددًا.",
+        AI_PROVIDER_MODEL_UNAVAILABLE: "نموذج Gemini المحدد غير متاح حاليًا. لم تبدأ أي عملية؛ حاول مجددًا بعد قليل.",
         AI_REQUEST_TIMEOUT: "انتهت مهلة استجابة مزود الذكاء الاصطناعي. تم حفظ التقدم المؤكد.",
         AI_TASK_INTERRUPTED: "انقطع تنفيذ المهمة. تحقّق التقدم المحفوظ قبل استكمال الخطوات غير المنفذة.",
         AI_TASK_OUTCOME_UNKNOWN: "توقفت سارة أثناء خطوة لا يمكن إعادة تنفيذها بأمان تلقائيًا. قد تكون العملية نُفذت؛ لا تكررها الآن. افحص سجل المهمة والسجل المستهدف أولًا.",
@@ -191,6 +193,14 @@ export const SARAH_ERROR_MESSAGES: Readonly<Record<string, string>> = {
       };;
 
 const metadata: Readonly<Record<string, Omit<SarahErrorDefinition, "code" | "message">>> = {
+  AI_PROVIDER_PREFLIGHT_UNAVAILABLE: {
+    category: "PROVIDER", retryable: true, executionOutcome: "NOT_EXECUTED",
+    nextAction: "أعد محاولة تهيئة الاتصال عند الحاجة؛ لم تُنشأ مهمة ولم يبدأ أي إجراء.",
+  },
+  AI_PROVIDER_MODEL_UNAVAILABLE: {
+    category: "PROVIDER", retryable: true, executionOutcome: "NOT_EXECUTED",
+    nextAction: "تحقق من اسم النموذج وإتاحته ثم أعد المحاولة؛ لم يبدأ أي إجراء.",
+  },
   CUSTOMER_PHONE_DIRECTORY_INPUT_INVALID: {
     category: "INPUT", retryable: false, executionOutcome: "NOT_EXECUTED",
     nextAction: "لا يلزم تكرار العملية؛ تحقق من بيانات الصفحة المطلوبة.",
