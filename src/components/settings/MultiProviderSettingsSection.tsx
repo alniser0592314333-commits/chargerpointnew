@@ -165,6 +165,16 @@ function errorText(error: unknown, ar: boolean) {
     PROVIDER_MUST_PASS_TEST_BEFORE_ENABLE: ["اختبر الاتصال بنجاح قبل تفعيل المزوّد.", "Pass the connection test before enabling this provider."],
     PROVIDER_CONFIGURATION_REJECTED: ["الخادم رفض الإعدادات. تحقق من القيم.", "The server rejected this configuration."],
     PROVIDER_CONNECTION_FAILED: ["فشل الاتصال بالمزوّد.", "Provider connection failed."],
+    DEEPGRAM_API_KEY_REJECTED: ["مفتاح Deepgram غير صحيح أو لا يملك الصلاحية.", "Deepgram rejected this API key."],
+    DEEPGRAM_QUOTA_OR_RATE_LIMIT: ["وصلت إلى حد الاستخدام في Deepgram.", "Deepgram quota or rate limit was reached."],
+    ELEVENLABS_API_KEY_REJECTED: ["مفتاح ElevenLabs غير صحيح أو لا يملك الصلاحية.", "ElevenLabs rejected this API key."],
+    ELEVENLABS_QUOTA_OR_RATE_LIMIT: ["وصلت إلى حد الاستخدام في ElevenLabs.", "ElevenLabs quota or rate limit was reached."],
+    OPENAI_API_KEY_REJECTED: ["مفتاح OpenAI غير صحيح أو لا يملك الصلاحية.", "OpenAI rejected this API key."],
+    OPENAI_QUOTA_OR_RATE_LIMIT: ["وصلت إلى حد الاستخدام في OpenAI.", "OpenAI quota or rate limit was reached."],
+    GROQ_API_KEY_REJECTED: ["مفتاح Groq غير صحيح أو لا يملك الصلاحية.", "Groq rejected this API key."],
+    GROQ_QUOTA_OR_RATE_LIMIT: ["وصلت إلى حد الاستخدام في Groq.", "Groq quota or rate limit was reached."],
+    CLOUDFLARE_API_TOKEN_REJECTED: ["رمز Cloudflare غير صحيح أو لا يملك الصلاحية.", "Cloudflare rejected this API token."],
+    CLOUDFLARE_QUOTA_OR_RATE_LIMIT: ["وصلت إلى حد الاستخدام في Cloudflare.", "Cloudflare quota or rate limit was reached."],
     INVALID_PROVIDER_CONFIGURATION: ["راجع اسم الموديل والبيانات المطلوبة.", "Check the model ID and required fields."],
   };
   const pair = labels[code];
