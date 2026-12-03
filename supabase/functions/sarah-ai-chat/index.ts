@@ -2002,7 +2002,7 @@ Deno.serve(async (req) => {
       const isGrant = args.is_grant;
       const allowedPermissions = new Set([
         "orders:view","orders:create","orders:override-debt-limit","orders:edit","orders:deliver","orders:cancel","orders:correct","orders:renumber-day",
-        "customers:view","customers:create","customers:edit","customers:deactivate","customers:debt-limit","customers:charger-exemption","customers:financial-view",
+        "customers:view","customers:send-sms","customers:create","customers:edit","customers:deactivate","customers:debt-limit","customers:charger-exemption","customers:financial-view",
         "finance:view","finance:create-payment","finance:approve-payment","finance:refund","finance:correction","finance:credit-adjustment",
         "devices:view","devices:manage","devices:pricing","devices:charger-policy","settings:manage","ai:use","ai:manage","admin:manage","sync:manage",
         "goals:view","goals:requests:view","goals:approve","goals:manage",
