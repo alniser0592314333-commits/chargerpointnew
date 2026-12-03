@@ -1104,4 +1104,28 @@ describe("Sarah multi-customer order device selection", () => {
     expect(batchHandler).toContain('genericPhoneNames.has(suppliedDeviceName.toLocaleLowerCase())');
     expect(batchHandler).not.toContain('!rawDeviceName || !suppliedDeviceName || genericPhoneNames.has');
   });
+  it("warms the authenticated configured chat provider before any task checkpoint is created", () => {
+    const warmup = source.slice(source.indexOf("if (warmupOnly)"), source.indexOf("// Durable task identity"));
+    expect(source).toContain("const warmupOnly = body.warmup === true");
+    expect(source).toContain("!progressOnly && !warmupOnly");
+    expect(warmup).toContain('admin.rpc("sarah_ai_get_runtime_config")');
+    expect(warmup).toContain('admin.rpc("sarah_ai_get_provider_secret")');
+    expect(warmup).toContain('permissions.includes("ai:use")');
+    expect(warmup).toContain("maxOutputTokens: 1");
+    expect(warmup).toContain("ready: true");
+    expect(warmup).not.toContain("sarah_ai_task_gateway_load_or_create");
+    expect(warmup).not.toContain("executeCapability");
+    expect(sarahChatServiceSource).toContain("warmup: true");
+    expect(sarahChatServiceSource).toContain("chat_provider_warmup");
+  });
+
+  it("does not expose the composer or microphone until both provider warmups complete", () => {
+    expect(sarahChatPageSource).toContain("Promise.all([");
+    expect(sarahChatPageSource).toContain("sarahChatService.prepareSession(accountId)");
+    expect(sarahChatPageSource).toContain("sarahVoiceService.warmup(accountId)");
+    expect(sarahChatPageSource).toContain("if (!clean || !providerReady");
+    expect(sarahChatPageSource).toContain("!providerReady || busy || voiceCallOpen");
+    expect(sarahChatPageSource).toContain("!providerReady || busy || audioUploading");
+  });
+
 });
