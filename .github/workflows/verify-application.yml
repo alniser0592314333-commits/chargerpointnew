@@ -1416,6 +1416,10 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261126170000_sarah_ai_atomic_actor_quota.sql
+      - name: Apply Sarah unlimited admin work quota policy for isolated actor tests
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261127280000_sarah_ai_unlimited_admin_work_quota.sql
       - name: Apply current Sarah admin management quota permission guard
         env:
           PGPASSWORD: postgres
