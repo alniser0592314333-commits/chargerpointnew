@@ -451,7 +451,7 @@ export const capabilityRegistry = [
       requiredPermissionGroups: [["customers:view", "customers:read"], ["orders:view", "orders:read"]],
       declaration: {
         name: "get_customer_orders",
-        description: "Read a customer's recent orders and item delivery/financial statuses. Returns exact order_id, business_date, order_status, item states, and business-day open/closed metadata. First call lookup_customers and use the exact returned four-character code; if it collides, provide a name_hint. If the user explicitly named a date, pass business_date to read that customer's orders for that exact day, even if older than the ten most recent orders. For every order-creation request, ALWAYS read this first and compare the target date; append to an existing non-cancelled order instead of creating a duplicate. No order changes are performed.",
+        description: "Read a customer's recent orders and item delivery/financial statuses. Returns exact order_id, business_date, order_status, item states, and business-day open/closed metadata. First call lookup_customers and use the exact returned four-character code; if it collides, provide a name_hint. Before any order-creation request, ALWAYS read this first for the exact target day: pass the explicit YYYY-MM-DD date if the user named one; otherwise pass today's Palestine business date. This date filter must be used even if older than the ten most recent orders. Compare the returned order and day status; append to an existing non-cancelled order instead of creating a duplicate. No order changes are performed.",
         parameters: {
           type: "OBJECT",
           properties: {
