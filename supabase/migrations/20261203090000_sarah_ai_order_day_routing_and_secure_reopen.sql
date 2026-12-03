@@ -80,9 +80,9 @@ DECLARE
   v_definition text;
   v_name_hint_marker text := 'p_name_hint text DEFAULT NULL::text,';
   v_limit_marker text := 'p_limit integer DEFAULT 10)';
-  v_orders_marker text := $marker$FROM public.orders
+  v_orders_marker text := $marker$    FROM public.orders
     WHERE customer_id = v_customer_id AND deleted_at IS NULL$marker$;
-  v_orders_replacement text := $replacement$FROM public.orders
+  v_orders_replacement text := $replacement$    FROM public.orders
     WHERE customer_id = v_customer_id AND deleted_at IS NULL
       AND (p_business_date IS NULL OR EXISTS (
         SELECT 1 FROM public.business_days target_day

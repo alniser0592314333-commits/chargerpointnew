@@ -457,6 +457,7 @@ export const capabilityRegistry = [
           properties: {
             customer_code: { type: "STRING", description: "Exact four-character code returned by lookup_customers." },
             name_hint: { type: "STRING", description: "Optional customer name fragment to resolve a code collision." },
+            business_date: { type: "STRING", description: "Optional exact target date YYYY-MM-DD. Supply it when the user explicitly names a date." },
           },
           required: ["customer_code"],
         },
