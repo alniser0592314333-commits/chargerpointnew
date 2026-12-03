@@ -169,8 +169,9 @@ Deno.serve(async (req) => {
   }
 
   const progressOnly = body.progressOnly === true;
+  const preflightOnly = body.preflightOnly === true;
   const text = safeText(body.text, 20000);
-  if (!text && !progressOnly) return respond(400, { ok: false, error: "TEXT_REQUIRED" });
+  if (!text && !progressOnly && !preflightOnly) return respond(400, { ok: false, error: "TEXT_REQUIRED" });
   if (text && /\bBIN\b\s*[:：]?\s*\d{4,32}/i.test(text)) {
     return respond(400, { ok: false, error: "BIN_MUST_USE_SECURE_PROMPT" });
   }
@@ -374,6 +375,47 @@ Deno.serve(async (req) => {
   const localSyncActionResult = canManageSync ? suppliedLocalSyncActionResult : null;
   if (!isSuperAdmin && !permissions.includes("ai:use")) {
     return respond(403, { ok: false, error: "AI_USE_PERMISSION_REQUIRED" });
+  }
+
+  // Read-only provider warm-up: authenticate and resolve live DB permissions first,
+  // then verify the configured Gemini model without creating a task or generating tokens.
+  if (preflightOnly) {
+    const preflightStartedAt = Date.now();
+    const [runtimeResult, secretResult] = await Promise.all([
+      admin.rpc("sarah_ai_get_runtime_config"),
+      admin.rpc("sarah_ai_get_provider_secret"),
+    ]);
+    const runtimeConfig = runtimeResult.data as Record<string, unknown> | null;
+    const providerSecret = secretResult.data;
+    const modelId = safeText(runtimeConfig?.model_id, 128);
+    if (runtimeResult.error || !runtimeConfig || runtimeConfig.enabled !== true || runtimeConfig.provider_id !== "gemini") {
+      return respond(503, { ok: false, error: "AI_PROVIDER_NOT_CONFIGURED" });
+    }
+    if (secretResult.error || typeof providerSecret !== "string" || !providerSecret) {
+      return respond(503, { ok: false, error: "PROVIDER_CREDENTIAL_UNAVAILABLE" });
+    }
+    if (!/^[A-Za-z0-9._:-]{1,128}$/.test(modelId)) {
+      return respond(503, { ok: false, error: "AI_PROVIDER_CONFIGURATION_INVALID" });
+    }
+    let modelResponse: Response;
+    try {
+      modelResponse = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}`, {
+        method: "GET",
+        headers: { "x-goog-api-key": providerSecret },
+        signal: AbortSignal.timeout(10000),
+      });
+    } catch {
+      return respond(503, { ok: false, error: "AI_PROVIDER_PREFLIGHT_UNAVAILABLE" });
+    }
+    await modelResponse.body?.cancel().catch(() => undefined);
+    if (!modelResponse.ok) {
+      return respond(modelResponse.status === 429 ? 429 : 503, {
+        ok: false,
+        error: modelResponse.status === 429 ? "GEMINI_QUOTA_OR_RATE_LIMIT" : "AI_PROVIDER_MODEL_UNAVAILABLE",
+      });
+    }
+    console.info("[SarahTiming]", { stage: "provider_preflight_ready", durationMs: Date.now() - preflightStartedAt });
+    return respond(200, { ok: true, ready: true, provider: "gemini", modelId });
   }
 
   // Durable task identity is bound to the authenticated user/session by the
