@@ -32,6 +32,19 @@ Deno.test("provider failover does not hide malformed requests behind another pro
   }
 });
 
+Deno.test("quota exhaustion opens the circuit immediately for later requests", async () => {
+  resetProviderHealthForTests();
+  const now = 20_000;
+  await executeProviderChain(["primary"], async () => ({
+    ok: false,
+    status: 429,
+    retryAfterMs: 90_000,
+  }), { now: () => now });
+  if (!isProviderCircuitOpen("primary", now + 1)) {
+    throw new Error("A known exhausted quota must be skipped immediately on the next request.");
+  }
+});
+
 Deno.test("provider circuit breaker skips a repeatedly failing provider on the next request", async () => {
   resetProviderHealthForTests();
   let now = 10_000;
