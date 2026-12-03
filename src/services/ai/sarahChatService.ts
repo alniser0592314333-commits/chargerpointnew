@@ -344,9 +344,24 @@ export const sarahChatService = {
     if (tokenSubject(session.token) !== expectedAuthUserId || after?.user?.id !== expectedAuthUserId) {
       throw new Error("ACCOUNT_CHANGED");
     }
-    const durationMs = Math.round(performance.now() - startedAt);
-    console.info("[SarahClientTiming]", { stage: "chat_open_session_prepare", durationMs, available: true });
-    recordSarahDiagnostic("timing", "SARAH_TIMING_CHAT_OPEN_SESSION", `durationMs=${durationMs}`);
+    const sessionDurationMs = Math.round(performance.now() - startedAt);
+    console.info("[SarahClientTiming]", { stage: "chat_open_session_prepare", durationMs: sessionDurationMs, available: true });
+    const warmupStartedAt = performance.now();
+    const response = await fetch(endpoint(), {
+      method: "POST",
+      headers: { apikey: config.supabaseAnonKey, Authorization: `Bearer ${session.token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ warmup: true, requestId: crypto.randomUUID() }),
+      cache: "no-store",
+    });
+    const data = await response.json().catch(() => null) as Record<string, unknown> | null;
+    const warmupDurationMs = Math.round(performance.now() - warmupStartedAt);
+    recordSarahDiagnostic("timing", "SARAH_TIMING_CHAT_PROVIDER_WARMUP", `durationMs=${warmupDurationMs}; status=${response.status}`);
+    console.info("[SarahClientTiming]", { stage: "chat_provider_warmup", durationMs: warmupDurationMs, status: response.status, ready: response.ok && data?.ready === true });
+    if (!response.ok || data?.ok !== true || data.ready !== true) {
+      const code = typeof data?.error === "string" ? data.error : `AI_WARMUP_HTTP_${response.status}`;
+      throw new Error(code);
+    }
+    recordSarahDiagnostic("timing", "SARAH_TIMING_CHAT_OPEN_SESSION", `sessionMs=${sessionDurationMs}; providerWarmupMs=${warmupDurationMs}`);
   },
 
   async getProgress(
