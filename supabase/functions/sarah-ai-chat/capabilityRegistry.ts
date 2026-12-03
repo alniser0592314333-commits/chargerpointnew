@@ -346,6 +346,7 @@ export const capabilityRegistry = [
           properties: {
             customer_code: { type: "STRING", description: "Exact four-character code returned by lookup_customers." },
             name_hint: { type: "STRING", description: "Optional customer name fragment to resolve a code collision." },
+            business_date: { type: "STRING", description: "Optional exact target business date YYYY-MM-DD; supply it when the user explicitly names a day." },
           },
           required: ["customer_code"],
         },
@@ -419,7 +420,7 @@ export const capabilityRegistry = [
       requiredPermissionGroups: [["orders:view"]],
       declaration: {
         name: "get_business_day_orders",
-        description: "Read the complete bounded order list for one business date. Returns exact order IDs, current display numbers, versions, customer names, item counts, and whether the business day is open or closed. Use this before creating or editing orders on a specific date and before any day renumbering.",
+        description: "Read the complete bounded order list for one business date. Returns exact order IDs, current display numbers, versions, customer names, exact customer codes, item counts, and whether the business day is open or closed. Use this before creating or editing orders on a specific date and before any day renumbering.",
         parameters: {
           type: "OBJECT",
           properties: {
@@ -450,7 +451,7 @@ export const capabilityRegistry = [
       requiredPermissionGroups: [["customers:view", "customers:read"], ["orders:view", "orders:read"]],
       declaration: {
         name: "get_customer_orders",
-        description: "Read up to ten recent orders and their item delivery/financial statuses for one customer. Returns exact order_id, business_date, order_status, item states, and business-day open/closed metadata. First call lookup_customers and use the exact returned four-character code; if it collides, provide a name_hint. For every order-creation request, ALWAYS read this first and compare the requested target date; append to an existing non-cancelled order instead of creating a duplicate. No order changes are performed.",
+        description: "Read a customer's recent orders and item delivery/financial statuses. Returns exact order_id, business_date, order_status, item states, and business-day open/closed metadata. First call lookup_customers and use the exact returned four-character code; if it collides, provide a name_hint. If the user explicitly named a date, pass business_date to read that customer's orders for that exact day, even if older than the ten most recent orders. For every order-creation request, ALWAYS read this first and compare the target date; append to an existing non-cancelled order instead of creating a duplicate. No order changes are performed.",
         parameters: {
           type: "OBJECT",
           properties: {

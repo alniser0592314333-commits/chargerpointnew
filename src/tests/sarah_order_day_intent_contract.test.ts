@@ -12,6 +12,8 @@ describe("Sarah order day selection and duplicate-order prevention", () => {
     expect(create).toContain("NEVER call this create capability");
     expect(create).toContain("add_item_to_existing_order");
     expect(create).toContain("business_date");
+    expect(migration).toContain("p_business_date date");
+    expect(migration).toContain("sarah_ai_get_customer_orders(text,text,integer,date)");
   });
   it("uses trusted current day by default and passes explicit date only when the user specified one", () => {
     const create = gateway.slice(gateway.indexOf('toolName === "create_order_with_items"'), gateway.indexOf('toolName === "lookup_customer_accounts"'));

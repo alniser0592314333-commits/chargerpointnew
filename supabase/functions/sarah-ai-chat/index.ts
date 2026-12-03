@@ -1271,12 +1271,25 @@ Deno.serve(async (req) => {
       if (!/^[A-Fa-f0-9]{4}$/.test(customerCode) || invalidNameHint) {
         return { response: respond(400, { ok: false, error: "CUSTOMER_QUERY_INVALID" }) };
       }
+      const rawBusinessDate = args.business_date;
+      const businessDate = explicitDateInRequest ? safeText(rawBusinessDate, 10) : null;
+      const parsedBusinessDate = businessDate ? Date.parse(businessDate + "T00:00:00Z") : NaN;
+      const validBusinessDate = !explicitDateInRequest || (Boolean(businessDate)
+        && /^\d{4}-\d{2}-\d{2}$/.test(businessDate)
+        && Number.isFinite(parsedBusinessDate)
+        && new Date(parsedBusinessDate).toISOString().slice(0, 10) === businessDate);
+      if ((rawBusinessDate !== undefined && rawBusinessDate !== null && typeof rawBusinessDate !== "string")
+        || !validBusinessDate) {
+        return { response: respond(400, { ok: false, error: "BUSINESS_DATE_INVALID" }) };
+      }
       const rpcName = toolName === "get_customer_financial_summary"
         ? "sarah_ai_get_customer_financial_summary"
         : "sarah_ai_get_customer_orders";
       const rpcArgs = toolName === "get_customer_financial_summary"
         ? { p_customer_code: customerCode, p_name_hint: nameHint }
-        : { p_customer_code: customerCode, p_name_hint: nameHint, p_limit: 10 };
+        : businessDate
+          ? { p_customer_code: customerCode, p_name_hint: nameHint, p_limit: 20, p_business_date: businessDate }
+          : { p_customer_code: customerCode, p_name_hint: nameHint, p_limit: 10 };
       const result = await caller.rpc(rpcName, rpcArgs);
       toolResult = result.data;
       toolError = result.error;
