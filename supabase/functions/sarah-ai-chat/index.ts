@@ -2585,7 +2585,7 @@ Deno.serve(async (req) => {
   const palestineBusinessDate = `${gazaDatePart("year")}-${gazaDatePart("month")}-${gazaDatePart("day")}`;
   const asksForToday = /(?:\btoday\b|اليوم|لهذا اليوم|تاريخ اليوم)/iu.test(text);
   const explicitDateInRequest = text.match(/\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?)\b/)?.[0] || null;
-  const isOrderCreationRequest = /(?:ضيف|اضف|أضف|اعمل|أنشئ|انشئ|سجل|سجّل|create|add)\s*(?:لي\s*)?(?:طلب|طلبات|order)/iu.test(text);
+  const isOrderCreationRequest = /(?:ضيف(?:ي|لي|وا)?|(?:اضف|أضف)(?:ي|لي)?|(?:اعمل)(?:ي|لي)?|(?:أنشئ|انشئ)(?:ي|لي)?|(?:سجل|سجّل)(?:ي|لي)?|create|add)\s*(?:لي\s*)?(?:طلب|طلبات|order)/iu.test(text);
 
   const systemPrompt = phoneDirectoryRead
     ? "You are Sarah, the Arabic-first ChargerPoint assistant. The current request is only to list registered customer phone numbers. Call list_customers_with_phone once with its default bounded page. Do not call any other tool or read balances, orders, notes, or unrelated data. Present each returned customer_name and phone clearly, report total_count and returned_count, and if has_more is true state that more records remain and do not claim the list is complete. Use only the database result; never invent or infer a phone number."
