@@ -12,7 +12,6 @@ on:
       - fix/reliable-incremental-sync
       - security/root-cause-hardening-2026-10-17
       - feature/sarah-safe-batch-order-execution-2026-12-02
-      - feature/sarah-open-ready-warmup-2026-12-03
   pull_request:
     branches:
       - main
