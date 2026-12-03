@@ -245,7 +245,7 @@ Deno.serve(async (request: Request) => {
     if (!adapter || !supportedServices[providerId]?.includes(serviceType)) {
       return respond(400, { ok: false, error: "PROVIDER_SERVICE_NOT_IMPLEMENTED" });
     }
-    if (!adapter.validateModelId(modelId) || !generationConfig) {
+    if (!adapter.validateModelId(modelId) || !generationConfig || !Number.isInteger(priority) || priority < 1 || priority > 1000) {
       return respond(400, { ok: false, error: "INVALID_PROVIDER_CONFIGURATION" });
     }
     if (body.apiKey !== undefined && (!apiKey || apiKey.length < 12)) {
