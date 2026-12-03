@@ -146,7 +146,7 @@ Deno.serve(async (request: Request) => {
     const adapter = getAIProviderAdapter(providerId);
 
     if (!adapter) return respond(400, { ok: false, error: "PROVIDER_NOT_IMPLEMENTED" });
-    if (!adapter.validateModelId(modelId) || !generationConfig) {
+    if (!adapter.validateModelId(modelId) || !generationConfig || !Number.isInteger(priority) || priority < 1 || priority > 1000) {
       return respond(400, { ok: false, error: "INVALID_PROVIDER_CONFIGURATION" });
     }
     if (body.apiKey !== undefined && (!apiKey || apiKey.length < 20)) {
@@ -235,6 +235,7 @@ Deno.serve(async (request: Request) => {
     const generationConfig = parseGenerationConfig(body.generationConfig ?? {});
     const extraConfig = body.extraConfig && typeof body.extraConfig === "object" && !Array.isArray(body.extraConfig)
       ? body.extraConfig as Record<string, unknown> : {};
+    const priority = body.priority === undefined ? 100 : Number(body.priority);
     const apiKey = body.apiKey === undefined ? null : normalize(body.apiKey, 512);
     const supportedServices: Record<string, string[]> = {
       gemini: ["llm", "stt"], groq: ["llm", "stt"], deepgram: ["stt", "tts"],
@@ -256,6 +257,7 @@ Deno.serve(async (request: Request) => {
       p_model_id: modelId,
       p_generation_config: generationConfig,
       p_extra_config: extraConfig,
+      p_priority: priority,
       p_api_key: apiKey,
     });
     if (error) return respond(400, { ok: false, error: "PROVIDER_CONFIGURATION_REJECTED" });
