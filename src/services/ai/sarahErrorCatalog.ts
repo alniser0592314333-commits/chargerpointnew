@@ -30,6 +30,7 @@ export const SARAH_ERROR_MESSAGES: Readonly<Record<string, string>> = {
         METHOD_NOT_ALLOWED: "طريقة إرسال الطلب غير مدعومة.",
         SERVICE_UNAVAILABLE: "خدمة سارة غير متاحة مؤقتًا. لم يتم تأكيد تنفيذ العملية.",
         ADMIN_SESSION_UNAVAILABLE: "انتهت جلسة الأدمن أو لم تعد صالحة. سجّل الدخول مجددًا ثم تحقق من حالة العملية قبل تكرارها.",
+        ADMIN_TARGET_NOT_FOUND: "لم يعد حساب الأدمن المحدد موجودًا أو لا يمكن الوصول إليه. حدّث قائمة الأدمن ثم أعد المحاولة.",
         ADMIN_PERMISSION_CONTEXT_UNAVAILABLE: "تعذر التحقق من صلاحيات حسابك من قاعدة البيانات؛ أوقفت سارة التنفيذ احترازيًا.",
         AI_USE_PERMISSION_REQUIRED: "صلاحية استخدام سارة غير ممنوحة لهذا الحساب.",
         AI_PROVIDER_NOT_CONFIGURED: "إعدادات مزود الذكاء الاصطناعي غير مكتملة أو معطلة.",
