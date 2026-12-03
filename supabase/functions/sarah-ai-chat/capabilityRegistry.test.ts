@@ -6,6 +6,7 @@ import {
   capabilitySuccessModes,
   requiredArgumentPermissions,
   shouldPreflightBin,
+  binProtectedCapabilityNames,
 } from "./capabilityRegistry";
 
 describe("Sarah capability registry contracts", () => {
