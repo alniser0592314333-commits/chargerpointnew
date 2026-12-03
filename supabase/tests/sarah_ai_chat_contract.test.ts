@@ -1110,7 +1110,7 @@ describe("Sarah multi-customer order device selection", () => {
     expect(source).toContain("!progressOnly && !warmupOnly");
     expect(warmup).toContain('admin.rpc("sarah_ai_get_runtime_config")');
     expect(warmup).toContain('admin.rpc("sarah_ai_get_provider_secret")');
-    expect(warmup).toContain('permissions.includes("ai:use")');
+    expect(source.slice(0, source.indexOf("if (warmupOnly)")).slice(-1200)).toContain('permissions.includes("ai:use")');
     expect(warmup).toContain("maxOutputTokens: 1");
     expect(warmup).toContain("ready: true");
     expect(warmup).not.toContain("sarah_ai_task_gateway_load_or_create");
