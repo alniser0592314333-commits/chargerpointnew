@@ -1356,27 +1356,6 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     }
   };
 
-  const clearTranscript = async () => {
-    const accountId = session?.authUserId || null;
-    if (!accountId || busy || hydratedAccount !== accountId || hydratedDate !== selectedDate || !isCurrent(accountId)) return;
-    if (!window.confirm("مسح محادثة هذا اليوم فقط؟")) return;
-    const operation = accountScopeRef.current.generation;
-    try {
-      const nextGeneration = await sarahConversationStore.clearDaily(accountId, selectedDate, dailyConversationTitle(selectedDate));
-      if (!isCurrent(accountId, operation)) return;
-      conversationGenerationRef.current = nextGeneration;
-      setMessages([]);
-      setHasOlderMessages(false);
-      olderCursorRef.current = null;
-      scrollRestoreRef.current = null;
-      stickToBottomRef.current = true;
-      setHydratedDate(selectedDate);
-      setError("");
-    } catch (err) {
-      if (isCurrent(accountId, operation)) setError(err instanceof Error ? err.message : "CONVERSATION_CLEAR_FAILED");
-    }
-  };
-
   const retryQueued = async (record: SarahInputRecord) => {
     const accountId = session?.authUserId || null;
     if (!accountId || busy || !navigator.onLine || !isCurrent(accountId) || record.actorAccountId !== accountId || !record.text || hydratedAccount !== accountId) return;
