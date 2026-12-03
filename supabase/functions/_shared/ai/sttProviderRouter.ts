@@ -89,10 +89,6 @@ async function requestTranscript(
   } else {
     const form = new FormData();
     form.set("file", audioBlob, "sarah-voice-recording");
-    form.set("model", provider.modelId);
-    form.set("language", "ar");
-    form.set("prompt", prompt);
-    form.set("response_format", "json");
     const endpoint = provider.providerId === "elevenlabs"
       ? "https://api.elevenlabs.io/v1/speech-to-text"
       : provider.providerId === "openai"
@@ -101,7 +97,15 @@ async function requestTranscript(
     const headers = provider.providerId === "elevenlabs"
       ? { "xi-api-key": provider.apiKey }
       : { Authorization: `Bearer ${provider.apiKey}` };
-    if (provider.providerId === "elevenlabs") form.set("model_id", provider.modelId);
+    if (provider.providerId === "elevenlabs") {
+      form.set("model_id", provider.modelId);
+      form.set("language_code", "ara");
+    } else {
+      form.set("model", provider.modelId);
+      form.set("language", "ar");
+      form.set("prompt", prompt);
+      form.set("response_format", "json");
+    }
     response = await fetch(endpoint, { method: "POST", headers, body: form, signal });
   }
 
