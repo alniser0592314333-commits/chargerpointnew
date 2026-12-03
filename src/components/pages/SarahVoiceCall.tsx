@@ -216,9 +216,9 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
     firstTranscriptLoggedRef.current = false;
     recordSarahDiagnostic("voice-call", "connect_started");
     try {
-      // Reuse the chat page preflight before opening a live provider session.
+      // The chat page preflight already prepared a one-use Live token on open.
+      // Consume it immediately; requestLiveToken fetches a fresh one only if expired or absent.
       // Microphone permission is still requested only after the user starts the call.
-      await onPrepareSession?.().catch(() => undefined);
       await stopCall();
       if (!navigator.mediaDevices?.getUserMedia || typeof AudioContext === "undefined") {
         throw new Error("VOICE_DEVICE_UNSUPPORTED");
