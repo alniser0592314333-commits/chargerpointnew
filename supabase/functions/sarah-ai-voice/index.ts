@@ -75,7 +75,7 @@ Deno.serve(async (request: Request) => {
   } catch { return respond(400, { ok: false, error: "INVALID_REQUEST" }); }
 
   const requestedAction = safeText(body.action, 32);
-  const action = ["transcribe", "speak", "live_token"].includes(requestedAction) ? requestedAction : "unknown";
+  const action = ["preflight", "transcribe", "speak", "live_token"].includes(requestedAction) ? requestedAction : "unknown";
   timingAction = action;
   logVoiceTiming("request_parsed", requestStartedAt, { bodyBytes: raw.byteLength });
 
@@ -119,6 +119,86 @@ Deno.serve(async (request: Request) => {
   const admin = createClient(url, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+
+  if (action === "preflight") {
+    const preflightStartedAt = Date.now();
+    const [runtimeResult, secretResult] = await Promise.all([
+      admin.rpc("sarah_ai_get_runtime_config"),
+      admin.rpc("sarah_ai_get_provider_secret"),
+    ]);
+    const runtimeConfig = runtimeResult.data;
+    const providerSecret = secretResult.data;
+    if (runtimeResult.error || !runtimeConfig || runtimeConfig.enabled !== true || runtimeConfig.provider_id !== "gemini") {
+      return respond(503, { ok: false, error: "AI_PROVIDER_NOT_CONFIGURED" });
+    }
+    if (secretResult.error || typeof providerSecret !== "string" || !providerSecret) {
+      return respond(503, { ok: false, error: "PROVIDER_CREDENTIAL_UNAVAILABLE" });
+    }
+
+    // Mint the exact constrained, single-use token needed by the Live socket.
+    // The client keeps it in memory; neither the provider key nor token is logged or persisted.
+    const now = Date.now();
+    const expiresAt = new Date(now + 15 * 60 * 1000).toISOString();
+    const newSessionExpireTime = new Date(now + 5 * 60 * 1000).toISOString();
+    const liveConfig = {
+      responseModalities: ["TEXT"],
+      inputAudioTranscription: {
+        languageCodes: [],
+        customVocabulary: [
+          "نقطة الشحن", "سارة", "آيفون", "سامسونج", "شاومي", "ريدمي",
+          "أوبو", "هواوي", "شاحن", "بطارية", "رصيد", "دفعة",
+          "طلب", "تم التسليم", "قيد الشحن", "BIN",
+        ],
+      },
+    };
+    let tokenResponse: Response;
+    try {
+      tokenResponse = await fetch("https://generativelanguage.googleapis.com/v1alpha/auth_tokens", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": providerSecret },
+        body: JSON.stringify({
+          uses: 1,
+          expireTime: expiresAt,
+          newSessionExpireTime,
+          liveConnectConstraints: {
+            model: "models/gemini-3.5-transcribe-live",
+            config: liveConfig,
+          },
+        }),
+        signal: AbortSignal.timeout(15000),
+      });
+    } catch (error) {
+      logVoiceTiming("provider_preflight_transport_error", preflightStartedAt, {
+        errorName: error instanceof Error ? error.name : "UNKNOWN",
+      });
+      return respond(503, { ok: false, error: "VOICE_PROVIDER_PREFLIGHT_UNAVAILABLE" });
+    }
+    const tokenData = await tokenResponse.json().catch(() => null) as Record<string, unknown> | null;
+    if (!tokenResponse.ok || typeof tokenData?.name !== "string" || !tokenData.name) {
+      const providerError = tokenData?.error && typeof tokenData.error === "object"
+        ? tokenData.error as Record<string, unknown> : {};
+      console.error("Sarah voice preflight token rejected", {
+        providerStatus: tokenResponse.status,
+        providerCode: typeof providerError.status === "string" ? providerError.status : "UNKNOWN",
+      });
+      return respond(tokenResponse.status === 429 ? 429 : 503, {
+        ok: false,
+        error: tokenResponse.status === 429 ? "GEMINI_QUOTA_OR_RATE_LIMIT" : "VOICE_PROVIDER_PREFLIGHT_UNAVAILABLE",
+      });
+    }
+    logVoiceTiming("provider_preflight_ready", preflightStartedAt, {
+      model: "gemini-3.5-transcribe-live",
+      tokenReady: true,
+    });
+    return respond(200, {
+      ok: true,
+      ready: true,
+      liveToken: tokenData.name,
+      model: "gemini-3.5-transcribe-live",
+      expiresAt: typeof tokenData.expireTime === "string" ? tokenData.expireTime : expiresAt,
+      newSessionExpireTime,
+    });
+  }
 
   if (action === "transcribe") {
     const path = safeText(body.path, 500);
@@ -360,7 +440,7 @@ Deno.serve(async (request: Request) => {
     logVoiceTiming("live_token_request_started", undefined, { model: "gemini-3.5-transcribe-live" });
     let tokenResponse: Response;
     try {
-      tokenResponse = await fetch("https://generativelanguage.googleapis.com/v1beta/auth_tokens", {
+      tokenResponse = await fetch("https://generativelanguage.googleapis.com/v1alpha/auth_tokens", {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-goog-api-key": providerSecret },
         body: JSON.stringify({

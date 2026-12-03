@@ -83,6 +83,8 @@ const mapGeminiError = (status: number) =>
 
 const classifyCapabilityFailure = (sqlState: string, message: string): string => {
   if (/INSUFFICIENT_CUSTOMER_CREDIT/i.test(message)) return "INSUFFICIENT_CUSTOMER_CREDIT";
+  if (sqlState === "P4004" || /BIN_REQUIRED/i.test(message)) return "BIN_CONFIRMATION_REQUIRED";
+  if (sqlState === "P0003" || /BIN_INVALID/i.test(message)) return "BIN_INVALID";
   if (/FINANCIAL_POSTCONDITION_FAILED/i.test(message)) return "FINANCIAL_POSTCONDITION_FAILED";
   if (sqlState === "42501" || sqlState === "P4003") return "AI_CAPABILITY_PERMISSION_REVOKED";
   if (sqlState === "28000") return "SESSION_EXPIRED";
@@ -169,8 +171,9 @@ Deno.serve(async (req) => {
   }
 
   const progressOnly = body.progressOnly === true;
+  const preflightOnly = body.preflightOnly === true;
   const text = safeText(body.text, 20000);
-  if (!text && !progressOnly) return respond(400, { ok: false, error: "TEXT_REQUIRED" });
+  if (!text && !progressOnly && !preflightOnly) return respond(400, { ok: false, error: "TEXT_REQUIRED" });
   if (text && /\bBIN\b\s*[:：]?\s*\d{4,32}/i.test(text)) {
     return respond(400, { ok: false, error: "BIN_MUST_USE_SECURE_PROMPT" });
   }
@@ -374,6 +377,47 @@ Deno.serve(async (req) => {
   const localSyncActionResult = canManageSync ? suppliedLocalSyncActionResult : null;
   if (!isSuperAdmin && !permissions.includes("ai:use")) {
     return respond(403, { ok: false, error: "AI_USE_PERMISSION_REQUIRED" });
+  }
+
+  // Read-only provider warm-up: authenticate and resolve live DB permissions first,
+  // then verify the configured Gemini model without creating a task or generating tokens.
+  if (preflightOnly) {
+    const preflightStartedAt = Date.now();
+    const [runtimeResult, secretResult] = await Promise.all([
+      admin.rpc("sarah_ai_get_runtime_config"),
+      admin.rpc("sarah_ai_get_provider_secret"),
+    ]);
+    const runtimeConfig = runtimeResult.data as Record<string, unknown> | null;
+    const providerSecret = secretResult.data;
+    const modelId = safeText(runtimeConfig?.model_id, 128);
+    if (runtimeResult.error || !runtimeConfig || runtimeConfig.enabled !== true || runtimeConfig.provider_id !== "gemini") {
+      return respond(503, { ok: false, error: "AI_PROVIDER_NOT_CONFIGURED" });
+    }
+    if (secretResult.error || typeof providerSecret !== "string" || !providerSecret) {
+      return respond(503, { ok: false, error: "PROVIDER_CREDENTIAL_UNAVAILABLE" });
+    }
+    if (!/^[A-Za-z0-9._:-]{1,128}$/.test(modelId)) {
+      return respond(503, { ok: false, error: "AI_PROVIDER_CONFIGURATION_INVALID" });
+    }
+    let modelResponse: Response;
+    try {
+      modelResponse = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}`, {
+        method: "GET",
+        headers: { "x-goog-api-key": providerSecret },
+        signal: AbortSignal.timeout(10000),
+      });
+    } catch {
+      return respond(503, { ok: false, error: "AI_PROVIDER_PREFLIGHT_UNAVAILABLE" });
+    }
+    await modelResponse.body?.cancel().catch(() => undefined);
+    if (!modelResponse.ok) {
+      return respond(modelResponse.status === 429 ? 429 : 503, {
+        ok: false,
+        error: modelResponse.status === 429 ? "GEMINI_QUOTA_OR_RATE_LIMIT" : "AI_PROVIDER_MODEL_UNAVAILABLE",
+      });
+    }
+    console.info("[SarahTiming]", { stage: "provider_preflight_ready", durationMs: Date.now() - preflightStartedAt });
+    return respond(200, { ok: true, ready: true, provider: "gemini", modelId });
   }
 
   // Durable task identity is bound to the authenticated user/session by the
@@ -1228,12 +1272,27 @@ Deno.serve(async (req) => {
       if (!/^[A-Fa-f0-9]{4}$/.test(customerCode) || invalidNameHint) {
         return { response: respond(400, { ok: false, error: "CUSTOMER_QUERY_INVALID" }) };
       }
+      const rawBusinessDate = args.business_date;
+      const businessDate = explicitDateInRequest
+        ? safeText(rawBusinessDate, 10)
+        : isOrderCreationRequest ? palestineBusinessDate : null;
+      const parsedBusinessDate = businessDate ? Date.parse(businessDate + "T00:00:00Z") : NaN;
+      const validBusinessDate = !explicitDateInRequest || (typeof businessDate === "string" && businessDate.length > 0
+        && /^\d{4}-\d{2}-\d{2}$/.test(businessDate)
+        && Number.isFinite(parsedBusinessDate)
+        && new Date(parsedBusinessDate).toISOString().slice(0, 10) === businessDate);
+      if ((rawBusinessDate !== undefined && rawBusinessDate !== null && typeof rawBusinessDate !== "string")
+        || !validBusinessDate) {
+        return { response: respond(400, { ok: false, error: "BUSINESS_DATE_INVALID" }) };
+      }
       const rpcName = toolName === "get_customer_financial_summary"
         ? "sarah_ai_get_customer_financial_summary"
         : "sarah_ai_get_customer_orders";
       const rpcArgs = toolName === "get_customer_financial_summary"
         ? { p_customer_code: customerCode, p_name_hint: nameHint }
-        : { p_customer_code: customerCode, p_name_hint: nameHint, p_limit: 10 };
+        : businessDate
+          ? { p_customer_code: customerCode, p_name_hint: nameHint, p_limit: 20, p_business_date: businessDate }
+          : { p_customer_code: customerCode, p_name_hint: nameHint, p_limit: 10 };
       const result = await caller.rpc(rpcName, rpcArgs);
       toolResult = result.data;
       toolError = result.error;
@@ -1335,7 +1394,17 @@ Deno.serve(async (req) => {
       const nameHint = typeof rawNameHint === "string" ? safeText(rawNameHint, 64) : null;
       const invalidNameHint = rawNameHint !== undefined && rawNameHint !== null
         && (typeof rawNameHint !== "string" || nameHint === null || nameHint.length < 2);
+      const rawBusinessDate = args.business_date;
+      const businessDate = explicitDateInRequest ? safeText(rawBusinessDate, 10) : null;
+      const parsedBusinessDate = businessDate ? Date.parse(businessDate + "T00:00:00Z") : NaN;
+      const validBusinessDate = !explicitDateInRequest || (typeof businessDate === "string" && businessDate.length > 0
+        && /^\d{4}-\d{2}-\d{2}$/.test(businessDate)
+        && Number.isFinite(parsedBusinessDate)
+        && new Date(parsedBusinessDate).toISOString().slice(0, 10) === businessDate);
       if (!/^[A-Fa-f0-9]{4}$/.test(customerCode) || invalidNameHint
+        || !validBusinessDate
+        || (rawBusinessDate !== undefined && rawBusinessDate !== null && typeof rawBusinessDate !== "string")
+        || (args.requires_bin_confirmation !== undefined && typeof args.requires_bin_confirmation !== "boolean")
         || !Array.isArray(args.items) || args.items.length < 1 || args.items.length > 10) {
         return { response: respond(400, { ok: false, error: "ORDER_INPUT_INVALID" }) };
       }
@@ -1378,6 +1447,8 @@ Deno.serve(async (req) => {
         p_name_hint: nameHint,
         p_items: cleanItems,
         p_notes: notes,
+        p_business_date: businessDate,
+        p_bin: actionBin,
       });
       toolResult = result.data;
       toolError = result.error;
@@ -1741,7 +1812,8 @@ Deno.serve(async (req) => {
         || (chargerInput !== undefined && chargerInput !== null && typeof chargerInput !== "boolean")
         || (rawDeviceName !== undefined && rawDeviceName !== null && typeof rawDeviceName !== "string")
         || (manualPrice !== undefined && manualPrice !== null
-          && (typeof manualPrice !== "number" || !Number.isSafeInteger(manualPrice) || manualPrice <= 0))) {
+          && (typeof manualPrice !== "number" || !Number.isSafeInteger(manualPrice) || manualPrice <= 0))
+        || (args.requires_bin_confirmation !== undefined && typeof args.requires_bin_confirmation !== "boolean")) {
         return { response: respond(400, { ok: false, error: "ADD_ORDER_ITEM_INPUT_INVALID" }) };
       }
       if (!deviceTypeId) {
@@ -1766,6 +1838,7 @@ Deno.serve(async (req) => {
         p_device_type_id: deviceTypeId,
         p_has_charger: hasCharger,
         p_manual_price_minor: manualPrice ?? null,
+        p_bin: actionBin,
       });
       toolResult = result.data;
       toolError = result.error;
@@ -2503,7 +2576,7 @@ Deno.serve(async (req) => {
     });
   }
   const gazaDateParts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "Asia/Gaza",
+    timeZone: "Asia/Jerusalem",
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
@@ -2511,7 +2584,8 @@ Deno.serve(async (req) => {
   const gazaDatePart = (type: string) => gazaDateParts.find((part) => part.type === type)?.value || "";
   const palestineBusinessDate = `${gazaDatePart("year")}-${gazaDatePart("month")}-${gazaDatePart("day")}`;
   const asksForToday = /(?:\btoday\b|اليوم|لهذا اليوم|تاريخ اليوم)/iu.test(text);
-  const explicitDateInRequest = text.match(/\b\\d{4}-\\d{2}-\\d{2}\b/)?.[0] || null;
+  const explicitDateInRequest = text.match(/\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?)\b/)?.[0] || null;
+  const isOrderCreationRequest = /(?:ضيف(?:ي|لي|وا)?|(?:اضف|أضف|اضيف|أضيف)(?:ي|لي)?|إضافة|اضافة|(?:اعمل)(?:ي|لي)?|(?:أنشئ|انشئ)(?:ي|لي)?|(?:سجل|سجّل)(?:ي|لي)?|create|add).{0,80}(?:طلب|طلبات|جهاز|جوال|هاتف|موبايل|آيفون|ايفون|سامسونج|شاومي|ريدمي|شاحن|كشاف|order|device)/iu.test(text);
 
   const systemPrompt = phoneDirectoryRead
     ? "You are Sarah, the Arabic-first ChargerPoint assistant. The current request is only to list registered customer phone numbers. Call list_customers_with_phone once with its default bounded page. Do not call any other tool or read balances, orders, notes, or unrelated data. Present each returned customer_name and phone clearly, report total_count and returned_count, and if has_more is true state that more records remain and do not claim the list is complete. Use only the database result; never invent or infer a phone number."
@@ -2525,7 +2599,7 @@ Deno.serve(async (req) => {
   const localActionPrompt = localSyncActionResult
     ? `\n\nClient-reported result of the requested manual sync (not independently verified): \${JSON.stringify(localSyncActionResult)}. Do not request another manual sync in this response. If current device status is needed, call get_local_sync_status.`
     : "";
-  const currentDatePrompt = `\n\nAuthoritative Palestine local date (Asia/Gaza): ${palestineBusinessDate}. For any request referring to today/اليوم, use this exact date for business-day tools; never infer today's date from conversation history or model knowledge. An explicit date stated in the current user message takes precedence.`;
+  const currentDatePrompt = `\n\nAuthoritative Palestine local date (Asia/Jerusalem): ${palestineBusinessDate}. For any request referring to today/اليوم, use this exact date for business-day tools; never infer today's date from conversation history or model knowledge. An explicit date stated in the current user message takes precedence.`;
   const paymentReconciliationPolicy = "FINANCIAL PAYMENT RECONCILIATION: For ADD_CREDIT, USE_CREDIT, REFUND, record_and_approve_customer_payment, and approve_payment_submission, report postcondition_verified only when the database result explicitly returns true. For payment approval, report allocated_minor and unallocated_minor only from the verified result; allocation_verified=true means the FIFO distribution and affected payment statuses were checked inside the same database transaction. If postcondition_verified or allocation_verified is absent/false, do not claim the ledger or allocation was independently verified. Never invoke repair_customer_payment_allocations unless the user explicitly asks for repair. When asked to inspect one customer's balances, payments, or unpaid orders before any financial change, use get_customer_account_statement after lookup_customers; it executes the same authoritative customer-scoped audit and satisfies the audit prerequisite. For global scans, use audit_customer_payment_allocations. Prefer a full scan for all customers. Treat every tool result as the only source of facts: never invent customer codes, UUIDs, payment IDs, order IDs, dates, amounts, or status values. For a global scan, use only each row exact unallocated_payments and due_items arrays for payment/order details; do not claim full history was returned. If details_available is not true, an array is null, or details_truncated is true, disclose that limitation and never fill gaps with examples or guesses. For a single-customer account statement, call lookup_customers first and then prefer get_customer_account_statement with the exact returned code; this one read returns the authoritative balance plus the complete customer-scoped payment, order-item, and allocation history. Do not redundantly call get_customer_financial_summary, get_customer_financial_history, and audit_customer_payment_allocations for the same customer unless the statement result is explicitly incomplete or truncated. Explain authoritative balance, total payments, allocated amount, unallocated remainder, and outstanding recognized order items. Negative authoritative balance means the customer owes; positive means customer credit. AUTO_REPAIRABLE is the only class eligible for automatic repair; retain CREDIT_REMAINDER and never force it onto a nonexistent due item. Do not repair NEEDS_MANUAL_REVIEW or integrity errors. When asked to repair, call repair_customer_payment_allocations and let the database independently re-check all invariants. One secure BIN confirmation authorizes only the database-validated safe batch. Report actual allocation details returned by the repair, status corrections, retained credit, skipped/manual-review cases, and that the authoritative ledger balance was unchanged. Disclose findings_truncated/customers_truncated. Never claim success without the database result.";
   // Let Gemini interpret the administrator's natural language and decide which
   // registered capabilities are useful. The server validates every proposed call;
@@ -3168,7 +3242,8 @@ Deno.serve(async (req) => {
               });
               return respond(428, { ok: false, error: "LOCAL_SYNC_REQUIRED", action: "manual_sync" });
             }
-            if (execution.response.status === 428 && binProtectedCapabilityNames.has(requestedCall.name)) {
+            if (execution.response.status === 428 && (binProtectedCapabilityNames.has(requestedCall.name)
+              || requiresBinPreflight(requestedCall.name, requestedCall.args))) {
               const actionRequestId = await deriveActionRequestId(requestedCall.name, requestedCall.args);
               if (requestedCalls[requestedCall.index]) requestedCalls[requestedCall.index].stepId = actionRequestId;
               appendStepOutcome(actionRequestId, requestedCall.name, "waiting_confirmation", "BIN_REQUIRED");

@@ -15,6 +15,7 @@ type Props = {
   onSendTranscript: (text: string, onAssistantResponse: (answer: string) => Promise<void>) => Promise<void>;
   onClose: () => void;
   disabled?: boolean;
+  onPrepareSession?: () => Promise<void>;
   onVoiceStateChange?: (state: "idle" | "connecting" | "listening" | "thinking" | "speaking" | "error") => void;
 };
 
@@ -57,7 +58,7 @@ const splitForSpeech = (value: string, maxLength = 1000): string[] => {
   return chunks;
 };
 
-const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose, disabled = false, onVoiceStateChange }) => {
+const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose, disabled = false, onPrepareSession, onVoiceStateChange }) => {
   const [connecting, setConnecting] = useState(false);
   const [connected, setConnected] = useState(false);
   const [micEnabled, setMicEnabled] = useState(false);
@@ -215,6 +216,10 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
     firstTranscriptLoggedRef.current = false;
     recordSarahDiagnostic("voice-call", "connect_started");
     try {
+      // Wait for the shared page-open preflight; do not start a second preflight.
+      // If it failed, requestLiveToken safely provisions a fresh token on this explicit action.
+      // Microphone permission is still requested only after the user starts the call.
+      await onPrepareSession?.().catch(() => undefined);
       await stopCall();
       if (!navigator.mediaDevices?.getUserMedia || typeof AudioContext === "undefined") {
         throw new Error("VOICE_DEVICE_UNSUPPORTED");
@@ -229,7 +234,8 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
       recordSarahDiagnostic("voice-call", "live_token_ready", `durationMs=${Math.round(performance.now() - tokenStartedAt)}`);
       const ai = new GoogleGenAI({
         apiKey: credentials.token,
-        httpOptions: { apiVersion: "v1beta" },
+        // Ephemeral Live API tokens are issued and consumed through v1alpha.
+        httpOptions: { apiVersion: "v1alpha" },
       });
       activeRef.current = true;
       const liveConnectStartedAt = performance.now();
@@ -273,9 +279,13 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
             }
           },
           onerror: (event) => {
+            const diagnostic = diagnoseSarahVoiceError(event);
+            recordSarahDiagnostic("voice-call", "live_socket_error", `code=${diagnostic.code}; category=${diagnostic.category}; detail=${diagnostic.detail}`);
             if (activeRef.current) setVoiceFailure(event);
           },
           onclose: (event) => {
+            const diagnostic = diagnoseSarahVoiceError(event);
+            recordSarahDiagnostic("voice-call", "live_socket_closed", `code=${diagnostic.code}; closeCode=${event.code}; wasClean=${event.wasClean}; detail=${diagnostic.detail}`);
             if (activeRef.current) {
               setVoiceFailure(event);
               void stopCall();
@@ -290,7 +300,8 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
       await attachMicrophone();
       recordSarahDiagnostic("voice-call", "microphone_ready", `durationMs=${Math.round(performance.now() - microphoneStartedAt)}; totalMs=${Math.round(performance.now() - connectStartedAt)}`);
     } catch (startError) {
-      recordSarahDiagnostic("voice-call", "connect_failed", `totalMs=${Math.round(performance.now() - connectStartedAt)}; error=${startError instanceof Error ? startError.name : "UNKNOWN"}`);
+      const diagnostic = diagnoseSarahVoiceError(startError);
+      recordSarahDiagnostic("voice-call", "connect_failed", `totalMs=${Math.round(performance.now() - connectStartedAt)}; code=${diagnostic.code}; category=${diagnostic.category}; detail=${diagnostic.detail}`);
       setVoiceFailure(startError);
       await stopCall();
     } finally {

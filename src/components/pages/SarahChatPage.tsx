@@ -49,6 +49,7 @@ type PendingBinAction = {
 const accountScopeIdentity = (accountId?: string | null, authUserId?: string) =>
   accountId ? `${accountId}:${authUserId || "unverified"}` : null;
 const binErrorMessage = (code?: string): string => {
+  if (code === "BIN_CONFIRMATION_REQUIRED" || code === "BIN_REQUIRED") return "هذه العملية تحتاج تأكيدًا أمنيًا. أدخل BIN في نافذة التأكيد الآمنة للمتابعة.";
   if (code === "BIN_INVALID") return "رمز BIN غير صحيح. حاول مرة أخرى.";
   if (code === "BIN_VERIFICATION_UNAVAILABLE") return "تعذر التحقق من BIN الآن؛ لم تُنفذ العملية. حاول مرة أخرى بعد قليل.";
   return "";
@@ -181,16 +182,31 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   const [uploadedAudioPath, setUploadedAudioPath] = useState<string | null>(null);
   const [voiceCallOpen, setVoiceCallOpen] = useState(false);
   const [voicePresenceState, setVoicePresenceState] = useState<SarahPresenceState>("idle");
+  const chatPreparationRef = useRef<Promise<void> | null>(null);
+  const voicePreparationRef = useRef<Promise<void> | null>(null);
   useEffect(() => {
     const accountId = session?.authUserId;
-    if (!accountId) return;
+    if (!accountId) {
+      chatPreparationRef.current = null;
+      voicePreparationRef.current = null;
+      sarahVoiceService.clearPreparedSession();
+      return;
+    }
     let active = true;
-    recordSarahDiagnostic("connection", "SARAH_CHAT_OPENED", "Preparing authenticated session; no provider generation request is sent.");
-    void sarahChatService.prepareSession(accountId).catch((error) => {
+    recordSarahDiagnostic("connection", "SARAH_CHAT_OPENED", "Preparing authenticated session and read-only provider preflight.");
+    const reportFailure = (promise: Promise<void>, isVoice: boolean) => promise.catch((error) => {
       if (!active) return;
-      const code = error instanceof Error ? error.message.match(/^[A-Z][A-Z0-9_]{2,60}/)?.[0] || error.name : "SESSION_PREPARE_FAILED";
-      recordSarahDiagnostic("connection", code, "Sarah session preflight did not complete.");
+      const code = error instanceof Error
+        ? error.message.match(/^[A-Z][A-Z0-9_]{2,60}/)?.[0] || error.name
+        : "SESSION_PREPARE_FAILED";
+      recordSarahDiagnostic("connection", code, isVoice
+        ? "Sarah voice provider preflight did not complete."
+        : "Sarah text provider preflight did not complete.");
     });
+    // Warm both paths concurrently, but do not make the first text message wait
+    // for Live-token minting. Each first action waits only for its own preflight.
+    chatPreparationRef.current = reportFailure(sarahChatService.prepareSession(accountId), false);
+    voicePreparationRef.current = reportFailure(sarahVoiceService.prepareSession(accountId), true);
     return () => { active = false; };
   }, [session?.authUserId]);
   const initialLaunchHandledRef = useRef(false);
@@ -1055,6 +1071,8 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     const durationMs = durationOverride ?? audioDurationMs;
     const mimeType = mimeOverride || audioMimeType || blob.type.split(";")[0] || "audio/webm";
     setAudioUploading(true);
+    await chatPreparationRef.current?.catch(() => undefined);
+    if (!isCurrent(accountId)) { setAudioUploading(false); return; }
     cancelTranscriptionRef.current = false;
     setError("");
     setBusyStatus("جارٍ تحويل التسجيل إلى نص...");
@@ -1176,6 +1194,11 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     }));
     setError("");
     setBusy(true);
+    setBusyStatus("جارٍ تجهيز اتصال سارة...");
+    // If the page-open preflight is still running, let it finish before the first
+    // real request. A failed warm-up is non-blocking; backend checks run normally.
+    await chatPreparationRef.current?.catch(() => undefined);
+    if (!isCurrent(accountId)) { setBusy(false); return; }
     setBusyStatus("جارٍ إرسال طلبك إلى سارة...");
     const id = crypto.randomUUID();
     const correlationId = crypto.randomUUID();
@@ -2000,6 +2023,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         accountId={session.authUserId}
         disabled={busy || Boolean(pendingBinAction) || hydratedAccount !== session.authUserId}
         onClose={() => setVoiceCallOpen(false)}
+        onPrepareSession={() => voicePreparationRef.current || Promise.resolve()}
         onSendTranscript={(recognizedText, onAssistantResponse) => send(recognizedText, undefined, onAssistantResponse)}
         onVoiceStateChange={setVoicePresenceState}
       />}

@@ -35,6 +35,8 @@ export const SARAH_ERROR_MESSAGES: Readonly<Record<string, string>> = {
         AI_PROVIDER_NOT_CONFIGURED: "إعدادات مزود الذكاء الاصطناعي غير مكتملة أو معطلة.",
         PROVIDER_CREDENTIAL_UNAVAILABLE: "تعذر الوصول إلى مفتاح مزود الذكاء الاصطناعي من التخزين الآمن.",
         AI_PROVIDER_CONFIGURATION_INVALID: "إعدادات النموذج تحتوي قيمة غير صالحة.",
+        AI_PROVIDER_PREFLIGHT_UNAVAILABLE: "تعذر تهيئة اتصال Gemini مسبقًا. يمكنك إرسال رسالتك؛ سيحاول الخادم الاتصال مجددًا.",
+        AI_PROVIDER_MODEL_UNAVAILABLE: "نموذج Gemini المحدد غير متاح حاليًا. لم تبدأ أي عملية؛ حاول مجددًا بعد قليل.",
         AI_REQUEST_TIMEOUT: "انتهت مهلة استجابة مزود الذكاء الاصطناعي. تم حفظ التقدم المؤكد.",
         AI_TASK_INTERRUPTED: "انقطع تنفيذ المهمة. تحقّق التقدم المحفوظ قبل استكمال الخطوات غير المنفذة.",
         AI_TASK_OUTCOME_UNKNOWN: "توقفت سارة أثناء خطوة لا يمكن إعادة تنفيذها بأمان تلقائيًا. قد تكون العملية نُفذت؛ لا تكررها الآن. افحص سجل المهمة والسجل المستهدف أولًا.",
@@ -146,6 +148,7 @@ export const SARAH_ERROR_MESSAGES: Readonly<Record<string, string>> = {
         AI_CAPABILITY_DATABASE_RULE_REJECTED: "قاعدة البيانات رفضت العملية بسبب قاعدة عمل أو حالة غير مسموح بها.",
         AI_CAPABILITY_PERMISSION_REVOKED: "الصلاحية المطلوبة غير متاحة لهذا الحساب أو تم سحبها قبل التنفيذ.",
         BIN_REQUIRED: "تتطلب هذه الخطوة تأكيدًا أمنيًا عبر نافذة BIN.",
+        BIN_CONFIRMATION_REQUIRED: "هذه العملية تحتاج تأكيدًا أمنيًا. أدخل BIN في نافذة التأكيد الآمنة لمتابعة التنفيذ.",
         BIN_INVALID: "رمز BIN غير صحيح. لم تُعتمد العملية بهذا الرمز.",
         BIN_VERIFICATION_UNAVAILABLE: "تعذر التحقق من رمز الأمان الآن؛ لم تُنفذ العملية. أعد المحاولة بعد استعادة الاتصال.",
         BIN_CONFIRMATION_EXPIRED: "انتهت صلاحية طلب التأكيد الأمني؛ ابدأ العملية من جديد بعد التحقق من حالتها.",
@@ -191,6 +194,14 @@ export const SARAH_ERROR_MESSAGES: Readonly<Record<string, string>> = {
       };;
 
 const metadata: Readonly<Record<string, Omit<SarahErrorDefinition, "code" | "message">>> = {
+  AI_PROVIDER_PREFLIGHT_UNAVAILABLE: {
+    category: "PROVIDER", retryable: true, executionOutcome: "NOT_EXECUTED",
+    nextAction: "أعد محاولة تهيئة الاتصال عند الحاجة؛ لم تُنشأ مهمة ولم يبدأ أي إجراء.",
+  },
+  AI_PROVIDER_MODEL_UNAVAILABLE: {
+    category: "PROVIDER", retryable: true, executionOutcome: "NOT_EXECUTED",
+    nextAction: "تحقق من اسم النموذج وإتاحته ثم أعد المحاولة؛ لم يبدأ أي إجراء.",
+  },
   CUSTOMER_PHONE_DIRECTORY_INPUT_INVALID: {
     category: "INPUT", retryable: false, executionOutcome: "NOT_EXECUTED",
     nextAction: "لا يلزم تكرار العملية؛ تحقق من بيانات الصفحة المطلوبة.",
@@ -326,6 +337,10 @@ const metadata: Readonly<Record<string, Omit<SarahErrorDefinition, "code" | "mes
   GEMINI_QUOTA_OR_RATE_LIMIT: {
     category: "PROVIDER", retryable: true, executionOutcome: "UNKNOWN",
     nextAction: "انتظر فترة قصيرة ثم استكمل المهمة نفسها من نقطة الحفظ.",
+  },
+  BIN_CONFIRMATION_REQUIRED: {
+    category: "SECURITY_CONFIRMATION", retryable: true, executionOutcome: "NOT_EXECUTED",
+    nextAction: "اطلب إدخال BIN عبر واجهة التأكيد الآمنة ثم استأنف المهمة المحفوظة دون إعادة الخطوات الناجحة.",
   },
   BIN_INVALID: {
     category: "SECURITY_CONFIRMATION", retryable: true, executionOutcome: "NOT_EXECUTED",

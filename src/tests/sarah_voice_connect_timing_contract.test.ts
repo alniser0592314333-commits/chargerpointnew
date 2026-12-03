@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 const voiceCall = readFileSync("src/components/pages/SarahVoiceCall.tsx", "utf8");
 const voiceEdge = readFileSync("supabase/functions/sarah-ai-voice/index.ts", "utf8");
+const voiceService = readFileSync("src/services/ai/sarahVoiceService.ts", "utf8");
 
 describe("Sarah first live-voice response timing diagnostics", () => {
   it("separates audio context, live token, websocket, and microphone setup time", () => {
@@ -26,5 +27,67 @@ describe("Sarah first live-voice response timing diagnostics", () => {
     expect(liveToken).toContain('logVoiceTiming("live_token_provider_response"');
     expect(liveToken).toContain('logVoiceTiming("live_token_response_parsed"');
     expect(liveToken).not.toContain('logVoiceTiming("live_token_created", undefined, { token: tokenData.name');
+  });
+});
+
+
+describe("Sarah Live token prewarming", () => {
+  const edgeSource = readFileSync("supabase/functions/sarah-ai-voice/index.ts", "utf8");
+  const serviceSource = readFileSync("src/services/ai/sarahVoiceService.ts", "utf8");
+  it("mints a constrained one-use token during authenticated page preflight", () => {
+    const preflight = edgeSource.slice(edgeSource.indexOf('if (action === "preflight")'), edgeSource.indexOf('if (action === "transcribe")'));
+    expect(preflight).toContain("v1alpha/auth_tokens");
+    expect(preflight).not.toContain("v1beta/auth_tokens");
+    expect(preflight).toContain("uses: 1");
+    expect(preflight).toContain("models/gemini-3.5-transcribe-live");
+    expect(preflight).toContain("liveToken: tokenData.name");
+  });
+  it("keeps the token in memory and consumes it once before falling back to fresh provisioning", () => {
+    expect(serviceSource).toContain("const preparedLiveTokens = new Map");
+    expect(serviceSource).toContain("preparedLiveTokens.delete(expectedAuthUserId)");
+    expect(serviceSource).toContain("prefetched_reused");
+    expect(serviceSource).not.toContain("localStorage.setItem");
+  });
+});
+
+
+describe("Sarah Live WebSocket diagnostics", () => {
+  it("distinguishes abnormal WebSocket closure from a confirmed internet outage", () => {
+    const diagnostics = readFileSync("src/services/ai/sarahVoiceDiagnostics.ts", "utf8");
+    expect(diagnostics).toContain("VOICE_WEBSOCKET_HANDSHAKE_FAILED");
+    expect(diagnostics).toContain("closeCode === 1006");
+    expect(diagnostics).toContain("does not necessarily mean the internet is down");
+  });
+  it("records sanitized WebSocket error and close details without logging credentials", () => {
+    const callSource = readFileSync("src/components/pages/SarahVoiceCall.tsx", "utf8");
+    expect(callSource).toContain("live_socket_error");
+    expect(callSource).toContain("live_socket_closed");
+    expect(callSource).toContain("diagnostic.detail");
+  });
+});
+
+
+describe("Sarah voice startup preflight reuse", () => {
+  it("does not repeat provider preflight after the chat page already prepared the session", () => {
+    const callSource = readFileSync("src/components/pages/SarahVoiceCall.tsx", "utf8");
+    expect(callSource).toContain("await onPrepareSession?.()");
+    expect(readFileSync("src/components/pages/SarahChatPage.tsx", "utf8")).toContain("onPrepareSession={() => voicePreparationRef.current || Promise.resolve()}");
+    expect(callSource).not.toContain("sarahVoiceService.prepareSession");
+    const pageSource = readFileSync("src/components/pages/SarahChatPage.tsx", "utf8");
+    expect(pageSource).toContain("chatPreparationRef.current?.catch(() => undefined)");
+    expect(pageSource).toContain("onPrepareSession={() => voicePreparationRef.current || Promise.resolve()}");
+    expect(pageSource).not.toContain("sessionPreparationRef");
+    expect(callSource).toContain("requestLiveToken(accountId)");
+    const serviceSource = readFileSync("src/services/ai/sarahVoiceService.ts", "utf8");
+    expect(serviceSource).toContain("prefetched_reused");
+    expect(serviceSource).toContain("prefetch_expired_or_missing");
+  });
+});
+
+describe("Sarah ephemeral Live API version compatibility", () => {
+  it("uses v1alpha for both token creation and the constrained WebSocket client", () => {
+    expect(voiceEdge).toContain("https://generativelanguage.googleapis.com/v1alpha/auth_tokens");
+    expect(voiceEdge).not.toContain("https://generativelanguage.googleapis.com/v1beta/auth_tokens");
+    expect(voiceCall).toContain('httpOptions: { apiVersion: "v1alpha" }');
   });
 });

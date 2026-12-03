@@ -42,7 +42,9 @@ export const diagnoseSarahVoiceError = (error: unknown): SarahVoiceDiagnostic =>
   let category: SarahVoiceDiagnostic["category"] = "unknown";
   if (/NOTALLOWEDERROR|SECURITYERROR|MICROPHONE.*DENIED|AUDIO_CAPTURE.*DENIED/.test(upper)) {
     code = "MICROPHONE_PERMISSION_DENIED"; category = "permission";
-  } else if (/NETWORK|FAILED TO FETCH|ERR_INTERNET|ERR_CONNECTION|WEBSOCKET.*CLOSED|ABNORMAL CLOSURE/.test(upper) || closeCode === 1006) {
+  } else if (closeCode === 1006) {
+    code = "VOICE_WEBSOCKET_HANDSHAKE_FAILED"; category = "network";
+  } else if (/NETWORK|FAILED TO FETCH|ERR_INTERNET|ERR_CONNECTION|WEBSOCKET.*CLOSED|ABNORMAL CLOSURE/.test(upper)) {
     code = "VOICE_NETWORK_DISCONNECTED"; category = "network";
   } else if (/AUTH_SESSION|ACCOUNT_CHANGED|SESSION_EXPIRED|401|403|UNAUTHENTICATED|PERMISSION_DENIED|TOKEN.*(EXPIRED|INVALID)|AUTHENTICATION/.test(upper) || closeCode === 1008) {
     code = "VOICE_SESSION_REJECTED"; category = "session";
@@ -59,7 +61,8 @@ export const diagnoseSarahVoiceError = (error: unknown): SarahVoiceDiagnostic =>
 export const sarahVoiceErrorMessage = (diagnostic: SarahVoiceDiagnostic, english = false): string => {
   const messages: Record<string, [string, string]> = {
     MICROPHONE_PERMISSION_DENIED: ["إذن المايك مرفوض. فعّل إذن الميكروفون لسارة من إعدادات التطبيق.", "Microphone permission was denied. Enable it in the app settings."],
-    VOICE_NETWORK_DISCONNECTED: ["انقطع مسار الاتصال الصوتي بالشبكة. يمكنك إعادة الاتصال دون فقدان المحادثة.", "The voice network connection was interrupted. Reconnect without losing the conversation."],
+    VOICE_NETWORK_DISCONNECTED: ["انقطع اتصال الصوت بالشبكة. يمكنك إعادة الاتصال دون فقدان المحادثة.", "The voice network connection was interrupted. Reconnect without losing the conversation."],
+    VOICE_WEBSOCKET_HANDSHAKE_FAILED: ["تعذر فتح قناة WebSocket مع Gemini. هذا لا يعني بالضرورة انقطاع الإنترنت؛ قد تكون الشبكة أو WebView تمنع اتصال WebSocket.", "The Gemini WebSocket handshake failed. This does not necessarily mean the internet is down; the network or WebView may be blocking WebSockets."],
     VOICE_PROVIDER_RATE_LIMITED: ["مزود الصوت وصل إلى حد الطلبات مؤقتاً. انتظر قليلاً ثم أعد الاتصال.", "The voice provider is temporarily rate-limited. Wait briefly, then reconnect."],
     VOICE_SESSION_REJECTED: ["رفض مزود الصوت جلسة الاتصال أو انتهت صلاحية رمزها. أعد فتح الاتصال للحصول على رمز جديد.", "The voice session was rejected or its token expired. Reconnect to obtain a fresh token."],
     VOICE_PROVIDER_UNAVAILABLE: ["خدمة الصوت لدى المزود غير متاحة مؤقتاً. المحادثة النصية ما زالت متاحة.", "The voice provider is temporarily unavailable. Text chat remains available."],

@@ -139,8 +139,8 @@ describe("Sarah chat gateway security contract", () => {
   });
 
   it("uses the trusted Palestine date for relative today order queries", () => {
-    expect(source).toContain('timeZone: "Asia/Gaza"');
-    expect(source).toContain("Authoritative Palestine local date (Asia/Gaza)");
+    expect(source).toContain('timeZone: "Asia/Jerusalem"');
+    expect(source).toContain("Authoritative Palestine local date (Asia/Jerusalem)");
     expect(source).toContain("asksForToday && !explicitDateInRequest");
     expect(source).toContain("? palestineBusinessDate");
     expect(source).toContain("never infer today's date from conversation history or model knowledge");
@@ -159,7 +159,7 @@ describe("Sarah chat gateway security contract", () => {
     expect(source).toContain("resultsByIndex");
     expect(source).toContain("while (!completed)");
     expect(source).not.toContain("toolStep < 4");
-    expect(capabilityRegistrySource).toContain("create_order_with_items: [\"lookup_customers\", \"get_device_catalog\"]");
+    expect(capabilityRegistrySource).toContain("create_order_with_items: [\"lookup_customers\", \"get_customer_orders\", \"get_business_day_orders\", \"get_device_catalog\"]");
     expect(capabilityRegistrySource).toContain("add_item_to_existing_order: [\"lookup_customers\", \"get_customer_orders\", \"get_device_catalog\"]");
     expect(capabilityRegistrySource).toContain("record_and_approve_customer_payment: [\"lookup_customers\"]");
     expect(capabilityRegistrySource).toContain("deferredMutationPrerequisites");
@@ -342,7 +342,7 @@ describe("Sarah chat gateway security contract", () => {
     expect(source).toContain('caller.rpc("sarah_ai_add_item_to_existing_order"');
     expect(source).toContain("p_order_id: orderId");
     expect(source).toContain("p_device_type_id: deviceTypeId");
-    expect(capabilityRegistrySource).toContain("First call lookup_customers, get_customer_orders, and get_device_catalog");
+    expect(capabilityRegistrySource).toContain("Before creating, ALWAYS call lookup_customers, get_customer_orders, get_business_day_orders, and get_device_catalog");
     expect(source).toContain("never substitute create_order_with_items");
     expect(addExistingOrderItemMigration).toContain("public.sarah_ai_assert_use_permission()");
     expect(addExistingOrderItemMigration).toContain("public.assert_my_account_session_active()");
@@ -1103,5 +1103,49 @@ describe("Sarah multi-customer order device selection", () => {
     expect(batchHandler).toContain('typeof rawDeviceName !== "string" || !suppliedDeviceName');
     expect(batchHandler).toContain('genericPhoneNames.has(suppliedDeviceName.toLocaleLowerCase())');
     expect(batchHandler).not.toContain('!rawDeviceName || !suppliedDeviceName || genericPhoneNames.has');
+  });
+});
+
+
+describe("Sarah provider preflight contract", () => {
+  const voiceEdge = read("supabase/functions/sarah-ai-voice/index.ts");
+  const voiceService = read("src/services/ai/sarahVoiceService.ts");
+
+  it("runs chat provider preflight only after authenticated live permission checks and before task creation", () => {
+    const preflight = source.slice(source.indexOf("if (preflightOnly)"), source.indexOf("// Durable task identity"));
+    expect(source.indexOf("auth.getUser(bearer)")).toBeLessThan(source.indexOf('caller.rpc("sarah_ai_get_chat_access_context"'));
+    expect(source.indexOf('permissions.includes("ai:use")')).toBeLessThan(source.indexOf("if (preflightOnly)"));
+    expect(preflight).toContain('admin.rpc("sarah_ai_get_runtime_config")');
+    expect(preflight).toContain('admin.rpc("sarah_ai_get_provider_secret")');
+    expect(preflight).toContain('method: "GET"');
+    expect(preflight).not.toContain("generateContent");
+    expect(preflight).not.toContain("task_gateway");
+    expect(preflight).not.toContain("apiKey");
+    expect(preflight).toContain("return respond(200, { ok: true, ready: true");
+  });
+
+  it("preflights the voice provider after the same authenticated AI permission gate without generating audio", () => {
+    const preflight = voiceEdge.slice(voiceEdge.indexOf('if (action === "preflight")'), voiceEdge.indexOf('if (action === "transcribe")'));
+    expect(voiceEdge.indexOf("auth.getUser(bearer)")).toBeLessThan(voiceEdge.indexOf('if (action === "preflight")'));
+    expect(voiceEdge.indexOf('permissions.includes("ai:use")')).toBeLessThan(voiceEdge.indexOf('if (action === "preflight")'));
+    expect(preflight).toContain('admin.rpc("sarah_ai_get_runtime_config")');
+    expect(preflight).toContain('admin.rpc("sarah_ai_get_provider_secret")');
+    expect(preflight).toContain('method: "POST"');
+    expect(preflight).not.toContain("generateContent");
+    expect(preflight).toContain("auth_tokens");
+    expect(preflight).toContain("uses: 1");
+    expect(preflight).toContain("newSessionExpireTime");
+    expect(preflight).toContain("liveToken: tokenData.name");
+    expect(voiceService).toContain('action: "preflight"');
+  });
+
+  it("starts both chat and voice warm-ups on page open and waits before first text or audio action", () => {
+    expect(sarahChatPageSource).toContain("sarahChatService.prepareSession(accountId)");
+    expect(sarahChatPageSource).toContain("sarahVoiceService.prepareSession(accountId)");
+    expect(sarahChatPageSource).toContain("const chatPreparationRef = useRef<Promise<void> | null>(null)");
+    expect(sarahChatPageSource).toContain("const voicePreparationRef = useRef<Promise<void> | null>(null)");
+    expect(sarahChatPageSource).toContain("await chatPreparationRef.current?.catch(() => undefined)");
+    expect(sarahChatPageSource).toContain("onPrepareSession={() => voicePreparationRef.current || Promise.resolve()}");
+    expect(sarahChatPageSource).not.toContain("sessionPreparationRef");
   });
 });

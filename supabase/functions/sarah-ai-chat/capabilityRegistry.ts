@@ -346,6 +346,7 @@ export const capabilityRegistry = [
           properties: {
             customer_code: { type: "STRING", description: "Exact four-character code returned by lookup_customers." },
             name_hint: { type: "STRING", description: "Optional customer name fragment to resolve a code collision." },
+            business_date: { type: "STRING", description: "Optional exact target business date YYYY-MM-DD; supply it when the user explicitly names a day." },
           },
           required: ["customer_code"],
         },
@@ -419,7 +420,7 @@ export const capabilityRegistry = [
       requiredPermissionGroups: [["orders:view"]],
       declaration: {
         name: "get_business_day_orders",
-        description: "Read the complete bounded order list for one business date. Returns exact order IDs, current display numbers, versions, customer names and item counts. Use this before any day renumbering.",
+        description: "Read the complete bounded order list for one business date. Returns exact order IDs, current display numbers, versions, customer names, exact customer codes, item counts, and whether the business day is open or closed. Use this before creating or editing orders on a specific date and before any day renumbering.",
         parameters: {
           type: "OBJECT",
           properties: {
@@ -450,12 +451,13 @@ export const capabilityRegistry = [
       requiredPermissionGroups: [["customers:view", "customers:read"], ["orders:view", "orders:read"]],
       declaration: {
         name: "get_customer_orders",
-        description: "Read up to ten recent orders and their item delivery/financial statuses for one customer. First call lookup_customers and use the exact returned four-character code; if it collides, provide a name_hint. When the user asks about orders for multiple customers, issue one get_customer_orders call per customer in the SAME model response after the lookups are verified, so independent order reads can run concurrently. No order changes are performed.",
+        description: "Read a customer's recent orders and item delivery/financial statuses. Returns exact order_id, business_date, order_status, item states, and business-day open/closed metadata. First call lookup_customers and use the exact returned four-character code; if it collides, provide a name_hint. Before any order-creation request, ALWAYS read this first for the exact target day: pass the explicit YYYY-MM-DD date if the user named one; otherwise pass today's Palestine business date. This date filter must be used even if older than the ten most recent orders. Compare the returned order and day status; append to an existing non-cancelled order instead of creating a duplicate. No order changes are performed.",
         parameters: {
           type: "OBJECT",
           properties: {
             customer_code: { type: "STRING", description: "Exact four-character code returned by lookup_customers." },
             name_hint: { type: "STRING", description: "Optional customer name fragment to resolve a code collision." },
+            business_date: { type: "STRING", description: "Optional exact target date YYYY-MM-DD. Supply it when the user explicitly names a date." },
           },
           required: ["customer_code"],
         },
@@ -466,7 +468,7 @@ export const capabilityRegistry = [
       requiredPermissionGroups: [["customers:view", "customers:read"], ["orders:create"], ["orders:edit", "orders:write"]],
       declaration: {
         name: "create_order_with_items",
-        description: "Create one complete customer order and all its items atomically using the app's canonical order commands. First use lookup_customers and pass its exact customer_code; optionally pass name_hint for collisions. For a phone with no brand/model specified, always choose the Xiaomi catalog type (هاتف شاومي) automatically; do not ask the user to clarify. For non-phone devices, choose the exact active catalog type. Charger rule: set has_charger=true only when the user explicitly says with charger; if charger status is omitted or unclear, default to false (without charger) and do not ask. Each item may omit device_name only for a generic phone, which defaults to Xiaomi. manual_price_minor is allowed only for the catalog's Other device type. Uses today's Palestine business day, opening it only if the current account has settings:manage. Refuses duplicate same-customer/day orders, closed days, inactive devices/customers, and debt-limit violations. Does not deliver or charge items.",
+        description: "Create one complete customer order and all its items atomically. Before creating, ALWAYS call lookup_customers, get_customer_orders, get_business_day_orders, and get_device_catalog. Determine the target date: if the user explicitly names a date, convert it to business_date (YYYY-MM-DD); for DD-MM without a year use the current Palestine year only when the weekday/date is consistent, otherwise ask for the year; otherwise omit business_date so the server uses today in Palestine time. If get_customer_orders shows a non-cancelled order for this same target date, NEVER call this create capability: add the requested device(s) to that exact existing order with add_item_to_existing_order. This rule applies even if the user forgot an earlier order exists. Do not create a second order for the same customer/day. If the target business day is closed, set requires_bin_confirmation=true; the secure UI will request BIN and only Super Admin can reopen a closed day. If no order exists for the target date, create one; if the day itself does not exist, the canonical OPEN_DAY command creates it only when the account has settings:manage. For a phone with no brand/model specified, use Xiaomi (هاتف شاومي); for non-phone devices use the exact active catalog type. Set has_charger=true only when explicitly requested, otherwise false. manual_price_minor is only for the catalog Other device type. Do not deliver or charge items.",
         parameters: {
           type: "OBJECT",
           properties: {
@@ -485,6 +487,8 @@ export const capabilityRegistry = [
               },
             },
             notes: { type: "STRING", description: "Optional order notes, up to 500 characters." },
+            business_date: { type: "STRING", description: "Optional explicit target business date YYYY-MM-DD. Omit unless the user explicitly names a date." },
+            requires_bin_confirmation: { type: "BOOLEAN", description: "Set true only when the selected business day is closed; server rechecks the day and BIN." },
           },
           required: ["customer_code", "items"],
         },
@@ -495,7 +499,7 @@ export const capabilityRegistry = [
       requiredPermissionGroups: [["customers:view", "customers:read"], ["orders:create"], ["orders:edit", "orders:write"]],
       declaration: {
         name: "create_orders_batch",
-        description: "Create orders for multiple DIFFERENT customers in one database batch. Use this when one user message explicitly requests new orders for two or more customers. First resolve every customer with lookup_customers and fetch the active device catalog; pass each exact customer_code and the matching name_hint when needed. Group all requested items for each customer into that customer's single order. Expand quantities into one item entry per physical device (two phones means two repeated item entries in the same order). If the user specifies a phone brand/model, resolve that exact active catalog type; if it is not available, ask instead of silently changing the brand. Only a generic phone with no specified brand/model defaults to Xiaomi (هاتف شاومي). For non-phone devices use exact active catalog names. Do not include the same customer twice, do not use this for editing existing orders, and do not use it if any customer is ambiguous or unresolved. Set has_charger=true only when explicitly requested, otherwise false. The database returns a separate confirmed result for each customer; partial failures do not imply other customers failed. Supports 2 to 10 customers per batch.",
+        description: "Create orders for multiple DIFFERENT customers in one database batch for TODAY only. Do not use this tool when the user explicitly names another date; use create_order_with_items separately for each customer with the exact business_date. Before batching, read each customer's orders for today and the business-day status. Include only customers who have no non-cancelled order today. If a customer already has an order today, do not include them in this batch; add their requested devices to that exact existing order with add_item_to_existing_order instead. First resolve every customer with lookup_customers and fetch the active device catalog; pass each exact customer_code and the matching name_hint when needed. Group all requested items for each customer into that customer's single order. Expand quantities into one item entry per physical device (two phones means two repeated item entries in the same order). If the user specifies a phone brand/model, resolve that exact active catalog type; if it is not available, ask instead of silently changing the brand. Only a generic phone with no specified brand/model defaults to Xiaomi (هاتف شاومي). For non-phone devices use exact active catalog names. Do not include the same customer twice, do not use this for editing existing orders, and do not use it if any customer is ambiguous or unresolved. Set has_charger=true only when explicitly requested, otherwise false. The database returns a separate confirmed result for each customer; partial failures do not imply other customers failed. Supports 2 to 10 customers per batch.",
         parameters: {
           type: "OBJECT",
           properties: {
@@ -534,7 +538,7 @@ export const capabilityRegistry = [
       requiredPermissionGroups: [["customers:view", "customers:read"], ["orders:view", "orders:read"], ["orders:edit", "orders:write"], ["devices:view"]],
       declaration: {
         name: "add_order_items_batch",
-        description: "Add devices to multiple existing customer orders in ONE database batch. Use when one message explicitly asks to add items to two or more existing orders, or several items across customer orders. First resolve each customer with lookup_customers, fetch each exact target order with get_customer_orders, and fetch the active device catalog. Pass only exact customer_code, matching name_hint, order_id, and device_type_id from those reads. Expand quantities into one item entry per physical device. For generic phones, use the Xiaomi catalog device ID; for a specified brand/model, use its exact catalog ID and ask if unavailable rather than substituting. has_charger=true only when explicitly requested; otherwise false. Never use this to create a new order. Supports 2 to 20 item additions; each item is independently confirmed and idempotent. Partial failures do not imply other items failed.",
+        description: "Add devices to multiple existing customer orders in ONE database batch only when every target order is on an open business day and is not delivered. If any target order is delivered or its day is closed, do not use this batch tool; call add_item_to_existing_order for that order with requires_bin_confirmation=true so the secure BIN flow and Super Admin-only closed-day reopening rules apply. First resolve each customer with lookup_customers, fetch each exact target order with get_customer_orders, and fetch the active device catalog. Pass only exact customer_code, matching name_hint, order_id, and device_type_id from those reads. Expand quantities into one item entry per physical device. For generic phones, use the Xiaomi catalog device ID; for a specified brand/model, use its exact catalog ID and ask if unavailable rather than substituting. has_charger=true only when explicitly requested; otherwise false. Never use this to create a new order. Supports 2 to 20 item additions; each item is independently confirmed and idempotent. Partial failures do not imply other items failed.",
         parameters: {
           type: "OBJECT",
           properties: {
@@ -564,7 +568,7 @@ export const capabilityRegistry = [
       requiredPermissionGroups: [["customers:view", "customers:read"], ["orders:view", "orders:read"], ["orders:edit", "orders:write"], ["devices:view"]],
       declaration: {
         name: "add_item_to_existing_order",
-        description: "Add one catalog device item to an EXISTING order for the verified customer. First call lookup_customers, get_customer_orders, and get_device_catalog in this same request. Use the exact order_id from that customer's order list. If the item is a generic phone with no brand/model specified, resolve Xiaomi (هاتف شاومي) automatically from the active catalog; do not ask the user. If device_type_id/device_name is omitted for a generic phone, the server resolves Xiaomi. For non-phone devices, provide the exact catalog type. Set has_charger=true only when the user explicitly says with charger; if omitted or unclear, default to false. This modifies the existing order; it must not create a new order. The database rechecks the same-session customer proof, order ownership, open business day, active catalog device, and live orders:edit permission, then uses canonical ADD_ORDER_ITEM pricing/charger-fee rules. manual_price_minor is allowed only for the catalog Other device type.",
+        description: "Add one catalog device item to an EXISTING order for the verified customer. First call lookup_customers, get_customer_orders, and get_device_catalog. Use the exact order_id and target business_date from those reads. This is the required path whenever a non-cancelled order already exists for the same customer and target day; never create a second order. For a generic phone use Xiaomi (هاتف شاومي); for other devices use the exact active catalog type. has_charger=true only when explicitly requested, otherwise false. If the order status is delivered, or its business day is closed, set requires_bin_confirmation=true so the secure UI requests BIN. The database independently rechecks the customer/session proof, order ownership, current order/day status and permissions. A closed day may only be reopened by Super Admin with BIN; ordinary admins cannot bypass this restriction. For an open day with a non-delivered order, no BIN is needed. manual_price_minor is allowed only for the catalog Other device type.",
         parameters: {
           type: "OBJECT",
           properties: {
@@ -574,7 +578,8 @@ export const capabilityRegistry = [
             device_type_id: { type: "STRING", description: "Exact active device_type_id returned by get_device_catalog. May be omitted for a generic phone; the server then resolves Xiaomi automatically." },
             device_name: { type: "STRING", description: "Optional exact catalog name; for a generic phone without brand/model, use هاتف شاومي. Non-phone devices must specify their exact catalog name." },
             has_charger: { type: "BOOLEAN", description: "true only when the user explicitly says with charger; omitted means false (without charger)." },
-            manual_price_minor: { type: "INTEGER", description: "Optional positive ILS minor units, accepted only for the catalog Other device type." }
+            manual_price_minor: { type: "INTEGER", description: "Optional positive ILS minor units, accepted only for the catalog Other device type." },
+            requires_bin_confirmation: { type: "BOOLEAN", description: "Set true when the order is delivered or its business day is closed; the server independently verifies this." }
           },
           required: ["customer_code", "order_id"]
         }
@@ -1007,8 +1012,8 @@ export const readOnlyCapabilityNames = new Set<string>([
     get_customer_account_statement: ["lookup_customers"],
   };
   export const deferredMutationPrerequisites: Record<string, string[]> = {
-    create_order_with_items: ["lookup_customers", "get_device_catalog"],
-    create_orders_batch: ["lookup_customers", "get_device_catalog"],
+    create_order_with_items: ["lookup_customers", "get_customer_orders", "get_business_day_orders", "get_device_catalog"],
+    create_orders_batch: ["lookup_customers", "get_customer_orders", "get_business_day_orders", "get_device_catalog"],
     add_order_items_batch: ["lookup_customers", "get_customer_orders", "get_device_catalog"],
     add_item_to_existing_order: ["lookup_customers", "get_customer_orders", "get_device_catalog"],
     record_and_approve_customer_payment: ["lookup_customers"],
@@ -1048,11 +1053,14 @@ export const readOnlyCapabilityNames = new Set<string>([
     "record_and_approve_customer_payment","approve_payment_submission","adjust_customer_finances",
     "update_customer_protected_settings","deliver_order_item","cancel_order_item","cancel_order",
     "set_customer_active_status","set_admin_permission","suspend_admin","activate_admin",
-    "repair_customer_payment_allocations",
+    "repair_customer_payment_allocations","create_order_with_items","add_item_to_existing_order",
   ]);
 
 /** Payment wrappers verify BIN inside their own transaction AFTER idempotency lookup. Skipping the separate preflight lets a completed request replay its saved result without asking for BIN again; invalid attempts are still committed by the wrapper. */
 export function shouldPreflightBin(toolName: string, args: Record<string, unknown>): boolean {
+  if (toolName === "create_order_with_items" || toolName === "add_item_to_existing_order") {
+    return args.requires_bin_confirmation === true;
+  }
   if (!binProtectedCapabilityNames.has(toolName)) return false;
   if (toolName === "record_and_approve_customer_payment" || toolName === "approve_payment_submission") return false;
   if (toolName === "adjust_customer_finances") {

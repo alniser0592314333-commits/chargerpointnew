@@ -347,6 +347,41 @@ export const sarahChatService = {
     const durationMs = Math.round(performance.now() - startedAt);
     console.info("[SarahClientTiming]", { stage: "chat_open_session_prepare", durationMs, available: true });
     recordSarahDiagnostic("timing", "SARAH_TIMING_CHAT_OPEN_SESSION", `durationMs=${durationMs}`);
+
+    // Reuse the already refreshed, identity-checked token for a read-only server preflight.
+    // The server rechecks current DB permissions and never returns provider credentials.
+    const preflightStartedAt = performance.now();
+    try {
+      const response = await fetch(endpoint(), {
+        method: "POST",
+        headers: {
+          apikey: config.supabaseAnonKey,
+          Authorization: `Bearer ${session.token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ preflightOnly: true }),
+        cache: "no-store",
+        signal: AbortSignal.timeout(12000),
+      });
+      const result = await response.json().catch(() => null) as Record<string, unknown> | null;
+      if (!response.ok || result?.ok !== true || result.ready !== true) {
+        throw new Error(typeof result?.error === "string" ? result.error : `AI_PREFLIGHT_HTTP_${response.status}`);
+      }
+      console.info("[SarahClientTiming]", {
+        stage: "provider_preflight_ready",
+        durationMs: Math.round(performance.now() - preflightStartedAt),
+        modelId: typeof result.modelId === "string" ? result.modelId : "configured",
+      });
+      recordSarahDiagnostic("timing", "SARAH_TIMING_PROVIDER_PREFLIGHT", `durationMs=${Math.round(performance.now() - preflightStartedAt)}`);
+    } catch (error) {
+      console.warn("[SarahClientTiming]", {
+        stage: "provider_preflight_unavailable",
+        durationMs: Math.round(performance.now() - preflightStartedAt),
+        errorCode: error instanceof Error ? error.message.slice(0, 80) : "UNKNOWN",
+      });
+      // A warm-up failure must not block a real message; the normal request keeps
+      // its full server-side authentication, permission and provider checks.
+    }
   },
 
   async getProgress(

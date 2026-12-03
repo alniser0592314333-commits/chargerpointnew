@@ -173,7 +173,7 @@ jobs:
         env:
           VITE_SUPABASE_URL: ''
           VITE_SUPABASE_ANON_KEY: ''
-        run: npx vitest run supabase/tests/sarah_ai_chat_contract.test.ts supabase/tests/sarah_ai_task_completion_contract.test.ts supabase/tests/sarah_ai_financial_postcondition_contract.test.ts supabase/functions/sarah-ai-chat/taskState.test.ts supabase/functions/sarah-ai-chat/checkpointState.test.ts supabase/functions/sarah-ai-chat/capabilityRouter.test.ts supabase/functions/sarah-ai-chat/fastReadRouter.test.ts supabase/functions/sarah-ai-chat/capabilityRegistry.test.ts supabase/functions/sarah-ai-chat/taskPlan.test.ts supabase/functions/sarah-ai-chat/taskRecovery.test.ts src/services/ai/sarahErrorCatalog.test.ts src/tests/sarah_order_defaults_bin_contract.test.ts src/tests/sarah_account_operation_scope.test.ts src/tests/sarah_account_switch_isolation_contract.test.ts src/tests/sarah_conversation_persistence_contract.test.ts src/tests/sarah_history_bounds.test.ts src/tests/sarah_input_queue_contract.test.ts src/tests/sarah_input_queue_multitab.test.ts src/tests/sarah_confirmation_recovery_contract.test.ts src/tests/sarah_visible_partial_progress_contract.test.ts src/components/pages/SarahMessageContent.test.tsx src/tests/sarah_cloud_conversation_archive_contract.test.ts src/tests/sarah_voice_messages_contract.test.ts src/tests/sarah_unbounded_retry_contract.test.ts
+        run: npx vitest run supabase/tests/sarah_ai_chat_contract.test.ts supabase/tests/sarah_ai_task_completion_contract.test.ts supabase/tests/sarah_ai_financial_postcondition_contract.test.ts supabase/functions/sarah-ai-chat/taskState.test.ts supabase/functions/sarah-ai-chat/checkpointState.test.ts supabase/functions/sarah-ai-chat/capabilityRouter.test.ts supabase/functions/sarah-ai-chat/fastReadRouter.test.ts supabase/functions/sarah-ai-chat/capabilityRegistry.test.ts supabase/functions/sarah-ai-chat/taskPlan.test.ts supabase/functions/sarah-ai-chat/taskRecovery.test.ts src/services/ai/sarahErrorCatalog.test.ts src/tests/sarah_order_defaults_bin_contract.test.ts src/tests/sarah_order_day_intent_contract.test.ts src/tests/sarah_account_operation_scope.test.ts src/tests/sarah_account_switch_isolation_contract.test.ts src/tests/sarah_conversation_persistence_contract.test.ts src/tests/sarah_history_bounds.test.ts src/tests/sarah_input_queue_contract.test.ts src/tests/sarah_input_queue_multitab.test.ts src/tests/sarah_confirmation_recovery_contract.test.ts src/tests/sarah_visible_partial_progress_contract.test.ts src/components/pages/SarahMessageContent.test.tsx src/tests/sarah_cloud_conversation_archive_contract.test.ts src/tests/sarah_voice_messages_contract.test.ts src/tests/sarah_unbounded_retry_contract.test.ts
 
       - name: Run Sarah permission epoch invalidation contracts
         env:
@@ -1612,10 +1612,6 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/sarah_ai_admin_read_capabilities.test.sql
-      - name: Verify Sarah adds catalog items to existing orders with live permission checks
-        env:
-          PGPASSWORD: postgres
-        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/sarah_ai_add_item_to_existing_order.test.sql
       - name: Verify concurrent Sarah admin workloads remain unmetered
         env:
           PGPASSWORD: postgres
@@ -1681,6 +1677,15 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/admin_bin_unicode_digit_normalization.test.sql
+
+      - name: Apply Sarah order day routing and secure reopen migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261203090000_sarah_ai_order_day_routing_and_secure_reopen.sql
+      - name: Verify Sarah existing-order additions, BIN checks, and live permissions
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/sarah_ai_add_item_to_existing_order.test.sql
 
   verify-sarah-order-batch-migration:
     name: Verify Sarah order batch RPC migration

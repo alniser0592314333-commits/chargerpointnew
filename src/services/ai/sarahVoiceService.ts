@@ -5,6 +5,9 @@ import { recordSarahDiagnostic } from "./sarahDiagnosticsJournal";
 const BUCKET = "sarah-voice-messages";
 const MAX_AUDIO_BYTES = 8 * 1024 * 1024;
 const MAX_AUDIO_DURATION_MS = 120000;
+
+type PreparedLiveToken = { token: string; model: string; expiresAt: number; startBy: number };
+const preparedLiveTokens = new Map<string, PreparedLiveToken>();
 const ALLOWED_MIME_TYPES = new Set([
   "audio/webm", "audio/mp4", "audio/ogg", "audio/wav",
   "audio/mpeg", "audio/aac", "audio/3gpp",
@@ -99,6 +102,7 @@ const invokeVoiceFunction = async <T>(
         },
         body: JSON.stringify(payload),
         cache: "no-store",
+        ...((action === "preflight" || action === "live_token") ? { signal: AbortSignal.timeout(22000) } : {}),
       });
   } catch (error) {
     recordSarahDiagnostic("voice_edge", "transport_failed", `action=${action}; fetchMs=${Math.round(performance.now() - fetchStartedAt)}; totalMs=${Math.round(performance.now() - requestStartedAt)}; error=${error instanceof Error ? error.name : "UNKNOWN"}`);
@@ -171,6 +175,32 @@ export const sarahVoiceService = {
       throw new Error(response.status === 413 ? "AUDIO_SIZE_LIMIT" : `AUDIO_UPLOAD_FAILED_${response.status}_${body.slice(0, 100)}`);
     }
     return { path, mimeType: base, durationMs, sizeBytes: blob.size };
+  },
+
+  clearPreparedSession(): void {
+    preparedLiveTokens.clear();
+  },
+
+  async prepareSession(expectedAuthUserId: string): Promise<void> {
+    const startedAt = performance.now();
+    preparedLiveTokens.clear();
+    const result = await invokeVoiceFunction<{
+      ready?: boolean;
+      liveToken?: string;
+      model?: string;
+      expiresAt?: string;
+      newSessionExpireTime?: string;
+    }>(expectedAuthUserId, { action: "preflight" });
+    const expiresAt = typeof result.expiresAt === "string" ? Date.parse(result.expiresAt) : NaN;
+    const startBy = typeof result.newSessionExpireTime === "string" ? Date.parse(result.newSessionExpireTime) : NaN;
+    if (result.ready !== true || typeof result.liveToken !== "string" || !result.liveToken
+      || typeof result.model !== "string" || !result.model
+      || !Number.isFinite(expiresAt) || !Number.isFinite(startBy)
+      || expiresAt <= Date.now() || startBy <= Date.now()) {
+      throw new Error("VOICE_PROVIDER_PREFLIGHT_UNAVAILABLE");
+    }
+    preparedLiveTokens.set(expectedAuthUserId, { token: result.liveToken, model: result.model, expiresAt, startBy });
+    recordSarahDiagnostic("voice_preflight", "ready", `durationMs=${Math.round(performance.now() - startedAt)}; liveTokenPrepared=true`);
   },
 
   async transcribe(expectedAuthUserId: string, path: string, mimeType: string): Promise<string> {
@@ -248,6 +278,14 @@ export const sarahVoiceService = {
   },
 
   async requestLiveToken(expectedAuthUserId: string): Promise<{ token: string; model: string; expiresAt: string }> {
+    assertAccount(expectedAuthUserId);
+    const prepared = preparedLiveTokens.get(expectedAuthUserId);
+    preparedLiveTokens.delete(expectedAuthUserId);
+    if (prepared && Date.now() < prepared.startBy && Date.now() < prepared.expiresAt) {
+      recordSarahDiagnostic("voice_live_token", "prefetched_reused");
+      return { token: prepared.token, model: prepared.model, expiresAt: new Date(prepared.expiresAt).toISOString() };
+    }
+    recordSarahDiagnostic("voice_live_token", "prefetch_expired_or_missing");
     return invokeVoiceFunction(expectedAuthUserId, { action: "live_token" });
   },
 };
