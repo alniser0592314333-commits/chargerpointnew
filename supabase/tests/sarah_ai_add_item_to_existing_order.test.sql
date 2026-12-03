@@ -94,6 +94,53 @@ BEGIN
 END;
 $verify_existing_order_item$;
 
+-- Calling the create-order capability for a customer who already has an order
+-- on the target date must append to that order instead of creating a duplicate.
+SET ROLE authenticated;
+SELECT pg_catalog.set_config('request.jwt.claim.role','authenticated',false);
+SELECT pg_catalog.set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000009',false);
+SELECT pg_catalog.set_config('request.jwt.claim.session_id','20000000-0000-4000-8000-000000000009',false);
+DO $create_order_appends_to_existing$
+DECLARE
+  v_lookup jsonb;
+  v_code text;
+  v_result jsonb;
+  v_before_orders integer;
+  v_after_orders integer;
+  v_item_count integer;
+BEGIN
+  v_lookup:=public.sarah_ai_lookup_customers('Sarah Existing Order Fixture');
+  v_code:=v_lookup->'matches'->0->>'customer_code';
+  SELECT count(*) INTO v_before_orders FROM public.orders
+  WHERE customer_id='aaab0000-0000-4000-8000-000000000001' AND deleted_at IS NULL;
+
+  v_result:=public.sarah_ai_create_order_with_items(
+    'ddab0000-0000-4000-8000-000000000005',
+    v_code,'Sarah Existing Order Fixture',
+    '[{"device_name":"Xiaomi","has_charger":true}]'::jsonb,
+    NULL,
+    current_date+5000,
+    NULL
+  );
+
+  IF v_result->>'ok'<>'true'
+     OR v_result->>'action'<>'ADDED_TO_EXISTING_ORDER'
+     OR v_result->>'order_id'<>'ccab0000-0000-4000-8000-000000000001' THEN
+    RAISE EXCEPTION 'Create-order path did not append to the existing target-day order: %',v_result;
+  END IF;
+
+  SELECT count(*) INTO v_after_orders FROM public.orders
+  WHERE customer_id='aaab0000-0000-4000-8000-000000000001' AND deleted_at IS NULL;
+  SELECT count(*) INTO v_item_count FROM public.order_items
+  WHERE order_id='ccab0000-0000-4000-8000-000000000001' AND deleted_at IS NULL;
+  IF v_after_orders<>v_before_orders OR v_item_count<>2 THEN
+    RAISE EXCEPTION 'Create-order append created a duplicate or failed to add exactly one item: orders % -> %, items %',
+      v_before_orders,v_after_orders,v_item_count;
+  END IF;
+END;
+$create_order_appends_to_existing$;
+RESET ROLE;
+
 -- A closed business day must request BIN before any existing-order mutation.
 UPDATE public.business_days SET is_closed=true,status='CLOSED'
 WHERE id='bbab0000-0000-4000-8000-000000000001';
