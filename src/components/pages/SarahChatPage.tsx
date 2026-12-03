@@ -187,7 +187,10 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     if (!accountId) { sessionPreparationRef.current = null; return; }
     let active = true;
     recordSarahDiagnostic("connection", "SARAH_CHAT_OPENED", "Preparing authenticated session and read-only provider preflight.");
-    const preparation = sarahChatService.prepareSession(accountId);
+    const preparation = Promise.all([
+      sarahChatService.prepareSession(accountId),
+      sarahVoiceService.prepareSession(accountId),
+    ]).then(() => undefined);
     sessionPreparationRef.current = preparation;
     void preparation.catch((error) => {
       if (!active) return;
@@ -1057,6 +1060,8 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     }
     const durationMs = durationOverride ?? audioDurationMs;
     const mimeType = mimeOverride || audioMimeType || blob.type.split(";")[0] || "audio/webm";
+    await sessionPreparationRef.current?.catch(() => undefined);
+    if (!isCurrent(accountId)) return;
     setAudioUploading(true);
     cancelTranscriptionRef.current = false;
     setError("");
