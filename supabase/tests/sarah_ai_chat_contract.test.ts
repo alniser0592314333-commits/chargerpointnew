@@ -139,7 +139,7 @@ describe("Sarah chat gateway security contract", () => {
   });
 
   it("uses the trusted Palestine date for relative today order queries", () => {
-    expect(source).toContain('timeZone: "Asia/Gaza"');
+    expect(source).toContain('timeZone: "Asia/Jerusalem"');
     expect(source).toContain("Authoritative Palestine local date (Asia/Gaza)");
     expect(source).toContain("asksForToday && !explicitDateInRequest");
     expect(source).toContain("? palestineBusinessDate");
