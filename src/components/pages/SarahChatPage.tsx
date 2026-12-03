@@ -3,7 +3,6 @@ import { ArrowUp, Sparkles, AlertCircle, X, LogOut, MessageSquare, ClipboardCopy
 import { sarahChatService, SarahPartialTaskError, SarahServiceError, type SarahPendingBinAction, type SarahTaskProgress } from "../../services/ai/sarahChatService";
 import { sendSmsUsingSystemDefaultSim } from "../../services/nativeSms";
 import { UserSession } from "../../services/auth/authService";
-import { Button } from "../ui/Button";
 import { SarahMessageContent } from "./SarahMessageContent";
 import { canResumeBinConfirmationState, isPendingBinConfirmationRecord, sarahInputQueue, SarahInputRecord } from "../../application/ai/sarahInputQueue";
 import { sarahConversationStore, type SarahConversationCursor } from "../../application/ai/sarahConversationStore";
