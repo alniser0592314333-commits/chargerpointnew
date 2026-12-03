@@ -110,7 +110,7 @@ export const MultiProviderSettingsSection: React.FC<{ locale: "ar" | "en" }> = (
       const result = await aiSettingsService.testProvider(card.providerId, card.serviceType);
       if (!result.connected) throw new Error(result.error || "PROVIDER_CONNECTION_FAILED");
       await refresh();
-      setNotice(ar ? "اختبار الاتصال ناجح. يمكنك تفعيل المزوّد عند اكتمال ربط مساره." : "Connection test succeeded. You may enable this provider once its runtime route is integrated.");
+      setNotice(ar ? "اختبار الاتصال ناجح. يمكنك تفعيل المزوّد؛ واختبر عينة الصوت للتأكد من جودة العربية." : "Connection test succeeded. You may enable this provider; listen to an audio sample to verify Arabic quality.");
     } catch (e) { setError(errorText(e, ar)); }
     finally { setBusy(null); }
   };
