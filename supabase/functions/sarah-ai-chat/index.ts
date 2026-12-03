@@ -868,7 +868,8 @@ Deno.serve(async (req) => {
   let apiKey = "";
   let geminiProviderReady = false;
   let llmFallbackProviders: SarahLLMProviderConfig[] = [];
-  // Read optional, explicitly enabled LLM fallback credentials alongside Gemini.
+  // Skip these two serial round trips from the previous implementation by reading
+  // Gemini and the optional, explicitly enabled LLM fallback credentials together.
   // The DB permissions and Sarah capability executor remain the authority.
   if (!confirmationMode && !fastReadRoute) {
     const providerConfigStartedAt = Date.now();
