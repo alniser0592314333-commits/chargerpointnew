@@ -9,6 +9,7 @@ type Props = {
   className?: string;
 };
 
+// A restrained line-art mark: no orb, portrait badge, gradients, or decorative rings.
 const SarahAvatar: React.FC<Props> = ({ state = "idle", size = "md", className = "" }) => (
   <span
     className={`sarah-avatar sarah-avatar--${state} sarah-avatar--${size} ${className}`.trim()}
@@ -21,20 +22,14 @@ const SarahAvatar: React.FC<Props> = ({ state = "idle", size = "md", className =
     }
     data-presence={state}
   >
-    <span className="sarah-avatar__aura" />
-    <span className="sarah-avatar__core">
-      <span className="sarah-avatar__mist sarah-avatar__mist--one" />
-      <span className="sarah-avatar__mist sarah-avatar__mist--two" />
-      <span className="sarah-avatar__mist sarah-avatar__mist--three" />
-      <span className="sarah-avatar__light" />
-      <svg className="sarah-avatar__portrait" viewBox="0 0 64 64" aria-hidden="true">
-        <path d="M16 53c1-11 7-17 16-17s15 6 16 17c-5 5-11 7-16 7s-11-2-16-7Z" fill="rgba(245,255,251,.88)" />
-        <path d="M19 29c-2-13 5-22 14-22 11 0 16 9 13 23l-3 10c-2-5-5-8-10-8s-9 3-11 8l-3-11Z" fill="rgba(17,73,77,.9)" />
-        <circle cx="32" cy="27" r="10" fill="rgba(239,255,248,.94)" />
-        <path d="M21 25c1-11 7-16 13-16 8 0 13 6 13 15-4-4-7-7-13-7-5 0-9 3-13 8Z" fill="rgba(12,57,67,.94)" />
-      </svg>
-    </span>
-    <span className="sarah-avatar__ring" />
+    <svg className="sarah-avatar__portrait" viewBox="0 0 48 48" aria-hidden="true">
+      <path d="M10.5 41c1.7-7.2 6.5-11.1 13.5-11.1S35.8 33.8 37.5 41" />
+      <path d="M14.1 21.7c0-9.2 4.4-15 10.2-15s10.2 5.8 10.2 15c0 7.3-4.7 12.1-10.2 12.1s-10.2-4.8-10.2-12.1Z" />
+      <path d="M13.9 20.4c1.2-8.3 5-12.6 11.3-12.6 4.5 0 8.2 2.7 9.4 7.7" />
+      <path d="M14.5 18.7c-1.7 1.8-2.6 4.2-2.6 7.1M33.5 18.7c1.7 1.8 2.6 4.2 2.6 7.1" />
+      <path d="M20.1 23.8h.1m7.6 0h.1M21.2 27.7c1.7 1.3 3.9 1.3 5.6 0" />
+      <path d="M18.5 33.3 24 37l5.5-3.7" />
+    </svg>
   </span>
 );
 
