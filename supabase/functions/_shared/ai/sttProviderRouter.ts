@@ -89,7 +89,8 @@ async function requestTranscript(
     );
   } else {
     const form = new FormData();
-    form.set("file", audioBlob, "sarah-voice-recording");
+    const extension = mimeType === "audio/webm" ? "webm" : mimeType === "audio/mp4" ? "m4a" : mimeType === "audio/ogg" ? "ogg" : mimeType === "audio/wav" ? "wav" : mimeType === "audio/mpeg" ? "mp3" : mimeType === "audio/aac" ? "aac" : "3gp";
+    form.set("file", audioBlob, `sarah-voice-recording.${extension}`);
     const endpoint = provider.providerId === "elevenlabs"
       ? "https://api.elevenlabs.io/v1/speech-to-text"
       : provider.providerId === "openai"
