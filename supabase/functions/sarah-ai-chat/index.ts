@@ -2986,7 +2986,7 @@ Deno.serve(async (req) => {
         currentCapability: null,
         modelRequestStartedAt: new Date().toISOString(),
       });
-      const firstResponse = await callGeminiWithFallback(firstPayload);
+      const firstResponse = await callModelWithFailover(firstPayload);
       if (!firstResponse.ok) {
         await firstResponse.body?.cancel().catch(() => undefined);
         return await handleGeminiResponseFailure(firstResponse.status);
