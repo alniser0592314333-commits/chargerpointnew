@@ -192,6 +192,8 @@ function errorText(error: unknown, ar: boolean) {
     DEEPGRAM_API_KEY_REJECTED: ["مفتاح Deepgram غير صحيح أو لا يملك الصلاحية.", "Deepgram rejected this API key."],
     DEEPGRAM_QUOTA_OR_RATE_LIMIT: ["وصلت إلى حد الاستخدام في Deepgram.", "Deepgram quota or rate limit was reached."],
     ELEVENLABS_API_KEY_REJECTED: ["مفتاح ElevenLabs غير صحيح أو لا يملك الصلاحية.", "ElevenLabs rejected this API key."],
+    ELEVENLABS_VOICE_ID_REQUIRED: ["أدخل Voice ID الصحيح من حساب ElevenLabs.", "Enter a valid ElevenLabs Voice ID."],
+    ELEVENLABS_VOICE_NOT_FOUND: ["Voice ID غير موجود أو غير متاح لهذا المفتاح.", "The ElevenLabs Voice ID was not found or is unavailable to this key."],
     ELEVENLABS_QUOTA_OR_RATE_LIMIT: ["وصلت إلى حد الاستخدام في ElevenLabs.", "ElevenLabs quota or rate limit was reached."],
     OPENAI_API_KEY_REJECTED: ["مفتاح OpenAI غير صحيح أو لا يملك الصلاحية.", "OpenAI rejected this API key."],
     OPENAI_QUOTA_OR_RATE_LIMIT: ["وصلت إلى حد الاستخدام في OpenAI.", "OpenAI quota or rate limit was reached."],
