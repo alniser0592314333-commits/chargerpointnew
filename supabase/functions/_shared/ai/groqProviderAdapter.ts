@@ -36,7 +36,7 @@ export const groqProviderAdapter: AIProviderAdapter = {
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const response = await fetch(
-        `${GROQ_API_BASE}/models/${encodeURIComponent(profile.modelId)}`,
+        `${GROQ_API_BASE}/models`,
         { method: "GET", headers: { Authorization: `Bearer ${apiKey}` }, signal: controller.signal },
       );
       if (response.status === 401 || response.status === 403) {
@@ -45,6 +45,11 @@ export const groqProviderAdapter: AIProviderAdapter = {
       if (response.status === 404) return { connected: false, error: "GROQ_MODEL_NOT_FOUND" };
       if (response.status === 429) return { connected: false, error: "GROQ_QUOTA_OR_RATE_LIMIT" };
       if (!response.ok) return { connected: false, error: response.status >= 500 ? "GROQ_PROVIDER_UNAVAILABLE" : "GROQ_CONNECTION_FAILED" };
+      const payload = await response.json().catch(() => null) as { data?: Array<{ id?: string }> } | null;
+      const models = Array.isArray(payload?.data) ? payload.data : [];
+      if (models.length && !models.some((model) => model.id === profile.modelId)) {
+        return { connected: false, error: "GROQ_MODEL_NOT_FOUND" };
+      }
       return { connected: true };
     } catch (error) {
       return {
