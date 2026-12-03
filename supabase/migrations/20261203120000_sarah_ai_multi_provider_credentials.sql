@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS public.sarah_ai_provider_credentials (
   provider_id text NOT NULL CHECK (provider_id IN ('gemini','groq','deepgram','elevenlabs','openai','cloudflare')),
   service_type text NOT NULL CHECK (service_type IN ('llm','stt','tts')),
   model_id text NOT NULL CHECK (length(model_id) BETWEEN 1 AND 128),
+  priority integer NOT NULL DEFAULT 100 CHECK (priority BETWEEN 1 AND 1000),
   generation_config jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(generation_config) = 'object'),
   extra_config jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(extra_config) = 'object'),
   secret_id uuid,
@@ -41,6 +42,7 @@ BEGIN
       'provider_id', c.provider_id,
       'service_type', c.service_type,
       'model_id', c.model_id,
+      'priority', c.priority,
       'generation_config', c.generation_config,
       'extra_config', c.extra_config,
       'enabled', c.enabled,
@@ -56,12 +58,15 @@ BEGIN
 END;
 $function$;
 
+DROP FUNCTION IF EXISTS public.sarah_ai_save_provider_credential(text,text,text,jsonb,jsonb,integer,text);
+
 CREATE OR REPLACE FUNCTION public.sarah_ai_save_provider_credential(
   p_provider_id text,
   p_service_type text,
   p_model_id text,
   p_generation_config jsonb DEFAULT '{}'::jsonb,
   p_extra_config jsonb DEFAULT '{}'::jsonb,
+  p_priority integer DEFAULT 100,
   p_api_key text DEFAULT NULL
 )
 RETURNS jsonb
@@ -87,6 +92,9 @@ BEGIN
      OR (p_provider_id = 'elevenlabs' AND p_service_type NOT IN ('tts','stt'))
      OR (p_provider_id = 'openai' AND p_service_type NOT IN ('llm','stt','tts')) THEN
     RAISE EXCEPTION 'Provider does not support this service type' USING ERRCODE = '22023';
+  END IF;
+  IF p_priority IS NULL OR p_priority NOT BETWEEN 1 AND 1000 THEN
+    RAISE EXCEPTION 'Provider priority must be between 1 and 1000' USING ERRCODE = '22023';
   END IF;
   IF p_model_id IS NULL OR p_model_id !~ '^[A-Za-z0-9._:/-]{1,128}$' OR p_model_id LIKE '%..%' THEN
     RAISE EXCEPTION 'Invalid model identifier' USING ERRCODE = '22023';
@@ -138,15 +146,16 @@ BEGIN
   END IF;
 
   INSERT INTO public.sarah_ai_provider_credentials (
-    provider_id, service_type, model_id, generation_config, extra_config,
+    provider_id, service_type, model_id, priority, generation_config, extra_config,
     secret_id, enabled, last_tested_at, last_test_status,
     updated_by_auth_user_id, created_at, updated_at
   ) VALUES (
-    p_provider_id, p_service_type, p_model_id, p_generation_config, p_extra_config,
+    p_provider_id, p_service_type, p_model_id, p_priority, p_generation_config, p_extra_config,
     v_secret_id, false, NULL, NULL, v_actor, now(), now()
   )
   ON CONFLICT (provider_id, service_type) DO UPDATE SET
     model_id = EXCLUDED.model_id,
+    priority = EXCLUDED.priority,
     generation_config = EXCLUDED.generation_config,
     extra_config = EXCLUDED.extra_config,
     secret_id = EXCLUDED.secret_id,
@@ -182,6 +191,7 @@ BEGIN
     'provider_id', c.provider_id,
     'service_type', c.service_type,
     'model_id', c.model_id,
+    'priority', c.priority,
     'generation_config', c.generation_config,
     'extra_config', c.extra_config,
     'enabled', c.enabled,
