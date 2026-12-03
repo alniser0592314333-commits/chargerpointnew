@@ -27,4 +27,18 @@ describe("Sarah first live-voice response timing diagnostics", () => {
     expect(liveToken).toContain('logVoiceTiming("live_token_response_parsed"');
     expect(liveToken).not.toContain('logVoiceTiming("live_token_created", undefined, { token: tokenData.name');
   });
+  it("warms the authenticated voice transcription provider before recording is enabled", () => {
+    const warmup = voiceEdge.slice(voiceEdge.indexOf('if (action === "warmup")'), voiceEdge.indexOf('if (action === "transcribe")'));
+    expect(voiceEdge).toContain('"live_token", "warmup"');
+    expect(warmup).toContain('caller.rpc("sarah_ai_get_chat_access_context"');
+    expect(warmup).toContain('admin.rpc("sarah_ai_get_runtime_config")');
+    expect(warmup).toContain('admin.rpc("sarah_ai_get_provider_secret")');
+    expect(warmup).toContain("gemini-3.8-flash:generateContent");
+    expect(warmup).toContain("maxOutputTokens: 1");
+    expect(warmup).toContain("ready: true");
+    const voiceService = readFileSync("src/services/ai/sarahVoiceService.ts", "utf8");
+    expect(voiceService).toContain('action: "warmup"');
+    expect(voiceService).toContain("SARAH_TIMING_VOICE_PROVIDER_WARMUP");
+  });
+
 });
