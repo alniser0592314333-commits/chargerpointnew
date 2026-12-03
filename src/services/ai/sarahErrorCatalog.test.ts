@@ -22,6 +22,14 @@ describe("Sarah error contract", () => {
     expect(result.message).toContain("قراءة البيانات");
   });
 
+  it("classifies an unverified audit continuation as unknown and fail-closed", () => {
+    const result = resolveSarahError("AI_AUDIT_CONTINUATION_NOT_VERIFIED");
+    expect(result.category).toBe("DATA_INTEGRITY");
+    expect(result.executionOutcome).toBe("UNKNOWN");
+    expect(result.retryable).toBe(false);
+    expect(result.message).toContain("تدقيق توزيع الدفعات");
+  });
+
   it("classifies prior financial outcome verification as read-only and fail-closed", () => {
     const readOnly = resolveSarahError("AI_TASK_HISTORY_READ_ONLY");
     expect(readOnly.executionOutcome).toBe("NOT_EXECUTED");
