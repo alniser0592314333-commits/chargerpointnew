@@ -5,7 +5,7 @@ BEGIN;
 DO $create_order_overload$
 DECLARE
   v_definition text;
-  v_signature_marker text := 'p_notes text DEFAULT NULL::text)';
+  v_signature_marker text := 'p_notes text DEFAULT NULL';
   v_date_marker text := 'v_day_date:=(now() AT TIME ZONE ''Asia/Jerusalem'')::date;';
   v_payload_marker text := 'v_request_payload:=jsonb_build_object(''customer_code'',v_code,''name_hint'',v_name_hint,''items'',p_items,''notes'',p_notes);';
   v_closed_marker text := $old$
@@ -32,14 +32,13 @@ BEGIN
   v_definition := pg_catalog.pg_get_functiondef(
     'public.sarah_ai_create_order_with_items(uuid,text,text,jsonb,text)'::regprocedure
   );
-  IF (length(v_definition)-length(replace(v_definition,v_signature_marker,'')))/length(v_signature_marker) <> 1
+  IF position(v_signature_marker in v_definition)=0
      OR (length(v_definition)-length(replace(v_definition,v_date_marker,'')))/length(v_date_marker) <> 1
      OR (length(v_definition)-length(replace(v_definition,v_payload_marker,'')))/length(v_payload_marker) <> 1
      OR (length(v_definition)-length(replace(v_definition,v_closed_marker,'')))/length(v_closed_marker) <> 1 THEN
     RAISE EXCEPTION 'Sarah order creator changed; refusing unsafe overload patch';
   END IF;
-  v_definition := replace(v_definition, v_signature_marker,
-    'p_notes text DEFAULT NULL::text, p_business_date date DEFAULT NULL, p_bin text DEFAULT NULL)');
+  v_definition := regexp_replace(v_definition, 'p_notes text DEFAULT NULL(::text)?', 'p_notes text, p_business_date date, p_bin text');
   v_definition := replace(v_definition, v_date_marker,
     'v_day_date:=COALESCE(p_business_date,(now() AT TIME ZONE ''Asia/Jerusalem'')::date);');
   v_definition := replace(v_definition, v_payload_marker,
@@ -79,7 +78,7 @@ DO $customer_order_date_overload$
 DECLARE
   v_definition text;
   v_name_hint_marker text := 'p_name_hint text DEFAULT NULL::text,';
-  v_limit_marker text := 'p_limit integer DEFAULT 10)';
+  v_limit_marker text := 'p_limit integer DEFAULT 10';
   v_orders_marker text := $marker$    FROM public.orders
     WHERE customer_id = v_customer_id AND deleted_at IS NULL$marker$;
   v_orders_replacement text := $replacement$    FROM public.orders
@@ -97,9 +96,12 @@ BEGIN
      OR (length(v_definition)-length(replace(v_definition,v_orders_marker,'')))/length(v_orders_marker) <> 1 THEN
     RAISE EXCEPTION 'Sarah customer-order query changed; refusing unsafe date-filter overload';
   END IF;
-  v_definition := replace(v_definition,v_name_hint_marker,'p_name_hint text,');
-  v_definition := replace(v_definition,v_limit_marker,'p_limit integer, p_business_date date)');
+  v_definition := regexp_replace(v_definition,'p_name_hint text DEFAULT NULL(::text)?,','p_name_hint text,');
+  v_definition := regexp_replace(v_definition,'p_limit integer DEFAULT 10','p_limit integer, p_business_date date');
   v_definition := replace(v_definition,v_orders_marker,v_orders_replacement);
+  IF position('p_business_date date' in v_definition)=0 THEN
+    RAISE EXCEPTION 'Sarah customer-order date parameter was not added';
+  END IF;
   EXECUTE v_definition;
 END;
 $customer_order_date_overload$;
