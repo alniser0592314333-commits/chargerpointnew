@@ -24,6 +24,8 @@ describe("Sarah order day selection and duplicate-order prevention", () => {
   it("filters the customer order read to the exact target day, defaulting to Palestine today for implicit new orders", () => {
     expect(gateway).toContain("const isOrderCreationRequest =");
     expect(gateway).toContain("isOrderCreationRequest ? palestineBusinessDate : null");
+    expect(gateway).toContain('timeZone: "Asia/Jerusalem"');
+    expect(gateway).not.toContain('timeZone: "Asia/Gaza"');
     expect(registry).toContain("otherwise pass today's Palestine business date");
     expect(migration).toContain("COALESCE(p_business_date,(now() AT TIME ZONE ''Asia/Jerusalem'')::date)");
   });
