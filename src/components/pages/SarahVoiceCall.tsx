@@ -15,7 +15,6 @@ type Props = {
   onSendTranscript: (text: string, onAssistantResponse: (answer: string) => Promise<void>) => Promise<void>;
   onClose: () => void;
   disabled?: boolean;
-  onPrepareSession?: () => Promise<void>;
   onVoiceStateChange?: (state: "idle" | "connecting" | "listening" | "thinking" | "speaking" | "error") => void;
 };
 
@@ -58,7 +57,7 @@ const splitForSpeech = (value: string, maxLength = 1000): string[] => {
   return chunks;
 };
 
-const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose, disabled = false, onPrepareSession, onVoiceStateChange }) => {
+const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose, disabled = false, onVoiceStateChange }) => {
   const [connecting, setConnecting] = useState(false);
   const [connected, setConnected] = useState(false);
   const [micEnabled, setMicEnabled] = useState(false);

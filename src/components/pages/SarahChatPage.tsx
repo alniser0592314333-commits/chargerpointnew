@@ -2018,7 +2018,6 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         accountId={session.authUserId}
         disabled={busy || Boolean(pendingBinAction) || hydratedAccount !== session.authUserId}
         onClose={() => setVoiceCallOpen(false)}
-        onPrepareSession={() => sessionPreparationRef.current || Promise.resolve()}
         onSendTranscript={(recognizedText, onAssistantResponse) => send(recognizedText, undefined, onAssistantResponse)}
         onVoiceStateChange={setVoicePresenceState}
       />}
