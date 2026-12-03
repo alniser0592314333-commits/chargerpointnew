@@ -181,12 +181,15 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   const [uploadedAudioPath, setUploadedAudioPath] = useState<string | null>(null);
   const [voiceCallOpen, setVoiceCallOpen] = useState(false);
   const [voicePresenceState, setVoicePresenceState] = useState<SarahPresenceState>("idle");
+  const sessionPreparationRef = useRef<Promise<void> | null>(null);
   useEffect(() => {
     const accountId = session?.authUserId;
-    if (!accountId) return;
+    if (!accountId) { sessionPreparationRef.current = null; return; }
     let active = true;
-    recordSarahDiagnostic("connection", "SARAH_CHAT_OPENED", "Preparing authenticated session; no provider generation request is sent.");
-    void sarahChatService.prepareSession(accountId).catch((error) => {
+    recordSarahDiagnostic("connection", "SARAH_CHAT_OPENED", "Preparing authenticated session and read-only provider preflight.");
+    const preparation = sarahChatService.prepareSession(accountId);
+    sessionPreparationRef.current = preparation;
+    void preparation.catch((error) => {
       if (!active) return;
       const code = error instanceof Error ? error.message.match(/^[A-Z][A-Z0-9_]{2,60}/)?.[0] || error.name : "SESSION_PREPARE_FAILED";
       recordSarahDiagnostic("connection", code, "Sarah session preflight did not complete.");
@@ -1176,6 +1179,11 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     }));
     setError("");
     setBusy(true);
+    setBusyStatus("جارٍ تجهيز اتصال سارة...");
+    // If the page-open preflight is still running, let it finish before the first
+    // real request. A failed warm-up is non-blocking; backend checks run normally.
+    await sessionPreparationRef.current?.catch(() => undefined);
+    if (!isCurrent(accountId)) { setBusy(false); return; }
     setBusyStatus("جارٍ إرسال طلبك إلى سارة...");
     const id = crypto.randomUUID();
     const correlationId = crypto.randomUUID();
@@ -2000,6 +2008,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         accountId={session.authUserId}
         disabled={busy || Boolean(pendingBinAction) || hydratedAccount !== session.authUserId}
         onClose={() => setVoiceCallOpen(false)}
+        onPrepareSession={() => sessionPreparationRef.current || Promise.resolve()}
         onSendTranscript={(recognizedText, onAssistantResponse) => send(recognizedText, undefined, onAssistantResponse)}
         onVoiceStateChange={setVoicePresenceState}
       />}
