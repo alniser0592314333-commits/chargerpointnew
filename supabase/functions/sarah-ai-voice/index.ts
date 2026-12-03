@@ -149,7 +149,9 @@ Deno.serve(async (request: Request) => {
       await warmResponse.body?.cancel().catch(() => undefined);
       return respond(warmResponse.status === 429 ? 429 : 503, { ok: false, error: warmResponse.status === 429 ? "GEMINI_QUOTA_OR_RATE_LIMIT" : "GEMINI_PROVIDER_UNAVAILABLE" });
     }
-    await warmResponse.body?.cancel().catch(() => undefined);
+    const warmData = await warmResponse.json().catch(() => null) as Record<string, unknown> | null;
+    const warmCandidates = Array.isArray(warmData?.candidates) ? warmData.candidates : [];
+    if (warmCandidates.length === 0) return respond(503, { ok: false, error: "GEMINI_PROVIDER_UNAVAILABLE" });
     return respond(200, { ok: true, ready: true, modelId: "gemini-3.8-flash" });
   }
 
