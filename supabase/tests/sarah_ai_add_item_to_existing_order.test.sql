@@ -96,6 +96,11 @@ $verify_existing_order_item$;
 
 -- Calling the create-order capability for a customer who already has an order
 -- on the target date must append to that order instead of creating a duplicate.
+RESET ROLE;
+CREATE TEMP TABLE sarah_create_order_append_before AS
+SELECT count(*)::integer AS order_count FROM public.orders
+WHERE customer_id='aaab0000-0000-4000-8000-000000000001' AND deleted_at IS NULL;
+
 SET ROLE authenticated;
 SELECT pg_catalog.set_config('request.jwt.claim.role','authenticated',false);
 SELECT pg_catalog.set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000009',false);
@@ -105,15 +110,9 @@ DECLARE
   v_lookup jsonb;
   v_code text;
   v_result jsonb;
-  v_before_orders integer;
-  v_after_orders integer;
-  v_item_count integer;
 BEGIN
   v_lookup:=public.sarah_ai_lookup_customers('Sarah Existing Order Fixture');
   v_code:=v_lookup->'matches'->0->>'customer_code';
-  SELECT count(*) INTO v_before_orders FROM public.orders
-  WHERE customer_id='aaab0000-0000-4000-8000-000000000001' AND deleted_at IS NULL;
-
   v_result:=public.sarah_ai_create_order_with_items(
     'ddab0000-0000-4000-8000-000000000005',
     v_code,'Sarah Existing Order Fixture',
@@ -128,7 +127,16 @@ BEGIN
      OR v_result->>'order_id'<>'ccab0000-0000-4000-8000-000000000001' THEN
     RAISE EXCEPTION 'Create-order path did not append to the existing target-day order: %',v_result;
   END IF;
-
+END;
+$create_order_appends_to_existing$;
+RESET ROLE;
+DO $verify_create_order_append$
+DECLARE
+  v_before_orders integer;
+  v_after_orders integer;
+  v_item_count integer;
+BEGIN
+  SELECT order_count INTO v_before_orders FROM sarah_create_order_append_before;
   SELECT count(*) INTO v_after_orders FROM public.orders
   WHERE customer_id='aaab0000-0000-4000-8000-000000000001' AND deleted_at IS NULL;
   SELECT count(*) INTO v_item_count FROM public.order_items
@@ -138,8 +146,7 @@ BEGIN
       v_before_orders,v_after_orders,v_item_count;
   END IF;
 END;
-$create_order_appends_to_existing$;
-RESET ROLE;
+$verify_create_order_append$;
 
 -- A closed business day must request BIN before any existing-order mutation.
 UPDATE public.business_days SET is_closed=true,status='CLOSED'
