@@ -143,7 +143,8 @@ export async function transcribeWithProviderFailover(
   const chain = [...configs]
     .sort((a, b) => (a.priority ?? 100) - (b.priority ?? 100)
       || providerOrder.indexOf(a.providerId) - providerOrder.indexOf(b.providerId))
-    .map((item) => item.providerId);
+    .map((item) => item.providerId)
+    .slice(0, 2);
   if (!chain.length) return { ok: false, errorCode: "NO_STT_PROVIDER_CONFIGURED", attempts: [] };
 
   const result = await executeProviderChain<string>(
