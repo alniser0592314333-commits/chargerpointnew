@@ -85,3 +85,20 @@ Deno.test("provider timeout is enforced even when an adapter ignores AbortSignal
     throw new Error("A hung provider must time out and fail over within the configured bound.");
   }
 });
+
+Deno.test("provider circuit health is isolated between LLM, STT, and TTS routes", async () => {
+  resetProviderHealthForTests();
+  const now = 30_000;
+  await executeProviderChain(["shared-provider"], async () => ({
+    ok: false,
+    status: 429,
+    retryAfterMs: 60_000,
+  }), { now: () => now, healthScope: "tts" });
+  if (!isProviderCircuitOpen("shared-provider", now + 1, "tts")) {
+    throw new Error("The failing TTS route should open its own provider circuit.");
+  }
+  if (isProviderCircuitOpen("shared-provider", now + 1, "stt")
+    || isProviderCircuitOpen("shared-provider", now + 1, "llm")) {
+    throw new Error("TTS failure must not disable the same provider in STT or LLM.");
+  }
+});
