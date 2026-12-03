@@ -3539,7 +3539,7 @@ Deno.serve(async (req) => {
           { role: "user", parts: functionResponses },
         ];
 
-        const followUpResponse = await callGeminiWithFallback({
+        const followUpResponse = await callModelWithFailover({
           ...basePayload,
           contents: currentContents,
           tools,
