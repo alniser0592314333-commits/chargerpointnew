@@ -233,6 +233,7 @@ Deno.serve(async (request: Request) => {
       return [{
         providerId: sttProviderIds[index],
         modelId: credential.model_id,
+        priority: Number.isInteger(credential.priority) ? Number(credential.priority) : 100,
         apiKey: credential.api_key,
         extraConfig: credential.extra_config && typeof credential.extra_config === "object"
           ? credential.extra_config as Record<string, unknown> : {},
