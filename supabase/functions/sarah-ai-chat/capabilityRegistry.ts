@@ -823,7 +823,7 @@ export const capabilityRegistry = [
           type: "OBJECT",
           properties: {
             target_admin_id: { type: "STRING" },
-            permission: { type: "STRING", enum: ["orders:view","orders:create","orders:override-debt-limit","orders:edit","orders:deliver","orders:cancel","orders:correct","orders:renumber-day","customers:view","customers:create","customers:edit","customers:deactivate","customers:debt-limit","customers:charger-exemption","customers:financial-view","finance:view","finance:create-payment","finance:approve-payment","finance:refund","finance:correction","finance:credit-adjustment","devices:view","devices:manage","devices:pricing","devices:charger-policy","settings:manage","ai:use","ai:manage","admin:manage","sync:manage","goals:view","goals:requests:view","goals:approve","goals:manage"] },
+            permission: { type: "STRING", enum: ["orders:view","orders:create","orders:override-debt-limit","orders:edit","orders:deliver","orders:cancel","orders:correct","orders:renumber-day","customers:view","customers:send-sms","customers:create","customers:edit","customers:deactivate","customers:debt-limit","customers:charger-exemption","customers:financial-view","finance:view","finance:create-payment","finance:approve-payment","finance:refund","finance:correction","finance:credit-adjustment","devices:view","devices:manage","devices:pricing","devices:charger-policy","settings:manage","ai:use","ai:manage","admin:manage","sync:manage","goals:view","goals:requests:view","goals:approve","goals:manage"] },
             is_grant: { type: "BOOLEAN" },
           },
           required: ["target_admin_id","permission","is_grant"],
