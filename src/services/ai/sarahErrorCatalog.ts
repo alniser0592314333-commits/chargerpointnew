@@ -212,6 +212,10 @@ const metadata: Readonly<Record<string, Omit<SarahErrorDefinition, "code" | "mes
     category: "DATA_INTEGRITY", retryable: false, executionOutcome: "UNKNOWN",
     nextAction: "راجع تقرير الخطوات والقراءات المؤكدة؛ لا تعِد أي تعديل قبل مطابقة حالته.",
   },
+  AI_FRESH_DATABASE_READ_REQUIRED: {
+    category: "DATA_INTEGRITY", retryable: false, executionOutcome: "UNKNOWN",
+    nextAction: "أعد طلب القراءة بعد التحقق من اتصال قاعدة البيانات وصلاحيات الحساب؛ لا تعتمد أي تفاصيل لم تُرجعها القراءة الحالية.",
+  },
   FRESH_DATABASE_READ_PERMISSION_REQUIRED: {
     category: "PERMISSION", retryable: false, executionOutcome: "NOT_EXECUTED",
     nextAction: "راجع صلاحيات الحساب الحالية.",
