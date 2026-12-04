@@ -163,7 +163,7 @@ Deno.serve(async (request: Request) => {
           expireTime: expiresAt,
           newSessionExpireTime,
           liveConnectConstraints: {
-            model: "models/gemini-3.5-transcribe-live",
+            model: "gemini-3.5-transcribe-live",
             config: liveConfig,
           },
         }),
@@ -182,6 +182,16 @@ Deno.serve(async (request: Request) => {
       console.error("Sarah voice preflight token rejected", {
         providerStatus: tokenResponse.status,
         providerCode: typeof providerError.status === "string" ? providerError.status : "UNKNOWN",
+        providerMessage: typeof providerError.message === "string"
+          ? providerError.message.replace(/AIza[0-9A-Za-z_-]{20,}/g, "[REDACTED_KEY]")
+            .replace(/Bearer\s+\S+/gi, "Bearer [REDACTED]")
+            .replace(/auth_tokens\/\S+/g, "auth_tokens/[REDACTED]").slice(0, 240)
+          : null,
+        providerMessage: typeof providerError.message === "string"
+          ? providerError.message.replace(/AIza[0-9A-Za-z_-]{20,}/g, "[REDACTED_KEY]")
+            .replace(/Bearer\s+\S+/gi, "Bearer [REDACTED]")
+            .replace(/auth_tokens\/\S+/g, "auth_tokens/[REDACTED]").slice(0, 240)
+          : null,
       });
       return respond(tokenResponse.status === 429 ? 429 : 503, {
         ok: false,
@@ -610,7 +620,7 @@ Deno.serve(async (request: Request) => {
           expireTime: expiresAt,
           newSessionExpireTime,
           liveConnectConstraints: {
-            model: "models/gemini-3.5-transcribe-live",
+            model: "gemini-3.5-transcribe-live",
             config: liveConfig,
           },
         }),
