@@ -52,6 +52,7 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
   const [transcript, setTranscript] = useState("");
   const [assistantTranscript, setAssistantTranscript] = useState("");
   const [error, setError] = useState("");
+  const [reconnectNotice, setReconnectNotice] = useState("");
   const [diagnostic, setDiagnostic] = useState<SarahVoiceDiagnostic | null>(null);
   const setVoiceFailure = (failure: unknown) => {
     const next = diagnoseSarahVoiceError(failure);
@@ -273,6 +274,7 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
       setConnected(true);
       setConnecting(false);
       setError("");
+      setReconnectNotice("رجع الاتصال. إذا انقطع آخر كلامك أثناء الانقطاع، كرر آخر جملة.");
       recordSarahDiagnostic("voice-call", "live_session_resumed", `reason=${reason}`);
       return true;
     } catch (resumeError) {
@@ -291,6 +293,7 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
     if (connecting || (connected && !forceReconnect)) return;
     setConnecting(true);
     setError("");
+    setReconnectNotice("");
     setDiagnostic(null);
     const connectStartedAt = performance.now();
     firstAudioSentAtRef.current = null;
@@ -389,8 +392,12 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
             const interimText = typeof interim?.text === "string" ? interim.text.trim() : "";
             const input = (serverContent.inputTranscription || serverContent.input_transcription) as Record<string, unknown> | undefined;
             const inputText = typeof input?.text === "string" ? input.text.trim() : "";
-            if (interimText) setTranscript(transcriptRef.current ? transcriptRef.current + interimText : interimText);
+            if (interimText) {
+              setReconnectNotice("");
+              setTranscript(transcriptRef.current ? transcriptRef.current + interimText : interimText);
+            }
             if (inputText) {
+              setReconnectNotice("");
               if (firstAudioSentAtRef.current !== null && !firstTranscriptLoggedRef.current) {
                 firstTranscriptLoggedRef.current = true;
                 recordSarahDiagnostic("voice-call", "first_transcription_received", `durationMs=${Math.round(performance.now() - firstAudioSentAtRef.current)}`);
@@ -577,6 +584,7 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
       </div>
       {transcript && <div className="mb-3 rounded-xl bg-white/80 p-3 text-sm leading-6 text-gray-700 dark:bg-black/15 dark:text-gray-200"><span className="mb-1 block text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">كلامك</span>{transcript}</div>}
       {assistantTranscript && <div className="mb-3 rounded-xl border border-emerald-200 bg-emerald-50/80 p-3 text-sm leading-6 text-gray-700 dark:border-[#24554b] dark:bg-[#092923] dark:text-gray-200"><span className="mb-1 block text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">رد سارة الصوتي</span>{assistantTranscript}</div>}
+      {reconnectNotice && <div role="status" className="mb-3 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950/25 dark:text-amber-200">{reconnectNotice}</div>}
       {error && <div role="alert" className="mb-3 rounded-xl bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-950/30 dark:text-red-200">
         <p>{error}</p>
         {diagnostic && <details className="mt-2 border-t border-red-200/70 pt-2 dark:border-red-900/50">
