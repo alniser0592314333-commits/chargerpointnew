@@ -39,8 +39,14 @@ describe("Sarah Live token prewarming", () => {
     expect(preflight).toContain("v1alpha/auth_tokens");
     expect(preflight).not.toContain("v1beta/auth_tokens");
     expect(preflight).toContain("uses: 1");
-    expect(preflight).toContain("models/gemini-3.5-transcribe-live");
+    expect(preflight).toContain('model: "gemini-3.5-transcribe-live"');
+    expect(preflight).not.toContain('model: "models/gemini-3.5-transcribe-live"');
     expect(preflight).toContain("liveToken: tokenData.name");
+  });
+  it("uses the bare Gemini model ID for both ephemeral token minting paths", () => {
+    const liveToken = edgeSource.slice(edgeSource.indexOf('if (action === "live_token")'));
+    expect(liveToken).toContain('model: "gemini-3.5-transcribe-live"');
+    expect(liveToken).not.toContain('model: "models/gemini-3.5-transcribe-live"');
   });
   it("keeps the token in memory and consumes it once before falling back to fresh provisioning", () => {
     expect(serviceSource).toContain("const preparedLiveTokens = new Map");
