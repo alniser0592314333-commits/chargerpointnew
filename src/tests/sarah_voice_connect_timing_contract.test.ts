@@ -39,7 +39,7 @@ describe("Sarah Live token prewarming", () => {
     expect(preflight).toContain("v1alpha/auth_tokens");
     expect(preflight).not.toContain("v1beta/auth_tokens");
     expect(preflight).toContain("uses: 1");
-    expect(preflight).toContain("models/gemini-3.8-live");
+    expect(preflight).toContain("models/gemini-3.1-flash-live-preview");
     expect(preflight).toContain("liveToken: tokenData.name");
   });
   it("keeps the token in memory and consumes it once before falling back to fresh provisioning", () => {
@@ -107,7 +107,7 @@ describe("Sarah native audio Live conversation contract", () => {
     expect(voiceCall).toContain("generation !== playbackGenerationRef.current");
     expect(voiceEdge).toContain('responseModalities: ["AUDIO"]');
     expect(voiceEdge).toContain("outputAudioTranscription: {}");
-    expect(voiceEdge).toContain("gemini-3.8-live");
+    expect(voiceEdge).toContain("gemini-3.1-flash-live-preview");
     const liveTokenConfig = voiceEdge.slice(voiceEdge.indexOf('if (action === "live_token")'));
     expect(liveTokenConfig).not.toContain('responseModalities: ["TEXT"]');
   });
