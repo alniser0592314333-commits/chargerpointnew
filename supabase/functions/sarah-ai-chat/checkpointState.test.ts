@@ -110,8 +110,12 @@ describe("Sarah payment-audit checkpoint compaction", () => {
     expect(result.findings_truncated).toBe(true);
     expect(result.ok).toBe(true);
     const customer = (result.customers as Array<Record<string, unknown>>)[0];
-    expect((customer.payment_history as unknown[])).toHaveLength(3);
-    expect((customer.due_items as unknown[])).toHaveLength(3);
+    expect((customer.payment_history as unknown[])).toHaveLength(0);
+    expect((customer.due_items as unknown[])).toHaveLength(0);
+    expect((customer.allocations as unknown[])).toHaveLength(0);
+    expect(customer.customer_name).toBe("عميل تجريبي");
+    expect(customer.unallocated_minor).toBe(1200);
+    expect(customer.classification).toBe("AUTO_REPAIRABLE");
     expect(new TextEncoder().encode(JSON.stringify(result)).byteLength).toBeLessThan(480_000);
   });
 });
