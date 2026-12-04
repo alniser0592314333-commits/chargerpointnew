@@ -306,6 +306,9 @@ describe("Sarah chat gateway security contract", () => {
     expect(source).toContain("hasSuccessfulFreshReads(requiredFreshReadGroups, successfulCapabilityNames)");
     expect(source).toContain('failureCode: "AI_FRESH_DATABASE_READ_REQUIRED"');
     expect(source).toContain("لم أعرض أي أسماء أو أرقام أو أرصدة غير متحققة");
+    expect(source).toContain('if (typeof minor !== "number" || !Number.isSafeInteger(minor)) return "غير متاح";');
+    expect(source).toContain("const formatAuditCount = (value: unknown): string =>");
+    expect(source).not.toContain("const amount = typeof minor === \"number\" && Number.isFinite(minor) ? Math.trunc(minor) : 0;");
     expect(source).toContain("JSON.stringify({ text, history })");
     expect(source).toContain("buildSarahConversationContext(");
     expect(conversationContextSource).toContain("Recent conversation context");
