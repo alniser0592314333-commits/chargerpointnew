@@ -3510,10 +3510,16 @@ Deno.serve(async (req) => {
         partialProgress: buildPartialProgress(),
       });
     }
+    const verifiedGlobalPaymentAudit = [...paymentAuditEvidence].reverse().find((item) =>
+      item.customer_filter === "ALL_ACTIVE" && item.ok === true
+    );
     if (requiresPaymentAuditContinuation
       && (!executedCapabilityNames.has("audit_customer_payment_allocations")
         || !successfulCapabilityNames.has("audit_customer_payment_allocations")
-        || paymentAuditEvidence.length === 0)) {
+        || !verifiedGlobalPaymentAudit
+        || verifiedGlobalPaymentAudit.findings_truncated === true
+        || !Number.isSafeInteger(verifiedGlobalPaymentAudit.customers_scanned)
+        || !Array.isArray(verifiedGlobalPaymentAudit.customers))) {
       await checkpointTask("FAILED", {
         ...taskState,
         phase: "FAILED",
