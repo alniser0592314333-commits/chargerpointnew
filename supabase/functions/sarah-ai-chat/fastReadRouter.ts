@@ -134,7 +134,7 @@ export function formatSarahFastReadAnswer(route: SarahFastReadRoute, value: unkn
       const row = record(item) || {};
       const number = typeof row.display_number === "number" && Number.isSafeInteger(row.display_number)
         ? String(row.display_number)
-        : safe(row.display_number, 24) || String(index + 1);
+        : safe(row.display_number, 24) || "رقم غير متاح";
       const customer = safe(row.customer_name, 80) || "اسم غير متوفر";
       const status = safe(row.status, 32);
       return `${number}. ${customer} — ${count(row.item_count)} عناصر${status ? ` — ${status}` : ""}`;
