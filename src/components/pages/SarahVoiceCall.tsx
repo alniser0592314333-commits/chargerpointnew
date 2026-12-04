@@ -268,6 +268,9 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
     try {
       await session.resumeSession({ handle });
       if (!activeRef.current) return false;
+      // The checkpoint is consumed by this resume. Wait for the next server checkpoint
+      // before attempting another reconnect, including a delayed close callback.
+      if (resumptionHandleRef.current === handle) resumptionHandleRef.current = null;
       setConnected(true);
       setConnecting(false);
       setError("");
