@@ -98,6 +98,9 @@ describe("Sarah native audio Live conversation contract", () => {
     expect(voiceCall).toContain("responseModalities: [Modality.AUDIO]");
     expect(voiceCall).toContain("inputAudioTranscription: { languageCodes: [\"ar\"] }");
     expect(voiceCall).toContain("outputAudioTranscription: {}");
+    expect(voiceCall).toContain('voiceName: "Aoede"');
+    expect(voiceCall).toContain("audioStreamEnd: true");
+    expect(voiceCall).toContain('"first_output_audio_received"');
     expect(voiceCall).toContain("enqueueNativeAudio");
     expect(voiceEdge).toContain('responseModalities: ["AUDIO"]');
     expect(voiceEdge).toContain("outputAudioTranscription: {}");
