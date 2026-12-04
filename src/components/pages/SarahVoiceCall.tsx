@@ -72,9 +72,10 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
   const toolHandledTurnRef = useRef(false);
   const toolInFlightRef = useRef(false);
   const micEnabledRef = useRef(false);
-  const playbackSourceRef = useRef<AudioBufferSourceNode | null>(null);
+  const playbackSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
   const playbackQueueRef = useRef<Promise<void>>(Promise.resolve());
   const playbackGenerationRef = useRef(0);
+  const playbackCursorRef = useRef(0);
   const activeRef = useRef(false);
   const firstAudioSentAtRef = useRef<number | null>(null);
   const firstTranscriptLoggedRef = useRef(false);
@@ -145,6 +146,8 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
       recordSarahDiagnostic("voice-call", "first_output_audio_received", `durationMs=${Math.round(performance.now() - firstAudioSentAtRef.current)}`);
     }
     const generation = playbackGenerationRef.current;
+    // Decode chunks in arrival order, but schedule them against AudioContext time.
+    // This avoids waiting for each complete chunk before preparing the next one.
     playbackQueueRef.current = playbackQueueRef.current.then(async () => {
       if (!activeRef.current || generation !== playbackGenerationRef.current) return;
       const context = contextRef.current;
@@ -153,8 +156,8 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
       const bytes = new Uint8Array(binary.length);
       for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
       let audioBlob: Blob;
-      if (/audio\/(?:pcm|l16)/i.test(mimeType)) {
-        const rate = Number(mimeType.match(/rate=(\d+)/i)?.[1] || 24000);
+      if (/audio\\/(?:pcm|l16)/i.test(mimeType)) {
+        const rate = Number(mimeType.match(/rate=(\\d+)/i)?.[1] || 24000);
         const wav = new ArrayBuffer(44 + bytes.length);
         const view = new DataView(wav);
         const write = (offset: number, value: string) => {
@@ -175,16 +178,15 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
       const source = context.createBufferSource();
       source.buffer = buffer;
       source.connect(context.destination);
-      playbackSourceRef.current = source;
+      playbackSourcesRef.current.add(source);
+      const startAt = Math.max(context.currentTime + 0.025, playbackCursorRef.current);
+      playbackCursorRef.current = startAt + buffer.duration;
+      source.onended = () => {
+        playbackSourcesRef.current.delete(source);
+        if (playbackSourcesRef.current.size === 0 && generation === playbackGenerationRef.current) setSpeaking(false);
+      };
       setSpeaking(true);
-      await new Promise<void>((resolve) => {
-        source.onended = () => {
-          if (playbackSourceRef.current === source) playbackSourceRef.current = null;
-          resolve();
-        };
-        source.start();
-      });
-      if (!playbackSourceRef.current) setSpeaking(false);
+      source.start(startAt);
     }).catch((audioError) => {
       recordSarahDiagnostic("voice-native-playback", audioError instanceof Error ? audioError.name : "LIVE_AUDIO_PLAYBACK_FAILED");
       setError("وصل صوت سارة لكن تعذر تشغيله على الجهاز.");
@@ -327,8 +329,9 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
             if (!serverContent) return;
             if (serverContent.interrupted === true) {
               playbackGenerationRef.current += 1;
-              try { playbackSourceRef.current?.stop(); } catch {}
-              playbackSourceRef.current = null;
+              for (const source of playbackSourcesRef.current) { try { source.stop(); } catch {} }
+              playbackSourcesRef.current.clear();
+              playbackCursorRef.current = 0;
               setSpeaking(false);
             }
             const interim = (serverContent.interimInputTranscription || serverContent.interim_input_transcription) as Record<string, unknown> | undefined;
@@ -414,8 +417,9 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
 
   const interruptSpeech = () => {
     playbackGenerationRef.current += 1;
-    try { playbackSourceRef.current?.stop(); } catch {}
-    playbackSourceRef.current = null;
+    for (const source of playbackSourcesRef.current) { try { source.stop(); } catch {} }
+    playbackSourcesRef.current.clear();
+    playbackCursorRef.current = 0;
     setSpeaking(false);
   };
 
@@ -440,8 +444,9 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
     try { sessionRef.current?.close(); } catch {}
     sessionRef.current = null;
     releaseMicrophone();
-    try { playbackSourceRef.current?.stop(); } catch {}
-    playbackSourceRef.current = null;
+    for (const source of playbackSourcesRef.current) { try { source.stop(); } catch {} }
+    playbackSourcesRef.current.clear();
+    playbackCursorRef.current = 0;
     const context = contextRef.current;
     contextRef.current = null;
     if (context && context.state !== "closed") await context.close().catch(() => undefined);
@@ -475,8 +480,9 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
     activeRef.current = false;
     try { sessionRef.current?.close(); } catch {}
     releaseMicrophone();
-    try { playbackSourceRef.current?.stop(); } catch {}
-    playbackSourceRef.current = null;
+    for (const source of playbackSourcesRef.current) { try { source.stop(); } catch {} }
+    playbackSourcesRef.current.clear();
+    playbackCursorRef.current = 0;
     const context = contextRef.current;
     if (context && context.state !== "closed") void context.close().catch(() => undefined);
   }, []);
