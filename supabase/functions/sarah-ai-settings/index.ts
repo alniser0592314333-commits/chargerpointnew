@@ -330,8 +330,8 @@ Deno.serve(async (request: Request) => {
     const providerId = normalize(body.providerId, 32);
     const supported: Record<string, string[]> = {
       llm: ["gemini", "groq", "openai"],
-      stt: ["groq", "deepgram", "elevenlabs", "openai", "cloudflare"],
-      tts: ["deepgram", "elevenlabs", "openai"],
+      stt: ["gemini", "groq", "deepgram", "elevenlabs", "openai", "cloudflare"],
+      tts: ["gemini", "deepgram", "elevenlabs", "openai"],
     };
     if (!supported[serviceType]?.includes(providerId)) {
       return respond(400, { ok: false, error: "PRIMARY_PROVIDER_SERVICE_UNSUPPORTED" });
@@ -343,7 +343,7 @@ Deno.serve(async (request: Request) => {
         admin.rpc("sarah_ai_get_provider_secret"),
       ]);
       const runtime = runtimeResult.data as Record<string, unknown> | null;
-      if (serviceType !== "llm" || runtimeResult.error || secretResult.error
+      if (runtimeResult.error || secretResult.error
         || runtime?.enabled !== true || runtime.provider_id !== "gemini"
         || typeof secretResult.data !== "string" || !secretResult.data) {
         return respond(400, { ok: false, error: "PRIMARY_PROVIDER_MUST_BE_ENABLED_AND_TESTED" });
