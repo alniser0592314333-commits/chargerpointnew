@@ -6,7 +6,7 @@ on:
       release_version:
         description: "Version to build (X.Y.Z; must be newer than the installed app)"
         required: true
-        default: "1.5.2"
+        default: "1.5.4"
         type: string
       release_target:
         description: "Which APK to release"
