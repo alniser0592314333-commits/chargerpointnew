@@ -409,8 +409,9 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
   };
 
   const interruptSpeech = () => {
-    interruptSpeechRef.current = true;
     try { playbackSourceRef.current?.stop(); } catch {}
+    playbackSourceRef.current = null;
+    setSpeaking(false);
   };
 
   const toggleMic = async () => {
