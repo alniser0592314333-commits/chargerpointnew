@@ -2,6 +2,16 @@ import type { CustomerEntity } from '../domain/models';
 
 type CustomerRemotePayload = Record<string, unknown>;
 
+/** A patch without a cached base cannot create a valid customer read model. */
+export const shouldApplyCustomerRemoteDelta = (
+  prior: CustomerEntity | undefined,
+  payload: CustomerRemotePayload
+): boolean => {
+  if (prior) return true;
+  const incomingName = payload.name;
+  return typeof incomingName === 'string' && incomingName.trim().length > 0;
+};
+
 /**
  * Customer UPDATE change-log entries are patches, not full customer snapshots.
  * Merge only fields actually present so a protected-field update (for example,
