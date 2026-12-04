@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { GoogleGenAI, Modality, Type } from "@google/genai";
+import { GoogleGenAI, Modality, Type, Behavior } from "@google/genai";
 import { LoaderCircle, Mic, MicOff, PhoneOff, Volume2, X, Square } from "lucide-react";
 import { sarahVoiceService } from "../../services/ai/sarahVoiceService";
 import { diagnoseSarahVoiceError, sarahVoiceErrorMessage, type SarahVoiceDiagnostic } from "../../services/ai/sarahVoiceDiagnostics";
@@ -301,6 +301,7 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
           tools: [{
             functionDeclarations: [{
               name: "sarah_execute_request",
+              behavior: Behavior.BLOCKING,
               description: "تنفيذ طلب المستخدم داخل نظام نقطة الشحن عبر محرك سارة الآمن الحالي. استخدميها فقط عندما يتطلب الطلب قراءة بيانات النظام أو إجراء عملية على العملاء أو الطلبات أو الحسابات أو المدفوعات أو الإعدادات. لا تستخدميها للمحادثة العامة.",
               parameters: {
                 type: Type.OBJECT,
