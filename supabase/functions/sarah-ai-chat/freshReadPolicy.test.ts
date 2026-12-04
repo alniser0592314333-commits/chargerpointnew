@@ -45,6 +45,8 @@ describe("Sarah fresh database read policy", () => {
   it("never presents five-candidate customer lookup results as a complete all-customer directory", () => {
     const groups = freshReadRequirementGroups("اعرض قائمة كل العملاء");
     expect(groups.some((group) => group.includes("list_all_customers"))).toBe(true);
+    const namesOnly = freshReadRequirementGroups("اعطيني كل أسماء العملاء");
+    expect(namesOnly.some((group) => group.includes("list_all_customers"))).toBe(true);
     expect(hasSuccessfulFreshReads(groups, new Set(["lookup_customers"]))).toBe(false);
     expect(hasSuccessfulFreshReads(groups, new Set())).toBe(false);
   });
