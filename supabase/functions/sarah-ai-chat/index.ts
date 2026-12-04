@@ -9,6 +9,7 @@ import { resolveSarahFastReadRoute, formatSarahFastReadAnswer } from "./fastRead
 import { sanitizeSarahCheckpointState, compactSarahPaymentAuditForCheckpoint } from "./checkpointState.ts";
 import { resolveSarahProviderCapabilities } from "./capabilityRouter.ts";
 import { canSafelyResumeSarahInterruptedTask } from "./taskRecovery.ts";
+import { callLLMProviderFailover, type SarahLLMProviderConfig } from "../_shared/ai/llmProviderRouter.ts";
 
 const MAX_BODY_BYTES = 160 * 1024;
 const MAX_PROVIDER_RESPONSE_BYTES = 128 * 1024;
@@ -865,27 +866,67 @@ Deno.serve(async (req) => {
   const hasEnabledCapabilities = enabledCapabilities.length > 0;
   let config: Record<string, unknown> = {};
   let apiKey = "";
-  // Hour/day quota RPCs currently return unlimited=true and repeat the live
-  // ai:use assertion already performed above. Skip these two serial round trips.
+  let geminiProviderReady = false;
+  let llmFallbackProviders: SarahLLMProviderConfig[] = [];
+  // Skip these two serial round trips from the previous implementation by reading
+  // Gemini and the optional, explicitly enabled LLM fallback credentials together.
+  // The DB permissions and Sarah capability executor remain the authority.
   if (!confirmationMode && !fastReadRoute) {
     const providerConfigStartedAt = Date.now();
-    const [runtimeResult, secretResult] = await Promise.all([
+    const [runtimeResult, secretResult, groqResult, openAIResult] = await Promise.all([
       admin.rpc("sarah_ai_get_runtime_config"),
       admin.rpc("sarah_ai_get_provider_secret"),
+      admin.rpc("sarah_ai_get_provider_credential", { p_provider_id: "groq", p_service_type: "llm" }),
+      admin.rpc("sarah_ai_get_provider_credential", { p_provider_id: "openai", p_service_type: "llm" }),
     ]);
-    const runtimeConfig = runtimeResult.data;
-    if (runtimeResult.error || !runtimeConfig || runtimeConfig.enabled !== true || runtimeConfig.provider_id !== "gemini") {
-      await markTaskFailed("AI_PROVIDER_NOT_CONFIGURED");
+    const runtimeConfig = runtimeResult.data as Record<string, unknown> | null;
+    const providerSecret = secretResult.data;
+    const readFallback = (
+      providerId: "groq" | "openai",
+      result: typeof groqResult,
+    ): SarahLLMProviderConfig | null => {
+      const credential = result.data as Record<string, unknown> | null;
+      if (result.error || !credential || credential.enabled !== true
+        || typeof credential.api_key !== "string" || !credential.api_key
+        || typeof credential.model_id !== "string" || !credential.model_id) return null;
+      const generationConfig = credential.generation_config && typeof credential.generation_config === "object"
+        ? credential.generation_config as Record<string, unknown> : {};
+      return {
+        providerId,
+        modelId: credential.model_id,
+        apiKey: credential.api_key,
+        priority: Number.isInteger(credential.priority) ? Number(credential.priority) : 100,
+        generationConfig: {
+          temperature: typeof generationConfig.temperature === "number" ? generationConfig.temperature : undefined,
+          maxOutputTokens: typeof generationConfig.maxOutputTokens === "number" ? generationConfig.maxOutputTokens : undefined,
+        },
+      };
+    };
+    llmFallbackProviders = [
+      readFallback("groq", groqResult),
+      readFallback("openai", openAIResult),
+    ].filter((item): item is SarahLLMProviderConfig => item !== null);
+
+    geminiProviderReady = !runtimeResult.error && !secretResult.error
+      && runtimeConfig?.enabled === true && runtimeConfig.provider_id === "gemini"
+      && typeof providerSecret === "string" && providerSecret.length > 0;
+    if (geminiProviderReady) {
+      config = runtimeConfig as Record<string, unknown>;
+      apiKey = providerSecret as string;
+    } else if (llmFallbackProviders.length > 0) {
+      const selected = [...llmFallbackProviders].sort((a, b) => (a.priority ?? 100) - (b.priority ?? 100))[0];
+      config = { model_id: selected.modelId, generation_config: selected.generationConfig || {} };
+    } else {
+      await markTaskFailed(runtimeResult.error || !runtimeConfig ? "AI_PROVIDER_NOT_CONFIGURED" : "PROVIDER_CREDENTIAL_UNAVAILABLE");
       return respond(503, { ok: false, error: "AI_PROVIDER_NOT_CONFIGURED" });
     }
-    const providerSecret = secretResult.data;
-    if (secretResult.error || typeof providerSecret !== "string" || !providerSecret) {
-      await markTaskFailed("PROVIDER_CREDENTIAL_UNAVAILABLE");
-      return respond(503, { ok: false, error: "PROVIDER_CREDENTIAL_UNAVAILABLE" });
-    }
-    config = runtimeConfig as Record<string, unknown>;
-    apiKey = providerSecret;
-    console.info("[SarahTiming]", { requestId, stage: "provider_preflight", durationMs: Date.now() - providerConfigStartedAt });
+    console.info("[SarahTiming]", {
+      requestId,
+      stage: "provider_preflight",
+      durationMs: Date.now() - providerConfigStartedAt,
+      geminiReady: geminiProviderReady,
+      enabledLLMFallbacks: llmFallbackProviders.map((provider) => provider.providerId),
+    });
   }
 
   const generation = (config.generation_config as Record<string, unknown>) || {};
@@ -2697,6 +2738,9 @@ Deno.serve(async (req) => {
       : { ...payload, generationConfig: buildSarahGeminiGenerationConfig(primaryModelId, generation) };
     const primaryResponse = await callGemini(primaryPayload, primaryModelId);
     if (primaryResponse.status !== 429 && primaryResponse.status < 500) return primaryResponse;
+    // When a tested alternative is enabled, fail over immediately instead of
+    // spending another full model timeout on a second Gemini model.
+    if (llmFallbackProviders.length > 0) return primaryResponse;
 
     const fallbackModelId = primaryModelId === "gemini-3.5-flash-lite"
       ? "gemini-3.1-flash-lite"
@@ -2725,6 +2769,54 @@ Deno.serve(async (req) => {
       status: fallbackResponse.status,
     });
     return fallbackResponse;
+  };
+
+  const callAlternativeLLMProviders = async (payload: Record<string, unknown>): Promise<Response | null> => {
+    if (llmFallbackProviders.length === 0) return null;
+    const fallbackStartedAt = Date.now();
+    const fallback = await callLLMProviderFailover(llmFallbackProviders, payload, {
+      timeoutMs: Math.min(timeoutMs, 18000),
+      maxProviders: 2,
+      onAttempt: (providerId, status, durationMs) => console.info("[SarahTiming]", {
+        requestId, stage: "llm_fallback_attempt", providerId, status, durationMs,
+      }),
+    });
+    if (!fallback.ok) {
+      console.warn("[SarahTiming]", {
+        requestId, stage: "llm_fallback_exhausted", errorCode: fallback.errorCode,
+        attempts: fallback.attempts.length, durationMs: Date.now() - fallbackStartedAt,
+      });
+      return null;
+    }
+    console.info("[SarahTiming]", {
+      requestId, stage: "llm_fallback_success", providerId: fallback.providerId,
+      modelId: fallback.modelId, durationMs: Date.now() - fallbackStartedAt,
+    });
+    return fallback.response;
+  };
+
+  const callModelWithFailover = async (payload: Record<string, unknown>): Promise<Response> => {
+    if (confirmationMode || fastReadRoute) return await callGeminiWithFallback(payload);
+    if (!geminiProviderReady) {
+      const alternative = await callAlternativeLLMProviders(payload);
+      return alternative || respond(503, { ok: false, error: "AI_PROVIDER_NOT_CONFIGURED" });
+    }
+    let primaryResponse: Response;
+    try {
+      primaryResponse = await callGeminiWithFallback(payload);
+    } catch (error) {
+      const alternative = await callAlternativeLLMProviders(payload);
+      if (alternative) return alternative;
+      throw error;
+    }
+    const shouldFailover = primaryResponse.status === 401 || primaryResponse.status === 403
+      || primaryResponse.status === 408 || primaryResponse.status === 425
+      || primaryResponse.status === 429 || primaryResponse.status >= 500;
+    if (!shouldFailover) return primaryResponse;
+    const alternative = await callAlternativeLLMProviders(payload);
+    if (!alternative) return primaryResponse;
+    await primaryResponse.body?.cancel().catch(() => undefined);
+    return alternative;
   };
 
   const handleGeminiResponseFailure = async (status: number): Promise<Response> => {
@@ -2898,7 +2990,7 @@ Deno.serve(async (req) => {
         currentCapability: null,
         modelRequestStartedAt: new Date().toISOString(),
       });
-      const firstResponse = await callGeminiWithFallback(firstPayload);
+      const firstResponse = await callModelWithFailover(firstPayload);
       if (!firstResponse.ok) {
         await firstResponse.body?.cancel().catch(() => undefined);
         return await handleGeminiResponseFailure(firstResponse.status);
@@ -3451,7 +3543,7 @@ Deno.serve(async (req) => {
           { role: "user", parts: functionResponses },
         ];
 
-        const followUpResponse = await callGeminiWithFallback({
+        const followUpResponse = await callModelWithFailover({
           ...basePayload,
           contents: currentContents,
           tools,
