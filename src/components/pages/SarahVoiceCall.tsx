@@ -264,6 +264,10 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
     const handle = resumptionHandleRef.current;
     if (!activeRef.current || !connectSession || !handle || resumingRef.current || toolInFlightRef.current) return false;
     resumingRef.current = true;
+    const shouldRestoreMicrophone = micEnabledRef.current;
+    // Stop sending frames to the socket being replaced. The user is explicitly
+    // asked to repeat any phrase that was spoken during this short gap.
+    if (shouldRestoreMicrophone) releaseMicrophone();
     setConnecting(true);
     setError("");
     recordSarahDiagnostic("voice-call", "live_session_resume_started", `reason=${reason}`);
@@ -271,6 +275,8 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
       await connectSession(handle);
       if (!activeRef.current) return false;
       if (resumptionHandleRef.current === handle) resumptionHandleRef.current = null;
+      if (shouldRestoreMicrophone) await attachMicrophone();
+      if (!activeRef.current) return false;
       setConnected(true);
       setConnecting(false);
       setError("");
@@ -280,7 +286,7 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
     } catch (resumeError) {
       recordSarahDiagnostic("voice-call", "live_session_resume_failed", resumeError instanceof Error ? resumeError.name : "UNKNOWN");
       if (activeRef.current) {
-        setConnecting(false);
+        await stopCall();
         setVoiceFailure(resumeError);
       }
       return false;
@@ -352,7 +358,7 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
               },
             }],
           }],
-          sessionResumption: handle ? { handle, transparent: true } : { transparent: true },
+          sessionResumption: handle ? { handle, transparent: false } : { transparent: false },
           contextWindowCompression: { triggerTokens: "10000", slidingWindow: { targetTokens: "512" } },
         },
         callbacks: {
@@ -370,6 +376,11 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
               if (resumptionUpdate.resumable === true && newHandle) {
                 resumptionHandleRef.current = newHandle;
                 recordSarahDiagnostic("voice-call", "live_session_checkpoint_ready");
+              } else {
+                // A checkpoint marked non-resumable (for example during generation
+                // or a tool call) invalidates any older checkpoint.
+                resumptionHandleRef.current = null;
+                recordSarahDiagnostic("voice-call", "live_session_checkpoint_unavailable");
               }
             }
             const goAway = (payload.goAway || payload.go_away) as Record<string, unknown> | undefined;
