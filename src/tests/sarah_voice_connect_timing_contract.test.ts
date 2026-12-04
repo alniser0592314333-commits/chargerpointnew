@@ -39,7 +39,7 @@ describe("Sarah Live token prewarming", () => {
     expect(preflight).toContain("v1alpha/auth_tokens");
     expect(preflight).not.toContain("v1beta/auth_tokens");
     expect(preflight).toContain("uses: 1");
-    expect(preflight).toContain("models/gemini-3.5-transcribe-live");
+    expect(preflight).toContain("models/gemini-3.8-live");
     expect(preflight).toContain("liveToken: tokenData.name");
   });
   it("keeps the token in memory and consumes it once before falling back to fresh provisioning", () => {
@@ -89,5 +89,35 @@ describe("Sarah ephemeral Live API version compatibility", () => {
     expect(voiceEdge).toContain("https://generativelanguage.googleapis.com/v1alpha/auth_tokens");
     expect(voiceEdge).not.toContain("https://generativelanguage.googleapis.com/v1beta/auth_tokens");
     expect(voiceCall).toContain('httpOptions: { apiVersion: "v1alpha" }');
+  });
+});
+
+
+describe("Sarah native audio Live conversation contract", () => {
+  it("uses one native audio session with both input and output transcription", () => {
+    expect(voiceCall).toContain("responseModalities: [Modality.AUDIO]");
+    expect(voiceCall).toContain("inputAudioTranscription: { languageCodes: [\"ar\"] }");
+    expect(voiceCall).toContain("outputAudioTranscription: {}");
+    expect(voiceCall).toContain("enqueueNativeAudio");
+    expect(voiceEdge).toContain('responseModalities: ["AUDIO"]');
+    expect(voiceEdge).toContain("outputAudioTranscription: {}");
+    expect(voiceEdge).toContain("gemini-3.8-live");
+    expect(voiceEdge).not.toContain('responseModalities: ["TEXT"]');
+  });
+
+  it("routes only explicit system actions through the existing Sarah execution path", () => {
+    expect(voiceEdge).toContain('name: "sarah_execute_request"');
+    expect(voiceCall).toContain('name !== "sarah_execute_request"');
+    expect(voiceCall).toContain("onSendTranscript(args.request.trim()");
+    expect(voiceCall).toContain("No confirmed result was returned");
+    expect(voiceCall).not.toContain("sarahVoiceService.speak");
+  });
+
+  it("archives normal live speech turns and avoids duplicating tool-backed turns", () => {
+    const page = readFileSync("src/components/pages/SarahChatPage.tsx", "utf8");
+    expect(page).toContain("const persistLiveTurn = async");
+    expect(page).toContain("sarahConversationStore.saveDaily");
+    expect(page).toContain("onLiveTurnCompleted={persistLiveTurn}");
+    expect(voiceCall).toContain("if (!toolHandledTurnRef.current && (userText || assistantText))");
   });
 });
