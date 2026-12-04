@@ -2815,9 +2815,7 @@ Deno.serve(async (req) => {
     if (confirmationMode || fastReadRoute) return await callGeminiWithFallback(payload);
     if (primaryLLMProvider !== "gemini") {
       const alternative = await callAlternativeLLMProviders(payload);
-      if (alternative) return alternative;
-      if (geminiProviderReady) return await callGeminiWithFallback(payload);
-      return respond(503, { ok: false, error: "AI_PROVIDER_NOT_CONFIGURED" });
+      return alternative || respond(503, { ok: false, error: "AI_PROVIDER_NOT_CONFIGURED" });
     }
     if (!geminiProviderReady) {
       const alternative = await callAlternativeLLMProviders(payload);
