@@ -295,7 +295,7 @@ Deno.serve(async (request: Request) => {
       "إذا لم يكن هناك كلام مفهوم، أخرج سلسلة فارغة.",
     ].join(" ");
 
-    if (sttProviders.length > 0 && selectedSTTProvider !== "gemini") {
+    if (sttProviders.length > 0 && (selectedSTTProvider !== "gemini" || !geminiReady)) {
       const alternativeStartedAt = Date.now();
       const alternatives = await transcribeWithProviderFailover(
         orderedSTTProviders,
@@ -489,7 +489,7 @@ Deno.serve(async (request: Request) => {
       enabledTTSProviders: orderedTTSProviders.map((provider) => provider.providerId).join(","),
     });
 
-    if (orderedTTSProviders.length > 0 && selectedTTSProvider !== "gemini") {
+    if (orderedTTSProviders.length > 0 && (selectedTTSProvider !== "gemini" || !geminiReady)) {
       const alternativeStartedAt = Date.now();
       const alternative = await synthesizeWithProviderFailover(orderedTTSProviders, text, {
         timeoutMs: 18000,
