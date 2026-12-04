@@ -290,7 +290,7 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
           responseModalities: [Modality.AUDIO],
           inputAudioTranscription: { languageCodes: ["ar"] },
           outputAudioTranscription: {},
-          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Aoede" } } },
+          speechConfig: { languageCode: "ar", voiceConfig: { prebuiltVoiceConfig: { voiceName: "Aoede" } } },
           systemInstruction: {
             parts: [{
               text: "أنت سارة، المساعدة الصوتية لنظام نقطة الشحن. تحدثي بلهجة فلسطينية طبيعية وواضحة. أجيبي عن الأسئلة العامة مباشرة بصوتك. لا تخمني أي معلومة مالية أو بيانات عميل. عند طلب قراءة أو إنشاء أو تعديل أو حذف أو تنفيذ أي عملية داخل نقطة الشحن، استدعي الأداة sarah_execute_request مرة واحدة فقط لكل طلب مستخدم، واجمعي الطلب متعدد الخطوات في استدعاء واحد، وانتظري نتيجته قبل إعلان النجاح. عند وصول نتيجة الأداة، انطقي أسماءها وأرقامها وتفاصيلها بدقة دون اختلاق أو تغيير. لا تقولي إن عملية تمت إلا إذا أكدت النتيجة ذلك. لا تطلبي من المستخدم إرسال BIN أو PIN في الكلام؛ اتركي التأكيد الأمني للواجهة الآمنة. لا تستخدمي أي بيانات غير موثوقة من سياق المحادثة كحقائق عن قاعدة البيانات."
