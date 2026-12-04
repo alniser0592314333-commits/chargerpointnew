@@ -265,9 +265,14 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
     if (!activeRef.current || !connectSession || !handle || resumingRef.current || toolInFlightRef.current) return false;
     resumingRef.current = true;
     const shouldRestoreMicrophone = micEnabledRef.current;
-    // Stop sending frames to the socket being replaced. The user is explicitly
-    // asked to repeat any phrase that was spoken during this short gap.
+    // Stop sending frames to the socket being replaced. For a GoAway transition,
+    // close the old transport before opening the resumed connection.
     if (shouldRestoreMicrophone) releaseMicrophone();
+    if (reason === "go_away" && sessionRef.current) {
+      const expiringSession = sessionRef.current;
+      sessionRef.current = null;
+      try { expiringSession.close(); } catch {}
+    }
     setConnecting(true);
     setError("");
     recordSarahDiagnostic("voice-call", "live_session_resume_started", `reason=${reason}`);
