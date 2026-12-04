@@ -39,8 +39,8 @@ BEGIN
   END;
   BEGIN
     INSERT INTO public.sarah_ai_provider_preferences(service_type, provider_id)
-    VALUES ('stt','gemini');
-    RAISE EXCEPTION 'Recorded STT preference accepted an unsupported Gemini route';
+    VALUES ('tts','cloudflare');
+    RAISE EXCEPTION 'TTS preference accepted an unsupported Cloudflare route';
   EXCEPTION WHEN check_violation THEN NULL;
   END;
 END;
