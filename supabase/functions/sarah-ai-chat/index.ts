@@ -1680,7 +1680,9 @@ Deno.serve(async (req) => {
             submission_id: id,
             customer_name: safeText(row.customer_name, 80),
             customer_code: safeText(row.customer_code, 8),
-            amount_minor: Number(row.amount_minor || 0),
+            amount_minor: typeof row.amount_minor === "number" && Number.isSafeInteger(row.amount_minor)
+              ? row.amount_minor
+              : null,
             note: safeText(row.note, 240),
             created_at: row.created_at,
             payment_method: safeText(row.payment_method, 40),
@@ -1704,7 +1706,9 @@ Deno.serve(async (req) => {
               submission_id: id,
               customer_name: safeText(row.customer_name, 80),
               customer_code: safeText(row.customer_code, 8),
-              amount_minor: Number(row.amount_minor || 0),
+              amount_minor: typeof row.amount_minor === "number" && Number.isSafeInteger(row.amount_minor)
+                ? row.amount_minor
+                : null,
               note: safeText(row.note, 240),
               created_at: row.created_at,
               payment_method: safeText(row.payment_method, 40),
