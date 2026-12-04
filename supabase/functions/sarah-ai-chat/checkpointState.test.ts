@@ -97,16 +97,17 @@ describe("Sarah payment-audit checkpoint compaction", () => {
     expect(new TextEncoder().encode(JSON.stringify(result)).byteLength).toBeLessThan(480_000);
   });
 
-  it("keeps global scans to a small representative sample while preserving totals", () => {
+  it("retains all bounded global finding rows and explicitly marks overflow", () => {
     const result = compactSarahPaymentAuditForCheckpoint({
       customer_filter: "ALL_ACTIVE",
       customers_scanned: 1000,
       customers_with_findings: 100,
-      customers: Array.from({ length: 100 }, () => rowWithDetails(100)),
+      customers: Array.from({ length: 250 }, () => rowWithDetails(100)),
     });
-    expect((result.customers as unknown[])).toHaveLength(10);
+    expect((result.customers as unknown[])).toHaveLength(200);
     expect(result.customers_scanned).toBe(1000);
     expect(result.findings_truncated).toBe(true);
+    expect(result.ok).toBe(true);
     const customer = (result.customers as Array<Record<string, unknown>>)[0];
     expect((customer.payment_history as unknown[])).toHaveLength(3);
     expect((customer.due_items as unknown[])).toHaveLength(3);
