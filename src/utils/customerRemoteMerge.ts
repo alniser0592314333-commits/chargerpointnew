@@ -2,6 +2,16 @@ import type { CustomerEntity } from '../domain/models';
 
 type CustomerRemotePayload = Record<string, unknown>;
 
+/** A patch without a cached base cannot create a valid customer read model. */
+export const shouldApplyCustomerRemoteDelta = (
+  prior: CustomerEntity | undefined,
+  payload: CustomerRemotePayload
+): boolean => {
+  if (prior) return true;
+  const incomingName = payload.name;
+  return typeof incomingName === 'string' && incomingName.trim().length > 0;
+};
+
 /**
  * Customer UPDATE change-log entries are patches, not full customer snapshots.
  * Merge only fields actually present so a protected-field update (for example,
@@ -26,7 +36,14 @@ export const mergeCustomerRemoteDelta = (
 
   return {
     id: String(read('id') ?? prior?.id ?? entityId),
-    name: String(read('name') ?? prior?.name ?? ''),
+    // A malformed/partial patch must never blank a previously known customer name.
+    // Only a non-empty incoming name is authoritative; otherwise retain the prior value.
+    name: (() => {
+      const incomingName = read('name');
+      return typeof incomingName === 'string' && incomingName.trim()
+        ? incomingName
+        : prior?.name ?? '';
+    })(),
     phone: has('phone') ? (phoneValue == null ? '' : String(phoneValue)) : (prior?.phone || ''),
     status: (read('status') ?? prior?.status) as CustomerEntity['status'],
     isActive: Boolean(read('isActive', 'is_active') ?? prior?.isActive ?? true),

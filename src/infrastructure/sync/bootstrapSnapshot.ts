@@ -35,6 +35,18 @@ export const BOOTSTRAP_COLLECTIONS = [
 
 export type BootstrapCollection = typeof BOOTSTRAP_COLLECTIONS[number];
 
+/** Reject incomplete customer snapshots before they can replace the offline cache. */
+export const assertCustomerBootstrapRowsHaveNames = (rows: readonly unknown[]): void => {
+  const invalidIndex = rows.findIndex((candidate) => {
+    if (!candidate || typeof candidate !== 'object') return true;
+    const name = (candidate as Record<string, unknown>).name;
+    return typeof name !== 'string' || name.trim().length === 0;
+  });
+  if (invalidIndex >= 0) {
+    throw new Error(`BOOTSTRAP_CUSTOMER_NAME_MISSING: customer row ${invalidIndex} has no authoritative name; existing offline data was preserved.`);
+  }
+};
+
 export interface AuthoritativeBootstrapSnapshot {
   schema_version: 2;
   captured_at: string;

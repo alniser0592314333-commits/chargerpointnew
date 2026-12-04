@@ -42,7 +42,7 @@ import {
 } from '../../services/supabase/client';
 import { SyncEngine, syncEventEmitter } from '../../infrastructure/sync/syncEngine';
 import { SupabaseSyncTransport } from '../../infrastructure/sync/SupabaseSyncTransport';
-import { BOOTSTRAP_COLLECTIONS, BootstrapCollection, fetchAuthoritativeBootstrapSnapshot } from '../../infrastructure/sync/bootstrapSnapshot';
+import { BOOTSTRAP_COLLECTIONS, BootstrapCollection, fetchAuthoritativeBootstrapSnapshot, assertCustomerBootstrapRowsHaveNames } from '../../infrastructure/sync/bootstrapSnapshot';
 import { clearActiveBootstrapStagingSession, clearBootstrapStagingSession, readBootstrapStagedCollection } from '../../infrastructure/sync/bootstrapStagingStore';
 import { shouldAttemptBootstrapRecovery } from '../../infrastructure/sync/bootstrapRecovery';
 
@@ -54,7 +54,7 @@ import { QRDesignConfig, QRDesignType } from '../qr/types';
 import { resetActiveQrDesign, setActiveQrDesign } from '../qr/defaultDesigns';
 import { normalizeCustomerSearchText } from '../../utils/customerSearch';
 import { projectOrderSearchResult } from '../../utils/orderSearchProjection';
-import { mergeCustomerRemoteDelta } from '../../utils/customerRemoteMerge';
+import { mergeCustomerRemoteDelta, shouldApplyCustomerRemoteDelta } from '../../utils/customerRemoteMerge';
 
 const isBrowserOffline = (): boolean =>
   typeof navigator !== 'undefined' && navigator.onLine === false;
@@ -784,6 +784,10 @@ export const applyRemoteChange = (change: {
     // Customer UPDATE events are partial patches. Preserve fields omitted from
     // the payload (especially name) instead of rebuilding a blank customer row.
     const prior = customersMap.get(change.entityId);
+    // A partial event cannot establish a customer record when no canonical base
+    // exists. Skip it rather than inserting a blank-name customer; bootstrap or a
+    // later full customer event will provide the authoritative row.
+    if (!shouldApplyCustomerRemoteDelta(prior, p)) return;
     const entity: CustomerEntity = mergeCustomerRemoteDelta(prior, p, change.entityId, change.version, change.changedAt);
     localDb.setWithTx(tx, 'customers', entity.id, entity);
     snapshotRemoteMapEntry(tx, 'customers', customersMap, entity.id);
@@ -1735,6 +1739,11 @@ export const hydrateFromRemoteTables = async (): Promise<boolean> => {
     // Persist an installation barrier before replacing any local rows. If the
     // browser/tab is terminated mid-install, the next boot must not trust an old
     // READY checkpoint against a partially replaced dataset.
+    // Validate the complete staged customer collection BEFORE the destructive
+    // replacement barrier. A malformed snapshot must not replace valid offline names.
+    custRes.data = await readCollection('customers');
+    assertCustomerBootstrapRowsHaveNames(custRes.data);
+
     const preBootstrapSyncState = await localDb.getSyncState('global');
     // Commit the durable barrier before touching any operational rows. A plain
     // setSyncState() only queues an IndexedDB put; it does not await transaction
@@ -1801,7 +1810,7 @@ export const hydrateFromRemoteTables = async (): Promise<boolean> => {
     daysRes.data = [];
 
     // 2. Customers
-    await loadCollection('customers', custRes);
+    // Customer rows were preloaded and validated before local replacement began.
     if (custRes.data && Array.isArray(custRes.data)) {
       for (const c of custRes.data) {
         const entity: CustomerEntity = {
