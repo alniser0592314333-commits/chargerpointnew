@@ -8,7 +8,6 @@ import { recordSarahDiagnostic } from "../../services/ai/sarahDiagnosticsJournal
 type LiveSession = {
   sendRealtimeInput: (input: { audio?: { data: string; mimeType: string }; audioStreamEnd?: boolean }) => void;
   sendToolResponse: (input: { functionResponses: Array<{ id: string; name: string; response: Record<string, unknown> }> }) => void;
-  resumeSession: (input: { handle: string }) => Promise<void>;
   close: () => void;
 };
 
@@ -61,6 +60,8 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
     setError(sarahVoiceErrorMessage(next, document.documentElement.lang === "en"));
   };
   const sessionRef = useRef<LiveSession | null>(null);
+  const connectSessionRef = useRef<((handle?: string) => Promise<LiveSession>) | null>(null);
+  const liveConnectionEpochRef = useRef(0);
   const resumptionHandleRef = useRef<string | null>(null);
   const resumingRef = useRef(false);
   const streamRef = useRef<MediaStream | null>(null);
@@ -258,18 +259,16 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
   };
 
   const resumeLiveSession = async (reason: "go_away" | "socket_closed") => {
-    const session = sessionRef.current;
+    const connectSession = connectSessionRef.current;
     const handle = resumptionHandleRef.current;
-    if (!activeRef.current || !session || !handle || resumingRef.current || toolInFlightRef.current) return false;
+    if (!activeRef.current || !connectSession || !handle || resumingRef.current || toolInFlightRef.current) return false;
     resumingRef.current = true;
     setConnecting(true);
     setError("");
     recordSarahDiagnostic("voice-call", "live_session_resume_started", `reason=${reason}`);
     try {
-      await session.resumeSession({ handle });
+      await connectSession(handle);
       if (!activeRef.current) return false;
-      // The checkpoint is consumed by this resume. Wait for the next server checkpoint
-      // before attempting another reconnect, including a delayed close callback.
       if (resumptionHandleRef.current === handle) resumptionHandleRef.current = null;
       setConnected(true);
       setConnecting(false);
@@ -323,8 +322,10 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
       activeRef.current = true;
       resumptionHandleRef.current = null;
       resumingRef.current = false;
-      const liveConnectStartedAt = performance.now();
-      const session = await ai.live.connect({
+      const connectLiveSession = async (handle?: string): Promise<LiveSession> => {
+        const epoch = ++liveConnectionEpochRef.current;
+        const liveConnectStartedAt = performance.now();
+        const session = await ai.live.connect({
         model: credentials.model,
         config: {
           responseModalities: [Modality.AUDIO],
@@ -348,16 +349,17 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
               },
             }],
           }],
-          sessionResumption: { transparent: true },
+          sessionResumption: handle ? { handle, transparent: true } : { transparent: true },
           contextWindowCompression: { triggerTokens: "10000", slidingWindow: { targetTokens: "512" } },
         },
         callbacks: {
           onopen: () => {
+            if (epoch !== liveConnectionEpochRef.current || !activeRef.current) return;
             recordSarahDiagnostic("voice-call", "live_socket_open", `durationMs=${Math.round(performance.now() - liveConnectStartedAt)}`);
             if (activeRef.current) setConnected(true);
           },
           onmessage: (message) => {
-            if (!activeRef.current || !message || typeof message !== "object") return;
+            if (epoch !== liveConnectionEpochRef.current || !activeRef.current || !message || typeof message !== "object") return;
             const payload = message as unknown as Record<string, unknown>;
             const resumptionUpdate = (payload.sessionResumptionUpdate || payload.session_resumption_update) as Record<string, unknown> | undefined;
             if (resumptionUpdate) {
@@ -434,11 +436,13 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
             }
           },
           onerror: (event) => {
+            if (epoch !== liveConnectionEpochRef.current || !activeRef.current) return;
             const diagnostic = diagnoseSarahVoiceError(event);
             recordSarahDiagnostic("voice-call", "live_socket_error", `code=${diagnostic.code}; category=${diagnostic.category}; detail=${diagnostic.detail}`);
             if (activeRef.current) setVoiceFailure(event);
           },
           onclose: (event) => {
+            if (epoch !== liveConnectionEpochRef.current) return;
             const diagnostic = diagnoseSarahVoiceError(event);
             recordSarahDiagnostic("voice-call", "live_socket_closed", `code=${diagnostic.code}; closeCode=${event.code}; wasClean=${event.wasClean}; detail=${diagnostic.detail}`);
             if (activeRef.current) {
@@ -451,8 +455,17 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
             }
           },
         },
-      });
-      sessionRef.current = session as unknown as LiveSession;
+        });
+        if (epoch !== liveConnectionEpochRef.current || !activeRef.current) {
+          session.close();
+          throw new Error("LIVE_SESSION_SUPERSEDED");
+        }
+        sessionRef.current = session as unknown as LiveSession;
+        return session as unknown as LiveSession;
+      };
+
+      connectSessionRef.current = connectLiveSession;
+      await connectLiveSession();
       activeRef.current = true;
       setConnected(true);
       const microphoneStartedAt = performance.now();
@@ -492,6 +505,8 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
 
   const stopCall = async () => {
     activeRef.current = false;
+    liveConnectionEpochRef.current += 1;
+    connectSessionRef.current = null;
     playbackGenerationRef.current += 1;
     processingRef.current = false;
     try { sessionRef.current?.close(); } catch {}
