@@ -384,10 +384,24 @@ Deno.serve(async (req) => {
   // then verify the configured Gemini model without creating a task or generating tokens.
   if (preflightOnly) {
     const preflightStartedAt = Date.now();
-    const [runtimeResult, secretResult] = await Promise.all([
+    const [runtimeResult, secretResult, primaryResult] = await Promise.all([
       admin.rpc("sarah_ai_get_runtime_config"),
       admin.rpc("sarah_ai_get_provider_secret"),
+      admin.rpc("sarah_ai_get_primary_provider", { p_service_type: "llm" }),
     ]);
+    const configuredPrimary = safeText(primaryResult.data, 32);
+    if (configuredPrimary === "groq" || configuredPrimary === "openai") {
+      const { data: credential, error } = await admin.rpc("sarah_ai_get_provider_credential", {
+        p_provider_id: configuredPrimary, p_service_type: "llm",
+      });
+      if (error || !credential || credential.enabled !== true
+        || typeof credential.api_key !== "string" || !credential.api_key
+        || typeof credential.model_id !== "string" || !credential.model_id) {
+        return respond(503, { ok: false, error: "PRIMARY_PROVIDER_NOT_READY" });
+      }
+      console.info("[SarahTiming]", { stage: "provider_preflight_ready", provider: configuredPrimary, durationMs: Date.now() - preflightStartedAt });
+      return respond(200, { ok: true, ready: true, provider: configuredPrimary, modelId: credential.model_id });
+    }
     const runtimeConfig = runtimeResult.data as Record<string, unknown> | null;
     const providerSecret = secretResult.data;
     const modelId = safeText(runtimeConfig?.model_id, 128);
