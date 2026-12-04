@@ -26,7 +26,14 @@ export const mergeCustomerRemoteDelta = (
 
   return {
     id: String(read('id') ?? prior?.id ?? entityId),
-    name: String(read('name') ?? prior?.name ?? ''),
+    // A malformed/partial patch must never blank a previously known customer name.
+    // Only a non-empty incoming name is authoritative; otherwise retain the prior value.
+    name: (() => {
+      const incomingName = read('name');
+      return typeof incomingName === 'string' && incomingName.trim()
+        ? incomingName
+        : prior?.name ?? '';
+    })(),
     phone: has('phone') ? (phoneValue == null ? '' : String(phoneValue)) : (prior?.phone || ''),
     status: (read('status') ?? prior?.status) as CustomerEntity['status'],
     isActive: Boolean(read('isActive', 'is_active') ?? prior?.isActive ?? true),
