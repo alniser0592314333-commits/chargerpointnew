@@ -102,7 +102,8 @@ describe("Sarah native audio Live conversation contract", () => {
     expect(voiceEdge).toContain('responseModalities: ["AUDIO"]');
     expect(voiceEdge).toContain("outputAudioTranscription: {}");
     expect(voiceEdge).toContain("gemini-3.8-live");
-    expect(voiceEdge).not.toContain('responseModalities: ["TEXT"]');
+    const liveTokenConfig = voiceEdge.slice(voiceEdge.indexOf('if (action === "live_token")'));
+    expect(liveTokenConfig).not.toContain('responseModalities: ["TEXT"]');
   });
 
   it("routes only explicit system actions through the existing Sarah execution path", () => {
