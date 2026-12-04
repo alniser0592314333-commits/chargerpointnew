@@ -72,7 +72,7 @@ export const compactSarahPaymentAuditForCheckpoint = (
   value: Record<string, unknown>,
 ): Record<string, unknown> => {
   const customerScoped = boundedText(value.customer_filter, 24) === "ONE_CUSTOMER";
-  const rowLimit = customerScoped ? 1 : 10;
+  const rowLimit = customerScoped ? 1 : 200;
   const detailLimit = customerScoped ? 100 : 3;
   const sourceRows = asRows(value.customers);
   const financialHistory = asRecord(value.financial_history);
@@ -172,6 +172,7 @@ export const compactSarahPaymentAuditForCheckpoint = (
     };
   });
   return {
+    ok: value.ok === true,
     customer_filter: boundedText(value.customer_filter, 24),
     customers_scanned: finiteNumber(value.customers_scanned),
     customers_with_findings: finiteNumber(value.customers_with_findings),
