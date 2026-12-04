@@ -46,6 +46,8 @@ describe("Sarah deterministic fast-read router", () => {
     expect(answer).toContain("عدد قيود الدفتر المالي: 12");
     expect(answer).toContain("صافي رصيد الدفتر: -₪123.45");
     expect(answer).toContain("2026-11-30T09:00:00Z");
+    const incomplete = formatSarahFastReadAnswer(route, { netBalanceMinor: 0 });
+    expect(incomplete).toContain("تعذر الحصول على ملخص مالي مكتمل وموثوق");
   });
 
   it("formats device data only from the returned database rows", () => {
