@@ -6,6 +6,7 @@ import { capabilityRegistry, readOnlyCapabilityNames, readPrerequisites, deferre
 import { asksAboutActionOutcome, asksAboutPreviousTaskStatus, isSarahPaymentAuditContinuation, hasPriorFinancialMutationAttempt, providerRetryDelayMs, nextSarahRetryCount, hasExplicitCustomerCreationIntent, buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, type SarahStepRecord, type SarahStepStatus } from "./taskState.ts";
 import { buildSarahExecutionPlan, selectIndependentReadBatch } from "./taskPlan.ts";
 import { resolveSarahFastReadRoute, formatSarahFastReadAnswer } from "./fastReadRouter.ts";
+import { freshReadRequirementGroups, hasSuccessfulFreshReads } from "./freshReadPolicy.ts";
 import { sanitizeSarahCheckpointState, compactSarahPaymentAuditForCheckpoint } from "./checkpointState.ts";
 import { resolveSarahProviderCapabilities } from "./capabilityRouter.ts";
 import { canSafelyResumeSarahInterruptedTask } from "./taskRecovery.ts";
@@ -3623,6 +3624,35 @@ Deno.serve(async (req) => {
         ok: false,
         error: "AI_AUDIT_CONTINUATION_NOT_VERIFIED",
         executed: executedCapabilityNames.has("audit_customer_payment_allocations"),
+        partialProgress: buildPartialProgress(),
+      });
+    }
+
+    const freshReadIntentText = (() => {
+      const lastUserMessage = [...(history as Array<{ role: string; text: string }>)]
+        .reverse()
+        .find((item) => item.role === "user")?.text || "";
+      const referentialFollowUp = /^(?:افحصها|افحصهم|اعرضها|اعرضهم|هاتها|هاتهم|راجعها|راجعهم|تحقق منها|تحقق منهم|كمل|كملي|تابع|تابعي|show it|check it|continue|go on)[؟?!.\s]*$/iu.test(text.trim());
+      return referentialFollowUp && lastUserMessage
+        ? `${lastUserMessage}\n${text}`
+        : text;
+    })();
+    const requiredFreshReadGroups = freshReadRequirementGroups(freshReadIntentText);
+    if (requiredFreshReadGroups.length > 0
+      && !hasSuccessfulFreshReads(requiredFreshReadGroups, successfulCapabilityNames)) {
+      await checkpointTask("FAILED", {
+        ...taskState,
+        phase: "FAILED",
+        failureCode: "AI_FRESH_DATABASE_READ_REQUIRED",
+        failedAt: new Date().toISOString(),
+        stepLedger: readStepLedger(),
+      });
+      return respond(503, {
+        ok: false,
+        error: "AI_FRESH_DATABASE_READ_REQUIRED",
+        message: "تعذر اعتماد الإجابة: لم تكتمل قراءة البيانات المطلوبة بنجاح من قاعدة البيانات في هذه المهمة. لم أعرض أي أسماء أو أرقام أو أرصدة غير متحققة.",
+        requiredReadGroups: requiredFreshReadGroups,
+        successfulReadCapabilities: [...successfulCapabilityNames].filter((name) => readOnlyCapabilityNames.has(name)),
         partialProgress: buildPartialProgress(),
       });
     }
