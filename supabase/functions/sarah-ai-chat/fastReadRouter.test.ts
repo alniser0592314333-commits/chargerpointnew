@@ -83,6 +83,19 @@ describe("Sarah deterministic fast-read router", () => {
     expect(answer).not.toContain("1. أحمد");
   });
 
+  it("does not convert missing order totals or item counts into zero", () => {
+    const route = resolveSarahFastReadRoute("اعرض طلبات اليوم")!;
+    const answer = formatSarahFastReadAnswer(route, {
+      found: true,
+      business_date: "2026-11-30",
+      orders: [{ customer_name: "أحمد", status: "SHIPPING" }],
+    });
+    expect(answer).toContain("عدد الطلبات غير متاح");
+    expect(answer).toContain("عدد العناصر غير متاح");
+    expect(answer).not.toContain("0 طلب");
+    expect(answer).not.toContain("0 عناصر");
+  });
+
   it("formats missing days and empty pending-payment lists truthfully", () => {
     const orders = resolveSarahFastReadRoute("اعرض طلبات اليوم")!;
     expect(formatSarahFastReadAnswer(orders, { found: false, business_date: "2026-11-30", orders: [] }))
