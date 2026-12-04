@@ -77,8 +77,8 @@ const record = (value: unknown): Record<string, unknown> | null =>
   value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
 const safe = (value: unknown, max = 120) =>
   typeof value === "string" && value.length <= max ? value.trim() : "";
-const count = (value: unknown) =>
-  typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
+const count = (value: unknown): number | null =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
 const money = (value: unknown) => {
   if (typeof value !== "number" || !Number.isSafeInteger(value)) return null;
   const amount = Math.abs(value);
@@ -102,8 +102,8 @@ export function formatSarahFastReadAnswer(route: SarahFastReadRoute, value: unkn
       const row = record(item) || {};
       return `${index + 1}. ${safe(row.customer_name, 80) || "اسم غير متوفر"} — ${safe(row.phone, 32) || "رقم غير متوفر"}`;
     });
-    let answer = `أرقام الهواتف المسجلة (${rows.length} من ${total}):\n${lines.join("\n")}`;
-    if (data.has_more === true) answer += `\n\nهذه الصفحة الأولى فقط؛ ما زال هناك ${Math.max(0, total - rows.length)} رقم إضافي. أستطيع إكمال القائمة.`;
+    let answer = `أرقام الهواتف المسجلة (${rows.length} من ${total ?? "عدد الإجمالي غير متاح"}):\n${lines.join("\n")}`;
+    if (data.has_more === true) answer += `\n\nهذه الصفحة الأولى فقط؛ ما زالت هناك ${total === null ? "أرقام إضافية غير محددة العدد" : `${Math.max(0, total - rows.length)} رقم إضافي`}. أستطيع إكمال القائمة.`;
     return answer;
   }
 
@@ -118,7 +118,7 @@ export function formatSarahFastReadAnswer(route: SarahFastReadRoute, value: unkn
       const price = money(row.base_price_minor);
       return `${index + 1}. ${name}${price ? ` — السعر الأساسي ${price}` : ""}`;
     });
-    let answer = `الأجهزة التي ظهرت في القراءة الحالية (${count(data.count) || devices.length}):\n${lines.join("\n")}`;
+    let answer = `الأجهزة التي ظهرت في القراءة الحالية (${count(data.count) ?? devices.length}):\n${lines.join("\n")}`;
     if (devices.length >= 100) answer += "\n\nهذه القراءة محدودة بأول 100 جهاز؛ قد توجد سجلات إضافية.";
     return answer;
   }
@@ -137,10 +137,10 @@ export function formatSarahFastReadAnswer(route: SarahFastReadRoute, value: unkn
         : safe(row.display_number, 24) || "رقم غير متاح";
       const customer = safe(row.customer_name, 80) || "اسم غير متوفر";
       const status = safe(row.status, 32);
-      return `${number}. ${customer} — ${count(row.item_count)} عناصر${status ? ` — ${status}` : ""}`;
+      return `${number}. ${customer} — ${count(row.item_count) ?? "عدد العناصر غير متاح"} عناصر${status ? ` — ${status}` : ""}`;
     });
-    let answer = `طلبات يوم ${safe(data.business_date, 10)}: ${total} طلب\n${lines.join("\n")}`;
-    if (data.has_more === true) answer += "\n\nالمعروض أول 200 طلب فقط؛ توجد طلبات إضافية.";
+    let answer = `طلبات يوم ${safe(data.business_date, 10)}: ${total ?? "عدد الطلبات غير متاح"} طلب\n${lines.join("\n")}`;
+    if (data.has_more === true) answer += `\n\nهذه الصفحة الأولى فقط؛ ما زالت هناك ${total === null ? "أرقام إضافية غير محددة العدد" : `${Math.max(0, total - rows.length)} رقم إضافي`}. أستطيع إكمال القائمة.`;
     return answer;
   }
 
