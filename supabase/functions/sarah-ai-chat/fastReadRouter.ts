@@ -184,7 +184,7 @@ export function formatSarahFastReadAnswer(route: SarahFastReadRoute, value: unkn
     const data = record(value) || {};
     const records = count(data.totalLedgerRecords);
     const balance = signedMoney(data.netBalanceMinor);
-    if (typeof data.totalLedgerRecords !== "number" || balance === null) {
+    if (records === null || balance === null) {
       return "تعذر الحصول على ملخص مالي مكتمل وموثوق من قاعدة البيانات.";
     }
     const generatedAt = safe(data.generatedAt, 40);
