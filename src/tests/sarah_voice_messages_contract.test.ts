@@ -32,7 +32,7 @@ describe("Sarah voice messages", () => {
     expect(voiceFunction).toContain("gemini-3.8-flash:generateContent");
     expect(voiceFunction).toContain("حافظ على اللهجة ولا تحوّلها إلى فصحى");
     expect(voiceFunction).toContain("لا تلخّص ولا تشرح");
-    expect(voiceFunction).toContain("gemini-3.8-live");
+    expect(voiceFunction).toContain("gemini-3.1-flash-live-preview");
     expect(voiceFunction).toContain('responseModalities: ["AUDIO"]');
     expect(voiceFunction).toContain("outputAudioTranscription: {}");
     expect(voiceFunction).toContain("gemini-3.8-flash-tts");
