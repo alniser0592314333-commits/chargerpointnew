@@ -301,6 +301,11 @@ describe("Sarah chat gateway security contract", () => {
     expect(source).toContain("For current application facts, obtain fresh database evidence with the appropriate read capabilities");
     expect(source).toContain("AUTONOMOUS REASONING CONTRACT");
     expect(source).toContain("successfulCapabilityNames: [...successfulCapabilityNames]");
+    expect(source).toContain('import { freshReadRequirementGroups, hasSuccessfulFreshReads } from "./freshReadPolicy.ts";');
+    expect(source).toContain("const requiredFreshReadGroups = freshReadRequirementGroups(freshReadIntentText);");
+    expect(source).toContain("hasSuccessfulFreshReads(requiredFreshReadGroups, successfulCapabilityNames)");
+    expect(source).toContain('failureCode: "AI_FRESH_DATABASE_READ_REQUIRED"');
+    expect(source).toContain("لم أعرض أي أسماء أو أرقام أو أرصدة غير متحققة");
     expect(source).toContain("JSON.stringify({ text, history })");
     expect(source).toContain("buildSarahConversationContext(");
     expect(conversationContextSource).toContain("Recent conversation context");
