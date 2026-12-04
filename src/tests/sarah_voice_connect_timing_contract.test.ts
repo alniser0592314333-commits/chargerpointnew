@@ -114,6 +114,8 @@ describe("Sarah native audio Live conversation contract", () => {
 
   it("routes only explicit system actions through the existing Sarah execution path", () => {
     expect(voiceEdge).toContain('name: "sarah_execute_request"');
+    expect(voiceEdge).toContain('behavior: "BLOCKING"');
+    expect(voiceCall).toContain("behavior: Behavior.BLOCKING");
     expect(voiceCall).toContain('name !== "sarah_execute_request"');
     expect(voiceCall).toContain("onSendTranscript(args.request.trim()");
     expect(voiceCall).toContain("No confirmed result was returned");
