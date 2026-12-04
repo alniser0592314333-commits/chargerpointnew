@@ -24,3 +24,10 @@ BEGIN
   );
 END;
 $function$;
+
+-- Historical rows created through the legacy overload bypassed the redactor.
+-- Strip sensitive keys in-place while preserving each change sequence and all
+-- non-sensitive audit fields. No customer, order, or financial table is touched.
+UPDATE public.change_log
+SET payload = public._cp_redact_sensitive_change_payload(payload)
+WHERE payload IS DISTINCT FROM public._cp_redact_sensitive_change_payload(payload);
