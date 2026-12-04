@@ -160,6 +160,8 @@ describe("Sarah Live session resumption safety", () => {
     expect(voiceCall).toContain("live_session_resume_failed");
     expect(voiceCall).toContain("live_session_checkpoint_unavailable");
     expect(voiceCall).toContain("if (shouldRestoreMicrophone) releaseMicrophone()");
+    expect(voiceCall).toContain('if (reason === "go_away" && sessionRef.current)');
+    expect(voiceCall).toContain("expiringSession.close()");
     expect(voiceCall).toContain("if (shouldRestoreMicrophone) await attachMicrophone()");
     expect(voiceCall).toContain("await stopCall();\n        setVoiceFailure(resumeError)");
   });
