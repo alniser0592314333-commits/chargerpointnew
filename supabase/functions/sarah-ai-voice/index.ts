@@ -154,6 +154,7 @@ Deno.serve(async (request: Request) => {
       tools: [{
         functionDeclarations: [{
           name: "sarah_execute_request",
+          behavior: "BLOCKING",
           description: "تنفيذ طلب المستخدم داخل نظام نقطة الشحن عبر محرك سارة الآمن الحالي. استخدميها فقط عندما يتطلب الطلب قراءة بيانات النظام أو إجراء عملية على العملاء أو الطلبات أو الحسابات أو المدفوعات أو الإعدادات. لا تستخدميها للمحادثة العامة.",
           parameters: {
             type: "OBJECT",
@@ -611,6 +612,7 @@ Deno.serve(async (request: Request) => {
       tools: [{
         functionDeclarations: [{
           name: "sarah_execute_request",
+          behavior: "BLOCKING",
           description: "تنفيذ طلب المستخدم داخل نظام نقطة الشحن عبر محرك سارة الآمن الحالي. استخدميها فقط عندما يتطلب الطلب قراءة بيانات النظام أو إجراء عملية على العملاء أو الطلبات أو الحسابات أو المدفوعات أو الإعدادات. لا تستخدميها للمحادثة العامة.",
           parameters: {
             type: "OBJECT",
