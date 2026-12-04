@@ -503,10 +503,14 @@ Deno.serve(async (req) => {
   }
 
   const formatAuditMoney = (minor: unknown): string => {
-    const amount = typeof minor === "number" && Number.isFinite(minor) ? Math.trunc(minor) : 0;
-    const absolute = Math.abs(amount);
-    return (amount < 0 ? "-" : "") + "₪" + Math.floor(absolute / 100) + "." + String(absolute % 100).padStart(2, "0");
+    if (typeof minor !== "number" || !Number.isSafeInteger(minor)) return "غير متاح";
+    const absolute = Math.abs(minor);
+    return (minor < 0 ? "-" : "") + "₪" + Math.floor(absolute / 100) + "." + String(absolute % 100).padStart(2, "0");
   };
+  const formatAuditCount = (value: unknown): string =>
+    typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+      ? String(value)
+      : "غير متاح";
 
   const summarizePaymentAuditEvidence = (item: Record<string, unknown>): Record<string, unknown> => ({
     ...item,
@@ -539,13 +543,13 @@ Deno.serve(async (req) => {
     }
     const lines: string[] = [];
     if (primary.customer_filter === "ALL_ACTIVE") {
-      lines.push("تقرير تدقيق التوزيع المستخرج من نتائج قاعدة البيانات: تم فحص " + Number(primary.customers_scanned || 0) + " عميلاً.");
-      lines.push("العملاء ذوو الملاحظات: " + Number(primary.customers_with_findings || 0)
-        + "؛ القابلون للإصلاح: " + Number(primary.safe_repair_customers || 0)
+      lines.push("تقرير تدقيق التوزيع المستخرج من نتائج قاعدة البيانات: تم فحص " + formatAuditCount(primary.customers_scanned) + " عميلاً.");
+      lines.push("العملاء ذوو الملاحظات: " + formatAuditCount(primary.customers_with_findings)
+        + "؛ القابلون للإصلاح: " + formatAuditCount(primary.safe_repair_customers)
         + " بقيمة " + formatAuditMoney(primary.safely_repairable_minor)
-        + "؛ المراجعة اليدوية: " + Number(primary.manual_review_customers || 0)
-        + "؛ حالات الرصيد الدائن دون طلبات مستحقة: " + Number(primary.credit_remainder_customers || 0) + ".");
-      lines.push("الرصيد الدائن الذي يجب الاحتفاظ به دون توزيعه: " + formatAuditMoney(primary.retained_credit_minor) + " عبر " + Number(primary.retained_credit_customers || 0) + " عملاء.");
+        + "؛ المراجعة اليدوية: " + formatAuditCount(primary.manual_review_customers)
+        + "؛ حالات الرصيد الدائن دون طلبات مستحقة: " + formatAuditCount(primary.credit_remainder_customers) + ".");
+      lines.push("الرصيد الدائن الذي يجب الاحتفاظ به دون توزيعه: " + formatAuditMoney(primary.retained_credit_minor) + " عبر " + formatAuditCount(primary.retained_credit_customers) + " عملاء.");
     } else {
       lines.push("تقرير تدقيق توزيع الدفعات للعميل، وفق السجلات التي أعادتها قاعدة البيانات:");
     }
@@ -2585,13 +2589,13 @@ Deno.serve(async (req) => {
     else if (confirmationName === "cancel_order_item" || confirmationName === "cancel_order") confirmationAnswer = "أكدت قاعدة البيانات تنفيذ الإلغاء.";
     else if (confirmationName === "adjust_customer_finances") confirmationAnswer = "أكدت قاعدة البيانات تنفيذ التسوية المالية المطلوبة.";
     else if (confirmationName === "repair_customer_payment_allocations") {
-      const repaired = Number(resultRecord.customers_repaired || 0);
-      const allocations = Number(resultRecord.allocations_created || 0);
+      const repaired = formatAuditCount(resultRecord.customers_repaired);
+      const allocations = formatAuditCount(resultRecord.allocations_created);
       const amount = money(resultRecord.allocated_minor);
       const retainedCredit = money(resultRecord.retained_credit_minor);
-      const statuses = Number(resultRecord.payment_statuses_corrected || 0);
-      const manual = Number(resultRecord.manual_review_customers || 0);
-      const credit = Number(resultRecord.credit_remainder_customers || 0);
+      const statuses = formatAuditCount(resultRecord.payment_statuses_corrected);
+      const manual = formatAuditCount(resultRecord.manual_review_customers);
+      const credit = formatAuditCount(resultRecord.credit_remainder_customers);
       const customerRows = Array.isArray(resultRecord.customers)
         ? resultRecord.customers as Array<Record<string, unknown>>
         : [];
@@ -2607,7 +2611,7 @@ Deno.serve(async (req) => {
             + ": " + money(detail.allocated_amount_minor);
         });
       }).slice(0, 40);
-      confirmationAnswer = `اكتمل تدقيق التوزيع والإصلاح الآمن: تمت معالجة ${repaired} عميل، وإنشاء ${allocations} عملية توزيع${amount ? ` بقيمة ${amount}` : ""}، وتصحيح ${statuses} حالة دفع. الرصيد الدائن المحفوظ دون توزيعه: ${retainedCredit || "₪0.00"} عبر ${credit} عميل. تُركت ${manual} حالة للمراجعة اليدوية. لم يتغير الرصيد المحاسبي في السجل المالي.`;
+      confirmationAnswer = `اكتمل تدقيق التوزيع والإصلاح الآمن: تمت معالجة ${repaired} عميل، وإنشاء ${allocations} عملية توزيع${amount ? ` بقيمة ${amount}` : ""}، وتصحيح ${statuses} حالة دفع. الرصيد الدائن المحفوظ دون توزيعه: ${retainedCredit || "غير متاح"} عبر ${credit} عميل. تُركت ${manual} حالة للمراجعة اليدوية. لم يتغير الرصيد المحاسبي في السجل المالي.`;
       if (allocationLines.length > 0) confirmationAnswer += "\nتفاصيل التوزيع المؤكدة:\n" + allocationLines.join("\n");
       if (resultRecord.customers_truncated === true) confirmationAnswer += "\nتنبيه: قائمة تفاصيل العملاء مختصرة بسبب حد الإرجاع.";
     }
