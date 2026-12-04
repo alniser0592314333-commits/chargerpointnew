@@ -42,7 +42,7 @@ import {
 } from '../../services/supabase/client';
 import { SyncEngine, syncEventEmitter } from '../../infrastructure/sync/syncEngine';
 import { SupabaseSyncTransport } from '../../infrastructure/sync/SupabaseSyncTransport';
-import { BOOTSTRAP_COLLECTIONS, BootstrapCollection, fetchAuthoritativeBootstrapSnapshot } from '../../infrastructure/sync/bootstrapSnapshot';
+import { BOOTSTRAP_COLLECTIONS, BootstrapCollection, fetchAuthoritativeBootstrapSnapshot, assertCustomerBootstrapRowsHaveNames } from '../../infrastructure/sync/bootstrapSnapshot';
 import { clearActiveBootstrapStagingSession, clearBootstrapStagingSession, readBootstrapStagedCollection } from '../../infrastructure/sync/bootstrapStagingStore';
 import { shouldAttemptBootstrapRecovery } from '../../infrastructure/sync/bootstrapRecovery';
 
@@ -1735,6 +1735,11 @@ export const hydrateFromRemoteTables = async (): Promise<boolean> => {
     // Persist an installation barrier before replacing any local rows. If the
     // browser/tab is terminated mid-install, the next boot must not trust an old
     // READY checkpoint against a partially replaced dataset.
+    // Validate the complete staged customer collection BEFORE the destructive
+    // replacement barrier. A malformed snapshot must not replace valid offline names.
+    custRes.data = await readCollection('customers');
+    assertCustomerBootstrapRowsHaveNames(custRes.data);
+
     const preBootstrapSyncState = await localDb.getSyncState('global');
     // Commit the durable barrier before touching any operational rows. A plain
     // setSyncState() only queues an IndexedDB put; it does not await transaction
@@ -1801,7 +1806,7 @@ export const hydrateFromRemoteTables = async (): Promise<boolean> => {
     daysRes.data = [];
 
     // 2. Customers
-    await loadCollection('customers', custRes);
+    // Customer rows were preloaded and validated before local replacement began.
     if (custRes.data && Array.isArray(custRes.data)) {
       for (const c of custRes.data) {
         const entity: CustomerEntity = {
