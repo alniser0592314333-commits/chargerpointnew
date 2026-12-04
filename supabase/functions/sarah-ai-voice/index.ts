@@ -176,7 +176,7 @@ Deno.serve(async (request: Request) => {
           expireTime: expiresAt,
           newSessionExpireTime,
           liveConnectConstraints: {
-            model: "models/gemini-3.8-live",
+            model: "models/gemini-3.1-flash-live-preview",
             config: liveConfig,
           },
         }),
@@ -202,14 +202,14 @@ Deno.serve(async (request: Request) => {
       });
     }
     logVoiceTiming("provider_preflight_ready", preflightStartedAt, {
-      model: "gemini-3.8-live",
+      model: "gemini-3.1-flash-live-preview",
       tokenReady: true,
     });
     return respond(200, {
       ok: true,
       ready: true,
       liveToken: tokenData.name,
-      model: "gemini-3.8-live",
+      model: "gemini-3.1-flash-live-preview",
       expiresAt: typeof tokenData.expireTime === "string" ? tokenData.expireTime : expiresAt,
       newSessionExpireTime,
     });
@@ -625,7 +625,7 @@ Deno.serve(async (request: Request) => {
       contextWindowCompression: { triggerTokens: "10000", slidingWindow: { targetTokens: "512" } },
     };
     const liveTokenStartedAt = Date.now();
-    logVoiceTiming("live_token_request_started", undefined, { model: "gemini-3.8-live" });
+    logVoiceTiming("live_token_request_started", undefined, { model: "gemini-3.1-flash-live-preview" });
     let tokenResponse: Response;
     try {
       tokenResponse = await fetch("https://generativelanguage.googleapis.com/v1alpha/auth_tokens", {
@@ -636,7 +636,7 @@ Deno.serve(async (request: Request) => {
           expireTime: expiresAt,
           newSessionExpireTime,
           liveConnectConstraints: {
-            model: "models/gemini-3.8-live",
+            model: "models/gemini-3.1-flash-live-preview",
             config: liveConfig,
           },
         }),
@@ -676,16 +676,16 @@ Deno.serve(async (request: Request) => {
     }
     logVoiceTiming("live_token_created", requestStartedAt, {
       providerDurationMs: Date.now() - liveTokenStartedAt,
-      model: "gemini-3.8-live",
+      model: "gemini-3.1-flash-live-preview",
     });
     console.info("Sarah live token created", {
       durationMs: Date.now() - liveTokenStartedAt,
-      model: "gemini-3.8-live",
+      model: "gemini-3.1-flash-live-preview",
     });
     return respond(200, {
       ok: true,
       token: tokenData.name,
-      model: "gemini-3.8-live",
+      model: "gemini-3.1-flash-live-preview",
       expiresAt: typeof tokenData.expireTime === "string" ? tokenData.expireTime : expiresAt,
     });
   }
