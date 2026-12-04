@@ -648,8 +648,8 @@ Deno.serve(async (request: Request) => {
         providerCode: typeof providerError.status === "string" ? providerError.status : "UNKNOWN",
         providerMessage: typeof providerError.message === "string"
           ? providerError.message.replace(/AIza[0-9A-Za-z_-]{20,}/g, "[REDACTED_KEY]")
-            .replace(/Bearer\\s+\\S+/gi, "Bearer [REDACTED]")
-            .replace(/auth_tokens\\/\\S+/g, "auth_tokens/[REDACTED]").slice(0, 240)
+            .replace(/Bearer\s+\S+/gi, "Bearer [REDACTED]")
+            .replace(/auth_tokens\/\S+/g, "auth_tokens/[REDACTED]").slice(0, 240)
           : null,
         durationMs: Date.now() - liveTokenStartedAt,
       });
