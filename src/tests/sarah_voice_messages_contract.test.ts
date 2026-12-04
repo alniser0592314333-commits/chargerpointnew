@@ -44,7 +44,7 @@ describe("Sarah voice messages", () => {
     expect(voiceFunction).not.toContain('.join("\\\\n")');
     expect(voiceService).toContain(': "audio/wav"');
     expect(voiceFunction).toContain('action === "speak"');
-    expect(voiceFunction).toContain('responseModalities: ["TEXT"]');
+    expect(voiceFunction).toContain('responseModalities: ["AUDIO"]');
     expect(voiceFunction).not.toContain("customVocabulary");
     expect(voiceFunction).not.toContain("languageCodes: []");
     expect(voiceFunction).toContain("v1alpha/auth_tokens");
