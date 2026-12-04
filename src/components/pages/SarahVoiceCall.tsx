@@ -13,7 +13,7 @@ type LiveSession = {
 
 type Props = {
   accountId: string;
-  onSendTranscript: (text: string, onAssistantResponse: (answer: string) => Promise<void>) => Promise<string | undefined>;
+  onSendTranscript: (text: string, onAssistantResponse: (answer: string) => Promise<void>) => Promise<void>;
   onLiveTurnCompleted?: (userText: string, assistantText: string) => Promise<void>;
   onClose: () => void;
   disabled?: boolean;
@@ -207,8 +207,7 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
         toolHandledTurnRef.current = true;
         let verifiedAnswer = "";
         try {
-          const answer = await onSendTranscript(args.request.trim(), async (value) => { verifiedAnswer = value; });
-          verifiedAnswer = verifiedAnswer || answer || "";
+          await onSendTranscript(args.request.trim(), async (value) => { verifiedAnswer = value; });
           sessionRef.current?.sendToolResponse({
             functionResponses: [{
               id, name,
