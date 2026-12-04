@@ -146,7 +146,7 @@ describe("Sarah Live session resumption safety", () => {
     expect(voiceCall).toContain("previousSession.close()");
     expect(voiceCall).toContain("setReconnectNotice(\"رجع الاتصال. إذا انقطع آخر كلامك أثناء الانقطاع، كرر آخر جملة.\")");
     expect(voiceCall).toContain('role="status"');
-    expect(voiceCall).toContain("sessionResumption: handle ? { handle, transparent: true } : { transparent: true }");
+    expect(voiceCall).toContain("sessionResumption: handle ? { handle, transparent: false } : { transparent: false }");
     expect(voiceCall).toContain("ai.live.connect({");
     expect(voiceCall).not.toContain("session.resumeSession");
     expect(voiceCall).toContain('resumeLiveSession("socket_closed")');
@@ -158,5 +158,9 @@ describe("Sarah Live session resumption safety", () => {
     expect(voiceCall).toContain("|| toolInFlightRef.current) return false");
     expect(voiceCall).toContain("if (resumptionHandleRef.current && !toolInFlightRef.current)");
     expect(voiceCall).toContain("live_session_resume_failed");
+    expect(voiceCall).toContain("live_session_checkpoint_unavailable");
+    expect(voiceCall).toContain("if (shouldRestoreMicrophone) releaseMicrophone()");
+    expect(voiceCall).toContain("if (shouldRestoreMicrophone) await attachMicrophone()");
+    expect(voiceCall).toContain("await stopCall();\n        setVoiceFailure(resumeError)");
   });
 });
