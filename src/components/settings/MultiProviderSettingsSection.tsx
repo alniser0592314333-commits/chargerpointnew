@@ -85,7 +85,7 @@ export const MultiProviderSettingsSection: React.FC<{ locale: "ar" | "en" }> = (
     const available = saved.filter((row) => row.serviceType === serviceType
       && row.enabled && row.lastTestStatus === "connected" && row.hasApiKey);
     const options: Array<{ providerId: SarahAIProviderId; label: string }> = available.map((row) => ({ providerId: row.providerId, label: row.providerId }));
-    if (serviceType === "llm" && legacyConfig?.providerId === "gemini" && legacyConfig.enabled) {
+    if (legacyConfig?.providerId === "gemini" && legacyConfig.enabled) {
       options.unshift({ providerId: "gemini", label: "Gemini" });
     }
     return options;
