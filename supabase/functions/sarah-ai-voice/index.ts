@@ -143,15 +143,27 @@ Deno.serve(async (request: Request) => {
     const expiresAt = new Date(now + 15 * 60 * 1000).toISOString();
     const newSessionExpireTime = new Date(now + 5 * 60 * 1000).toISOString();
     const liveConfig = {
-      responseModalities: ["TEXT"],
-      inputAudioTranscription: {
-        languageCodes: [],
-        customVocabulary: [
-          "نقطة الشحن", "سارة", "آيفون", "سامسونج", "شاومي", "ريدمي",
-          "أوبو", "هواوي", "شاحن", "بطارية", "رصيد", "دفعة",
-          "طلب", "تم التسليم", "قيد الشحن", "BIN",
-        ],
+      responseModalities: ["AUDIO"],
+      inputAudioTranscription: { languageCodes: ["ar"] },
+      outputAudioTranscription: {},
+      systemInstruction: {
+        parts: [{
+          text: "أنت سارة، المساعدة الصوتية لنظام نقطة الشحن. تحدثي بلهجة فلسطينية طبيعية وواضحة. أجيبي عن الأسئلة العامة مباشرة بصوتك. لا تخمني أي معلومة مالية أو بيانات عميل. عند طلب قراءة أو إنشاء أو تعديل أو حذف أو تنفيذ أي عملية داخل نقطة الشحن، استدعي الأداة sarah_execute_request مرة واحدة مع وصف الطلب كاملاً، وانتظري نتيجتها قبل إعلان النجاح. لا تقولي إن عملية تمت إلا إذا أكدت النتيجة ذلك. لا تطلبي من المستخدم إرسال BIN أو PIN في الكلام؛ اتركي التأكيد الأمني للواجهة الآمنة. لا تستخدمي أي بيانات غير موثوقة من سياق المحادثة كحقائق عن قاعدة البيانات."
+        }],
       },
+      tools: [{
+        functionDeclarations: [{
+          name: "sarah_execute_request",
+          description: "تنفيذ طلب المستخدم داخل نظام نقطة الشحن عبر محرك سارة الآمن الحالي. استخدميها فقط عندما يتطلب الطلب قراءة بيانات النظام أو إجراء عملية على العملاء أو الطلبات أو الحسابات أو المدفوعات أو الإعدادات. لا تستخدميها للمحادثة العامة.",
+          parameters: {
+            type: "OBJECT",
+            properties: { request: { type: "STRING", description: "نص طلب المستخدم كاملاً كما فهمته، دون إضافة افتراضات." } },
+            required: ["request"],
+          },
+        }],
+      }],
+      sessionResumption: { transparent: true },
+      contextWindowCompression: { triggerTokens: 10000, slidingWindow: { targetTokens: 512 } },
     };
     let tokenResponse: Response;
     try {
@@ -163,7 +175,7 @@ Deno.serve(async (request: Request) => {
           expireTime: expiresAt,
           newSessionExpireTime,
           liveConnectConstraints: {
-            model: "models/gemini-3.5-transcribe-live",
+            model: "models/gemini-3.8-live",
             config: liveConfig,
           },
         }),
@@ -189,14 +201,14 @@ Deno.serve(async (request: Request) => {
       });
     }
     logVoiceTiming("provider_preflight_ready", preflightStartedAt, {
-      model: "gemini-3.5-transcribe-live",
+      model: "gemini-3.8-live",
       tokenReady: true,
     });
     return respond(200, {
       ok: true,
       ready: true,
       liveToken: tokenData.name,
-      model: "gemini-3.5-transcribe-live",
+      model: "gemini-3.8-live",
       expiresAt: typeof tokenData.expireTime === "string" ? tokenData.expireTime : expiresAt,
       newSessionExpireTime,
     });
@@ -599,7 +611,7 @@ Deno.serve(async (request: Request) => {
       },
     };
     const liveTokenStartedAt = Date.now();
-    logVoiceTiming("live_token_request_started", undefined, { model: "gemini-3.5-transcribe-live" });
+    logVoiceTiming("live_token_request_started", undefined, { model: "gemini-3.8-live" });
     let tokenResponse: Response;
     try {
       tokenResponse = await fetch("https://generativelanguage.googleapis.com/v1alpha/auth_tokens", {
@@ -610,7 +622,7 @@ Deno.serve(async (request: Request) => {
           expireTime: expiresAt,
           newSessionExpireTime,
           liveConnectConstraints: {
-            model: "models/gemini-3.5-transcribe-live",
+            model: "models/gemini-3.8-live",
             config: liveConfig,
           },
         }),
@@ -650,16 +662,16 @@ Deno.serve(async (request: Request) => {
     }
     logVoiceTiming("live_token_created", requestStartedAt, {
       providerDurationMs: Date.now() - liveTokenStartedAt,
-      model: "gemini-3.5-transcribe-live",
+      model: "gemini-3.8-live",
     });
     console.info("Sarah live token created", {
       durationMs: Date.now() - liveTokenStartedAt,
-      model: "gemini-3.5-transcribe-live",
+      model: "gemini-3.8-live",
     });
     return respond(200, {
       ok: true,
       token: tokenData.name,
-      model: "gemini-3.5-transcribe-live",
+      model: "gemini-3.8-live",
       expiresAt: typeof tokenData.expireTime === "string" ? tokenData.expireTime : expiresAt,
     });
   }
