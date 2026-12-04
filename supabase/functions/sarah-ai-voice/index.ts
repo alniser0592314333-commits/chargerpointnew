@@ -163,7 +163,7 @@ Deno.serve(async (request: Request) => {
           },
         }],
       }],
-      sessionResumption: { transparent: true },
+      sessionResumption: { transparent: false },
       contextWindowCompression: { triggerTokens: "10000", slidingWindow: { targetTokens: "512" } },
     };
     let tokenResponse: Response;
