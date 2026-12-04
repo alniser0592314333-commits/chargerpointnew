@@ -13,7 +13,7 @@ export const freshReadRequirementGroups = (value: string): string[][] => {
   // Name lookup returns at most five candidates; it is not a complete customer directory.
   // Until a dedicated paginated all-customer read exists, block requests that explicitly ask for every customer.
   const allCustomersDirectoryIntent = !isPhoneDirectoryReadIntent(value)
-    && /(?:كل|جميع|كافة|كامل|كاملين|all)\\s*(?:ال)?(?:عملاء|العملاء|زبائن|الزبائن|customers)|(?:قائمة|اعرض|أعرض|هات|جيب|show|list)\\s+(?:كل|جميع|كافة|all)\\s+(?:ال)?(?:عملاء|زبائن|customers)/iu.test(value);
+    && /(?:كل|جميع|كافة|كامل|كاملين|all)\s*(?:ال)?(?:عملاء|العملاء|زبائن|الزبائن|customers)|(?:قائمة|اعرض|أعرض|هات|جيب|show|list)\s+(?:كل|جميع|كافة|all)\s+(?:ال)?(?:عملاء|زبائن|customers)/iu.test(value);
   if (allCustomersDirectoryIntent) groups.push(["list_all_customers"]);
   // Ignore explicitly negated financial fields, including phrases such as
   // "لا تعرض أي بيانات مالية". Positive financial intent elsewhere remains authoritative.
