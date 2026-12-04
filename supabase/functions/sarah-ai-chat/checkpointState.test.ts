@@ -99,6 +99,7 @@ describe("Sarah payment-audit checkpoint compaction", () => {
 
   it("retains all bounded global finding rows and explicitly marks overflow", () => {
     const result = compactSarahPaymentAuditForCheckpoint({
+      ok: true,
       customer_filter: "ALL_ACTIVE",
       customers_scanned: 1000,
       customers_with_findings: 100,
