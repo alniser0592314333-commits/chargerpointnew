@@ -6,7 +6,7 @@ import { diagnoseSarahVoiceError, sarahVoiceErrorMessage, type SarahVoiceDiagnos
 import { recordSarahDiagnostic } from "../../services/ai/sarahDiagnosticsJournal";
 
 type LiveSession = {
-  sendRealtimeInput: (input: { audio: { data: string; mimeType: string } }) => void;
+  sendRealtimeInput: (input: { audio?: { data: string; mimeType: string }; audioStreamEnd?: boolean }) => void;
   sendToolResponse: (input: { functionResponses: Array<{ id: string; name: string; response: Record<string, unknown> }> }) => void;
   close: () => void;
 };
@@ -77,8 +77,10 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
   const activeRef = useRef(false);
   const firstAudioSentAtRef = useRef<number | null>(null);
   const firstTranscriptLoggedRef = useRef(false);
+  const firstResponseAudioLoggedRef = useRef(false);
 
   const releaseMicrophone = () => {
+    try { sessionRef.current?.sendRealtimeInput({ audioStreamEnd: true }); } catch {}
     micEnabledRef.current = false;
     setMicEnabled(false);
     if (processorRef.current) {
@@ -137,6 +139,10 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
 
   const enqueueNativeAudio = (base64Audio: string, mimeType = "audio/pcm;rate=24000") => {
     if (!base64Audio || !activeRef.current) return;
+    if (firstAudioSentAtRef.current !== null && !firstResponseAudioLoggedRef.current) {
+      firstResponseAudioLoggedRef.current = true;
+      recordSarahDiagnostic("voice-call", "first_output_audio_received", `durationMs=${Math.round(performance.now() - firstAudioSentAtRef.current)}`);
+    }
     playbackQueueRef.current = playbackQueueRef.current.then(async () => {
       if (!activeRef.current) return;
       const context = contextRef.current;
@@ -240,6 +246,7 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
     const connectStartedAt = performance.now();
     firstAudioSentAtRef.current = null;
     firstTranscriptLoggedRef.current = false;
+    firstResponseAudioLoggedRef.current = false;
     recordSarahDiagnostic("voice-call", "connect_started");
     try {
       // Wait for the shared page-open preflight; do not start a second preflight.
@@ -271,6 +278,7 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
           responseModalities: [Modality.AUDIO],
           inputAudioTranscription: { languageCodes: ["ar"] },
           outputAudioTranscription: {},
+          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Aoede" } } },
           systemInstruction: {
             parts: [{
               text: "أنت سارة، المساعدة الصوتية لنظام نقطة الشحن. تحدثي بلهجة فلسطينية طبيعية وواضحة. أجيبي عن الأسئلة العامة مباشرة بصوتك. لا تخمني أي معلومة مالية أو بيانات عميل. عند طلب قراءة أو إنشاء أو تعديل أو حذف أو تنفيذ أي عملية داخل نقطة الشحن، استدعي الأداة sarah_execute_request مرة واحدة مع وصف الطلب كاملاً، وانتظري نتيجتها قبل إعلان النجاح. لا تقولي إن عملية تمت إلا إذا أكدت النتيجة ذلك. لا تطلبي من المستخدم إرسال BIN أو PIN في الكلام؛ اتركي التأكيد الأمني للواجهة الآمنة. لا تستخدمي أي بيانات غير موثوقة من سياق المحادثة كحقائق عن قاعدة البيانات."
