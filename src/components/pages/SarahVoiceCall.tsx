@@ -8,6 +8,7 @@ import { recordSarahDiagnostic } from "../../services/ai/sarahDiagnosticsJournal
 type LiveSession = {
   sendRealtimeInput: (input: { audio?: { data: string; mimeType: string }; audioStreamEnd?: boolean }) => void;
   sendToolResponse: (input: { functionResponses: Array<{ id: string; name: string; response: Record<string, unknown> }> }) => void;
+  resumeSession: (input: { handle: string }) => Promise<void>;
   close: () => void;
 };
 
@@ -60,6 +61,8 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
     setError(sarahVoiceErrorMessage(next, document.documentElement.lang === "en"));
   };
   const sessionRef = useRef<LiveSession | null>(null);
+  const resumptionHandleRef = useRef<string | null>(null);
+  const resumingRef = useRef(false);
   const streamRef = useRef<MediaStream | null>(null);
   const contextRef = useRef<AudioContext | null>(null);
   const sourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
@@ -254,6 +257,34 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
     }
   };
 
+  const resumeLiveSession = async (reason: "go_away" | "socket_closed") => {
+    const session = sessionRef.current;
+    const handle = resumptionHandleRef.current;
+    if (!activeRef.current || !session || !handle || resumingRef.current || toolInFlightRef.current) return false;
+    resumingRef.current = true;
+    setConnecting(true);
+    setError("");
+    recordSarahDiagnostic("voice-call", "live_session_resume_started", `reason=${reason}`);
+    try {
+      await session.resumeSession({ handle });
+      if (!activeRef.current) return false;
+      setConnected(true);
+      setConnecting(false);
+      setError("");
+      recordSarahDiagnostic("voice-call", "live_session_resumed", `reason=${reason}`);
+      return true;
+    } catch (resumeError) {
+      recordSarahDiagnostic("voice-call", "live_session_resume_failed", resumeError instanceof Error ? resumeError.name : "UNKNOWN");
+      if (activeRef.current) {
+        setConnecting(false);
+        setVoiceFailure(resumeError);
+      }
+      return false;
+    } finally {
+      resumingRef.current = false;
+    }
+  };
+
   const startCall = async (forceReconnect = false) => {
     if (connecting || (connected && !forceReconnect)) return;
     setConnecting(true);
@@ -287,6 +318,8 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
         httpOptions: { apiVersion: "v1alpha" },
       });
       activeRef.current = true;
+      resumptionHandleRef.current = null;
+      resumingRef.current = false;
       const liveConnectStartedAt = performance.now();
       const session = await ai.live.connect({
         model: credentials.model,
@@ -323,6 +356,19 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
           onmessage: (message) => {
             if (!activeRef.current || !message || typeof message !== "object") return;
             const payload = message as unknown as Record<string, unknown>;
+            const resumptionUpdate = (payload.sessionResumptionUpdate || payload.session_resumption_update) as Record<string, unknown> | undefined;
+            if (resumptionUpdate) {
+              const newHandle = typeof resumptionUpdate.newHandle === "string" ? resumptionUpdate.newHandle : "";
+              if (resumptionUpdate.resumable === true && newHandle) {
+                resumptionHandleRef.current = newHandle;
+                recordSarahDiagnostic("voice-call", "live_session_checkpoint_ready");
+              }
+            }
+            const goAway = (payload.goAway || payload.go_away) as Record<string, unknown> | undefined;
+            if (goAway) {
+              recordSarahDiagnostic("voice-call", "live_session_go_away", typeof goAway.timeLeft === "string" ? goAway.timeLeft : "scheduled_close");
+              void resumeLiveSession("go_away");
+            }
             const toolCall = (payload.toolCall || payload.tool_call) as Record<string, unknown> | undefined;
             if (toolCall) void handleLiveToolCall(toolCall);
             const serverContent = (payload.serverContent || payload.server_content) as Record<string, unknown> | undefined;
@@ -393,8 +439,12 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
             const diagnostic = diagnoseSarahVoiceError(event);
             recordSarahDiagnostic("voice-call", "live_socket_closed", `code=${diagnostic.code}; closeCode=${event.code}; wasClean=${event.wasClean}; detail=${diagnostic.detail}`);
             if (activeRef.current) {
-              setVoiceFailure(event);
-              void stopCall();
+              if (resumptionHandleRef.current && !toolInFlightRef.current) {
+                void resumeLiveSession("socket_closed");
+              } else {
+                setVoiceFailure(event);
+                void stopCall();
+              }
             }
           },
         },
@@ -443,6 +493,8 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
     processingRef.current = false;
     try { sessionRef.current?.close(); } catch {}
     sessionRef.current = null;
+    resumptionHandleRef.current = null;
+    resumingRef.current = false;
     releaseMicrophone();
     for (const source of playbackSourcesRef.current) { try { source.stop(); } catch {} }
     playbackSourcesRef.current.clear();
