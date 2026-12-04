@@ -134,3 +134,22 @@ describe("Sarah native audio Live conversation contract", () => {
     expect(voiceCall).toContain("if (!toolHandledTurnRef.current && (userText || assistantText))");
   });
 });
+
+
+describe("Sarah Live session resumption safety", () => {
+  it("stores only resumable server checkpoints and resumes the existing session", () => {
+    expect(voiceCall).toContain("payload.sessionResumptionUpdate || payload.session_resumption_update");
+    expect(voiceCall).toContain("resumptionUpdate.resumable === true && newHandle");
+    expect(voiceCall).toContain("resumptionHandleRef.current = newHandle");
+    expect(voiceCall).toContain("session.resumeSession({ handle })");
+    expect(voiceCall).toContain('resumeLiveSession("socket_closed")');
+    expect(voiceCall).toContain('resumeLiveSession("go_away")');
+    expect(voiceCall).toContain("if (resumptionHandleRef.current === handle) resumptionHandleRef.current = null");
+  });
+
+  it("never resumes while a secure business action is still in flight", () => {
+    expect(voiceCall).toContain("|| toolInFlightRef.current) return false");
+    expect(voiceCall).toContain("if (resumptionHandleRef.current && !toolInFlightRef.current)");
+    expect(voiceCall).toContain("live_session_resume_failed");
+  });
+});
