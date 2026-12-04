@@ -8,8 +8,8 @@ CREATE TABLE IF NOT EXISTS public.sarah_ai_provider_preferences (
   updated_at timestamptz NOT NULL DEFAULT now(),
   CHECK (
     (service_type = 'llm' AND provider_id IN ('gemini','groq','openai'))
-    OR (service_type = 'stt' AND provider_id IN ('groq','deepgram','elevenlabs','openai','cloudflare'))
-    OR (service_type = 'tts' AND provider_id IN ('deepgram','elevenlabs','openai'))
+    OR (service_type = 'stt' AND provider_id IN ('gemini','groq','deepgram','elevenlabs','openai','cloudflare'))
+    OR (service_type = 'tts' AND provider_id IN ('gemini','deepgram','elevenlabs','openai'))
   )
 );
 
