@@ -3,7 +3,7 @@ import { readBoundedRequestBody, readBoundedResponseBody } from "../_shared/http
 import { buildSarahConversationContext } from "./conversationContext.ts";
 import { buildSarahGeminiGenerationConfig } from "./generationConfig.ts";
 import { capabilityRegistry, readOnlyCapabilityNames, readPrerequisites, deferredMutationPrerequisites, binProtectedCapabilityNames, capabilitySuccessModes, requiredArgumentPermissions, shouldPreflightBin } from "./capabilityRegistry.ts";
-import { asksAboutActionOutcome, asksAboutPreviousTaskStatus, hasPriorFinancialMutationAttempt, providerRetryDelayMs, nextSarahRetryCount, hasExplicitCustomerCreationIntent, buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, type SarahStepRecord, type SarahStepStatus } from "./taskState.ts";
+import { asksAboutActionOutcome, asksAboutPreviousTaskStatus, isSarahPaymentAuditContinuation, hasPriorFinancialMutationAttempt, providerRetryDelayMs, nextSarahRetryCount, hasExplicitCustomerCreationIntent, buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, type SarahStepRecord, type SarahStepStatus } from "./taskState.ts";
 import { buildSarahExecutionPlan, selectIndependentReadBatch } from "./taskPlan.ts";
 import { resolveSarahFastReadRoute, formatSarahFastReadAnswer } from "./fastReadRouter.ts";
 import { sanitizeSarahCheckpointState, compactSarahPaymentAuditForCheckpoint } from "./checkpointState.ts";
@@ -216,6 +216,10 @@ Deno.serve(async (req) => {
       return respond(400, { ok: false, error: "BIN_MUST_USE_SECURE_PROMPT" });
     }
   }
+  const requiresPaymentAuditContinuation = isSarahPaymentAuditContinuation(
+    text,
+    history as Array<{ role: string; text: string }>,
+  );
   // Conversation is semantic context only; the current message defines this task.
   const fastReadRoute = !progressOnly ? resolveSarahFastReadRoute(text) : null;
   const phoneDirectoryRead = fastReadRoute?.route === "phone_directory";
@@ -224,8 +228,11 @@ Deno.serve(async (req) => {
     history as Array<{ role: "user" | "assistant"; text: string }>,
     text,
   );
+  const guardedProviderUserText = requiresPaymentAuditContinuation
+    ? providerUserText + "\n\nMANDATORY PAYMENT-AUDIT CONTINUATION: The immediately preceding assistant response disclosed that a payment-allocation audit was truncated. This is not permission to invent or infer missing rows. In THIS request, call audit_customer_payment_allocations exactly once for a fresh global scan with limit=200. Do not rely on conversation history or prior task summaries as evidence. If the database tool does not return successfully, state that continuation could not be verified. Use only the returned database rows; never fabricate customer names, codes, amounts, or IDs."
+    : providerUserText;
   const contents: Array<Record<string, unknown>> = [
-    { role: "user", parts: [{ text: providerUserText }] },
+    { role: "user", parts: [{ text: guardedProviderUserText }] },
   ];
 
   const caller = createClient(url, anonKey, {
@@ -687,7 +694,7 @@ Deno.serve(async (req) => {
   // Read prior task outcomes only when the administrator explicitly asks about history.
   // The journal contains capability names and outcome labels only, never prompts,
   // customer data, tool arguments, or raw tool results.
-  const wantsHistoricalTaskStatus = asksAboutPreviousTaskStatus(text);
+  const wantsHistoricalTaskStatus = !requiresPaymentAuditContinuation && asksAboutPreviousTaskStatus(text);
   let historicalTaskRows: Array<Record<string, unknown>> = [];
   if (wantsHistoricalTaskStatus) {
     const failedOnly = /(?:(?:اعرض|أظهر|اظهر|هات|قائمة|سجل)\s+(?:كل\s+)?(?:المهام|العمليات)\s+(?:الفاشلة|التي\s+فشلت)|(?:failed tasks|list failures|show failures))/i.test(text);
@@ -3592,6 +3599,30 @@ Deno.serve(async (req) => {
       return respond(409, {
         ok: false,
         error: "AI_FINANCIAL_STATUS_NOT_VERIFIED",
+        partialProgress: buildPartialProgress(),
+      });
+    }
+    const verifiedGlobalPaymentAudit = [...paymentAuditEvidence].reverse().find((item) =>
+      item.customer_filter === "ALL_ACTIVE" && item.ok === true
+    );
+    if (requiresPaymentAuditContinuation
+      && (!executedCapabilityNames.has("audit_customer_payment_allocations")
+        || !successfulCapabilityNames.has("audit_customer_payment_allocations")
+        || !verifiedGlobalPaymentAudit
+        || verifiedGlobalPaymentAudit.findings_truncated === true
+        || !Number.isSafeInteger(verifiedGlobalPaymentAudit.customers_scanned)
+        || !Array.isArray(verifiedGlobalPaymentAudit.customers))) {
+      await checkpointTask("FAILED", {
+        ...taskState,
+        phase: "FAILED",
+        failureCode: "AI_AUDIT_CONTINUATION_NOT_VERIFIED",
+        failedAt: new Date().toISOString(),
+        stepLedger: readStepLedger(),
+      });
+      return respond(503, {
+        ok: false,
+        error: "AI_AUDIT_CONTINUATION_NOT_VERIFIED",
+        executed: executedCapabilityNames.has("audit_customer_payment_allocations"),
         partialProgress: buildPartialProgress(),
       });
     }

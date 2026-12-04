@@ -72,8 +72,10 @@ export const compactSarahPaymentAuditForCheckpoint = (
   value: Record<string, unknown>,
 ): Record<string, unknown> => {
   const customerScoped = boundedText(value.customer_filter, 24) === "ONE_CUSTOMER";
-  const rowLimit = customerScoped ? 1 : 10;
-  const detailLimit = customerScoped ? 100 : 3;
+  const rowLimit = customerScoped ? 1 : 200;
+  // Global audits need customer-level findings, not per-transaction payloads.
+  // Keep detailed payment/order rows only for a single-customer investigation.
+  const detailLimit = customerScoped ? 100 : 0;
   const sourceRows = asRows(value.customers);
   const financialHistory = asRecord(value.financial_history);
   const financialHistoryEntries = asRows(financialHistory.entries).slice(0, 20).map((entry) => ({
@@ -172,6 +174,7 @@ export const compactSarahPaymentAuditForCheckpoint = (
     };
   });
   return {
+    ok: value.ok === true,
     customer_filter: boundedText(value.customer_filter, 24),
     customers_scanned: finiteNumber(value.customers_scanned),
     customers_with_findings: finiteNumber(value.customers_with_findings),

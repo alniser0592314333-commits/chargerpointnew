@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, asksAboutActionOutcome, asksAboutPreviousTaskStatus, hasPriorFinancialMutationAttempt, providerRetryDelayMs, hasExplicitCustomerCreationIntent, nextSarahRetryCount } from "./taskState";
+import { buildSarahConfirmedContinuationState, classifySarahStepResult, deriveSarahTaskOutcome, upsertSarahStepRecord, asksAboutActionOutcome, asksAboutPreviousTaskStatus, isSarahPaymentAuditContinuation, hasPriorFinancialMutationAttempt, providerRetryDelayMs, hasExplicitCustomerCreationIntent, nextSarahRetryCount } from "./taskState";
 
 
 describe("Sarah colloquial previous-task status detection", () => {
@@ -38,6 +38,34 @@ describe("Sarah colloquial previous-task status detection", () => {
   it("does not classify a new payment request as a historical status question", () => {
     expect(asksAboutPreviousTaskStatus("سجلي دفعة جديدة لتجريب 10 شيكل")).toBe(false);
     expect(asksAboutPreviousTaskStatus("اعرضلي المدفوعات المعلقة")).toBe(false);
+  });
+});
+
+
+describe("Sarah payment-allocation audit continuation guard", () => {
+  it("recognizes a short continuation only after an explicitly truncated audit report", () => {
+    expect(isSarahPaymentAuditContinuation("كملي", [
+      { role: "assistant", text: "تقرير تدقيق التوزيع: تم فحص العملاء، لكن تفاصيل بقية الدفعات محدودة ونحتاج استكمال التدقيق." },
+    ])).toBe(true);
+    expect(isSarahPaymentAuditContinuation("طيب كمل التقرير", [
+      { role: "assistant", text: "Payment-allocation audit details were truncated; continue the audit." },
+    ])).toBe(true);
+  });
+
+  it("does not route generic continuation or an untruncated audit conversation into a financial scan", () => {
+    expect(isSarahPaymentAuditContinuation("كمل", [
+      { role: "assistant", text: "تم إنشاء الطلب بنجاح." },
+    ])).toBe(false);
+    expect(isSarahPaymentAuditContinuation("كمل", [
+      { role: "assistant", text: "تقرير تدقيق توزيع الدفعات مكتمل." },
+    ])).toBe(false);
+    expect(isSarahPaymentAuditContinuation("اعرض تقرير تدقيق التوزيع", [
+      { role: "assistant", text: "تفاصيل التدقيق محدودة." },
+    ])).toBe(false);
+    expect(isSarahPaymentAuditContinuation("كمل", [
+      { role: "assistant", text: "تقرير تدقيق التوزيع: التفاصيل محدودة." },
+      { role: "assistant", text: "تمام، ما المطلوب الآن؟" },
+    ])).toBe(false);
   });
 });
 

@@ -970,7 +970,7 @@ describe("Sarah durable orchestration checkpoint contract", () => {
 describe("Sarah colloquial previous-task outcome follow-ups", () => {
   it("loads the sanitized task journal for short Arabic confirmation questions", () => {
     expect(taskStateSource).toContain("export function asksAboutPreviousTaskStatus");
-    expect(source).toContain("const wantsHistoricalTaskStatus = asksAboutPreviousTaskStatus(text)");
+    expect(source).toContain("const wantsHistoricalTaskStatus = !requiresPaymentAuditContinuation && asksAboutPreviousTaskStatus(text)");
     expect(source).toContain("سجلت الدفعة أو لا");
     expect(source).toContain("get_customer_financial_history");
     expect(source).toContain("NEVER use list_pending_payments to decide whether a manual CASH payment");

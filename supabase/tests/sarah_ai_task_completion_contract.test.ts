@@ -75,3 +75,18 @@ describe("Sarah durable task completion contract", () => {
     expect(source).toContain("const succeeded = stepStatus === \"succeeded\"");
   });
 });
+
+
+describe("Sarah financial audit continuation fail-closed contract", () => {
+  it("refuses to finalize a truncated-audit continuation without a successful fresh database audit", () => {
+    expect(source).toContain("isSarahPaymentAuditContinuation(");
+    expect(source).toContain("MANDATORY PAYMENT-AUDIT CONTINUATION");
+    expect(source).toContain('!executedCapabilityNames.has("audit_customer_payment_allocations")');
+    expect(source).toContain('!successfulCapabilityNames.has("audit_customer_payment_allocations")');
+    expect(source).toContain("verifiedGlobalPaymentAudit.findings_truncated === true");
+    expect(source).toContain('item.customer_filter === "ALL_ACTIVE" && item.ok === true');
+    expect(source).toContain("verifiedGlobalPaymentAudit.customers_scanned");
+    expect(source).toContain('error: "AI_AUDIT_CONTINUATION_NOT_VERIFIED"');
+    expect(source).toContain("buildVerifiedPaymentAuditAnswer(paymentAuditEvidence)");
+  });
+});

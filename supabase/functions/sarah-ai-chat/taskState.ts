@@ -55,6 +55,32 @@ export function asksAboutPreviousTaskStatus(text: string): boolean {
     || /(?:سابق(?:ة|ات|ا)?|الماضي|الأيام الماضية|من قبل|تاريخ المهام|سجل المهام|فشل|فشلت|فاشل(?:ة|ون)?|إخفاق|تعثر|غير مكتمل|previous|prior|earlier|history|failed|failure|incomplete|retry|أعد\s+المحاولة|اعد\s+المحاولة|إعادة\s+المحاولة|اعادة\s+المحاولة|حاول\s+مرة\s+أخرى|استكمل|استكملي|تابع|تابعي|كمل)/iu.test(value);
 }
 
+
+/**
+ * Detect an explicit continuation of a previously truncated payment-allocation
+ * audit. The prior assistant message is only a routing hint; it is never evidence.
+ * The continuation must execute a fresh read-only database audit in this request.
+ */
+export function isSarahPaymentAuditContinuation(
+  text: string,
+  history: readonly { role: string; text: string }[],
+): boolean {
+  const current = text.normalize("NFKC").trim();
+  const continuation = /^(?:طيب\s*)?(?:كمل|كملي|اكمل|أكمل|تابع|تابعي|استكمل|استكملي|continue|go\s+on|carry\s+on)(?:\s+(?:التقرير|التدقيق|من\s+حيث\s+وقفنا))?[.!؟?\s]*$/iu;
+  if (!continuation.test(current)) return false;
+
+  const recentAssistant = history
+    .filter((item) => item && item.role === "assistant" && typeof item.text === "string");
+  const lastAssistant = recentAssistant[recentAssistant.length - 1];
+  if (!lastAssistant) return false;
+  {
+    const prior = lastAssistant.text.normalize("NFKC");
+    const auditContext = /(?:تدقيق\s+(?:توزيع\s+)?الدفعات|تدقيق\s+التوزيع|توزيع\s+الدفعات|payment[ -]allocation\s+audit|allocation\s+audit)/iu.test(prior);
+    const truncated = /(?:تفاصيل.{0,50}(?:محدود|وصلنا|استكمال|متبقي|باقي|أكمل|اكمل)|(?:محدود|وصلنا|استكمال|متبقي|باقي).{0,50}تفاصيل|حد\s+التفاصيل|details?\s+(?:limit|truncated|remaining)|continue\s+(?:the\s+)?audit)/iu.test(prior);
+    return auditContext && truncated;
+  }
+}
+
 const financialMutationCapabilities = new Set([
   "record_and_approve_customer_payment",
   "approve_payment_submission",
