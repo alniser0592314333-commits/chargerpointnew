@@ -103,7 +103,7 @@ export function formatSarahFastReadAnswer(route: SarahFastReadRoute, value: unkn
       return `${index + 1}. ${safe(row.customer_name, 80) || "اسم غير متوفر"} — ${safe(row.phone, 32) || "رقم غير متوفر"}`;
     });
     let answer = `أرقام الهواتف المسجلة (${rows.length} من ${total ?? "عدد الإجمالي غير متاح"}):\n${lines.join("\n")}`;
-    if (data.has_more === true) answer += `\n\nالمعروض أول 200 طلب فقط؛ توجد ${total === null ? "طلبات إضافية" : `${Math.max(0, total - orders.length)} طلب إضافي`}.`;
+    if (data.has_more === true) answer += `\n\nهذه الصفحة الأولى فقط؛ ما زالت هناك ${total === null ? "أرقام إضافية غير محددة العدد" : `${Math.max(0, total - rows.length)} رقم إضافي`}. أستطيع إكمال القائمة.`;
     return answer;
   }
 
@@ -140,7 +140,7 @@ export function formatSarahFastReadAnswer(route: SarahFastReadRoute, value: unkn
       return `${number}. ${customer} — ${count(row.item_count) ?? "عدد العناصر غير متاح"} عناصر${status ? ` — ${status}` : ""}`;
     });
     let answer = `طلبات يوم ${safe(data.business_date, 10)}: ${total ?? "عدد الطلبات غير متاح"} طلب\n${lines.join("\n")}`;
-    if (data.has_more === true) answer += `\n\nهذه الصفحة الأولى فقط؛ ما زالت هناك ${total === null ? "أرقام إضافية غير محددة العدد" : `${Math.max(0, total - rows.length)} رقم إضافي`}. أستطيع إكمال القائمة.`;
+    if (data.has_more === true) answer += `\n\nالمعروض أول 200 طلب فقط؛ توجد ${total === null ? "طلبات إضافية" : `${Math.max(0, total - orders.length)} طلب إضافي`}.`;
     return answer;
   }
 
