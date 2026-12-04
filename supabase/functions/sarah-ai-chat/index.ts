@@ -867,20 +867,24 @@ Deno.serve(async (req) => {
   let config: Record<string, unknown> = {};
   let apiKey = "";
   let geminiProviderReady = false;
+  let primaryLLMProvider: "gemini" | "groq" | "openai" = "gemini";
   let llmFallbackProviders: SarahLLMProviderConfig[] = [];
   // Skip these two serial round trips from the previous implementation by reading
   // Gemini and the optional, explicitly enabled LLM fallback credentials together.
   // The DB permissions and Sarah capability executor remain the authority.
   if (!confirmationMode && !fastReadRoute) {
     const providerConfigStartedAt = Date.now();
-    const [runtimeResult, secretResult, groqResult, openAIResult] = await Promise.all([
+    const [runtimeResult, secretResult, groqResult, openAIResult, primaryResult] = await Promise.all([
       admin.rpc("sarah_ai_get_runtime_config"),
       admin.rpc("sarah_ai_get_provider_secret"),
       admin.rpc("sarah_ai_get_provider_credential", { p_provider_id: "groq", p_service_type: "llm" }),
       admin.rpc("sarah_ai_get_provider_credential", { p_provider_id: "openai", p_service_type: "llm" }),
+      admin.rpc("sarah_ai_get_primary_provider", { p_service_type: "llm" }),
     ]);
     const runtimeConfig = runtimeResult.data as Record<string, unknown> | null;
     const providerSecret = secretResult.data;
+    const configuredPrimary = safeText(primaryResult.data, 32);
+    if (configuredPrimary === "groq" || configuredPrimary === "openai") primaryLLMProvider = configuredPrimary;
     const readFallback = (
       providerId: "groq" | "openai",
       result: typeof groqResult,
@@ -906,15 +910,26 @@ Deno.serve(async (req) => {
       readFallback("groq", groqResult),
       readFallback("openai", openAIResult),
     ].filter((item): item is SarahLLMProviderConfig => item !== null);
+    if (primaryLLMProvider !== "gemini") {
+      llmFallbackProviders = llmFallbackProviders.map((item) => ({
+        ...item,
+        priority: item.providerId === primaryLLMProvider ? 0 : (item.priority ?? 100) + 1,
+      }));
+    }
 
     geminiProviderReady = !runtimeResult.error && !secretResult.error
       && runtimeConfig?.enabled === true && runtimeConfig.provider_id === "gemini"
       && typeof providerSecret === "string" && providerSecret.length > 0;
-    if (geminiProviderReady) {
+    const selectedPrimaryAlternative = llmFallbackProviders.find((item) => item.providerId === primaryLLMProvider);
+    if (primaryLLMProvider !== "gemini" && selectedPrimaryAlternative) {
+      config = { model_id: selectedPrimaryAlternative.modelId, generation_config: selectedPrimaryAlternative.generationConfig || {} };
+    } else if (geminiProviderReady) {
+      primaryLLMProvider = "gemini";
       config = runtimeConfig as Record<string, unknown>;
       apiKey = providerSecret as string;
     } else if (llmFallbackProviders.length > 0) {
       const selected = [...llmFallbackProviders].sort((a, b) => (a.priority ?? 100) - (b.priority ?? 100))[0];
+      primaryLLMProvider = selected.providerId;
       config = { model_id: selected.modelId, generation_config: selected.generationConfig || {} };
     } else {
       await markTaskFailed(runtimeResult.error || !runtimeConfig ? "AI_PROVIDER_NOT_CONFIGURED" : "PROVIDER_CREDENTIAL_UNAVAILABLE");
@@ -925,6 +940,7 @@ Deno.serve(async (req) => {
       stage: "provider_preflight",
       durationMs: Date.now() - providerConfigStartedAt,
       geminiReady: geminiProviderReady,
+      primaryLLMProvider,
       enabledLLMFallbacks: llmFallbackProviders.map((provider) => provider.providerId),
     });
   }
@@ -2797,6 +2813,12 @@ Deno.serve(async (req) => {
 
   const callModelWithFailover = async (payload: Record<string, unknown>): Promise<Response> => {
     if (confirmationMode || fastReadRoute) return await callGeminiWithFallback(payload);
+    if (primaryLLMProvider !== "gemini") {
+      const alternative = await callAlternativeLLMProviders(payload);
+      if (alternative) return alternative;
+      if (geminiProviderReady) return await callGeminiWithFallback(payload);
+      return respond(503, { ok: false, error: "AI_PROVIDER_NOT_CONFIGURED" });
+    }
     if (!geminiProviderReady) {
       const alternative = await callAlternativeLLMProviders(payload);
       return alternative || respond(503, { ok: false, error: "AI_PROVIDER_NOT_CONFIGURED" });
