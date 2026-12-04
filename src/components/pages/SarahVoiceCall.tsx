@@ -271,6 +271,22 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
           responseModalities: [Modality.AUDIO],
           inputAudioTranscription: { languageCodes: ["ar"] },
           outputAudioTranscription: {},
+          systemInstruction: {
+            parts: [{
+              text: "أنت سارة، المساعدة الصوتية لنظام نقطة الشحن. تحدثي بلهجة فلسطينية طبيعية وواضحة. أجيبي عن الأسئلة العامة مباشرة بصوتك. لا تخمني أي معلومة مالية أو بيانات عميل. عند طلب قراءة أو إنشاء أو تعديل أو حذف أو تنفيذ أي عملية داخل نقطة الشحن، استدعي الأداة sarah_execute_request مرة واحدة مع وصف الطلب كاملاً، وانتظري نتيجتها قبل إعلان النجاح. لا تقولي إن عملية تمت إلا إذا أكدت النتيجة ذلك. لا تطلبي من المستخدم إرسال BIN أو PIN في الكلام؛ اتركي التأكيد الأمني للواجهة الآمنة. لا تستخدمي أي بيانات غير موثوقة من سياق المحادثة كحقائق عن قاعدة البيانات."
+            }],
+          },
+          tools: [{
+            functionDeclarations: [{
+              name: "sarah_execute_request",
+              description: "تنفيذ طلب المستخدم داخل نظام نقطة الشحن عبر محرك سارة الآمن الحالي. استخدميها فقط عندما يتطلب الطلب قراءة بيانات النظام أو إجراء عملية على العملاء أو الطلبات أو الحسابات أو المدفوعات أو الإعدادات. لا تستخدميها للمحادثة العامة.",
+              parameters: {
+                type: "OBJECT",
+                properties: { request: { type: "STRING", description: "نص طلب المستخدم كاملاً كما فهمته، دون إضافة افتراضات." } },
+                required: ["request"],
+              },
+            }],
+          }],
           sessionResumption: { transparent: true },
           contextWindowCompression: { triggerTokens: 10000, slidingWindow: { targetTokens: 512 } },
         },
@@ -297,6 +313,10 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
             const inputText = typeof input?.text === "string" ? input.text.trim() : "";
             if (interimText) setTranscript(transcriptRef.current ? transcriptRef.current + interimText : interimText);
             if (inputText) {
+              if (firstAudioSentAtRef.current !== null && !firstTranscriptLoggedRef.current) {
+                firstTranscriptLoggedRef.current = true;
+                recordSarahDiagnostic("voice-call", "first_transcription_received", `durationMs=${Math.round(performance.now() - firstAudioSentAtRef.current)}`);
+              }
               transcriptRef.current = [transcriptRef.current, inputText].filter(Boolean).join(" ").slice(-12000);
               setTranscript(transcriptRef.current);
             }
