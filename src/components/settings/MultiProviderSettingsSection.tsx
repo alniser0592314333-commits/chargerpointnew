@@ -84,14 +84,14 @@ export const MultiProviderSettingsSection: React.FC<{ locale: "ar" | "en" }> = (
   const primaryOptions = (serviceType: SarahAIServiceType) => {
     const available = saved.filter((row) => row.serviceType === serviceType
       && row.enabled && row.lastTestStatus === "connected" && row.hasApiKey);
-    const options = available.map((row) => ({ providerId: row.providerId, label: row.providerId }));
+    const options: Array<{ providerId: SarahAIProviderId; label: string }> = available.map((row) => ({ providerId: row.providerId, label: row.providerId }));
     if (serviceType === "llm" && legacyConfig?.providerId === "gemini" && legacyConfig.enabled) {
       options.unshift({ providerId: "gemini", label: "Gemini" });
     }
     return options;
   };
 
-  const setPrimary = async (serviceType: SarahAIServiceType, providerId: SarahAIProviderId) => {
+  const selectPrimaryProvider = async (serviceType: SarahAIServiceType, providerId: SarahAIProviderId) => {
     setBusy("primary:" + serviceType); setError(""); setNotice("");
     try {
       await aiSettingsService.setPrimaryProvider(serviceType, providerId);
@@ -188,7 +188,7 @@ export const MultiProviderSettingsSection: React.FC<{ locale: "ar" | "en" }> = (
           return <div key={serviceType}>
             <label className="block text-xs text-gray-600 dark:text-[#8eb698] mb-1">{label}</label>
             <select value={selected} disabled={busy === "primary:" + serviceType || options.length === 0}
-              onChange={(e) => { if (e.target.value) void setPrimary(serviceType, e.target.value as SarahAIProviderId); }}
+              onChange={(e) => { if (e.target.value) void selectPrimaryProvider(serviceType, e.target.value as SarahAIProviderId); }}
               className="w-full rounded-lg border border-gray-200 dark:border-[#17443c] bg-white dark:bg-[#071f1b] px-3 py-2 text-sm text-gray-900 dark:text-[#daf1de] disabled:opacity-50">
               <option value="">{ar ? "لم يتم إعداد مزود مختبر بعد" : "No tested provider configured"}</option>
               {options.map((option) => <option key={option.providerId} value={option.providerId}>{option.label}</option>)}
