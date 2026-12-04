@@ -163,7 +163,7 @@ Deno.serve(async (request: Request) => {
         }],
       }],
       sessionResumption: { transparent: true },
-      contextWindowCompression: { triggerTokens: 10000, slidingWindow: { targetTokens: 512 } },
+      contextWindowCompression: { triggerTokens: "10000", slidingWindow: { targetTokens: "512" } },
     };
     let tokenResponse: Response;
     try {
@@ -620,7 +620,7 @@ Deno.serve(async (request: Request) => {
         }],
       }],
       sessionResumption: { transparent: true },
-      contextWindowCompression: { triggerTokens: 10000, slidingWindow: { targetTokens: 512 } },
+      contextWindowCompression: { triggerTokens: "10000", slidingWindow: { targetTokens: "512" } },
     };
     const liveTokenStartedAt = Date.now();
     logVoiceTiming("live_token_request_started", undefined, { model: "gemini-3.8-live" });
