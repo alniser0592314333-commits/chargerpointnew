@@ -29,7 +29,8 @@ export const freshReadRequirementGroups = (value: string): string[][] => {
   }
   if (pendingListIntent) groups.push(["list_pending_payments"]);
   if (!pendingListIntent && !historyRequestIntent && has(/(?:طلبات|الطلب|الطلبات|طلب|تسليم|تم الشحن|قيد الشحن|order|orders|delivery)/iu)) {
-    groups.push(["get_customer_orders", "get_business_day_orders", "lookup_customers"]);
+    // A customer lookup alone is never evidence that any orders were read.
+    groups.push(["get_customer_orders", "get_business_day_orders"]);
   }
   if (has(/(?:أهداف|هدف|الهدف|الأهداف|مكافأة|goal|goals)/iu)) groups.push(["get_goals_overview"]);
   if (has(/(?:عميل|العميل|العملاء|الزبون|الزبائن|customer|customers)/iu)) {
