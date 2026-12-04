@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mergeCustomerRemoteDelta } from './customerRemoteMerge';
+import { mergeCustomerRemoteDelta, shouldApplyCustomerRemoteDelta } from './customerRemoteMerge';
 import type { CustomerEntity } from '../domain/models';
 
 const prior = {
@@ -23,9 +23,13 @@ describe('mergeCustomerRemoteDelta', () => {
     }
   });
 
-  it('allows a later authoritative full snapshot to populate a previously missing name', () => {
-    const partial = mergeCustomerRemoteDelta(undefined, { id: prior.id, chargerFeeExempt: true }, prior.id, 5);
-    const full = mergeCustomerRemoteDelta(partial, {
+  it('does not create a customer from a partial event when no canonical base exists', () => {
+    expect(shouldApplyCustomerRemoteDelta(undefined, { id: prior.id, chargerFeeExempt: true })).toBe(false);
+    expect(shouldApplyCustomerRemoteDelta(undefined, { id: prior.id, name: 'مؤيد العطاونة' })).toBe(true);
+  });
+
+  it('allows a later authoritative full snapshot to populate the customer after a skipped partial event', () => {
+    const full = mergeCustomerRemoteDelta(undefined, {
       id: prior.id, name: 'مؤيد العطاونة', phone: prior.phone, notes: prior.notes,
       is_active: true, debt_limit_minor: 2000, charger_fee_exempt: true,
       created_at: prior.createdAt, updated_at: prior.updatedAt,
