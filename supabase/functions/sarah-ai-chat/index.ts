@@ -2608,7 +2608,7 @@ Deno.serve(async (req) => {
           const order = orderNumber > 0 ? "طلب #" + orderNumber : "طلب";
           const item = safeText(detail.item_name, 80) || "عنصر";
           return safeText(customer.customer_name, 80) + " — " + order + " — " + item
-            + ": " + money(detail.allocated_amount_minor);
+            + ": " + (money(detail.allocated_amount_minor) || "غير متاح");
         });
       }).slice(0, 40);
       confirmationAnswer = `اكتمل تدقيق التوزيع والإصلاح الآمن: تمت معالجة ${repaired} عميل، وإنشاء ${allocations} عملية توزيع${amount ? ` بقيمة ${amount}` : ""}، وتصحيح ${statuses} حالة دفع. الرصيد الدائن المحفوظ دون توزيعه: ${retainedCredit || "غير متاح"} عبر ${credit} عميل. تُركت ${manual} حالة للمراجعة اليدوية. لم يتغير الرصيد المحاسبي في السجل المالي.`;
