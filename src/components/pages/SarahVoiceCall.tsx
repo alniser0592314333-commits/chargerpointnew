@@ -153,8 +153,8 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
       const bytes = new Uint8Array(binary.length);
       for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
       let audioBlob: Blob;
-      if (/audio\\/(?:pcm|l16)/i.test(mimeType)) {
-        const rate = Number(mimeType.match(/rate=(\\d+)/i)?.[1] || 24000);
+      if (/audio\/(?:pcm|l16)/i.test(mimeType)) {
+        const rate = Number(mimeType.match(/rate=(\d+)/i)?.[1] || 24000);
         const wav = new ArrayBuffer(44 + bytes.length);
         const view = new DataView(wav);
         const write = (offset: number, value: string) => {
