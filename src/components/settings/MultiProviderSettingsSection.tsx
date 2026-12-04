@@ -28,8 +28,8 @@ const cards: CardDefinition[] = [
   { providerId: "deepgram", serviceType: "tts", title: "Deepgram", serviceLabel: "TTS · تحويل النص إلى صوت", defaultModel: "aura-2-thalia-en", defaultPriority: 30, note: "تم ربط مسار الصوت؛ اختبر جودة العربية واللهجة قبل اعتماده الأساسي." },
   { providerId: "elevenlabs", serviceType: "tts", title: "ElevenLabs", serviceLabel: "TTS · تحويل النص إلى صوت", defaultModel: "eleven_multilingual_v2", defaultPriority: 10, needsVoiceId: true, note: "أدخل Voice ID ثم اختبر نطق العربية واللهجة الفلسطينية قبل اعتماده الأساسي." },
   { providerId: "elevenlabs", serviceType: "stt", title: "ElevenLabs", serviceLabel: "STT · تحويل الصوت إلى نص", defaultModel: "scribe_v2", defaultPriority: 40, note: "خيار إضافي للتفريغ الصوتي." },
-  { providerId: "openai", serviceType: "llm", title: "OpenAI", serviceLabel: "LLM · ذكاء نصي", defaultModel: "gpt-4.1-mini", defaultPriority: 50, note: "بديل اختياري للنصوص وتشغيل الأدوات؛ يتطلب موافقتك على أي تكلفة لدى المزود." },
-  { providerId: "openai", serviceType: "stt", title: "OpenAI", serviceLabel: "STT · تحويل الصوت إلى نص", defaultModel: "gpt-4o-mini-transcribe", defaultPriority: 50, note: "مزود اختياري لتحويل التسجيلات إلى نص." },
+  { providerId: "openai", serviceType: "llm", title: "OpenAI", serviceLabel: "LLM · ذكاء نصي", defaultModel: "gpt-5.4-mini", defaultPriority: 50, note: "بديل اختياري للنصوص وتشغيل الأدوات؛ يتطلب موافقتك على أي تكلفة لدى المزود." },
+  { providerId: "openai", serviceType: "stt", title: "OpenAI", serviceLabel: "STT · تحويل الصوت إلى نص", defaultModel: "gpt-transcribe", defaultPriority: 50, note: "مزود اختياري لتحويل التسجيلات إلى نص." },
   { providerId: "openai", serviceType: "tts", title: "OpenAI", serviceLabel: "TTS · تحويل النص إلى صوت", defaultModel: "gpt-4o-mini-tts", defaultPriority: 50, needsVoice: true, note: "مزود اختياري للصوت؛ قد يترتب عليه استخدام مدفوع بعد موافقتك." },
   { providerId: "cloudflare", serviceType: "stt", title: "Cloudflare Workers AI", serviceLabel: "STT · تحويل الصوت إلى نص", defaultModel: "@cf/openai/whisper-large-v3-turbo", defaultPriority: 30, note: "يتطلب API Token وAccount ID من Cloudflare.", needsAccountId: true },
 ];
