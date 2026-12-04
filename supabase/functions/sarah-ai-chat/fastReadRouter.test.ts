@@ -71,6 +71,18 @@ describe("Sarah deterministic fast-read router", () => {
     expect(answer).toContain("42. أحمد");
   });
 
+  it("never invents a human-readable order number from the row position", () => {
+    const route = resolveSarahFastReadRoute("اعرض طلبات اليوم")!;
+    const answer = formatSarahFastReadAnswer(route, {
+      found: true,
+      business_date: "2026-11-30",
+      order_count: 1,
+      orders: [{ customer_name: "أحمد", item_count: 1, status: "SHIPPING" }],
+    });
+    expect(answer).toContain("رقم غير متاح. أحمد");
+    expect(answer).not.toContain("1. أحمد");
+  });
+
   it("formats missing days and empty pending-payment lists truthfully", () => {
     const orders = resolveSarahFastReadRoute("اعرض طلبات اليوم")!;
     expect(formatSarahFastReadAnswer(orders, { found: false, business_date: "2026-11-30", orders: [] }))
