@@ -42,6 +42,13 @@ describe("Sarah fresh database read policy", () => {
     expect(groups.some((group) => group.includes("audit_customer_payment_allocations"))).toBe(true);
   });
 
+  it("never presents five-candidate customer lookup results as a complete all-customer directory", () => {
+    const groups = freshReadRequirementGroups("اعرض قائمة كل العملاء");
+    expect(groups.some((group) => group.includes("list_all_customers"))).toBe(true);
+    expect(hasSuccessfulFreshReads(groups, new Set(["lookup_customers"]))).toBe(false);
+    expect(hasSuccessfulFreshReads(groups, new Set())).toBe(false);
+  });
+
   it("never lets a customer lookup substitute for an actual order read", () => {
     const orderGroups = freshReadRequirementGroups("اعرض طلبات اليوم");
     expect(hasSuccessfulFreshReads(orderGroups, new Set(["lookup_customers"]))).toBe(false);
