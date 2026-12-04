@@ -7,12 +7,14 @@ import { recordSarahDiagnostic } from "../../services/ai/sarahDiagnosticsJournal
 
 type LiveSession = {
   sendRealtimeInput: (input: { audio: { data: string; mimeType: string } }) => void;
+  sendToolResponse: (input: { functionResponses: Array<{ id: string; name: string; response: Record<string, unknown> }> }) => void;
   close: () => void;
 };
 
 type Props = {
   accountId: string;
-  onSendTranscript: (text: string, onAssistantResponse: (answer: string) => Promise<void>) => Promise<void>;
+  onSendTranscript: (text: string, onAssistantResponse: (answer: string) => Promise<void>) => Promise<string | undefined>;
+  onLiveTurnCompleted?: (userText: string, assistantText: string) => Promise<void>;
   onClose: () => void;
   disabled?: boolean;
   onPrepareSession?: () => Promise<void>;
@@ -41,30 +43,14 @@ const pcm16Audio = (samples: Float32Array, sourceRate: number): { data: string; 
   return { data: btoa(binary), mimeType: "audio/pcm;rate=16000" };
 };
 
-const splitForSpeech = (value: string, maxLength = 1000): string[] => {
-  const text = value.trim();
-  if (!text) return [];
-  const chunks: string[] = [];
-  let remaining = text;
-  while (remaining.length > maxLength) {
-    let split = remaining.lastIndexOf("。", maxLength);
-    split = Math.max(split, remaining.lastIndexOf(".", maxLength), remaining.lastIndexOf("؟", maxLength), remaining.lastIndexOf("!", maxLength), remaining.lastIndexOf("\n", maxLength));
-    if (split < Math.floor(maxLength * 0.55)) split = remaining.lastIndexOf(" ", maxLength);
-    if (split < 1) split = maxLength;
-    chunks.push(remaining.slice(0, split + 1).trim());
-    remaining = remaining.slice(split + 1).trim();
-  }
-  if (remaining) chunks.push(remaining);
-  return chunks;
-};
-
-const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose, disabled = false, onPrepareSession, onVoiceStateChange }) => {
+const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTurnCompleted, onClose, disabled = false, onPrepareSession, onVoiceStateChange }) => {
   const [connecting, setConnecting] = useState(false);
   const [connected, setConnected] = useState(false);
   const [micEnabled, setMicEnabled] = useState(false);
   const [processing, setProcessing] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [transcript, setTranscript] = useState("");
+  const [assistantTranscript, setAssistantTranscript] = useState("");
   const [error, setError] = useState("");
   const [diagnostic, setDiagnostic] = useState<SarahVoiceDiagnostic | null>(null);
   const setVoiceFailure = (failure: unknown) => {
@@ -80,74 +66,17 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
   const processorRef = useRef<ScriptProcessorNode | null>(null);
   const muteGainRef = useRef<GainNode | null>(null);
   const transcriptRef = useRef("");
-  const lastFinalTranscriptRef = useRef("");
+  const assistantTranscriptRef = useRef("");
   const resumeMicAfterDisabledRef = useRef(false);
   const processingRef = useRef(false);
-  const interruptSpeechRef = useRef(false);
+  const toolHandledTurnRef = useRef(false);
+  const toolInFlightRef = useRef(false);
   const micEnabledRef = useRef(false);
   const playbackSourceRef = useRef<AudioBufferSourceNode | null>(null);
+  const playbackQueueRef = useRef<Promise<void>>(Promise.resolve());
   const activeRef = useRef(false);
   const firstAudioSentAtRef = useRef<number | null>(null);
   const firstTranscriptLoggedRef = useRef(false);
-
-  const playAnswer = async (answer: string) => {
-    const chunks = splitForSpeech(answer);
-    if (!chunks.length) return;
-    interruptSpeechRef.current = false;
-    setSpeaking(true);
-    try {
-      for (const chunk of chunks) {
-        if (!activeRef.current || interruptSpeechRef.current) break;
-        const blob = await sarahVoiceService.speak(accountId, chunk);
-        if (!activeRef.current || interruptSpeechRef.current) break;
-        const context = contextRef.current;
-        if (!context) throw new Error("VOICE_PLAYBACK_CONTEXT_UNAVAILABLE");
-        if (context.state === "suspended") await context.resume();
-        const audioBuffer = await context.decodeAudioData(await blob.arrayBuffer());
-        if (!activeRef.current) break;
-        const source = context.createBufferSource();
-        source.buffer = audioBuffer;
-        source.connect(context.destination);
-        playbackSourceRef.current = source;
-        await new Promise<void>((resolve) => {
-          source.onended = () => {
-            if (playbackSourceRef.current === source) playbackSourceRef.current = null;
-            resolve();
-          };
-          source.start();
-        });
-      }
-    } finally {
-      setSpeaking(false);
-    }
-  };
-
-  const handleRecognizedTurn = async (value: string) => {
-    if (!value || processingRef.current || !activeRef.current) return;
-    processingRef.current = true;
-    setProcessing(true);
-    setTranscript(value);
-    try {
-      await onSendTranscript(value, async (answer) => {
-        try { await playAnswer(answer); }
-        catch (playbackError) {
-          recordSarahDiagnostic("voice-playback", playbackError instanceof Error ? playbackError.name : "VOICE_PLAYBACK_FAILED");
-          setError("وصل رد سارة، لكن تعذر تشغيله صوتياً. يمكنك قراءة الرد المكتوب في المحادثة.");
-        }
-      });
-    } catch (turnError) {
-      recordSarahDiagnostic("voice-transcript-submit", turnError instanceof Error ? turnError.name : "VOICE_TURN_FAILED");
-      setError("تعذر إرسال الكلام إلى سارة. يمكنك إعادة المحاولة أو إغلاق الاتصال.");
-    } finally {
-      transcriptRef.current = "";
-      lastFinalTranscriptRef.current = "";
-      processingRef.current = false;
-      if (activeRef.current) {
-        setTranscript("");
-        setProcessing(false);
-      }
-    }
-  };
 
   const releaseMicrophone = () => {
     micEnabledRef.current = false;
@@ -178,7 +107,7 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
       const mute = context.createGain();
       mute.gain.value = 0;
       processor.onaudioprocess = (event) => {
-        if (!activeRef.current || !micEnabledRef.current || processingRef.current || !sessionRef.current) return;
+        if (!activeRef.current || !micEnabledRef.current || !sessionRef.current) return;
         const channel = event.inputBuffer.getChannelData(0);
         const audio = pcm16Audio(channel, context.sampleRate);
         if (firstAudioSentAtRef.current === null) {
@@ -203,6 +132,104 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
     } catch (error) {
       stream.getTracks().forEach((track) => track.stop());
       throw error;
+    }
+  };
+
+  const enqueueNativeAudio = (base64Audio: string, mimeType = "audio/pcm;rate=24000") => {
+    if (!base64Audio || !activeRef.current) return;
+    playbackQueueRef.current = playbackQueueRef.current.then(async () => {
+      if (!activeRef.current) return;
+      const context = contextRef.current;
+      if (!context || context.state === "closed") return;
+      const binary = atob(base64Audio);
+      const bytes = new Uint8Array(binary.length);
+      for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+      let audioBlob: Blob;
+      if (/audio\\/(?:pcm|l16)/i.test(mimeType)) {
+        const rate = Number(mimeType.match(/rate=(\\d+)/i)?.[1] || 24000);
+        const wav = new ArrayBuffer(44 + bytes.length);
+        const view = new DataView(wav);
+        const write = (offset: number, value: string) => {
+          for (let index = 0; index < value.length; index++) view.setUint8(offset + index, value.charCodeAt(index));
+        };
+        write(0, "RIFF"); view.setUint32(4, 36 + bytes.length, true); write(8, "WAVE");
+        write(12, "fmt "); view.setUint32(16, 16, true); view.setUint16(20, 1, true);
+        view.setUint16(22, 1, true); view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true);
+        view.setUint16(32, 2, true); view.setUint16(34, 16, true); write(36, "data");
+        view.setUint32(40, bytes.length, true); new Uint8Array(wav, 44).set(bytes);
+        audioBlob = new Blob([wav], { type: "audio/wav" });
+      } else {
+        audioBlob = new Blob([bytes], { type: mimeType });
+      }
+      if (context.state === "suspended") await context.resume();
+      const buffer = await context.decodeAudioData(await audioBlob.arrayBuffer());
+      if (!activeRef.current) return;
+      const source = context.createBufferSource();
+      source.buffer = buffer;
+      source.connect(context.destination);
+      playbackSourceRef.current = source;
+      setSpeaking(true);
+      await new Promise<void>((resolve) => {
+        source.onended = () => {
+          if (playbackSourceRef.current === source) playbackSourceRef.current = null;
+          resolve();
+        };
+        source.start();
+      });
+      if (!playbackSourceRef.current) setSpeaking(false);
+    }).catch((audioError) => {
+      recordSarahDiagnostic("voice-native-playback", audioError instanceof Error ? audioError.name : "LIVE_AUDIO_PLAYBACK_FAILED");
+      setError("وصل صوت سارة لكن تعذر تشغيله على الجهاز.");
+      setSpeaking(false);
+    });
+  };
+
+  const handleLiveToolCall = async (toolCall: Record<string, unknown>) => {
+    const calls = Array.isArray(toolCall.functionCalls) ? toolCall.functionCalls
+      : Array.isArray(toolCall.function_calls) ? toolCall.function_calls : [];
+    if (!calls.length || toolInFlightRef.current) return;
+    toolInFlightRef.current = true;
+    processingRef.current = true;
+    setProcessing(true);
+    try {
+      for (const rawCall of calls) {
+        if (!rawCall || typeof rawCall !== "object") continue;
+        const call = rawCall as Record<string, unknown>;
+        const id = typeof call.id === "string" ? call.id : "";
+        const name = typeof call.name === "string" ? call.name : "";
+        const args = call.args && typeof call.args === "object" ? call.args as Record<string, unknown> : {};
+        if (!id || name !== "sarah_execute_request" || typeof args.request !== "string" || !args.request.trim()) {
+          if (id && name) sessionRef.current?.sendToolResponse({
+            functionResponses: [{ id, name, response: { error: "Unsupported or invalid Sarah action request. No operation was executed." } }],
+          });
+          continue;
+        }
+        toolHandledTurnRef.current = true;
+        let verifiedAnswer = "";
+        try {
+          const answer = await onSendTranscript(args.request.trim(), async (value) => { verifiedAnswer = value; });
+          verifiedAnswer = verifiedAnswer || answer || "";
+          sessionRef.current?.sendToolResponse({
+            functionResponses: [{
+              id, name,
+              response: verifiedAnswer
+                ? { result: verifiedAnswer, authoritative: true }
+                : { error: "No confirmed result was returned. Do not claim that the requested operation succeeded." },
+            }],
+          });
+        } catch (toolError) {
+          sessionRef.current?.sendToolResponse({
+            functionResponses: [{
+              id, name,
+              response: { error: toolError instanceof Error ? toolError.message.slice(0, 160) : "SARAH_ACTION_FAILED", operation_status: "not_confirmed" },
+            }],
+          });
+        }
+      }
+    } finally {
+      toolInFlightRef.current = false;
+      processingRef.current = false;
+      if (activeRef.current) setProcessing(false);
     }
   };
 
@@ -242,15 +269,11 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
       const session = await ai.live.connect({
         model: credentials.model,
         config: {
-          responseModalities: [Modality.TEXT],
-          inputAudioTranscription: {
-            languageCodes: [],
-            customVocabulary: [
-              "نقطة الشحن", "سارة", "آيفون", "سامسونج", "شاومي", "ريدمي",
-              "أوبو", "هواوي", "شاحن", "بطارية", "رصيد", "دفعة",
-              "طلب", "تم التسليم", "قيد الشحن", "BIN",
-            ],
-          },
+          responseModalities: [Modality.AUDIO],
+          inputAudioTranscription: { languageCodes: ["ar"] },
+          outputAudioTranscription: {},
+          sessionResumption: { transparent: true },
+          contextWindowCompression: { triggerTokens: 10000, slidingWindow: { targetTokens: 512 } },
         },
         callbacks: {
           onopen: () => {
@@ -260,22 +283,59 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
           onmessage: (message) => {
             if (!activeRef.current || !message || typeof message !== "object") return;
             const payload = message as unknown as Record<string, unknown>;
+            const toolCall = (payload.toolCall || payload.tool_call) as Record<string, unknown> | undefined;
+            if (toolCall) void handleLiveToolCall(toolCall);
             const serverContent = (payload.serverContent || payload.server_content) as Record<string, unknown> | undefined;
             if (!serverContent) return;
+            if (serverContent.interrupted === true) {
+              try { playbackSourceRef.current?.stop(); } catch {}
+              playbackSourceRef.current = null;
+              setSpeaking(false);
+            }
             const interim = (serverContent.interimInputTranscription || serverContent.interim_input_transcription) as Record<string, unknown> | undefined;
             const interimText = typeof interim?.text === "string" ? interim.text.trim() : "";
             const input = (serverContent.inputTranscription || serverContent.input_transcription) as Record<string, unknown> | undefined;
-            const finalText = typeof input?.text === "string" ? input.text.trim() : "";
-            if ((interimText || finalText) && firstAudioSentAtRef.current !== null && !firstTranscriptLoggedRef.current) {
-              firstTranscriptLoggedRef.current = true;
-              recordSarahDiagnostic("voice-call", "first_transcription_received", `durationMs=${Math.round(performance.now() - firstAudioSentAtRef.current)}`);
+            const inputText = typeof input?.text === "string" ? input.text.trim() : "";
+            if (interimText) setTranscript(transcriptRef.current ? transcriptRef.current + interimText : interimText);
+            if (inputText) {
+              transcriptRef.current = [transcriptRef.current, inputText].filter(Boolean).join(" ").slice(-12000);
+              setTranscript(transcriptRef.current);
             }
-            if (interimText && !finalText) setTranscript(interimText);
-            if (finalText && finalText !== lastFinalTranscriptRef.current) {
-              lastFinalTranscriptRef.current = finalText;
-              transcriptRef.current = finalText;
-              setTranscript(finalText);
-              void handleRecognizedTurn(finalText);
+            const output = (serverContent.outputTranscription || serverContent.output_transcription) as Record<string, unknown> | undefined;
+            const outputText = typeof output?.text === "string" ? output.text.trim() : "";
+            if (outputText) {
+              assistantTranscriptRef.current = [assistantTranscriptRef.current, outputText].filter(Boolean).join(" ").slice(-12000);
+              setAssistantTranscript(assistantTranscriptRef.current);
+            }
+            const modelTurn = serverContent.modelTurn || serverContent.model_turn;
+            const parts = modelTurn && typeof modelTurn === "object" && Array.isArray((modelTurn as Record<string, unknown>).parts)
+              ? (modelTurn as Record<string, unknown>).parts as unknown[] : [];
+            for (const rawPart of parts) {
+              if (!rawPart || typeof rawPart !== "object") continue;
+              const part = rawPart as Record<string, unknown>;
+              const inlineData = (part.inlineData || part.inline_data) as Record<string, unknown> | undefined;
+              if (typeof inlineData?.data === "string") {
+                void enqueueNativeAudio(inlineData.data, typeof inlineData.mimeType === "string" ? inlineData.mimeType : "audio/pcm;rate=24000");
+              }
+            }
+            if (serverContent.turnComplete === true || serverContent.turn_complete === true) {
+              const userText = transcriptRef.current.trim();
+              const assistantText = assistantTranscriptRef.current.trim();
+              if (!toolHandledTurnRef.current && (userText || assistantText)) {
+                void onLiveTurnCompleted?.(userText, assistantText).catch((persistError) => {
+                  recordSarahDiagnostic("voice-live-archive", "persist_failed", persistError instanceof Error ? persistError.name : "UNKNOWN");
+                  setError("المحادثة لم تُحفظ بعد؛ بقيت ظاهرة مؤقتاً. تحقق من الاتصال قبل إغلاقها.");
+                });
+              }
+              transcriptRef.current = "";
+              assistantTranscriptRef.current = "";
+              toolHandledTurnRef.current = false;
+              setTranscript("");
+              setAssistantTranscript("");
+              if (!toolInFlightRef.current) {
+                processingRef.current = false;
+                setProcessing(false);
+              }
             }
           },
           onerror: (event) => {
@@ -344,6 +404,9 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
     setProcessing(false);
     setSpeaking(false);
     setTranscript("");
+    setAssistantTranscript("");
+    transcriptRef.current = "";
+    assistantTranscriptRef.current = "";
   };
 
   useEffect(() => {
@@ -386,7 +449,8 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
         </div>
         <button type="button" onClick={() => { void stopCall(); onClose(); }} aria-label="إغلاق الاتصال" className="grid h-9 w-9 shrink-0 place-items-center rounded-full hover:bg-black/5 dark:hover:bg-white/5"><X className="h-4 w-4" /></button>
       </div>
-      {transcript && <div className="mb-3 rounded-xl bg-white/80 p-3 text-sm leading-6 text-gray-700 dark:bg-black/15 dark:text-gray-200"><span className="mb-1 block text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">ما سمعته سارة</span>{transcript}</div>}
+      {transcript && <div className="mb-3 rounded-xl bg-white/80 p-3 text-sm leading-6 text-gray-700 dark:bg-black/15 dark:text-gray-200"><span className="mb-1 block text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">كلامك</span>{transcript}</div>}
+      {assistantTranscript && <div className="mb-3 rounded-xl border border-emerald-200 bg-emerald-50/80 p-3 text-sm leading-6 text-gray-700 dark:border-[#24554b] dark:bg-[#092923] dark:text-gray-200"><span className="mb-1 block text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">رد سارة الصوتي</span>{assistantTranscript}</div>}
       {error && <div role="alert" className="mb-3 rounded-xl bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-950/30 dark:text-red-200">
         <p>{error}</p>
         {diagnostic && <details className="mt-2 border-t border-red-200/70 pt-2 dark:border-red-900/50">
@@ -406,7 +470,7 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
               {connecting ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Volume2 className="h-4 w-4" />}
               {connecting ? "جارٍ الاتصال" : "بدء الاتصال"}
             </button>
-          : <button type="button" onClick={() => void toggleMic()} disabled={processing || speaking || disabled} className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold disabled:opacity-50 ${micEnabled ? "bg-emerald-700 text-white" : "border border-gray-300 text-gray-700 dark:border-[#31554f] dark:text-gray-200"}`}>
+          : <button type="button" onClick={() => void toggleMic()} disabled={disabled} className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold disabled:opacity-50 ${micEnabled ? "bg-emerald-700 text-white" : "border border-gray-300 text-gray-700 dark:border-[#31554f] dark:text-gray-200"}`}>
               {micEnabled ? <Mic className="h-4 w-4" /> : <MicOff className="h-4 w-4" />}
               {micEnabled ? "إغلاق المايك" : "تشغيل المايك"}
             </button>}
@@ -414,7 +478,7 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onClose,
         {connected && <button type="button" onClick={() => void stopCall()} className="inline-flex items-center gap-2 rounded-xl border border-red-300 px-4 py-2.5 text-sm font-semibold text-red-700 dark:border-red-900/60 dark:text-red-300"><PhoneOff className="h-4 w-4" /> إنهاء الاتصال</button>}
         {speaking && <span className="inline-flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-300"><Volume2 className="h-4 w-4 animate-pulse" /> سارة تتحدث</span>}
       </div>
-      <p className="mt-3 text-[10px] leading-5 text-gray-500 dark:text-gray-400">الكلام يُحوّل إلى نص ويُرسل إلى محرك سارة الآمن لتنفيذ الطلبات وفق صلاحيات حسابك. يُحفظ النص في المحادثة؛ لا يُسجّل الاتصال الصوتي كاملاً.</p>
+      <p className="mt-3 text-[10px] leading-5 text-gray-500 dark:text-gray-400">الصوت والنص يعملان في جلسة واحدة. طلبات النظام فقط تُحوّل إلى أداة سارة الآمنة، وتُحفظ النصوص والنتائج في المحادثة؛ لا يُسجّل الصوت الخام.</p>
     </div>
   );
 };
