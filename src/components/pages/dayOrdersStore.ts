@@ -54,7 +54,7 @@ import { QRDesignConfig, QRDesignType } from '../qr/types';
 import { resetActiveQrDesign, setActiveQrDesign } from '../qr/defaultDesigns';
 import { normalizeCustomerSearchText } from '../../utils/customerSearch';
 import { projectOrderSearchResult } from '../../utils/orderSearchProjection';
-import { mergeCustomerRemoteDelta } from '../../utils/customerRemoteMerge';
+import { mergeCustomerRemoteDelta, shouldApplyCustomerRemoteDelta } from '../../utils/customerRemoteMerge';
 
 const isBrowserOffline = (): boolean =>
   typeof navigator !== 'undefined' && navigator.onLine === false;
@@ -784,6 +784,10 @@ export const applyRemoteChange = (change: {
     // Customer UPDATE events are partial patches. Preserve fields omitted from
     // the payload (especially name) instead of rebuilding a blank customer row.
     const prior = customersMap.get(change.entityId);
+    // A partial event cannot establish a customer record when no canonical base
+    // exists. Skip it rather than inserting a blank-name customer; bootstrap or a
+    // later full customer event will provide the authoritative row.
+    if (!shouldApplyCustomerRemoteDelta(prior, p)) return;
     const entity: CustomerEntity = mergeCustomerRemoteDelta(prior, p, change.entityId, change.version, change.changedAt);
     localDb.setWithTx(tx, 'customers', entity.id, entity);
     snapshotRemoteMapEntry(tx, 'customers', customersMap, entity.id);
