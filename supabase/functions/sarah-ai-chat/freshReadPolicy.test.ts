@@ -42,6 +42,21 @@ describe("Sarah fresh database read policy", () => {
     expect(groups.some((group) => group.includes("audit_customer_payment_allocations"))).toBe(true);
   });
 
+  it("never presents five-candidate customer lookup results as a complete all-customer directory", () => {
+    const groups = freshReadRequirementGroups("اعرض قائمة كل العملاء");
+    expect(groups.some((group) => group.includes("list_all_customers"))).toBe(true);
+    const namesOnly = freshReadRequirementGroups("اعطيني كل أسماء العملاء");
+    expect(namesOnly.some((group) => group.includes("list_all_customers"))).toBe(true);
+    expect(hasSuccessfulFreshReads(groups, new Set(["lookup_customers"]))).toBe(false);
+    expect(hasSuccessfulFreshReads(groups, new Set())).toBe(false);
+  });
+
+  it("never lets a customer lookup substitute for an actual order read", () => {
+    const orderGroups = freshReadRequirementGroups("اعرض طلبات اليوم");
+    expect(hasSuccessfulFreshReads(orderGroups, new Set(["lookup_customers"]))).toBe(false);
+    expect(hasSuccessfulFreshReads(orderGroups, new Set(["get_business_day_orders"]))).toBe(true);
+  });
+
   it("requires live order and goal reads", () => {
     expect(freshReadRequirementGroups("اعرض طلبات اليوم").some((group) => group.includes("get_business_day_orders") || group.includes("get_customer_orders"))).toBe(true);
     expect(freshReadRequirementGroups("اعرض أهداف العميل").some((group) => group.includes("get_goals_overview"))).toBe(true);

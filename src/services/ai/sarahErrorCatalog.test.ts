@@ -22,6 +22,15 @@ describe("Sarah error contract", () => {
     expect(result.message).toContain("قراءة البيانات");
   });
 
+  it("classifies missing fresh database evidence as a non-retryable integrity failure", () => {
+    const result = resolveSarahError("AI_FRESH_DATABASE_READ_REQUIRED");
+    expect(result.category).toBe("DATA_INTEGRITY");
+    expect(result.executionOutcome).toBe("UNKNOWN");
+    expect(result.retryable).toBe(false);
+    expect(result.message).toContain("قراءة البيانات المطلوبة");
+    expect(result.message).toContain("لم تعرض أسماء");
+  });
+
   it("classifies an unverified audit continuation as unknown and fail-closed", () => {
     const result = resolveSarahError("AI_AUDIT_CONTINUATION_NOT_VERIFIED");
     expect(result.category).toBe("DATA_INTEGRITY");

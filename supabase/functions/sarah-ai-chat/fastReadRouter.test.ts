@@ -46,6 +46,8 @@ describe("Sarah deterministic fast-read router", () => {
     expect(answer).toContain("عدد قيود الدفتر المالي: 12");
     expect(answer).toContain("صافي رصيد الدفتر: -₪123.45");
     expect(answer).toContain("2026-11-30T09:00:00Z");
+    const incomplete = formatSarahFastReadAnswer(route, { netBalanceMinor: 0 });
+    expect(incomplete).toContain("تعذر الحصول على ملخص مالي مكتمل وموثوق");
   });
 
   it("formats device data only from the returned database rows", () => {
@@ -69,6 +71,31 @@ describe("Sarah deterministic fast-read router", () => {
       orders: [{ display_number: 42, customer_name: "أحمد", item_count: 2, status: "SHIPPING" }],
     });
     expect(answer).toContain("42. أحمد");
+  });
+
+  it("never invents a human-readable order number from the row position", () => {
+    const route = resolveSarahFastReadRoute("اعرض طلبات اليوم")!;
+    const answer = formatSarahFastReadAnswer(route, {
+      found: true,
+      business_date: "2026-11-30",
+      order_count: 1,
+      orders: [{ customer_name: "أحمد", item_count: 1, status: "SHIPPING" }],
+    });
+    expect(answer).toContain("رقم غير متاح. أحمد");
+    expect(answer).not.toContain("1. أحمد");
+  });
+
+  it("does not convert missing order totals or item counts into zero", () => {
+    const route = resolveSarahFastReadRoute("اعرض طلبات اليوم")!;
+    const answer = formatSarahFastReadAnswer(route, {
+      found: true,
+      business_date: "2026-11-30",
+      orders: [{ customer_name: "أحمد", status: "SHIPPING" }],
+    });
+    expect(answer).toContain("عدد الطلبات غير متاح");
+    expect(answer).toContain("عدد العناصر غير متاح");
+    expect(answer).not.toContain("0 طلب");
+    expect(answer).not.toContain("0 عناصر");
   });
 
   it("formats missing days and empty pending-payment lists truthfully", () => {

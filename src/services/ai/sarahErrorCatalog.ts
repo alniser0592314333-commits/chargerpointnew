@@ -51,6 +51,7 @@ export const SARAH_ERROR_MESSAGES: Readonly<Record<string, string>> = {
         CUSTOMER_POSSIBLE_DUPLICATE: "وجدت سارة عميلًا باسم مطابق أو قريبًا؛ لم يتم إنشاء عميل جديد. أكّد العميل المقصود أولًا.",
         AI_FINANCIAL_STATUS_NOT_VERIFIED: "لم تتمكن سارة من التحقق من السجل المالي الحالي للعميل؛ لم تُنفذ أي عملية جديدة. حدّد العميل بالاسم أو الرمز ثم أعد التحقق.",
         AI_AUDIT_CONTINUATION_NOT_VERIFIED: "تعذر استكمال تدقيق توزيع الدفعات من قاعدة البيانات؛ لم تعتمد سارة أي أسماء أو مبالغ إضافية. أعد المحاولة بعد التأكد من اتصال قاعدة البيانات.",
+        AI_FRESH_DATABASE_READ_REQUIRED: "أوقفت سارة الإجابة لأن قراءة البيانات المطلوبة من قاعدة البيانات لم تكتمل بنجاح. لم تعرض أسماء أو أرقامًا أو أرصدة غير متحققة؛ أعد المحاولة بعد التأكد من الاتصال والصلاحيات.",
         AI_CAPABILITY_INPUT_INVALID: "بيانات العملية غير مكتملة أو بصيغة غير صحيحة. راجع الحقول المطلوبة والقيمة المدخلة.",
         INVALID_REQUEST_BODY: "تعذر قراءة محتوى الطلب؛ أعد إرسال الرسالة دون مرفقات أو بيانات غير مدعومة.",
         SUPABASE_NOT_CONFIGURED: "لم يتم إعداد اتصال قاعدة البيانات في هذه النسخة من التطبيق.",
@@ -210,6 +211,10 @@ const metadata: Readonly<Record<string, Omit<SarahErrorDefinition, "code" | "mes
   FRESH_DATABASE_READ_NOT_VERIFIED: {
     category: "DATA_INTEGRITY", retryable: false, executionOutcome: "UNKNOWN",
     nextAction: "راجع تقرير الخطوات والقراءات المؤكدة؛ لا تعِد أي تعديل قبل مطابقة حالته.",
+  },
+  AI_FRESH_DATABASE_READ_REQUIRED: {
+    category: "DATA_INTEGRITY", retryable: false, executionOutcome: "UNKNOWN",
+    nextAction: "أعد طلب القراءة بعد التحقق من اتصال قاعدة البيانات وصلاحيات الحساب؛ لا تعتمد أي تفاصيل لم تُرجعها القراءة الحالية.",
   },
   FRESH_DATABASE_READ_PERMISSION_REQUIRED: {
     category: "PERMISSION", retryable: false, executionOutcome: "NOT_EXECUTED",

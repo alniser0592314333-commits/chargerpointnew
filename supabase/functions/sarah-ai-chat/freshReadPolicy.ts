@@ -10,6 +10,11 @@ const positiveIntentText = (value: string): string => value.replace(negatedFinan
 export const freshReadRequirementGroups = (value: string): string[][] => {
   const groups: string[][] = [];
   if (isPhoneDirectoryReadIntent(value)) groups.push(["list_customers_with_phone"]);
+  // Name lookup returns at most five candidates; it is not a complete customer directory.
+  // Until a dedicated paginated all-customer read exists, block requests that explicitly ask for every customer.
+  const allCustomersDirectoryIntent = !isPhoneDirectoryReadIntent(value)
+    && /(?:كل|جميع|كافة|كامل|كاملين|all)\s*(?:(?:أسماء|اسماء|قائمة)\s+)?(?:ال)?(?:عملاء|العملاء|زبائن|الزبائن|customers)|(?:قائمة|اعرض|أعرض|هات|جيب|اعطيني|أعطيني|اعطني|أعطني|show|list|give\s+me)\s+(?:كل|جميع|كافة|all)\s+(?:(?:أسماء|اسماء)\s+)?(?:ال)?(?:عملاء|زبائن|customers)/iu.test(value);
+  if (allCustomersDirectoryIntent) groups.push(["list_all_customers"]);
   // Ignore explicitly negated financial fields, including phrases such as
   // "لا تعرض أي بيانات مالية". Positive financial intent elsewhere remains authoritative.
   const intentText = positiveIntentText(value);
@@ -29,7 +34,8 @@ export const freshReadRequirementGroups = (value: string): string[][] => {
   }
   if (pendingListIntent) groups.push(["list_pending_payments"]);
   if (!pendingListIntent && !historyRequestIntent && has(/(?:طلبات|الطلب|الطلبات|طلب|تسليم|تم الشحن|قيد الشحن|order|orders|delivery)/iu)) {
-    groups.push(["get_customer_orders", "get_business_day_orders", "lookup_customers"]);
+    // A customer lookup alone is never evidence that any orders were read.
+    groups.push(["get_customer_orders", "get_business_day_orders"]);
   }
   if (has(/(?:أهداف|هدف|الهدف|الأهداف|مكافأة|goal|goals)/iu)) groups.push(["get_goals_overview"]);
   if (has(/(?:عميل|العميل|العملاء|الزبون|الزبائن|customer|customers)/iu)) {
