@@ -141,7 +141,10 @@ describe("Sarah Live session resumption safety", () => {
     expect(voiceCall).toContain("payload.sessionResumptionUpdate || payload.session_resumption_update");
     expect(voiceCall).toContain("resumptionUpdate.resumable === true && newHandle");
     expect(voiceCall).toContain("resumptionHandleRef.current = newHandle");
-    expect(voiceCall).toContain("session.resumeSession({ handle })");
+    expect(voiceCall).toContain("connectSession(handle)");
+    expect(voiceCall).toContain("sessionResumption: handle ? { handle, transparent: true } : { transparent: true }");
+    expect(voiceCall).toContain("ai.live.connect({");
+    expect(voiceCall).not.toContain("session.resumeSession");
     expect(voiceCall).toContain('resumeLiveSession("socket_closed")');
     expect(voiceCall).toContain('resumeLiveSession("go_away")');
     expect(voiceCall).toContain("if (resumptionHandleRef.current === handle) resumptionHandleRef.current = null");
