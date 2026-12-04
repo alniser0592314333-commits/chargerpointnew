@@ -216,9 +216,10 @@ Deno.serve(async (request: Request) => {
 
     const providerConfigStartedAt = Date.now();
     const sttProviderIds = ["groq", "deepgram", "cloudflare", "elevenlabs", "openai"] as const;
-    const [runtimeResult, geminiSecretResult, ...sttCredentialResults] = await Promise.all([
+    const [runtimeResult, geminiSecretResult, primarySTTResult, ...sttCredentialResults] = await Promise.all([
       admin.rpc("sarah_ai_get_runtime_config"),
       admin.rpc("sarah_ai_get_provider_secret"),
+      admin.rpc("sarah_ai_get_primary_provider", { p_service_type: "stt" }),
       ...sttProviderIds.map((providerId) => admin.rpc("sarah_ai_get_provider_credential", {
         p_provider_id: providerId,
         p_service_type: "stt",
@@ -240,12 +241,20 @@ Deno.serve(async (request: Request) => {
           ? credential.extra_config as Record<string, unknown> : {},
       }];
     });
+    const selectedSTTProvider = typeof primarySTTResult.data === "string" ? primarySTTResult.data : "";
+    const orderedSTTProviders = selectedSTTProvider
+      ? sttProviders.map((provider) => ({
+          ...provider,
+          priority: provider.providerId === selectedSTTProvider ? 0 : (provider.priority ?? 100) + 1,
+        }))
+      : sttProviders;
     const geminiReady = !runtimeResult.error && !geminiSecretResult.error
       && runtimeConfig?.enabled === true && runtimeConfig.provider_id === "gemini"
       && typeof providerSecret === "string" && providerSecret.length > 0;
     logVoiceTiming("provider_config", providerConfigStartedAt, {
       geminiEnabled: geminiReady,
-      enabledSTTProviders: sttProviders.map((provider) => provider.providerId).join(","),
+      primarySTTProvider: selectedSTTProvider || "automatic",
+      enabledSTTProviders: orderedSTTProviders.map((provider) => provider.providerId).join(","),
     });
     if (!geminiReady && sttProviders.length === 0) {
       return respond(503, { ok: false, error: "AI_PROVIDER_NOT_CONFIGURED" });
@@ -289,7 +298,7 @@ Deno.serve(async (request: Request) => {
     if (sttProviders.length > 0) {
       const alternativeStartedAt = Date.now();
       const alternatives = await transcribeWithProviderFailover(
-        sttProviders,
+        orderedSTTProviders,
         new Uint8Array(await audio.arrayBuffer()),
         actualMime,
         transcriptionPrompt,
@@ -439,9 +448,10 @@ Deno.serve(async (request: Request) => {
     if (!text) return respond(400, { ok: false, error: "SPEECH_TEXT_REQUIRED" });
     const providerConfigStartedAt = Date.now();
     const ttsProviderIds = ["elevenlabs", "deepgram", "openai"] as const;
-    const [runtimeResult, geminiSecretResult, ...ttsCredentialResults] = await Promise.all([
+    const [runtimeResult, geminiSecretResult, primaryTTSResult, ...ttsCredentialResults] = await Promise.all([
       admin.rpc("sarah_ai_get_runtime_config"),
       admin.rpc("sarah_ai_get_provider_secret"),
+      admin.rpc("sarah_ai_get_primary_provider", { p_service_type: "tts" }),
       ...ttsProviderIds.map((providerId) => admin.rpc("sarah_ai_get_provider_credential", {
         p_provider_id: providerId,
         p_service_type: "tts",
@@ -463,17 +473,25 @@ Deno.serve(async (request: Request) => {
           ? credential.extra_config as Record<string, unknown> : {},
       }];
     });
+    const selectedTTSProvider = typeof primaryTTSResult.data === "string" ? primaryTTSResult.data : "";
+    const orderedTTSProviders = selectedTTSProvider
+      ? ttsProviders.map((provider) => ({
+          ...provider,
+          priority: provider.providerId === selectedTTSProvider ? 0 : (provider.priority ?? 100) + 1,
+        }))
+      : ttsProviders;
     const geminiReady = !runtimeResult.error && !geminiSecretResult.error
       && runtimeConfig?.enabled === true && runtimeConfig.provider_id === "gemini"
       && typeof providerSecret === "string" && providerSecret.length > 0;
     logVoiceTiming("tts_provider_config", providerConfigStartedAt, {
       geminiEnabled: geminiReady,
-      enabledTTSProviders: ttsProviders.map((provider) => provider.providerId).join(","),
+      primaryTTSProvider: selectedTTSProvider || "automatic",
+      enabledTTSProviders: orderedTTSProviders.map((provider) => provider.providerId).join(","),
     });
 
-    if (ttsProviders.length > 0) {
+    if (orderedTTSProviders.length > 0) {
       const alternativeStartedAt = Date.now();
-      const alternative = await synthesizeWithProviderFailover(ttsProviders, text, {
+      const alternative = await synthesizeWithProviderFailover(orderedTTSProviders, text, {
         timeoutMs: 18000,
         maxProviders: 2,
         onAttempt: (providerId, status, durationMs) => logVoiceTiming("tts_provider_attempt", undefined, {
