@@ -147,6 +147,8 @@ describe("Sarah Live session resumption safety", () => {
     expect(voiceCall).toContain("setReconnectNotice(\"رجع الاتصال. إذا انقطع آخر كلامك أثناء الانقطاع، كرر آخر جملة.\")");
     expect(voiceCall).toContain('role="status"');
     expect(voiceCall).toContain("sessionResumption: handle ? { handle, transparent: false } : { transparent: false }");
+    expect(voiceEdge).toContain("sessionResumption: { transparent: false }");
+    expect(voiceEdge).toContain("uses: 1");
     expect(voiceCall).toContain("ai.live.connect({");
     expect(voiceCall).not.toContain("session.resumeSession");
     expect(voiceCall).toContain('resumeLiveSession("socket_closed")');
