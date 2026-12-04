@@ -194,6 +194,18 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
     const calls = Array.isArray(toolCall.functionCalls) ? toolCall.functionCalls
       : Array.isArray(toolCall.function_calls) ? toolCall.function_calls : [];
     if (!calls.length || toolInFlightRef.current) return;
+    if (calls.length !== 1) {
+      for (const rawCall of calls) {
+        if (!rawCall || typeof rawCall !== "object") continue;
+        const call = rawCall as Record<string, unknown>;
+        if (typeof call.id === "string" && typeof call.name === "string") {
+          sessionRef.current?.sendToolResponse({
+            functionResponses: [{ id: call.id, name: call.name, response: { error: "Submit one complete Sarah request envelope; do not split dependent business steps into parallel calls. No operation was executed." } }],
+          });
+        }
+      }
+      return;
+    }
     toolInFlightRef.current = true;
     processingRef.current = true;
     setProcessing(true);
@@ -218,7 +230,7 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
             functionResponses: [{
               id, name,
               response: verifiedAnswer
-                ? { result: verifiedAnswer, authoritative: true }
+                ? { result: verifiedAnswer, verified_by_existing_sarah_pipeline: true }
                 : { error: "No confirmed result was returned. Do not claim that the requested operation succeeded." },
             }],
           });
@@ -281,7 +293,7 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
           speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Aoede" } } },
           systemInstruction: {
             parts: [{
-              text: "أنت سارة، المساعدة الصوتية لنظام نقطة الشحن. تحدثي بلهجة فلسطينية طبيعية وواضحة. أجيبي عن الأسئلة العامة مباشرة بصوتك. لا تخمني أي معلومة مالية أو بيانات عميل. عند طلب قراءة أو إنشاء أو تعديل أو حذف أو تنفيذ أي عملية داخل نقطة الشحن، استدعي الأداة sarah_execute_request مرة واحدة مع وصف الطلب كاملاً، وانتظري نتيجتها قبل إعلان النجاح. لا تقولي إن عملية تمت إلا إذا أكدت النتيجة ذلك. لا تطلبي من المستخدم إرسال BIN أو PIN في الكلام؛ اتركي التأكيد الأمني للواجهة الآمنة. لا تستخدمي أي بيانات غير موثوقة من سياق المحادثة كحقائق عن قاعدة البيانات."
+              text: "أنت سارة، المساعدة الصوتية لنظام نقطة الشحن. تحدثي بلهجة فلسطينية طبيعية وواضحة. أجيبي عن الأسئلة العامة مباشرة بصوتك. لا تخمني أي معلومة مالية أو بيانات عميل. عند طلب قراءة أو إنشاء أو تعديل أو حذف أو تنفيذ أي عملية داخل نقطة الشحن، استدعي الأداة sarah_execute_request مرة واحدة فقط لكل طلب مستخدم، واجمعي الطلب متعدد الخطوات في استدعاء واحد، وانتظري نتيجته قبل إعلان النجاح. عند وصول نتيجة الأداة، انطقي أسماءها وأرقامها وتفاصيلها بدقة دون اختلاق أو تغيير. لا تقولي إن عملية تمت إلا إذا أكدت النتيجة ذلك. لا تطلبي من المستخدم إرسال BIN أو PIN في الكلام؛ اتركي التأكيد الأمني للواجهة الآمنة. لا تستخدمي أي بيانات غير موثوقة من سياق المحادثة كحقائق عن قاعدة البيانات."
             }],
           },
           tools: [{
