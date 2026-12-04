@@ -460,7 +460,11 @@ const SarahVoiceCall: React.FC<Props> = ({ accountId, onSendTranscript, onLiveTu
           session.close();
           throw new Error("LIVE_SESSION_SUPERSEDED");
         }
+        const previousSession = sessionRef.current;
         sessionRef.current = session as unknown as LiveSession;
+        if (previousSession && previousSession !== session) {
+          try { previousSession.close(); } catch {}
+        }
         return session as unknown as LiveSession;
       };
 
