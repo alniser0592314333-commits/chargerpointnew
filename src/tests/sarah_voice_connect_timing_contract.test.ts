@@ -103,6 +103,8 @@ describe("Sarah native audio Live conversation contract", () => {
     expect(voiceCall).toContain("audioStreamEnd: true");
     expect(voiceCall).toContain('"first_output_audio_received"');
     expect(voiceCall).toContain("enqueueNativeAudio");
+    expect(voiceCall).toContain("playbackGenerationRef.current += 1");
+    expect(voiceCall).toContain("generation !== playbackGenerationRef.current");
     expect(voiceEdge).toContain('responseModalities: ["AUDIO"]');
     expect(voiceEdge).toContain("outputAudioTranscription: {}");
     expect(voiceEdge).toContain("gemini-3.8-live");
