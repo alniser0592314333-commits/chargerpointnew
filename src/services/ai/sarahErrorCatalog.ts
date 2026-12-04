@@ -33,6 +33,7 @@ export const SARAH_ERROR_MESSAGES: Readonly<Record<string, string>> = {
         ADMIN_PERMISSION_CONTEXT_UNAVAILABLE: "تعذر التحقق من صلاحيات حسابك من قاعدة البيانات؛ أوقفت سارة التنفيذ احترازيًا.",
         AI_USE_PERMISSION_REQUIRED: "صلاحية استخدام سارة غير ممنوحة لهذا الحساب.",
         AI_PROVIDER_NOT_CONFIGURED: "إعدادات مزود الذكاء الاصطناعي غير مكتملة أو معطلة.",
+        PRIMARY_PROVIDER_NOT_READY: "المزود الأساسي المحدد غير جاهز حاليًا. لم تبدأ المهمة؛ تحقق من إعداداته واختبار الاتصال أو اختر مزودًا آخر.",
         PROVIDER_CREDENTIAL_UNAVAILABLE: "تعذر الوصول إلى مفتاح مزود الذكاء الاصطناعي من التخزين الآمن.",
         AI_PROVIDER_CONFIGURATION_INVALID: "إعدادات النموذج تحتوي قيمة غير صالحة.",
         AI_PROVIDER_PREFLIGHT_UNAVAILABLE: "تعذر تهيئة اتصال Gemini مسبقًا. يمكنك إرسال رسالتك؛ سيحاول الخادم الاتصال مجددًا.",
@@ -194,6 +195,10 @@ export const SARAH_ERROR_MESSAGES: Readonly<Record<string, string>> = {
       };;
 
 const metadata: Readonly<Record<string, Omit<SarahErrorDefinition, "code" | "message">>> = {
+  PRIMARY_PROVIDER_NOT_READY: {
+    category: "PROVIDER", retryable: true, executionOutcome: "NOT_EXECUTED",
+    nextAction: "تحقق من أن المزود الأساسي ما زال مفعّلًا ومختبرًا، أو اختر مزودًا آخر قبل إعادة الطلب.",
+  },
   AI_PROVIDER_PREFLIGHT_UNAVAILABLE: {
     category: "PROVIDER", retryable: true, executionOutcome: "NOT_EXECUTED",
     nextAction: "أعد محاولة تهيئة الاتصال عند الحاجة؛ لم تُنشأ مهمة ولم يبدأ أي إجراء.",
