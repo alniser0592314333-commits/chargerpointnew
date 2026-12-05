@@ -148,6 +148,7 @@ describe("Sarah Live session resumption safety", () => {
     expect(voiceCall).toContain('role="status"');
     expect(voiceCall).toContain("sessionResumption: handle ? { handle, transparent: false } : { transparent: false }");
     expect(voiceEdge).toContain("sessionResumption: { transparent: false }");
+    expect(voiceEdge).not.toContain("sessionResumption: { transparent: true }");
     expect(voiceEdge).toContain("uses: 1");
     expect(voiceCall).toContain("ai.live.connect({");
     expect(voiceCall).not.toContain("session.resumeSession");
