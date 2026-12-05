@@ -1528,6 +1528,26 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     setSearchResultIndex(-1);
     messageElementRefs.current = {};
   };
+  const persistLiveTurn = async (userText: string, assistantText: string) => {
+    const accountId = session?.authUserId || null;
+    if (!accountId || !isCurrent(accountId) || hydratedAccount !== accountId || hydratedDate !== selectedDate) {
+      throw new Error("LIVE_CONVERSATION_SCOPE_CHANGED");
+    }
+    const createdAt = new Date().toISOString();
+    const additions: Message[] = [];
+    if (userText.trim()) additions.push({ role: "user", text: userText.trim(), createdAt, status: "sent", archiveKey: crypto.randomUUID() });
+    if (assistantText.trim()) additions.push({ role: "assistant", text: assistantText.trim(), createdAt: new Date().toISOString(), status: "sent", archiveKey: crypto.randomUUID() });
+    if (!additions.length) return;
+    const nextMessages = [...messages, ...additions];
+    setMessages(nextMessages);
+    await sarahConversationStore.saveDaily(
+      accountId,
+      selectedDate,
+      nextMessages,
+      conversationGenerationRef.current,
+      dailyConversationTitle(selectedDate),
+    );
+  };
   const startTodayConversation = () => openDailyConversation(gazaDateKey());
   const visibleConversations = showAllConversations ? dailyConversations : dailyConversations.slice(0, 7);
   // A user message and its assistant reply intentionally share queueId.
@@ -2002,6 +2022,7 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
         onClose={() => setVoiceCallOpen(false)}
         onPrepareSession={() => voicePreparationRef.current || Promise.resolve()}
         onSendTranscript={(recognizedText, onAssistantResponse) => send(recognizedText, undefined, onAssistantResponse)}
+        onLiveTurnCompleted={persistLiveTurn}
         onVoiceStateChange={setVoicePresenceState}
       />}
       {copyNotice && <div role="status" aria-live="polite" className="text-center text-xs text-emerald-700 dark:text-emerald-300">{copyNotice}</div>}

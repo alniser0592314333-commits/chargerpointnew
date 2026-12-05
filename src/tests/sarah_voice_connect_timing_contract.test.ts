@@ -39,7 +39,7 @@ describe("Sarah Live token prewarming", () => {
     expect(preflight).toContain("v1alpha/auth_tokens");
     expect(preflight).not.toContain("v1beta/auth_tokens");
     expect(preflight).toContain("uses: 1");
-    expect(preflight).toContain("models/gemini-3.5-transcribe-live");
+    expect(preflight).toContain("models/gemini-3.1-flash-live-preview");
     expect(preflight).toContain("liveToken: tokenData.name");
   });
   it("keeps the token in memory and consumes it once before falling back to fresh provisioning", () => {
@@ -89,5 +89,83 @@ describe("Sarah ephemeral Live API version compatibility", () => {
     expect(voiceEdge).toContain("https://generativelanguage.googleapis.com/v1alpha/auth_tokens");
     expect(voiceEdge).not.toContain("https://generativelanguage.googleapis.com/v1beta/auth_tokens");
     expect(voiceCall).toContain('httpOptions: { apiVersion: "v1alpha" }');
+  });
+});
+
+
+describe("Sarah native audio Live conversation contract", () => {
+  it("uses one native audio session with both input and output transcription", () => {
+    expect(voiceCall).toContain("responseModalities: [Modality.AUDIO]");
+    expect(voiceCall).toContain("inputAudioTranscription: { languageCodes: [\"ar\"] }");
+    expect(voiceCall).toContain("outputAudioTranscription: {}");
+    expect(voiceCall).toContain('voiceName: "Aoede"');
+    expect(voiceCall).toContain('languageCode: "ar"');
+    expect(voiceCall).toContain("audioStreamEnd: true");
+    expect(voiceCall).toContain('"first_output_audio_received"');
+    expect(voiceCall).toContain("enqueueNativeAudio");
+    expect(voiceCall).toContain("playbackGenerationRef.current += 1");
+    expect(voiceCall).toContain("generation !== playbackGenerationRef.current");
+    expect(voiceCall).toContain("playbackCursorRef.current = startAt + buffer.duration");
+    expect(voiceCall).toContain("source.start(startAt)");
+    expect(voiceCall).toContain("playbackSourcesRef.current.add(source)");
+    expect(voiceCall).not.toContain("await new Promise<void>((resolve) =>");
+    expect(voiceEdge).toContain('responseModalities: ["AUDIO"]');
+    expect(voiceEdge).toContain("outputAudioTranscription: {}");
+    expect(voiceEdge).toContain("gemini-3.1-flash-live-preview");
+    const liveTokenConfig = voiceEdge.slice(voiceEdge.indexOf('if (action === "live_token")'));
+    expect(liveTokenConfig).not.toContain('responseModalities: ["TEXT"]');
+  });
+
+  it("routes only explicit system actions through the existing Sarah execution path", () => {
+    expect(voiceEdge).toContain('name: "sarah_execute_request"');
+    expect(voiceEdge).toContain('behavior: "BLOCKING"');
+    expect(voiceCall).toContain("behavior: Behavior.BLOCKING");
+    expect(voiceCall).toContain('name !== "sarah_execute_request"');
+    expect(voiceCall).toContain("onSendTranscript(args.request.trim()");
+    expect(voiceCall).toContain("No confirmed result was returned");
+    expect(voiceCall).not.toContain("sarahVoiceService.speak");
+  });
+
+  it("archives normal live speech turns and avoids duplicating tool-backed turns", () => {
+    const page = readFileSync("src/components/pages/SarahChatPage.tsx", "utf8");
+    expect(page).toContain("const persistLiveTurn = async");
+    expect(page).toContain("sarahConversationStore.saveDaily");
+    expect(page).toContain("onLiveTurnCompleted={persistLiveTurn}");
+    expect(voiceCall).toContain("if (!toolHandledTurnRef.current && (userText || assistantText))");
+  });
+});
+
+
+describe("Sarah Live session resumption safety", () => {
+  it("stores only resumable server checkpoints and resumes the existing session", () => {
+    expect(voiceCall).toContain("payload.sessionResumptionUpdate || payload.session_resumption_update");
+    expect(voiceCall).toContain("resumptionUpdate.resumable === true && newHandle");
+    expect(voiceCall).toContain("resumptionHandleRef.current = newHandle");
+    expect(voiceCall).toContain("connectSession(handle)");
+    expect(voiceCall).toContain("const previousSession = sessionRef.current");
+    expect(voiceCall).toContain("previousSession.close()");
+    expect(voiceCall).toContain("setReconnectNotice(\"رجع الاتصال. إذا انقطع آخر كلامك أثناء الانقطاع، كرر آخر جملة.\")");
+    expect(voiceCall).toContain('role="status"');
+    expect(voiceCall).toContain("sessionResumption: handle ? { handle, transparent: false } : { transparent: false }");
+    expect(voiceEdge).toContain("sessionResumption: { transparent: false }");
+    expect(voiceEdge).not.toContain("sessionResumption: { transparent: true }");
+    expect(voiceEdge).toContain("uses: 1");
+    expect(voiceCall).toContain("ai.live.connect({");
+    expect(voiceCall).not.toContain("session.resumeSession");
+    expect(voiceCall).toContain('resumeLiveSession("socket_closed")');
+    expect(voiceCall).toContain('resumeLiveSession("go_away")');
+    expect(voiceCall).toContain("if (resumptionHandleRef.current === handle) resumptionHandleRef.current = null");
+  });
+
+  it("never resumes while a secure business action is still in flight", () => {
+    expect(voiceCall).toContain("|| toolInFlightRef.current) return false");
+    expect(voiceCall).toContain("if (resumptionHandleRef.current && !toolInFlightRef.current)");
+    expect(voiceCall).toContain("live_session_resume_failed");
+    expect(voiceCall).toContain("live_session_checkpoint_unavailable");
+    expect(voiceCall).toContain("if (shouldRestoreMicrophone) releaseMicrophone()");
+    expect(voiceCall).toContain('if (reason === "go_away" && sessionRef.current)');
+    expect(voiceCall).toContain("expiringSession.close()");
+    expect(voiceCall).toContain("if (shouldRestoreMicrophone) await attachMicrophone()");
+    expect(voiceCall).toContain("await stopCall();\n        setVoiceFailure(resumeError)");
   });
 });

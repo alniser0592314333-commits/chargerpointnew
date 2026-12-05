@@ -32,7 +32,9 @@ describe("Sarah voice messages", () => {
     expect(voiceFunction).toContain("gemini-3.8-flash:generateContent");
     expect(voiceFunction).toContain("حافظ على اللهجة ولا تحوّلها إلى فصحى");
     expect(voiceFunction).toContain("لا تلخّص ولا تشرح");
-    expect(voiceFunction).toContain("gemini-3.5-transcribe-live");
+    expect(voiceFunction).toContain("gemini-3.1-flash-live-preview");
+    expect(voiceFunction).toContain('responseModalities: ["AUDIO"]');
+    expect(voiceFunction).toContain("outputAudioTranscription: {}");
     expect(voiceFunction).toContain("gemini-3.8-flash-tts");
     expect(voiceFunction).toContain('speechMetadata:');
     expect(voiceFunction).toContain('voiceConfig: { voice: "Sulafat" }');
@@ -42,9 +44,9 @@ describe("Sarah voice messages", () => {
     expect(voiceFunction).not.toContain('.join("\\\\n")');
     expect(voiceService).toContain(': "audio/wav"');
     expect(voiceFunction).toContain('action === "speak"');
-    expect(voiceFunction).toContain('responseModalities: ["TEXT"]');
-    expect(voiceFunction).toContain("customVocabulary");
-    expect(voiceFunction).toContain("languageCodes: []");
+    expect(voiceFunction).toContain('responseModalities: ["AUDIO"]');
+    expect(voiceFunction).not.toContain("customVocabulary");
+    expect(voiceFunction).not.toContain("languageCodes: []");
     expect(voiceFunction).toContain("v1alpha/auth_tokens");
     expect(voiceFunction).not.toContain("v1beta/auth_tokens");
     expect(voiceFunction).not.toContain("console.log(providerSecret");
@@ -91,7 +93,9 @@ describe("Sarah voice messages", () => {
     expect(liveCall).toContain('mimeType: "audio/pcm;rate=16000"');
     expect(liveCall).toContain("inputTranscription");
     expect(liveCall).not.toContain("turnComplete) {");
-    expect(liveCall).toContain("sarahVoiceService.speak");
+    expect(liveCall).not.toContain("sarahVoiceService.speak");
+    expect(liveCall).toContain("responseModalities: [Modality.AUDIO]");
+    expect(liveCall).toContain("enqueueNativeAudio");
     expect(queue).toContain("audioObjectPath?: string");
     expect(queue).toContain("audioDurationMs?: number");
   });
