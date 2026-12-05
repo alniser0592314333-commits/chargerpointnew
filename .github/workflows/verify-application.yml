@@ -1412,6 +1412,14 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/sarah_ai_multi_provider_credentials.test.sql
+      - name: Apply Sarah primary provider preference migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261204070000_sarah_ai_primary_provider_preferences.sql
+      - name: Verify Sarah primary provider preference security and constraints
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/sarah_ai_primary_provider_preferences.test.sql
       - name: Apply Sarah AI actor quota migration
         env:
           PGPASSWORD: postgres

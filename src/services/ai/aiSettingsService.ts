@@ -33,6 +33,8 @@ export interface SarahAIProviderConfig {
   updatedAt: string | null;
 }
 
+export type SarahAIPrimaryProviders = Partial<Record<SarahAIServiceType, SarahAIProviderId>>;
+
 export interface SarahAIProviderStatus {
   connected: boolean;
   error?: string;
@@ -173,6 +175,26 @@ export const aiSettingsService = {
 
   async deleteProvider(providerId: SarahAIProviderId, serviceType: SarahAIServiceType): Promise<void> {
     await invoke<{ deleted: boolean }>("delete_provider", { providerId, serviceType });
+  },
+
+
+
+  async listPrimaryProviders(): Promise<SarahAIPrimaryProviders> {
+    const result = await invoke<{ preferences: Record<string, unknown> }>("list_primary_providers");
+    const raw = result.preferences || {};
+    const allowed = new Set<SarahAIProviderId>(["gemini", "groq", "deepgram", "elevenlabs", "openai", "cloudflare"]);
+    const output: SarahAIPrimaryProviders = {};
+    for (const serviceType of ["llm", "stt", "tts"] as const) {
+      const providerId = raw[serviceType];
+      if (typeof providerId === "string" && allowed.has(providerId as SarahAIProviderId)) {
+        output[serviceType] = providerId as SarahAIProviderId;
+      }
+    }
+    return output;
+  },
+
+  async setPrimaryProvider(serviceType: SarahAIServiceType, providerId: SarahAIProviderId): Promise<void> {
+    await invoke<{ saved: boolean }>("set_primary_provider", { serviceType, providerId });
   },
 
   async clear(): Promise<void> {
