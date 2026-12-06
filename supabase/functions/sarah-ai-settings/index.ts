@@ -317,5 +317,62 @@ Deno.serve(async (request: Request) => {
     });
   }
 
+  if (action === "list_primary_providers") {
+    const { data, error } = await caller.rpc("sarah_ai_list_provider_preferences");
+    if (error || !data || typeof data !== "object" || Array.isArray(data)) {
+      return respond(503, { ok: false, error: "PRIMARY_PROVIDER_PREFERENCES_UNAVAILABLE" });
+    }
+    return respond(200, { ok: true, preferences: data });
+  }
+
+  if (action === "set_primary_provider") {
+    const serviceType = normalize(body.serviceType, 8);
+    const providerId = normalize(body.providerId, 32);
+    const supported: Record<string, string[]> = {
+      llm: ["gemini", "groq", "openai"],
+      stt: ["gemini", "groq", "deepgram", "elevenlabs", "openai", "cloudflare"],
+      tts: ["gemini", "deepgram", "elevenlabs", "openai"],
+    };
+    if (!supported[serviceType]?.includes(providerId)) {
+      return respond(400, { ok: false, error: "PRIMARY_PROVIDER_SERVICE_UNSUPPORTED" });
+    }
+
+    if (providerId === "gemini") {
+      const [runtimeResult, secretResult] = await Promise.all([
+        admin.rpc("sarah_ai_get_runtime_config"),
+        admin.rpc("sarah_ai_get_provider_secret"),
+      ]);
+      const runtime = runtimeResult.data as Record<string, unknown> | null;
+      if (runtimeResult.error || secretResult.error
+        || runtime?.enabled !== true || runtime.provider_id !== "gemini"
+        || typeof secretResult.data !== "string" || !secretResult.data) {
+        return respond(400, { ok: false, error: "PRIMARY_PROVIDER_MUST_BE_ENABLED_AND_TESTED" });
+      }
+    } else {
+      const [credentialResult, listResult] = await Promise.all([
+        admin.rpc("sarah_ai_get_provider_credential", {
+          p_provider_id: providerId, p_service_type: serviceType,
+        }),
+        caller.rpc("sarah_ai_list_provider_credentials"),
+      ]);
+      const credential = credentialResult.data as Record<string, unknown> | null;
+      const rows = Array.isArray(listResult.data) ? listResult.data as Array<Record<string, unknown>> : [];
+      const statusRow = rows.find((row) => row.provider_id === providerId && row.service_type === serviceType);
+      if (credentialResult.error || !credential || credential.enabled !== true
+        || typeof credential.api_key !== "string" || !credential.api_key
+        || statusRow?.last_test_status !== "connected") {
+        return respond(400, { ok: false, error: "PRIMARY_PROVIDER_MUST_BE_ENABLED_AND_TESTED" });
+      }
+    }
+
+    const { data, error } = await admin.rpc("sarah_ai_set_primary_provider", {
+      p_service_type: serviceType,
+      p_provider_id: providerId,
+      p_actor_auth_user_id: authData.user.id,
+    });
+    if (error || data !== true) return respond(503, { ok: false, error: "PRIMARY_PROVIDER_SAVE_FAILED" });
+    return respond(200, { ok: true, saved: true, serviceType, providerId });
+  }
+
   return respond(404, { ok: false, error: "UNKNOWN_ACTION" });
 });

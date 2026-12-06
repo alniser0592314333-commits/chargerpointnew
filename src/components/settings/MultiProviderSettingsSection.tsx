@@ -5,6 +5,7 @@ import {
   type SarahAIManagedProviderConfig,
   type SarahAIProviderId,
   type SarahAIServiceType,
+  type SarahAIPrimaryProviders,
 } from "../../services/ai/aiSettingsService";
 
 type CardDefinition = {
@@ -27,8 +28,8 @@ const cards: CardDefinition[] = [
   { providerId: "deepgram", serviceType: "tts", title: "Deepgram", serviceLabel: "TTS · تحويل النص إلى صوت", defaultModel: "aura-2-thalia-en", defaultPriority: 30, note: "تم ربط مسار الصوت؛ اختبر جودة العربية واللهجة قبل اعتماده الأساسي." },
   { providerId: "elevenlabs", serviceType: "tts", title: "ElevenLabs", serviceLabel: "TTS · تحويل النص إلى صوت", defaultModel: "eleven_multilingual_v2", defaultPriority: 10, needsVoiceId: true, note: "أدخل Voice ID ثم اختبر نطق العربية واللهجة الفلسطينية قبل اعتماده الأساسي." },
   { providerId: "elevenlabs", serviceType: "stt", title: "ElevenLabs", serviceLabel: "STT · تحويل الصوت إلى نص", defaultModel: "scribe_v2", defaultPriority: 40, note: "خيار إضافي للتفريغ الصوتي." },
-  { providerId: "openai", serviceType: "llm", title: "OpenAI", serviceLabel: "LLM · ذكاء نصي", defaultModel: "gpt-4.1-mini", defaultPriority: 50, note: "بديل اختياري للنصوص وتشغيل الأدوات؛ يتطلب موافقتك على أي تكلفة لدى المزود." },
-  { providerId: "openai", serviceType: "stt", title: "OpenAI", serviceLabel: "STT · تحويل الصوت إلى نص", defaultModel: "gpt-4o-mini-transcribe", defaultPriority: 50, note: "مزود اختياري لتحويل التسجيلات إلى نص." },
+  { providerId: "openai", serviceType: "llm", title: "OpenAI", serviceLabel: "LLM · ذكاء نصي", defaultModel: "gpt-5.4-mini", defaultPriority: 50, note: "بديل اختياري للنصوص وتشغيل الأدوات؛ يتطلب موافقتك على أي تكلفة لدى المزود." },
+  { providerId: "openai", serviceType: "stt", title: "OpenAI", serviceLabel: "STT · تحويل الصوت إلى نص", defaultModel: "gpt-transcribe", defaultPriority: 50, note: "مزود اختياري لتحويل التسجيلات إلى نص." },
   { providerId: "openai", serviceType: "tts", title: "OpenAI", serviceLabel: "TTS · تحويل النص إلى صوت", defaultModel: "gpt-4o-mini-tts", defaultPriority: 50, needsVoice: true, note: "مزود اختياري للصوت؛ قد يترتب عليه استخدام مدفوع بعد موافقتك." },
   { providerId: "cloudflare", serviceType: "stt", title: "Cloudflare Workers AI", serviceLabel: "STT · تحويل الصوت إلى نص", defaultModel: "@cf/openai/whisper-large-v3-turbo", defaultPriority: 30, note: "يتطلب API Token وAccount ID من Cloudflare.", needsAccountId: true },
 ];
@@ -39,14 +40,22 @@ const keyOf = (providerId: string, serviceType: string) => providerId + ":" + se
 export const MultiProviderSettingsSection: React.FC<{ locale: "ar" | "en" }> = ({ locale }) => {
   const ar = locale === "ar";
   const [saved, setSaved] = useState<SarahAIManagedProviderConfig[]>([]);
+  const [primary, setPrimary] = useState<SarahAIPrimaryProviders>({});
+  const [legacyConfig, setLegacyConfig] = useState<{ providerId?: SarahAIProviderId; enabled?: boolean } | null>(null);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
   const refresh = async () => {
-    const rows = await aiSettingsService.listProviders();
+    const [rows, preferences, legacy] = await Promise.all([
+      aiSettingsService.listProviders(),
+      aiSettingsService.listPrimaryProviders(),
+      aiSettingsService.read(),
+    ]);
     setSaved(rows);
+    setPrimary(preferences);
+    setLegacyConfig(legacy ? { providerId: legacy.providerId, enabled: legacy.enabled } : null);
     setDrafts((current) => {
       const next = { ...current };
       for (const card of cards) {
@@ -71,6 +80,26 @@ export const MultiProviderSettingsSection: React.FC<{ locale: "ar" | "en" }> = (
   };
 
   useEffect(() => { void refresh().catch(() => setError(ar ? "تعذر تحميل قائمة المزوّدين." : "Could not load provider settings.")); }, []);
+
+  const primaryOptions = (serviceType: SarahAIServiceType) => {
+    const available = saved.filter((row) => row.serviceType === serviceType
+      && row.enabled && row.lastTestStatus === "connected" && row.hasApiKey);
+    const options: Array<{ providerId: SarahAIProviderId; label: string }> = available.map((row) => ({ providerId: row.providerId, label: row.providerId }));
+    if (legacyConfig?.providerId === "gemini" && legacyConfig.enabled) {
+      options.unshift({ providerId: "gemini", label: "Gemini" });
+    }
+    return options;
+  };
+
+  const selectPrimaryProvider = async (serviceType: SarahAIServiceType, providerId: SarahAIProviderId) => {
+    setBusy("primary:" + serviceType); setError(""); setNotice("");
+    try {
+      await aiSettingsService.setPrimaryProvider(serviceType, providerId);
+      await refresh();
+      setNotice(ar ? "تم تغيير المزود الأساسي. سيُستخدم مباشرة في الطلبات الجديدة." : "Primary provider changed. New requests will use it immediately.");
+    } catch (e) { setError(errorText(e, ar)); }
+    finally { setBusy(null); }
+  };
 
   const updateDraft = (key: string, field: keyof Draft, value: string) =>
     setDrafts((current) => ({ ...current, [key]: { ...(current[key] || { modelId: "", apiKey: "", accountId: "", priority: "100", voiceId: "", voice: "alloy" }), [field]: value } }));
@@ -143,6 +172,33 @@ export const MultiProviderSettingsSection: React.FC<{ locale: "ar" | "en" }> = (
     </div>
     {error && <div className="rounded-lg bg-red-50 dark:bg-red-950/30 p-3 text-sm text-red-700 dark:text-red-300 flex gap-2"><AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />{error}</div>}
     {notice && <div className="rounded-lg bg-emerald-50 dark:bg-emerald-950/20 p-3 text-sm text-emerald-800 dark:text-emerald-200 flex gap-2"><CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />{notice}</div>}
+    <div className="rounded-xl border border-sky-200 dark:border-[#17443c] p-4 space-y-3">
+      <div>
+        <h4 className="text-sm font-bold text-gray-900 dark:text-[#daf1de]">{ar ? "اختيار المزود الأساسي" : "Choose primary providers"}</h4>
+        <p className="text-xs leading-5 text-gray-500 dark:text-[#8eb698]">{ar ? "اختر المزود الذي تبدأ به سارة مباشرة. البدائل المفعّلة والمختبرة تبقى جاهزة للتحويل عند الحاجة. لا يظهر هنا إلا المزود الذي اجتاز الاختبار." : "Choose which provider Sarah starts with. Other enabled and tested providers remain available for failover."}</p>
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        {([
+          ["llm", ar ? "الذكاء النصي وتشغيل المهام" : "Text AI and task execution"],
+          ["stt", ar ? "تحويل الصوت إلى نص" : "Speech to text"],
+          ["tts", ar ? "تحويل النص إلى صوت" : "Text to speech"],
+        ] as Array<[SarahAIServiceType, string]>).map(([serviceType, label]) => {
+          const options = primaryOptions(serviceType);
+          const selected = primary[serviceType] || (serviceType === "llm" && legacyConfig?.providerId === "gemini" && legacyConfig.enabled ? "gemini" : "");
+          return <div key={serviceType}>
+            <label className="block text-xs text-gray-600 dark:text-[#8eb698] mb-1">{label}</label>
+            <select value={selected} disabled={busy === "primary:" + serviceType || options.length === 0}
+              onChange={(e) => { if (e.target.value) void selectPrimaryProvider(serviceType, e.target.value as SarahAIProviderId); }}
+              className="w-full rounded-lg border border-gray-200 dark:border-[#17443c] bg-white dark:bg-[#071f1b] px-3 py-2 text-sm text-gray-900 dark:text-[#daf1de] disabled:opacity-50">
+              <option value="">{ar ? "لم يتم إعداد مزود مختبر بعد" : "No tested provider configured"}</option>
+              {options.map((option) => <option key={option.providerId} value={option.providerId}>{option.label}</option>)}
+            </select>
+            {busy === "primary:" + serviceType && <span className="text-[11px] text-gray-500">{ar ? "جارٍ الحفظ..." : "Saving..."}</span>}
+          </div>;
+        })}
+      </div>
+      <p className="text-[11px] leading-5 text-gray-500 dark:text-[#8eb698]">{ar ? "تغيير مزود تحويل الصوت إلى نص يؤثر على التسجيلات المرسلة بعد التغيير. الصوت المباشر (Live) يبقى على Gemini حالياً ولا يتبدل بهذا الخيار." : "STT selection applies to new recorded voice messages. Live voice sessions remain on Gemini and are not changed by this selector."}</p>
+    </div>
     <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
       {cards.map((card) => {
         const key = keyOf(card.providerId, card.serviceType);
