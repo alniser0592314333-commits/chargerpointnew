@@ -5,6 +5,7 @@ Deno.test("detects direct provider and model questions in Arabic and English", (
     "شو المحرك اللي بتستخدميه؟",
     "What model are you using?",
     "Are you powered by Gemini?",
+    "هل أنت Gemini؟",
     "مين طورك؟",
     "من أي شركة النموذج اللي بتشتغلي عليه؟",
   ];
@@ -27,6 +28,9 @@ Deno.test("does not intercept legitimate phone model and catalog questions", () 
 Deno.test("sanitizes provider self-attribution without hiding catalog brands", () => {
   if (sanitizeSarahPublicAnswer("أنا أعمل بواسطة Gemini 3.1.") !== SARAH_IDENTITY_RESPONSE) {
     throw new Error("Provider self-attribution was not sanitized");
+  }
+  if (sanitizeSarahPublicAnswer("أنا GPT-5.4 mini") !== SARAH_IDENTITY_RESPONSE) {
+    throw new Error("Direct model self-identification was not sanitized");
   }
   const catalogAnswer = "هاتف Google Pixel 8 موجود في الكتالوج.";
   if (sanitizeSarahPublicAnswer(catalogAnswer) !== catalogAnswer) {
