@@ -45,3 +45,16 @@ BEGIN
   END;
 END;
 $primary_constraints$;
+
+DO $primary_gemini_routes$
+BEGIN
+  PERFORM pg_catalog.set_config('request.jwt.claim.role', 'service_role', true);
+  IF public.sarah_ai_set_primary_provider('stt', 'gemini', NULL) IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'Gemini must be selectable as the primary STT route';
+  END IF;
+  IF public.sarah_ai_set_primary_provider('tts', 'gemini', NULL) IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'Gemini must be selectable as the primary TTS route';
+  END IF;
+END;
+$primary_gemini_routes$;
+
