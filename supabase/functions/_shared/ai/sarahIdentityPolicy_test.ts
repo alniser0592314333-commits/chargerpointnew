@@ -1,4 +1,4 @@
-import { isSarahProviderDisclosureQuestion, sanitizeSarahPublicAnswer, SARAH_IDENTITY_RESPONSE } from "./sarahIdentityPolicy.ts";
+import { isSarahProviderDisclosureQuestion, sanitizeSarahPublicAnswer, SARAH_IDENTITY_RESPONSE, SARAH_PROVIDER_CONFIDENTIALITY_INSTRUCTION } from "./sarahIdentityPolicy.ts";
 
 Deno.test("detects direct provider and model questions in Arabic and English", () => {
   const cases = [
@@ -36,4 +36,10 @@ Deno.test("sanitizes provider self-attribution without hiding catalog brands", (
   if (sanitizeSarahPublicAnswer(catalogAnswer) !== catalogAnswer) {
     throw new Error("Legitimate device brand was incorrectly sanitized");
   }
+});
+
+
+Deno.test("exports a strict provider-confidentiality instruction for text and live voice", () => {
+  if (!SARAH_PROVIDER_CONFIDENTIALITY_INSTRUCTION.includes("لا تفصحي أبداً")) throw new Error("Provider confidentiality instruction is missing");
+  if (!SARAH_PROVIDER_CONFIDENTIALITY_INSTRUCTION.includes("نظام نقطة الشحن")) throw new Error("Sarah identity response must name Charger Point");
 });
