@@ -76,8 +76,8 @@ BEGIN
   END IF;
   IF NOT (
     (p_service_type = 'llm' AND p_provider_id IN ('gemini','groq','openai'))
-    OR (p_service_type = 'stt' AND p_provider_id IN ('groq','deepgram','elevenlabs','openai','cloudflare'))
-    OR (p_service_type = 'tts' AND p_provider_id IN ('deepgram','elevenlabs','openai'))
+    OR (p_service_type = 'stt' AND p_provider_id IN ('gemini','groq','deepgram','elevenlabs','openai','cloudflare'))
+    OR (p_service_type = 'tts' AND p_provider_id IN ('gemini','deepgram','elevenlabs','openai'))
   ) THEN
     RAISE EXCEPTION 'Provider does not support this service type' USING ERRCODE = '22023';
   END IF;
