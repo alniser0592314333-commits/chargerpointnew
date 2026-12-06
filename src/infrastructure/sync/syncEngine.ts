@@ -7,6 +7,7 @@ import { installSyncDiagnosticGlobalHandlers, recordSyncDiagnosticEvent } from '
 
 installSyncDiagnosticGlobalHandlers();
 import { localDb, OutboxRecord, SyncHistoryRecord } from '../localDb/localDb';
+import { isBinRequiredOutboxCommand, redactAuthorizationSecretsFromPayload } from './binAuthorization';
 import {
   OutboxScheduler,
   extractCommandDependencies,
@@ -513,6 +514,7 @@ export class SyncEngine {
     let count = 0;
     for (const item of outboxItems) {
       if (
+        !isBinRequiredOutboxCommand(item) && (
         item.status === 'syncing' ||
         item.status === 'conflict' ||
         (item.status === 'blocked' && !String(item.lastError || '').startsWith('MISSING_BUSINESS_DAY:')) ||
@@ -520,6 +522,7 @@ export class SyncEngine {
           isAuthOrNetworkError(item.lastError) ||
           isRejectedPurchaseCommandFromMissingDispatcher(item)
         ))
+        )
       ) {
         item.status = 'pending';
         await localDb.saveOutbox(item);
@@ -891,38 +894,32 @@ export class SyncEngine {
 
         const outboxItems = await localDb.listOutbox();
 
-        // Offline-sensitive commands may be created without a BIN because the
-        // server cannot be contacted while offline. Never send such a command
-        // with an empty credential. Keep it visibly blocked until the admin
-        // supplies the BIN once connectivity is restored.
+        // Any financial/security command requiring a fresh BIN must remain
+        // outside the transport queue until it has been explicitly authorized.
+        // This includes legacy CREATE_PAYMENT rows without the deferred marker.
         for (const item of outboxItems) {
-          const payload = (item.payload || {}) as any;
-          if (
-            (item.status === 'pending' || item.status === 'blocked' || item.status === 'syncing') &&
-            payload?.deferBinVerification === true &&
-            (!payload?.bin || String(payload.bin).trim().length < 4)
-          ) {
-            item.status = 'blocked';
-            item.lastError = 'BIN_REQUIRED';
-            await localDb.saveOutbox(item);
-            const hist = await localDb.getHistoryByCommandId(item.commandId);
-            if (hist) {
-              hist.state = 'BLOCKED';
-              hist.errorClass = 'AUTHORIZATION';
-              hist.errorMessage = 'BIN_REQUIRED';
-              hist.retryEligible = false;
-              hist.updatedAt = new Date().toISOString();
-              await localDb.saveHistory(hist);
-            }
-            syncEventEmitter.emit({
-              type: 'command_status_changed',
-              commandId: item.commandId,
-              groupId: item.groupId,
-              newState: 'BLOCKED',
-              error: 'BIN_REQUIRED',
-              timestamp: new Date().toISOString(),
-            });
+          if (item.status === 'accepted' || !isBinRequiredOutboxCommand(item)) continue;
+          if (item.status === 'blocked' && item.lastError === 'BIN_REQUIRED') continue;
+          item.status = 'blocked';
+          item.lastError = 'BIN_REQUIRED';
+          await localDb.saveOutbox(item);
+          const hist = await localDb.getHistoryByCommandId(item.commandId);
+          if (hist) {
+            hist.state = 'BLOCKED';
+            hist.errorClass = 'AUTHORIZATION';
+            hist.errorMessage = 'BIN_REQUIRED';
+            hist.retryEligible = false;
+            hist.updatedAt = new Date().toISOString();
+            await localDb.saveHistory(hist);
           }
+          syncEventEmitter.emit({
+            type: 'command_status_changed',
+            commandId: item.commandId,
+            groupId: item.groupId,
+            newState: 'BLOCKED',
+            error: 'BIN_REQUIRED',
+            timestamp: new Date().toISOString(),
+          });
         }
 
         const activePurchaseAdminId = getActiveAdminIdForPurchaseSync();
@@ -930,7 +927,7 @@ export class SyncEngine {
           i =>
             (!isPurchaseOutboxCommand(i.commandType) || Boolean(activePurchaseAdminId && i.actorAdminId === activePurchaseAdminId)) &&
             !processedInCycle.has(i.commandId) &&
-            !((i.payload as any)?.deferBinVerification === true && (!((i.payload as any)?.bin) || String((i.payload as any)?.bin).trim().length < 4)) &&
+            !isBinRequiredOutboxCommand(i) &&
             (i.status === 'pending' ||
               (i.status === 'blocked' && !String(i.lastError || '').startsWith('MISSING_BUSINESS_DAY:')) ||
               i.status === 'conflict' ||
@@ -1167,14 +1164,7 @@ export class SyncEngine {
             // has committed. Removing them here creates a gap: the command is accepted,
             // but its canonical delta has not yet hydrated the base read model.
             // The accepted outbox record is cleaned up after that pull succeeds.
-            const acceptedPayload = item.payload && typeof item.payload === 'object'
-              ? { ...(item.payload as Record<string, unknown>) }
-              : {};
-            if (Object.prototype.hasOwnProperty.call(acceptedPayload, 'bin')) {
-              delete acceptedPayload.bin;
-              delete acceptedPayload.deferBinVerification;
-              item.payload = acceptedPayload;
-            }
+            item.payload = redactAuthorizationSecretsFromPayload(item.payload);
 
             history.state = 'SUCCESS';
             history.completedAt = new Date().toISOString();
@@ -1232,6 +1222,9 @@ export class SyncEngine {
             item.lastError = classification.errorClass === 'MISSING_BUSINESS_DAY'
               ? `MISSING_BUSINESS_DAY: ${res.error || 'Referenced business day no longer exists'}`
               : res.error;
+            if (classification.errorClass === 'AUTHORIZATION') {
+              item.payload = redactAuthorizationSecretsFromPayload(item.payload);
+            }
 
             if (!classification.retryEligible && classification.errorClass !== 'MISSING_BUSINESS_DAY') {
               await localDb.runTransaction(['kvStore', 'mutationSnapshots', 'optimisticOverlays'], 'readwrite', (tx) => {
