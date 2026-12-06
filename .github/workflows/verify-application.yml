@@ -43,7 +43,7 @@ jobs:
           # These tests use local repositories and mocked BIN verifiers only.
           VITE_SUPABASE_URL: ''
           VITE_SUPABASE_ANON_KEY: ''
-        run: npx vitest run src/tests/offline_payment_bin_enforcement.test.ts src/tests/bin_authorization_queue.test.ts src/tests/change_log_secret_redaction_contract.test.ts src/tests/payment_bin_sql_contract.test.ts src/tests/fifo_payment_status_allocation.test.ts src/tests/manual_payment_bin_normalization.test.ts
+        run: npx vitest run src/tests/offline_payment_bin_enforcement.test.ts src/tests/bin_authorization_queue.test.ts src/tests/change_log_secret_redaction_contract.test.ts src/tests/sarah_voice_provider_confidentiality.test.ts src/tests/payment_bin_sql_contract.test.ts src/tests/fifo_payment_status_allocation.test.ts src/tests/manual_payment_bin_normalization.test.ts
       - name: Run admin/customer origin routing regressions
         env:
           VITE_SUPABASE_URL: ''
