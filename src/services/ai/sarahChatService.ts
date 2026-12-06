@@ -208,7 +208,7 @@ export function normalizeSarahTaskProgressBroadcast(
 
 export interface SarahChatResponse {
   answer: string;
-  modelId: string;
+  modelId?: string;
   requiresBin?: boolean;
   pendingAction?: SarahPendingBinAction;
   binError?: "BIN_INVALID" | "BIN_VERIFICATION_UNAVAILABLE";
@@ -604,9 +604,9 @@ export const sarahChatService = {
       const errorDefinition = resolveSarahError(reasonCode || code, code);
       throw new SarahServiceError(errorDefinition);
     }
-    if (typeof data.answer !== "string" || typeof data.modelId !== "string") {
+    if (typeof data.answer !== "string") {
       throw new Error("AI_SETTINGS_INVALID_RESPONSE");
     }
-    return { answer: data.answer, modelId: data.modelId, confirmationApplied: confirmationAction ? data.confirmationApplied === true : false, executionOutcome: typeof data.executionOutcome === "string" ? data.executionOutcome : undefined };
+    return { answer: data.answer, confirmationApplied: confirmationAction ? data.confirmationApplied === true : false, executionOutcome: typeof data.executionOutcome === "string" ? data.executionOutcome : undefined };
   },
 };
