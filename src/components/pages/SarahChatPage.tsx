@@ -146,8 +146,6 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
   const [searchResultIndex, setSearchResultIndex] = useState(-1);
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
   const [copyNotice, setCopyNotice] = useState("");
-  const [revealedMessageId, setRevealedMessageId] = useState<string | null>(null);
-  const messageTouchStartRef = useRef<{ identity: string; x: number } | null>(null);
   const messageElementRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
   const lastObservedTodayRef = useRef(gazaDateKey());
@@ -172,24 +170,6 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
     }
     if (stickToBottomRef.current) container.scrollTop = container.scrollHeight;
   }, [messages, selectedDate, taskProgressByQueueId]);
-  useEffect(() => {
-    setRevealedMessageId(null);
-    messageTouchStartRef.current = null;
-  }, [selectedDate]);
-  const beginMessageSwipe = (identity: string, event: React.TouchEvent<HTMLDivElement>) => {
-    const touch = event.touches[0];
-    if (!touch) return;
-    messageTouchStartRef.current = { identity, x: touch.clientX };
-  };
-  const finishMessageSwipe = (identity: string, role: Message["role"], event: React.TouchEvent<HTMLDivElement>) => {
-    const start = messageTouchStartRef.current;
-    const touch = event.changedTouches[0];
-    const deltaX = start?.identity === identity && touch ? touch.clientX - start.x : 0;
-    const reveal = role === "user" ? deltaX <= -28 : deltaX >= 28;
-    if (reveal) setRevealedMessageId(identity);
-    else if (start?.identity === identity) setRevealedMessageId(null);
-    messageTouchStartRef.current = null;
-  };
   const [text, setText] = useState("");
   const [isRecording, setIsRecording] = useState(false);
   const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
@@ -1969,10 +1949,6 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
           const isCurrentSearchResult = searchResultIndex >= 0 && searchMatches[searchResultIndex]?.id === identity;
           const time = messageTime(message.createdAt);
           const bubble = <div
-            onTouchStart={(event) => beginMessageSwipe(identity, event)}
-            onTouchEnd={(event) => finishMessageSwipe(identity, message.role, event)}
-            onTouchCancel={() => { messageTouchStartRef.current = null; }}
-            style={{ touchAction: "pan-y" }}
             className={`max-w-full whitespace-pre-wrap rounded-2xl px-4 py-3 text-sm leading-7 ${message.role === "user" ? "bg-emerald-600 text-white" : "bg-gray-100 text-gray-900 dark:bg-[#0c312b] dark:text-[#daf1de]"}`}>
             <SarahMessageContent text={message.text} />
             {message.role === "user" && message.messageType === "audio" && message.audioObjectPath && session?.authUserId && (
@@ -1986,11 +1962,10 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
               }} className="mt-2 rounded-lg border border-current/30 px-2 py-1 text-xs disabled:opacity-40">إعادة المحاولة</button>
             )}
           </div>;
-          const timeNode = time && revealedMessageId === identity ? <time className="shrink-0 text-[10px] tabular-nums text-gray-400">{time}</time> : null;
+          const timeNode = time ? <time className="shrink-0 text-[10px] tabular-nums text-gray-400">{time}</time> : null;
           const taskProgress = message.role === "user" && message.queueId ? taskProgressByQueueId[message.queueId] : undefined;
           return <React.Fragment key={identity}><div ref={(node) => { messageElementRefs.current[identity] = node; }} className={`flex w-full items-end gap-2 rounded-2xl transition ${message.role === "user" ? "justify-start" : "justify-end"} ${isCurrentSearchResult ? "ring-2 ring-amber-400 ring-offset-2 ring-offset-transparent" : ""}`}>
             
-            {message.role === "user" && timeNode}
             <div className={`flex min-w-0 max-w-[92%] flex-col gap-1 ${message.role === "user" ? "items-start" : "items-end"}`}>
               {bubble}
               {message.role === "user" && (message.status === "sending" || message.status === "offline") && <div className="px-2 text-[10px]">
@@ -2003,9 +1978,9 @@ export const SarahChatPage: React.FC<{ session: UserSession | null; onExit?: () 
                   {copiedMessageId === identity ? <Check className="h-3.5 w-3.5" /> : <ClipboardCopy className="h-3.5 w-3.5" />}
                   {copiedMessageId === identity ? "تم النسخ" : "نسخ"}
                 </button>
+                {timeNode}
               </div>
             </div>
-            {message.role === "assistant" && timeNode}
           </div>
           {taskProgress && taskProgress.status !== "COMPLETED" && taskProgress.status !== "FAILED" && <div role="status" aria-live="polite" className="flex w-full justify-end px-1">
             <div className="flex max-w-[86%] flex-col gap-1.5 py-1 text-xs leading-6 text-gray-500 dark:text-gray-400">
