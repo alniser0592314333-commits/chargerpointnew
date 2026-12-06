@@ -19,6 +19,10 @@ export const isBinRequiredOutboxCommand = (item: BinRequiredOutboxItem): boolean
   const bin = String(payload.bin || '').trim();
   if (bin.length >= 4 && payload.deferBinVerification !== true) return false;
 
+  // Legacy CREATE_PAYMENT outbox records may not have the deferred marker or
+  // an earlier server error. Never send any payment command without a BIN.
+  if (item.commandType === 'CREATE_PAYMENT' && bin.length < 4) return true;
+
   const error = String(item.lastError || '');
   return (
     payload.deferBinVerification === true ||
@@ -27,3 +31,18 @@ export const isBinRequiredOutboxCommand = (item: BinRequiredOutboxItem): boolean
     /Authorization required:\\s*BIN/i.test(error)
   );
 };
+
+
+const AUTHORIZATION_SECRET_KEYS = [
+  'bin', 'adminBin', 'admin_bin', 'BIN', 'ADMIN_BIN', 'AdminBin',
+  'deferBinVerification', 'offlinePendingApproval',
+] as const;
+
+/** Remove BIN credentials and local-only authorization markers from persisted outbox payloads. */
+export function redactAuthorizationSecretsFromPayload(payload: unknown): Record<string, unknown> {
+  const safePayload = payload && typeof payload === 'object' && !Array.isArray(payload)
+    ? { ...(payload as Record<string, unknown>) }
+    : {};
+  for (const key of AUTHORIZATION_SECRET_KEYS) delete safePayload[key];
+  return safePayload;
+}
