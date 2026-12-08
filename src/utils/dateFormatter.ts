@@ -28,7 +28,7 @@ export function formatDate(
       day: 'numeric',
       month: 'long',
       year: 'numeric',
-      timeZone: typeof dateInput === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(dateInput) ? 'UTC' : BUSINESS_TIME_ZONE,
+      timeZone: typeof dateInput === 'string' && /^\d{4}-\\d{2}-\\d{2}$/.test(dateInput) ? 'UTC' : BUSINESS_TIME_ZONE,
     });
   } catch {
     return String(dateInput);
@@ -136,7 +136,7 @@ export function formatCurrency(minor: number): string {
  * Date-only inputs are already calendar dates and must not be shifted.
  */
 export function getLocalBusinessDateStr(dateInput: string | Date = new Date()): string {
-  if (typeof dateInput === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(dateInput)) {
+  if (typeof dateInput === 'string' && /^\d{4}-\\d{2}-\\d{2}$/.test(dateInput)) {
     return dateInput;
   }
   const d = typeof dateInput === 'string' ? new Date(dateInput) : dateInput;
