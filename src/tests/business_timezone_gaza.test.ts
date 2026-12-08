@@ -5,11 +5,14 @@ import {
   computeOperationalStatus,
   getLocalDateString,
 } from '../services/businessHoursService';
+import { getLocalBusinessDateStr } from '../utils/dateFormatter';
 
 describe('business time is anchored to Gaza', () => {
   it('uses the Gaza calendar date regardless of the runtime device timezone', () => {
     expect(BUSINESS_TIME_ZONE).toBe('Asia/Gaza');
     expect(getLocalDateString(new Date('2026-12-08T22:30:00.000Z'))).toBe('2026-12-09');
+    expect(getLocalBusinessDateStr('2026-12-08T22:30:00.000Z')).toBe('2026-12-09');
+    expect(getLocalBusinessDateStr('2026-12-08')).toBe('2026-12-08');
   });
 
   it('computes operating status using the Gaza clock, not the device clock', () => {
