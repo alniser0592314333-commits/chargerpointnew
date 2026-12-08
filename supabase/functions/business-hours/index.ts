@@ -22,7 +22,7 @@ type HoursConfig = {
 
 const dateInBusinessTimezone = () => {
   const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Jerusalem",
+    timeZone: "Asia/Gaza",
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
