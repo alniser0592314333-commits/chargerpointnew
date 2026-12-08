@@ -5,7 +5,7 @@ import {
   computeOperationalStatus,
   getLocalDateString,
 } from '../services/businessHoursService';
-import { getLocalBusinessDateStr } from '../utils/dateFormatter';
+import { formatTime, getLocalBusinessDateStr } from '../utils/dateFormatter';
 
 describe('business time is anchored to Gaza', () => {
   it('uses the Gaza calendar date regardless of the runtime device timezone', () => {
@@ -26,5 +26,6 @@ describe('business time is anchored to Gaza', () => {
     const status = computeOperationalStatus(config, new Date('2026-12-08T20:30:00.000Z'));
     expect(status.phase).toBe('AFTER_CLOSE');
     expect(status.isOpen).toBe(false);
+    expect(formatTime(new Date('2026-12-08T20:30:00.000Z'), 'ar')).toBe('10:30');
   });
 });
