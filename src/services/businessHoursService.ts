@@ -49,12 +49,27 @@ export interface OperationalStatusDetail {
 const STORAGE_KEY = 'cp_business_hours_config';
 const EVENT_NAME = 'cp_business_hours_updated';
 
-// Helper to get local date string YYYY-MM-DD
+// The business calendar and clock are always anchored to Gaza, never the device timezone.
+export const BUSINESS_TIME_ZONE = 'Asia/Gaza';
+
 export function getLocalDateString(d: Date = new Date()): string {
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: BUSINESS_TIME_ZONE,
+    year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(d);
+  const value = (type: string) => parts.find((part) => part.type === type)?.value || '00';
+  return `${value('year')}-${value('month')}-${value('day')}`;
+}
+
+function getBusinessClockParts(d: Date): { hour: number; minute: number } {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: BUSINESS_TIME_ZONE,
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(d);
+  return {
+    hour: Number(parts.find((part) => part.type === 'hour')?.value),
+    minute: Number(parts.find((part) => part.type === 'minute')?.value),
+  };
 }
 
 // Format 24h HH:mm to localized 12h display
@@ -311,8 +326,7 @@ export function computeOperationalStatus(
   config: BusinessHoursConfig,
   currentTime: Date = new Date()
 ): OperationalStatusDetail {
-  const currentHour = currentTime.getHours();
-  const currentMin = currentTime.getMinutes();
+  const { hour: currentHour, minute: currentMin } = getBusinessClockParts(currentTime);
   const currentTotalMin = currentHour * 60 + currentMin;
 
   const [openH, openM] = (config.todayOpenTime || '08:00').split(':').map((v) => parseInt(v, 10));
