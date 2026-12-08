@@ -2,13 +2,13 @@ import { describe, expect, it } from "vitest";
 import { buildSarahGeminiGenerationConfig } from "./generationConfig";
 
 describe("Sarah Gemini generation configuration", () => {
-  it("enables high reasoning for the current Flash-Lite model family", () => {
+  it("preserves the model default for the current Flash-Lite model", () => {
     const config = buildSarahGeminiGenerationConfig("gemini-3.1-flash-lite", {
       maxOutputTokens: 2048,
       temperature: 0.2,
     });
 
-    expect(config.thinkingConfig).toEqual({ thinkingLevel: "HIGH" });
+    expect(config.thinkingConfig).toBeUndefined();
     expect(config.maxOutputTokens).toBe(2048);
   });
 

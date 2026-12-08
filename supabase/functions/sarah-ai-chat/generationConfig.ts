@@ -23,7 +23,7 @@ export function buildSarahGeminiGenerationConfig(
   const maxOutputTokens = Number.isInteger(configuredOutputTokens)
     ? Math.min(Math.max(configuredOutputTokens, 1), 4096)
     : 2048;
-  const supportsHighThinking = /^gemini-(?:3\\.(?:8|7|6)-flash(?!-lite)|3\\.5-flash(?!-lite)|3\\.1-pro-preview|2\\.5-(?:pro|flash|flash-lite))(?:$|[.-])/i.test(modelId);
+  const supportsHighThinking = /^gemini-(?:3\.(?:8|7|6)-flash(?!-lite)|3\.5-flash(?!-lite)|3\.1-pro-preview|2\.5-(?:pro|flash|flash-lite))(?:$|[.-])/i.test(modelId);
 
   return {
     temperature,
