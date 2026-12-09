@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { makeCustomerTemporaryCode } from '../services/customerTemporaryCode';
+import { isCustomerTemporaryCode, makeCustomerTemporaryCode } from '../services/customerTemporaryCode';
 
 describe('customer temporary reset code isolation', () => {
   it('generates exactly six lowercase alphanumeric characters with a letter and a digit', () => {
@@ -10,7 +10,11 @@ describe('customer temporary reset code isolation', () => {
       expect(code).toMatch(/^[a-z0-9]{6}$/);
       expect(code).toMatch(/[a-z]/);
       expect(code).toMatch(/[0-9]/);
+      expect(isCustomerTemporaryCode(code)).toBe(true);
     }
+    expect(isCustomerTemporaryCode('ABC123')).toBe(false);
+    expect(isCustomerTemporaryCode('abcdef')).toBe(false);
+    expect(isCustomerTemporaryCode('123456')).toBe(false);
   });
 
   it('stores only a hash and short expiry for one-time codes', () => {
