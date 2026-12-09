@@ -53,7 +53,7 @@ describe('notification routing and customer account management', () => {
     expect(portal).toContain("event.event_type === 'DEBT_PAYMENT_REMINDER'");
     expect(portal).toContain('event.payload?.balance_minor');
     expect(panel).toContain('sendSmsUsingSystemDefaultSim');
-    expect(panel).toContain('إرسال كلمة المرور SMS');
+    expect(panel).toContain('إرسال رمز الدخول SMS');
     expect(panel).toContain('smsSubmitted');
     expect(panel).toContain('retryIssuedSms');
   });
