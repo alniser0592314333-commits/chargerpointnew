@@ -17,7 +17,11 @@ BEGIN
   IF has_table_privilege('anon', 'public.customer_account_temporary_codes', 'SELECT')
      OR has_table_privilege('authenticated', 'public.customer_account_temporary_codes', 'SELECT')
      OR has_table_privilege('anon', 'public.customer_account_temporary_codes', 'INSERT')
-     OR has_table_privilege('authenticated', 'public.customer_account_temporary_codes', 'INSERT') THEN
+     OR has_table_privilege('authenticated', 'public.customer_account_temporary_codes', 'INSERT')
+     OR has_table_privilege('anon', 'public.customer_account_temporary_codes', 'UPDATE')
+     OR has_table_privilege('authenticated', 'public.customer_account_temporary_codes', 'UPDATE')
+     OR has_table_privilege('anon', 'public.customer_account_temporary_codes', 'DELETE')
+     OR has_table_privilege('authenticated', 'public.customer_account_temporary_codes', 'DELETE') THEN
     RAISE EXCEPTION 'temporary customer codes must not be accessible to browser roles';
   END IF;
 
