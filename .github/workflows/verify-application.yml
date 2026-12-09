@@ -32,6 +32,8 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install --legacy-peer-deps
+      - name: Run customer reset SMS visibility regression
+        run: npx vitest run src/tests/customer_reset_sms_visibility.test.ts
       - name: Run Sarah voice diagnostics regressions
         env:
           # Pure diagnostic classification/redaction tests; no network or production access.
