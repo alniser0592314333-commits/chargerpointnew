@@ -191,15 +191,15 @@ export const CustomerAccountNotificationsPanel: React.FC = () => {
           : t('تعذّر اعتماد إعادة التعيين. لم نعرض العملية على أنها ناجحة؛ حدّث القائمة وتحقق من حالة الحساب.', 'Reset could not be confirmed. Refresh the list and verify the account state.'));
         return;
       }
-      // Activate first, then submit this same one-time password through Android's default SIM.
+      // Activate first, then submit this same one-time code through Android's default SIM.
       // If SMS fails, retain it only in memory and retry the same value (never rotate silently).
       setIssued({ customerName: prepared.customerName, phone: prepared.phone, temporaryCode: prepared.temporaryCode, smsSubmitted: false });
       setPrepared(null);
       try {
         await sendSmsUsingSystemDefaultSim(prepared.phone,
           t(`مرحباً ${prepared.customerName}، رمز الدخول المؤقت لحسابك: ${prepared.temporaryCode}. استخدمه لتعيين كلمة مرور جديدة خلال 15 دقيقة.`, `Hello ${prepared.customerName}, your temporary sign-in code is: ${prepared.temporaryCode}. Use it to set a new password within 15 minutes.`));
-        setIssued({ customerName: prepared.customerName, phone: prepared.phone, password: '', smsSubmitted: true });
-        setMessage(t('تم اعتماد كلمة السر وقُبلت رسالة SMS للإرسال عبر الشريحة الافتراضية. هذا تأكيد قبول من Android وليس تقرير تسليم من شركة الاتصالات.', 'The password is active and Android accepted the SMS submission through the default SIM. This confirms submission, not carrier delivery.'));
+        setIssued({ customerName: prepared.customerName, phone: prepared.phone, temporaryCode: '', smsSubmitted: true });
+        setMessage(t('تم اعتماد كلمة السر وقُبلت رسالة SMS للإرسال عبر الشريحة الافتراضية. هذا تأكيد قبول من Android وليس تقرير تسليم من شركة الاتصالات.', 'The temporary code is active and Android accepted the SMS submission through the default SIM. This confirms submission, not carrier delivery.'));
       } catch (smsError) {
         console.error('Temporary customer password SMS submission failed:', smsError);
         setError(t('تم تفعيل كلمة السر لكن تعذّر إرسال SMS. كلمة السر محفوظة مؤقتاً على هذه الشاشة؛ افحص الشريحة والصلاحيات ثم اضغط إعادة محاولة SMS دون إنشاء كلمة جديدة.', 'The password is active but SMS submission failed. The password is held temporarily on this screen; check the SIM and permissions, then retry SMS without generating a new password.'));
@@ -218,7 +218,7 @@ export const CustomerAccountNotificationsPanel: React.FC = () => {
       setMessage(t('قُبلت رسالة SMS للإرسال عبر الشريحة الافتراضية. هذا ليس تقرير تسليم من شركة الاتصالات.', 'Android accepted the SMS submission through the default SIM; this is not a carrier delivery receipt.'));
     } catch (smsError) {
       console.error('Temporary customer password SMS retry failed:', smsError);
-      setError(t('لم يتم تأكيد إرسال الرسالة. بقيت كلمة السر نفسها متاحة لإعادة المحاولة؛ لا تنشئ كلمة جديدة.', 'SMS submission was not confirmed. The same password remains available for retry; do not generate another one.'));
+      setError(t('لم يتم تأكيد إرسال الرسالة. بقيت كلمة السر نفسها متاحة لإعادة المحاولة؛ لا تنشئ كلمة جديدة.', 'SMS submission was not confirmed. The same code remains available for retry; do not generate another one.'));
     } finally { setBusy(false); }
   };
 
@@ -378,7 +378,7 @@ export const CustomerAccountNotificationsPanel: React.FC = () => {
 
       {prepared && (
         <div ref={preparedPanelRef} role="status" aria-live="polite" className="space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-4 dark:border-amber-900 dark:bg-amber-950/25">
-          <div className="flex items-start gap-2"><ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-700 dark:text-amber-300" /><div><h3 className="font-bold">{t('رمز دخول مؤقت جاهز', 'Temporary sign-in code prepared')}</h3><p className="mt-1 text-sm">{t('للعميل: ', 'For customer: ')}<strong>{prepared.customerName}</strong> · <span dir="ltr">{prepared.phone}</span>. {t('لن تصبح فعالة قبل اعتماد الطلب وإرسال SMS.', 'It will not become active until you confirm and send the SMS.')}</p></div></div>
+          <div className="flex items-start gap-2"><ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-700 dark:text-amber-300" /><div><h3 className="font-bold">{t('رمز دخول مؤقت جاهز', 'Temporary sign-in code prepared')}</h3><p className="mt-1 text-sm">{t('للعميل: ', 'For customer: ')}<strong>{prepared.customerName}</strong> · <span dir="ltr">{prepared.phone}</span>. {t('يصبح صالحًا بعد اعتماد الطلب، وينتهي خلال 15 دقيقة.', 'It becomes valid after approval and expires in 15 minutes.')}</p></div></div>
           <div className="flex flex-wrap items-center gap-2">
             <code dir="ltr" className="min-w-0 flex-1 select-all break-all rounded-lg border border-amber-300 bg-white px-3 py-3 text-sm font-bold tracking-wide text-gray-900">{prepared.temporaryCode}</code>
             <button type="button" onClick={() => void copyPassword(prepared.temporaryCode)} className="inline-flex items-center gap-2 rounded-lg border border-amber-400 px-3 py-3 text-xs font-bold"><Clipboard className="h-4 w-4" />{t('نسخ', 'Copy')}</button>
