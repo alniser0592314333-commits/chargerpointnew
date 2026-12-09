@@ -65,7 +65,7 @@ export const CustomerAccountNotificationsPanel: React.FC = () => {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [prepared, setPrepared] = useState<{ requestId: string; customerName: string; phone: string; temporaryCode: string } | null>(null);
-  const [issued, setIssued] = useState<{ customerName: string; phone: string; password: string; smsSubmitted: boolean } | null>(null);
+  const [issued, setIssued] = useState<{ customerName: string; phone: string; temporaryCode: string; smsSubmitted: boolean } | null>(null);
   const preparedPanelRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -193,7 +193,7 @@ export const CustomerAccountNotificationsPanel: React.FC = () => {
       }
       // Activate first, then submit this same one-time password through Android's default SIM.
       // If SMS fails, retain it only in memory and retry the same value (never rotate silently).
-      setIssued({ customerName: prepared.customerName, phone: prepared.phone, password: prepared.temporaryCode, smsSubmitted: false });
+      setIssued({ customerName: prepared.customerName, phone: prepared.phone, temporaryCode: prepared.temporaryCode, smsSubmitted: false });
       setPrepared(null);
       try {
         await sendSmsUsingSystemDefaultSim(prepared.phone,
@@ -214,7 +214,7 @@ export const CustomerAccountNotificationsPanel: React.FC = () => {
     try {
       await sendSmsUsingSystemDefaultSim(issued.phone,
         t(`مرحباً ${issued.customerName}، رمز الدخول المؤقت لحسابك: ${issued.temporaryCode}. استخدمه لتعيين كلمة مرور جديدة خلال 15 دقيقة.`, `Hello ${issued.customerName}, your temporary sign-in code is: ${issued.temporaryCode}. Use it to set a new password within 15 minutes.`));
-      setIssued({ ...issued, password: '', smsSubmitted: true });
+      setIssued({ ...issued, temporaryCode: '', smsSubmitted: true });
       setMessage(t('قُبلت رسالة SMS للإرسال عبر الشريحة الافتراضية. هذا ليس تقرير تسليم من شركة الاتصالات.', 'Android accepted the SMS submission through the default SIM; this is not a carrier delivery receipt.'));
     } catch (smsError) {
       console.error('Temporary customer password SMS retry failed:', smsError);
@@ -338,7 +338,7 @@ export const CustomerAccountNotificationsPanel: React.FC = () => {
       HISTORY_ACCESS_APPROVED: ['تمت الموافقة على كشف الطلبات لمدة 24 ساعة', 'Historical order access approved for 24 hours'],
       HISTORY_ACCESS_REJECTED: ['تم رفض طلب كشف الطلبات التاريخية', 'Historical order access request rejected'],
       DEBT_PAYMENT_REMINDER: ['تذكير بالدفع', 'Payment reminder'],
-      TEMP_PASSWORD_ISSUED: ['أصدر المشرف كلمة سر مؤقتة', 'Administrator issued a temporary password'],
+      TEMP_PASSWORD_ISSUED: ['أصدر المشرف رمز دخول مؤقتًا', 'Administrator issued a temporary sign-in code'],
       PASSWORD_CHANGED: ['غيّر العميل كلمة السر', 'Customer changed password'],
       EMAIL_RESET_SENT: ['أُرسل رابط استعادة إلى البريد', 'Email recovery link sent'],
       ACCOUNT_FROZEN: ['جمّد المشرف الحساب وألغى الجلسات', 'Administrator froze the account and revoked sessions'],
@@ -378,7 +378,7 @@ export const CustomerAccountNotificationsPanel: React.FC = () => {
 
       {prepared && (
         <div ref={preparedPanelRef} role="status" aria-live="polite" className="space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-4 dark:border-amber-900 dark:bg-amber-950/25">
-          <div className="flex items-start gap-2"><ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-700 dark:text-amber-300" /><div><h3 className="font-bold">{t('كلمة سر مؤقتة جاهزة', 'Temporary password prepared')}</h3><p className="mt-1 text-sm">{t('للعميل: ', 'For customer: ')}<strong>{prepared.customerName}</strong> · <span dir="ltr">{prepared.phone}</span>. {t('لن تصبح فعالة قبل اعتماد الطلب وإرسال SMS.', 'It will not become active until you confirm and send the SMS.')}</p></div></div>
+          <div className="flex items-start gap-2"><ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-700 dark:text-amber-300" /><div><h3 className="font-bold">{t('رمز دخول مؤقت جاهز', 'Temporary sign-in code prepared')}</h3><p className="mt-1 text-sm">{t('للعميل: ', 'For customer: ')}<strong>{prepared.customerName}</strong> · <span dir="ltr">{prepared.phone}</span>. {t('لن تصبح فعالة قبل اعتماد الطلب وإرسال SMS.', 'It will not become active until you confirm and send the SMS.')}</p></div></div>
           <div className="flex flex-wrap items-center gap-2">
             <code dir="ltr" className="min-w-0 flex-1 select-all break-all rounded-lg border border-amber-300 bg-white px-3 py-3 text-sm font-bold tracking-wide text-gray-900">{prepared.temporaryCode}</code>
             <button type="button" onClick={() => void copyPassword(prepared.temporaryCode)} className="inline-flex items-center gap-2 rounded-lg border border-amber-400 px-3 py-3 text-xs font-bold"><Clipboard className="h-4 w-4" />{t('نسخ', 'Copy')}</button>
@@ -392,9 +392,9 @@ export const CustomerAccountNotificationsPanel: React.FC = () => {
 
       {issued && (
         <div className="space-y-3 rounded-xl border border-emerald-300 bg-emerald-50 p-4 dark:border-emerald-900 dark:bg-emerald-950/25">
-          <p className="font-bold text-emerald-900 dark:text-emerald-100"><CheckCircle2 className="me-2 inline h-5 w-5" />{t('الكلمة المؤقتة فعّالة للعميل: ', 'Temporary password is active for: ')}{issued.customerName}</p>
+          <p className="font-bold text-emerald-900 dark:text-emerald-100"><CheckCircle2 className="me-2 inline h-5 w-5" />{t('رمز الدخول المؤقت جاهز للعميل: ', 'Temporary sign-in code is ready for: ')}{issued.customerName}</p>
           <p className="text-xs text-gray-600 dark:text-[#b5d0c9]" dir="ltr">{issued.phone}</p>
-          {issued.smsSubmitted ? <p className="text-sm font-semibold text-emerald-800 dark:text-emerald-200">{t('تم تسليم طلب SMS إلى Android للإرسال من الشريحة الافتراضية.', 'SMS was submitted to Android using the default SIM.')}</p> : <><div className="flex flex-wrap items-center gap-2"><code dir="ltr" className="min-w-0 flex-1 select-all break-all rounded-lg border border-amber-300 bg-white px-3 py-3 text-sm font-bold text-gray-900">{issued.temporaryCode}</code><button type="button" onClick={() => void copyPassword(issued.temporaryCode)} className="inline-flex items-center gap-2 rounded-lg border border-amber-400 px-3 py-3 text-xs font-bold"><Clipboard className="h-4 w-4" />{t('نسخ', 'Copy')}</button></div><p className="text-xs leading-5 text-amber-900 dark:text-amber-100">{t('كلمة السر فعّالة بالفعل. أعد محاولة إرسال نفس الكلمة؛ لا تنشئ كلمة جديدة لهذا الطلب.', 'The password is already active. Retry sending this same password; do not create a new password for this request.')}</p><button type="button" disabled={busy} onClick={() => void retryIssuedSms()} className="rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white disabled:opacity-50">{busy ? t('جارٍ الإرسال…', 'Sending…') : t('إعادة محاولة SMS', 'Retry SMS')}</button></>}
+          {issued.smsSubmitted ? <p className="text-sm font-semibold text-emerald-800 dark:text-emerald-200">{t('تم تسليم طلب SMS إلى Android للإرسال من الشريحة الافتراضية.', 'SMS was submitted to Android using the default SIM.')}</p> : <><div className="flex flex-wrap items-center gap-2"><code dir="ltr" className="min-w-0 flex-1 select-all break-all rounded-lg border border-amber-300 bg-white px-3 py-3 text-sm font-bold text-gray-900">{issued.temporaryCode}</code><button type="button" onClick={() => void copyPassword(issued.temporaryCode)} className="inline-flex items-center gap-2 rounded-lg border border-amber-400 px-3 py-3 text-xs font-bold"><Clipboard className="h-4 w-4" />{t('نسخ', 'Copy')}</button></div><p className="text-xs leading-5 text-amber-900 dark:text-amber-100">{t('الرمز صالح لمدة 15 دقيقة. أعد محاولة إرسال الرمز نفسه؛ لا تنشئ رمزًا جديدًا لهذا الطلب.', 'The code is valid for 15 minutes. Retry sending this same code; do not create a new code for this request.')}</p><button type="button" disabled={busy} onClick={() => void retryIssuedSms()} className="rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white disabled:opacity-50">{busy ? t('جارٍ الإرسال…', 'Sending…') : t('إعادة محاولة SMS', 'Retry SMS')}</button></>}
           <button type="button" onClick={() => setIssued(null)} className="text-xs font-semibold underline">{t('إخفاء تفاصيل كلمة السر', 'Hide password details')}</button>
         </div>
       )}
