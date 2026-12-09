@@ -1001,7 +1001,7 @@ Deno.serve(async (request: Request) => {
           .eq("id", requestId).eq("status", "PROCESSING");
         return respond(503, { ok: false, error: "PASSWORD_RESET_FAILED" });
       }
-      const codeHash = await hashTemporaryCode(temporaryCode);
+      const codeHash = await hashTemporaryCode(temporaryCode, serviceSecret);
       const expiresAt = new Date(now.getTime() + 15 * 60 * 1000).toISOString();
       const { error: codeError } = await admin.from("customer_account_temporary_codes").upsert({
         customer_id: claimed.customer_id, code_hash: codeHash, status: "ACTIVE", processing_at: null,
