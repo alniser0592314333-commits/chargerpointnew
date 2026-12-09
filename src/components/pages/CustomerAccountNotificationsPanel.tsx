@@ -163,9 +163,9 @@ export const CustomerAccountNotificationsPanel: React.FC = () => {
     setError('');
   };
 
-  const copyPassword = async (password: string) => {
+  const copyTemporaryCode = async (code: string) => {
     try {
-      await navigator.clipboard.writeText(password);
+      await navigator.clipboard.writeText(code);
       setMessage(t('تم نسخ رمز الدخول المؤقت.', 'Temporary sign-in code copied.'));
     } catch {
       setError(t('تعذّر النسخ التلقائي. حدّد كلمة السر وانسخها يدويًا.', 'Automatic copy failed. Select and copy the password manually.'));
@@ -381,7 +381,7 @@ export const CustomerAccountNotificationsPanel: React.FC = () => {
           <div className="flex items-start gap-2"><ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-700 dark:text-amber-300" /><div><h3 className="font-bold">{t('رمز دخول مؤقت جاهز', 'Temporary sign-in code prepared')}</h3><p className="mt-1 text-sm">{t('للعميل: ', 'For customer: ')}<strong>{prepared.customerName}</strong> · <span dir="ltr">{prepared.phone}</span>. {t('يصبح صالحًا بعد اعتماد الطلب، وينتهي خلال 15 دقيقة.', 'It becomes valid after approval and expires in 15 minutes.')}</p></div></div>
           <div className="flex flex-wrap items-center gap-2">
             <code dir="ltr" className="min-w-0 flex-1 select-all break-all rounded-lg border border-amber-300 bg-white px-3 py-3 text-sm font-bold tracking-wide text-gray-900">{prepared.temporaryCode}</code>
-            <button type="button" onClick={() => void copyPassword(prepared.temporaryCode)} className="inline-flex items-center gap-2 rounded-lg border border-amber-400 px-3 py-3 text-xs font-bold"><Clipboard className="h-4 w-4" />{t('نسخ', 'Copy')}</button>
+            <button type="button" onClick={() => void copyTemporaryCode(prepared.temporaryCode)} className="inline-flex items-center gap-2 rounded-lg border border-amber-400 px-3 py-3 text-xs font-bold"><Clipboard className="h-4 w-4" />{t('نسخ', 'Copy')}</button>
           </div>
           <div className="flex flex-wrap gap-2">
             <button type="button" disabled={busy} onClick={() => void saveReset()} className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white disabled:opacity-50">{busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}{t('اعتماد وإرسال كلمة السر SMS', 'Activate and send password by SMS')}</button>
@@ -394,8 +394,8 @@ export const CustomerAccountNotificationsPanel: React.FC = () => {
         <div className="space-y-3 rounded-xl border border-emerald-300 bg-emerald-50 p-4 dark:border-emerald-900 dark:bg-emerald-950/25">
           <p className="font-bold text-emerald-900 dark:text-emerald-100"><CheckCircle2 className="me-2 inline h-5 w-5" />{t('رمز الدخول المؤقت جاهز للعميل: ', 'Temporary sign-in code is ready for: ')}{issued.customerName}</p>
           <p className="text-xs text-gray-600 dark:text-[#b5d0c9]" dir="ltr">{issued.phone}</p>
-          {issued.smsSubmitted ? <p className="text-sm font-semibold text-emerald-800 dark:text-emerald-200">{t('تم تسليم طلب SMS إلى Android للإرسال من الشريحة الافتراضية.', 'SMS was submitted to Android using the default SIM.')}</p> : <><div className="flex flex-wrap items-center gap-2"><code dir="ltr" className="min-w-0 flex-1 select-all break-all rounded-lg border border-amber-300 bg-white px-3 py-3 text-sm font-bold text-gray-900">{issued.temporaryCode}</code><button type="button" onClick={() => void copyPassword(issued.temporaryCode)} className="inline-flex items-center gap-2 rounded-lg border border-amber-400 px-3 py-3 text-xs font-bold"><Clipboard className="h-4 w-4" />{t('نسخ', 'Copy')}</button></div><p className="text-xs leading-5 text-amber-900 dark:text-amber-100">{t('الرمز صالح لمدة 15 دقيقة. أعد محاولة إرسال الرمز نفسه؛ لا تنشئ رمزًا جديدًا لهذا الطلب.', 'The code is valid for 15 minutes. Retry sending this same code; do not create a new code for this request.')}</p><button type="button" disabled={busy} onClick={() => void retryIssuedSms()} className="rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white disabled:opacity-50">{busy ? t('جارٍ الإرسال…', 'Sending…') : t('إعادة محاولة SMS', 'Retry SMS')}</button></>}
-          <button type="button" onClick={() => setIssued(null)} className="text-xs font-semibold underline">{t('إخفاء تفاصيل كلمة السر', 'Hide password details')}</button>
+          {issued.smsSubmitted ? <p className="text-sm font-semibold text-emerald-800 dark:text-emerald-200">{t('تم تسليم طلب SMS إلى Android للإرسال من الشريحة الافتراضية.', 'SMS was submitted to Android using the default SIM.')}</p> : <><div className="flex flex-wrap items-center gap-2"><code dir="ltr" className="min-w-0 flex-1 select-all break-all rounded-lg border border-amber-300 bg-white px-3 py-3 text-sm font-bold text-gray-900">{issued.temporaryCode}</code><button type="button" onClick={() => void copyTemporaryCode(issued.temporaryCode)} className="inline-flex items-center gap-2 rounded-lg border border-amber-400 px-3 py-3 text-xs font-bold"><Clipboard className="h-4 w-4" />{t('نسخ', 'Copy')}</button></div><p className="text-xs leading-5 text-amber-900 dark:text-amber-100">{t('الرمز صالح لمدة 15 دقيقة. أعد محاولة إرسال الرمز نفسه؛ لا تنشئ رمزًا جديدًا لهذا الطلب.', 'The code is valid for 15 minutes. Retry sending this same code; do not create a new code for this request.')}</p><button type="button" disabled={busy} onClick={() => void retryIssuedSms()} className="rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white disabled:opacity-50">{busy ? t('جارٍ الإرسال…', 'Sending…') : t('إعادة محاولة SMS', 'Retry SMS')}</button></>}
+          <button type="button" onClick={() => setIssued(null)} className="text-xs font-semibold underline">{t('إخفاء تفاصيل الرمز', 'Hide code details')}</button>
         </div>
       )}
 
