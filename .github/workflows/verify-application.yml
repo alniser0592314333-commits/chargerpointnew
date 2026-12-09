@@ -34,6 +34,11 @@ jobs:
         run: npm install --legacy-peer-deps
       - name: Run customer reset SMS visibility regression
         run: npx vitest run src/tests/customer_reset_sms_visibility.test.ts
+      - name: Run customer temporary reset code regressions
+        env:
+          VITE_SUPABASE_URL: ''
+          VITE_SUPABASE_ANON_KEY: ''
+        run: npx vitest run src/tests/customer_temporary_reset_code.test.ts
       - name: Run Sarah voice diagnostics regressions
         env:
           # Pure diagnostic classification/redaction tests; no network or production access.
