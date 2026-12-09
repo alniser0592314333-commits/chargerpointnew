@@ -41,9 +41,24 @@ const hashTemporaryCode = async (value: string) => {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 };
 const makeInternalAuthPassword = () => {
-  const alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*";
-  const bytes = crypto.getRandomValues(new Uint8Array(48));
-  return Array.from(bytes, (byte) => alphabet[byte % alphabet.length]).join("");
+  const lower = "abcdefghijklmnopqrstuvwxyz";
+  const upper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  const digits = "0123456789";
+  const symbols = "!@#$%^&*";
+  const alphabet = lower + upper + digits + symbols;
+  const randomIndex = (max: number) => crypto.getRandomValues(new Uint32Array(1))[0] % max;
+  const chars = [
+    lower[randomIndex(lower.length)],
+    upper[randomIndex(upper.length)],
+    digits[randomIndex(digits.length)],
+    symbols[randomIndex(symbols.length)],
+    ...Array.from({ length: 44 }, () => alphabet[randomIndex(alphabet.length)]),
+  ];
+  for (let index = chars.length - 1; index > 0; index -= 1) {
+    const swapIndex = randomIndex(index + 1);
+    [chars[index], chars[swapIndex]] = [chars[swapIndex], chars[index]];
+  }
+  return chars.join("");
 };
 const decodeClaims = (jwt: string): Record<string, unknown> | null => {
   try {
