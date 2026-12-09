@@ -37,6 +37,9 @@ describe('customer temporary reset code isolation', () => {
     expect(service).toContain('rawPassword(input.temporaryCode)');
     expect(service).toContain('!strongPassword(password)');
     expect(service).toContain('must_change_password: true');
+    expect(service).toContain('hashTemporaryCode(temporaryCode, serviceSecret)');
+    expect(service).toContain('in("status", ["ACTIVE", "PROCESSING"])');
+    expect(service).toContain('new Date(now.getTime() + 15 * 60 * 1000)');
     expect(service).toContain('admin.auth.admin.updateUserById(link.auth_user_id, { password })');
   });
 
