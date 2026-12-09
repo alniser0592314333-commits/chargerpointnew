@@ -144,7 +144,7 @@ export const CustomerAccountPage: React.FC<{ token: string; search?: string }> =
       ACCOUNT_UNAVAILABLE_OR_INVALID: ['الحساب غير متاح حاليًا. تأكد من الرمز أو تواصل مع الإدارة.', 'The account is currently unavailable. Check the QR or contact the administrator.'],
       SERVICE_UNAVAILABLE: ['تعذّر إكمال تسجيل الدخول بسبب مشكلة مؤقتة بالخادم. جرّب مرة ثانية بعد قليل.', 'A temporary server issue prevented sign-in. Please try again shortly.'],
       ACCOUNT_ALREADY_ACTIVATED: ['الحساب مفعّل مسبقًا. سجّل الدخول بكلمة السر.', 'This account is already activated. Sign in with your password.'],
-      INVALID_CREDENTIALS: ['كلمة السر غير صحيحة أو الحساب غير متاح.', 'The password is incorrect or the account is unavailable.'],
+      INVALID_CREDENTIALS: ['بيانات الدخول غير صحيحة أو الحساب غير متاح.', 'The password or temporary code is incorrect, or the account is unavailable.'],
       NETWORK_UNAVAILABLE: ['تعذّر الاتصال بالخادم. تحقق من الإنترنت وحاول مجددًا.', 'Could not reach the server. Check your connection and try again.'],
       PASSWORD_REQUIREMENTS: ['كلمة السر يجب أن تكون 8 أحرف على الأقل وألا تكون شائعة أو سهلة التخمين.', 'Use at least 8 characters and avoid common or easily guessed passwords.'],
       PASSWORD_MISMATCH: ['كلمتا السر غير متطابقتين.', 'The passwords do not match.'],
