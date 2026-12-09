@@ -166,7 +166,7 @@ export const CustomerAccountNotificationsPanel: React.FC = () => {
   const copyPassword = async (password: string) => {
     try {
       await navigator.clipboard.writeText(password);
-      setMessage(t('تم نسخ كلمة السر المؤقتة.', 'Temporary password copied.'));
+      setMessage(t('تم نسخ رمز الدخول المؤقت.', 'Temporary sign-in code copied.'));
     } catch {
       setError(t('تعذّر النسخ التلقائي. حدّد كلمة السر وانسخها يدويًا.', 'Automatic copy failed. Select and copy the password manually.'));
     }
@@ -202,7 +202,7 @@ export const CustomerAccountNotificationsPanel: React.FC = () => {
         setMessage(t('تم اعتماد كلمة السر وقُبلت رسالة SMS للإرسال عبر الشريحة الافتراضية. هذا تأكيد قبول من Android وليس تقرير تسليم من شركة الاتصالات.', 'The temporary code is active and Android accepted the SMS submission through the default SIM. This confirms submission, not carrier delivery.'));
       } catch (smsError) {
         console.error('Temporary customer password SMS submission failed:', smsError);
-        setError(t('تم تفعيل كلمة السر لكن تعذّر إرسال SMS. كلمة السر محفوظة مؤقتاً على هذه الشاشة؛ افحص الشريحة والصلاحيات ثم اضغط إعادة محاولة SMS دون إنشاء كلمة جديدة.', 'The password is active but SMS submission failed. The password is held temporarily on this screen; check the SIM and permissions, then retry SMS without generating a new password.'));
+        setError(t('تم تفعيل كلمة السر لكن تعذّر إرسال SMS. الرمز محفوظ مؤقتاً على هذه الشاشة؛ افحص الشريحة والصلاحيات ثم اضغط إعادة محاولة SMS دون إنشاء كلمة جديدة.', 'The temporary code is active but SMS submission failed. The code is held temporarily on this screen; check the SIM and permissions, then retry SMS without generating a new password.'));
       }
       await load(true);
     } finally { setBusy(false); }
@@ -218,7 +218,7 @@ export const CustomerAccountNotificationsPanel: React.FC = () => {
       setMessage(t('قُبلت رسالة SMS للإرسال عبر الشريحة الافتراضية. هذا ليس تقرير تسليم من شركة الاتصالات.', 'Android accepted the SMS submission through the default SIM; this is not a carrier delivery receipt.'));
     } catch (smsError) {
       console.error('Temporary customer password SMS retry failed:', smsError);
-      setError(t('لم يتم تأكيد إرسال الرسالة. بقيت كلمة السر نفسها متاحة لإعادة المحاولة؛ لا تنشئ كلمة جديدة.', 'SMS submission was not confirmed. The same code remains available for retry; do not generate another one.'));
+      setError(t('لم يتم تأكيد إرسال الرسالة. بقيت الرمز نفسه متاح لإعادة المحاولة؛ لا تنشئ كلمة جديدة.', 'SMS submission was not confirmed. The same code remains available for retry; do not generate another one.'));
     } finally { setBusy(false); }
   };
 
