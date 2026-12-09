@@ -168,7 +168,7 @@ export const CustomerAccountNotificationsPanel: React.FC = () => {
       await navigator.clipboard.writeText(code);
       setMessage(t('تم نسخ رمز الدخول المؤقت.', 'Temporary sign-in code copied.'));
     } catch {
-      setError(t('تعذّر النسخ التلقائي. حدّد كلمة السر وانسخها يدويًا.', 'Automatic copy failed. Select and copy the password manually.'));
+      setError(t('تعذّر النسخ التلقائي. حدّد الرمز وانسخه يدويًا.', 'Automatic copy failed. Select and copy the code manually.'));
     }
   };
 
@@ -199,10 +199,10 @@ export const CustomerAccountNotificationsPanel: React.FC = () => {
         await sendSmsUsingSystemDefaultSim(prepared.phone,
           t(`مرحباً ${prepared.customerName}، رمز الدخول المؤقت لحسابك: ${prepared.temporaryCode}. استخدمه لتعيين كلمة مرور جديدة خلال 15 دقيقة.`, `Hello ${prepared.customerName}, your temporary sign-in code is: ${prepared.temporaryCode}. Use it to set a new password within 15 minutes.`));
         setIssued({ customerName: prepared.customerName, phone: prepared.phone, temporaryCode: '', smsSubmitted: true });
-        setMessage(t('تم اعتماد كلمة السر وقُبلت رسالة SMS للإرسال عبر الشريحة الافتراضية. هذا تأكيد قبول من Android وليس تقرير تسليم من شركة الاتصالات.', 'The temporary code is active and Android accepted the SMS submission through the default SIM. This confirms submission, not carrier delivery.'));
+        setMessage(t('تم اعتماد الرمز وقُبلت رسالة SMS للإرسال عبر الشريحة الافتراضية. هذا تأكيد قبول من Android وليس تقرير تسليم من شركة الاتصالات.', 'The temporary code is active and Android accepted the SMS submission through the default SIM. This confirms submission, not carrier delivery.'));
       } catch (smsError) {
         console.error('Temporary customer password SMS submission failed:', smsError);
-        setError(t('تم تفعيل كلمة السر لكن تعذّر إرسال SMS. الرمز محفوظ مؤقتاً على هذه الشاشة؛ افحص الشريحة والصلاحيات ثم اضغط إعادة محاولة SMS دون إنشاء كلمة جديدة.', 'The temporary code is active but SMS submission failed. The code is held temporarily on this screen; check the SIM and permissions, then retry SMS without generating a new password.'));
+        setError(t('تم تفعيل الرمز لكن تعذّر إرسال SMS. الرمز محفوظ مؤقتاً على هذه الشاشة؛ افحص الشريحة والصلاحيات ثم اضغط إعادة محاولة SMS دون إنشاء كلمة جديدة.', 'The temporary code is active but SMS submission failed. The code is held temporarily on this screen; check the SIM and permissions, then retry SMS without generating a new code.'));
       }
       await load(true);
     } finally { setBusy(false); }
@@ -218,7 +218,7 @@ export const CustomerAccountNotificationsPanel: React.FC = () => {
       setMessage(t('قُبلت رسالة SMS للإرسال عبر الشريحة الافتراضية. هذا ليس تقرير تسليم من شركة الاتصالات.', 'Android accepted the SMS submission through the default SIM; this is not a carrier delivery receipt.'));
     } catch (smsError) {
       console.error('Temporary customer password SMS retry failed:', smsError);
-      setError(t('لم يتم تأكيد إرسال الرسالة. بقيت الرمز نفسه متاح لإعادة المحاولة؛ لا تنشئ كلمة جديدة.', 'SMS submission was not confirmed. The same code remains available for retry; do not generate another one.'));
+      setError(t('لم يتم تأكيد إرسال الرسالة. بقيت الرمز نفسه متاح لإعادة المحاولة؛ لا تنشئ رمزًا جديدًا.', 'SMS submission was not confirmed. The same code remains available for retry; do not generate another one.'));
     } finally { setBusy(false); }
   };
 
@@ -384,7 +384,7 @@ export const CustomerAccountNotificationsPanel: React.FC = () => {
             <button type="button" onClick={() => void copyTemporaryCode(prepared.temporaryCode)} className="inline-flex items-center gap-2 rounded-lg border border-amber-400 px-3 py-3 text-xs font-bold"><Clipboard className="h-4 w-4" />{t('نسخ', 'Copy')}</button>
           </div>
           <div className="flex flex-wrap gap-2">
-            <button type="button" disabled={busy} onClick={() => void saveReset()} className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white disabled:opacity-50">{busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}{t('اعتماد وإرسال كلمة السر SMS', 'Activate and send password by SMS')}</button>
+            <button type="button" disabled={busy} onClick={() => void saveReset()} className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white disabled:opacity-50">{busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}{t('اعتماد وإرسال رمز الدخول SMS', 'Activate and send sign-in code by SMS')}</button>
             <button type="button" disabled={busy} onClick={() => setPrepared(null)} className="rounded-xl border border-gray-300 px-4 py-3 text-sm font-semibold dark:border-[#315653]">{t('إلغاء', 'Cancel')}</button>
           </div>
         </div>
@@ -461,7 +461,7 @@ export const CustomerAccountNotificationsPanel: React.FC = () => {
           : requests.length === 0 ? <p className="rounded-xl bg-gray-50 p-4 text-sm text-gray-500 dark:bg-[#0b302b]">{t('لا توجد طلبات معلّقة.', 'No pending reset requests.')}</p>
           : requests.map((request) => <article key={request.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-200 p-3 dark:border-[#244746]">
               <div><p className="font-semibold">{customerName(request.customers) || request.customer_id}</p><p className="mt-1 text-xs text-gray-500">{t('الهاتف: ', 'Phone: ')}{customerPhone(request.customers) || '—'} · {t('تاريخ الطلب: ', 'Requested: ')}{dateLabel(request.requested_at)} · {t('ينتهي: ', 'Expires: ')}{dateLabel(request.expires_at)}</p></div>
-              <button type="button" disabled={busy} onClick={() => prepareReset(request)} className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-3.5 py-2.5 text-xs font-bold text-white disabled:opacity-50"><KeyRound className="h-4 w-4" />{t('إرسال كلمة المرور SMS', 'Send password by SMS')}</button>
+              <button type="button" disabled={busy} onClick={() => prepareReset(request)} className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-3.5 py-2.5 text-xs font-bold text-white disabled:opacity-50"><KeyRound className="h-4 w-4" />{t('إرسال كلمة المرور SMS', 'Send sign-in code by SMS')}</button>
             </article>)}
       </div>
 
