@@ -984,7 +984,7 @@ Deno.serve(async (request: Request) => {
         .gt("expires_at", now.toISOString()).select("id,customer_id").maybeSingle();
       if (claimError || !claimed) return respond(409, { ok: false, error: "REQUEST_NO_LONGER_PENDING" });
       const { data: link, error: linkError } = await admin.from("customer_account_links")
-        .select("auth_user_id").eq("customer_id", claimed.customer_id).eq("account_status", "ACTIVE").maybeSingle();
+        .select("auth_user_id,must_change_password").eq("customer_id", claimed.customer_id).eq("account_status", "ACTIVE").maybeSingle();
       if (linkError || !link) {
         await admin.from("customer_account_reset_requests").update({ status: "REJECTED", processed_at: now.toISOString(), processed_by: administrator.adminId }).eq("id", requestId);
         return respond(409, { ok: false, error: "ACCOUNT_UNAVAILABLE" });
@@ -1000,7 +1000,7 @@ Deno.serve(async (request: Request) => {
       const { error: revokeError } = await admin.from("customer_account_sessions")
         .update({ revoked_at: now.toISOString() }).eq("customer_id", claimed.customer_id).is("revoked_at", null);
       if (revokeError) {
-        await admin.from("customer_account_links").update({ must_change_password: false, updated_at: now.toISOString() })
+        await admin.from("customer_account_links").update({ must_change_password: link.must_change_password, updated_at: now.toISOString() })
           .eq("customer_id", claimed.customer_id);
         await admin.from("customer_account_reset_requests").update({ status: "PENDING" })
           .eq("id", requestId).eq("status", "PROCESSING");
@@ -1013,7 +1013,7 @@ Deno.serve(async (request: Request) => {
         expires_at: expiresAt, created_at: now.toISOString(),
       }, { onConflict: "customer_id" });
       if (codeError) {
-        await admin.from("customer_account_links").update({ must_change_password: false, updated_at: now.toISOString() })
+        await admin.from("customer_account_links").update({ must_change_password: link.must_change_password, updated_at: now.toISOString() })
           .eq("customer_id", claimed.customer_id);
         await admin.from("customer_account_reset_requests").update({ status: "PENDING" })
           .eq("id", requestId).eq("status", "PROCESSING");
@@ -1024,7 +1024,7 @@ Deno.serve(async (request: Request) => {
       }).eq("id", requestId).eq("status", "PROCESSING");
       if (finishError) {
         await admin.from("customer_account_temporary_codes").delete().eq("customer_id", claimed.customer_id);
-        await admin.from("customer_account_links").update({ must_change_password: false, updated_at: now.toISOString() })
+        await admin.from("customer_account_links").update({ must_change_password: link.must_change_password, updated_at: now.toISOString() })
           .eq("customer_id", claimed.customer_id);
         await admin.from("customer_account_reset_requests").update({ status: "PENDING" })
           .eq("id", requestId).eq("status", "PROCESSING");
@@ -1034,7 +1034,7 @@ Deno.serve(async (request: Request) => {
       const { error: passwordError } = await admin.auth.admin.updateUserById(link.auth_user_id, { password: internalPassword });
       if (passwordError) {
         await admin.from("customer_account_temporary_codes").delete().eq("customer_id", claimed.customer_id);
-        await admin.from("customer_account_links").update({ must_change_password: false, updated_at: now.toISOString() })
+        await admin.from("customer_account_links").update({ must_change_password: link.must_change_password, updated_at: now.toISOString() })
           .eq("customer_id", claimed.customer_id);
         await admin.from("customer_account_reset_requests").update({ status: "PENDING", processed_at: null, processed_by: null })
           .eq("id", requestId).eq("status", "APPROVED");
