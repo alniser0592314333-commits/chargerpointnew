@@ -384,6 +384,11 @@ Deno.serve(async (request: Request) => {
         .select("customer_id,auth_user_id,login_email,account_status,must_change_password,email_verified,terms_version,auth_provider")
         .eq("customer_id", resolved.customer.id).maybeSingle();
       if (linkError || !link || link.account_status !== "ACTIVE") return genericFailure();
+      const { data: activeTemporaryCode, error: temporaryCodeLookupError } = await admin.from("customer_account_temporary_codes")
+        .select("customer_id").eq("customer_id", resolved.customer.id)
+        .in("status", ["ACTIVE", "PROCESSING"]).gt("expires_at", now.toISOString()).maybeSingle();
+      if (temporaryCodeLookupError) return respond(503, { ok: false, error: "SERVICE_UNAVAILABLE" });
+      if (activeTemporaryCode) return genericFailure();
       const { data: signedIn, error: signInError } = await authClient.auth.signInWithPassword({
         email: link.login_email, password,
       });
@@ -1014,9 +1019,10 @@ Deno.serve(async (request: Request) => {
           .eq("id", requestId).eq("status", "PROCESSING");
         return respond(503, { ok: false, error: "PASSWORD_RESET_FAILED" });
       }
-      const internalPassword = makeInternalAuthPassword();
-      const { error: passwordError } = await admin.auth.admin.updateUserById(link.auth_user_id, { password: internalPassword });
-      if (passwordError) {
+      const { error: finishError } = await admin.from("customer_account_reset_requests").update({
+        status: "APPROVED", processed_at: now.toISOString(), processed_by: administrator.adminId,
+      }).eq("id", requestId).eq("status", "PROCESSING");
+      if (finishError) {
         await admin.from("customer_account_temporary_codes").delete().eq("customer_id", claimed.customer_id);
         await admin.from("customer_account_links").update({ must_change_password: false, updated_at: now.toISOString() })
           .eq("customer_id", claimed.customer_id);
@@ -1024,10 +1030,16 @@ Deno.serve(async (request: Request) => {
           .eq("id", requestId).eq("status", "PROCESSING");
         return respond(503, { ok: false, error: "PASSWORD_RESET_FAILED" });
       }
-      const { error: finishError } = await admin.from("customer_account_reset_requests").update({
-        status: "APPROVED", processed_at: now.toISOString(), processed_by: administrator.adminId,
-      }).eq("id", requestId).eq("status", "PROCESSING");
-      if (finishError) return respond(503, { ok: false, error: "RESET_APPLIED_CONFIRMATION_PENDING" });
+      const internalPassword = makeInternalAuthPassword();
+      const { error: passwordError } = await admin.auth.admin.updateUserById(link.auth_user_id, { password: internalPassword });
+      if (passwordError) {
+        await admin.from("customer_account_temporary_codes").delete().eq("customer_id", claimed.customer_id);
+        await admin.from("customer_account_links").update({ must_change_password: false, updated_at: now.toISOString() })
+          .eq("customer_id", claimed.customer_id);
+        await admin.from("customer_account_reset_requests").update({ status: "PENDING", processed_at: null, processed_by: null })
+          .eq("id", requestId).eq("status", "APPROVED");
+        return respond(503, { ok: false, error: "PASSWORD_RESET_FAILED" });
+      }
       await admin.from("customer_account_events").insert({
         customer_id: claimed.customer_id, event_type: "TEMP_PASSWORD_ISSUED", request_id: requestId,
       });
