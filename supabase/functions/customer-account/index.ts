@@ -324,8 +324,13 @@ Deno.serve(async (request: Request) => {
         .eq("customer_id", resolved.customer.id).maybeSingle();
       if (linkError || !link || link.account_status !== "ACTIVE" || link.must_change_password !== true) return genericFailure();
       const codeHash = await hashTemporaryCode(temporaryCode);
+      await admin.from("customer_account_temporary_codes")
+        .update({ status: "ACTIVE", processing_at: null })
+        .eq("customer_id", resolved.customer.id).eq("status", "PROCESSING")
+        .lt("processing_at", new Date(now.getTime() - 2 * 60 * 1000).toISOString())
+        .gt("expires_at", now.toISOString());
       const { data: claimed, error: claimError } = await admin.from("customer_account_temporary_codes")
-        .update({ status: "PROCESSING" })
+        .update({ status: "PROCESSING", processing_at: now.toISOString() })
         .eq("customer_id", resolved.customer.id).eq("code_hash", codeHash)
         .eq("status", "ACTIVE").gt("expires_at", now.toISOString())
         .select("customer_id").maybeSingle();
@@ -334,7 +339,7 @@ Deno.serve(async (request: Request) => {
       const internalPassword = makeInternalAuthPassword();
       const { error: passwordError } = await admin.auth.admin.updateUserById(link.auth_user_id, { password: internalPassword });
       if (passwordError) {
-        await admin.from("customer_account_temporary_codes").update({ status: "ACTIVE" })
+        await admin.from("customer_account_temporary_codes").update({ status: "ACTIVE", processing_at: null })
           .eq("customer_id", resolved.customer.id).eq("status", "PROCESSING");
         return respond(503, { ok: false, error: "SERVICE_UNAVAILABLE" });
       }
@@ -342,18 +347,18 @@ Deno.serve(async (request: Request) => {
         email: link.login_email, password: internalPassword,
       });
       if (signInError || !signedIn.session || signedIn.user?.id !== link.auth_user_id) {
-        await admin.from("customer_account_temporary_codes").update({ status: "ACTIVE" })
+        await admin.from("customer_account_temporary_codes").update({ status: "ACTIVE", processing_at: null })
           .eq("customer_id", resolved.customer.id).eq("status", "PROCESSING");
         return respond(503, { ok: false, error: "SERVICE_UNAVAILABLE" });
       }
       const claims = decodeClaims(signedIn.session.access_token);
       if (!(await registerSession(link, signedIn.user.id, claims, true))) {
-        await admin.from("customer_account_temporary_codes").update({ status: "ACTIVE" })
+        await admin.from("customer_account_temporary_codes").update({ status: "ACTIVE", processing_at: null })
           .eq("customer_id", resolved.customer.id).eq("status", "PROCESSING");
         return respond(503, { ok: false, error: "SERVICE_UNAVAILABLE" });
       }
       const { error: consumeError } = await admin.from("customer_account_temporary_codes")
-        .update({ status: "CONSUMED" })
+        .update({ status: "CONSUMED", processing_at: null })
         .eq("customer_id", resolved.customer.id).eq("status", "PROCESSING");
       if (consumeError) {
         await admin.from("customer_account_sessions").update({ revoked_at: now.toISOString() })
@@ -999,7 +1004,7 @@ Deno.serve(async (request: Request) => {
       const codeHash = await hashTemporaryCode(temporaryCode);
       const expiresAt = new Date(now.getTime() + 15 * 60 * 1000).toISOString();
       const { error: codeError } = await admin.from("customer_account_temporary_codes").upsert({
-        customer_id: claimed.customer_id, code_hash: codeHash, status: "ACTIVE",
+        customer_id: claimed.customer_id, code_hash: codeHash, status: "ACTIVE", processing_at: null,
         expires_at: expiresAt, created_at: now.toISOString(),
       }, { onConflict: "customer_id" });
       if (codeError) {
