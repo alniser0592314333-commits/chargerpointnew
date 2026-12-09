@@ -44,10 +44,18 @@ const customerPhone = (value: ResetRequest['customers'] | AccountEvent['customer
   Array.isArray(value) ? value[0]?.phone ?? '' : value?.phone ?? '';
 const validSmsPhone = (value: string) => value.replace(/[^0-9]/g, '').length >= 7;
 
-const makeTemporaryPassword = () => {
-  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@';
-  const bytes = crypto.getRandomValues(new Uint8Array(20));
-  return Array.from(bytes, (byte) => alphabet[byte & 63]).join('');
+const makeTemporaryCode = () => {
+  const letters = 'abcdefghijklmnopqrstuvwxyz';
+  const digits = '0123456789';
+  const alphabet = letters + digits;
+  const bytes = crypto.getRandomValues(new Uint8Array(6));
+  const chars = Array.from(bytes, (byte) => alphabet[byte % alphabet.length]);
+  const letterIndex = bytes[0] % 6;
+  chars[letterIndex] = letters[bytes[1] % letters.length];
+  let digitIndex = bytes[2] % 6;
+  if (digitIndex === letterIndex) digitIndex = (digitIndex + 1) % 6;
+  chars[digitIndex] = digits[bytes[3] % digits.length];
+  return chars.join('');
 };
 
 export const CustomerAccountNotificationsPanel: React.FC = () => {
@@ -159,7 +167,7 @@ export const CustomerAccountNotificationsPanel: React.FC = () => {
       requestId: request.id,
       customerName: customerName(request.customers) || request.customer_id,
       phone,
-      password: makeTemporaryPassword(),
+      password: makeTemporaryCode(),
     });
     setIssued(null);
     setMessage('');
@@ -186,7 +194,7 @@ export const CustomerAccountNotificationsPanel: React.FC = () => {
     try {
       const result = await callCustomerAccount('admin-reset', {
         requestId: prepared.requestId,
-        temporaryPassword: prepared.password,
+        temporaryCode: prepared.password,
       }, token);
       if (result.error) {
         setError(result.error === 'REQUEST_NO_LONGER_PENDING'
@@ -200,7 +208,7 @@ export const CustomerAccountNotificationsPanel: React.FC = () => {
       setPrepared(null);
       try {
         await sendSmsUsingSystemDefaultSim(prepared.phone,
-          t(`مرحباً ${prepared.customerName}، كلمة المرور المؤقتة لحسابك: ${prepared.password}. يرجى تغييرها عند أول دخول وعدم مشاركتها مع أحد.`, `Hello ${prepared.customerName}, your temporary account password is: ${prepared.password}. Please change it after signing in and do not share it.`));
+          t(`مرحباً ${prepared.customerName}، رمز الدخول المؤقت لحسابك: ${prepared.password}. استخدمه لتعيين كلمة مرور جديدة خلال 15 دقيقة.`, `Hello ${prepared.customerName}, your temporary sign-in code is: ${prepared.password}. Use it to set a new password within 15 minutes.`));
         setIssued({ customerName: prepared.customerName, phone: prepared.phone, password: '', smsSubmitted: true });
         setMessage(t('تم اعتماد كلمة السر وقُبلت رسالة SMS للإرسال عبر الشريحة الافتراضية. هذا تأكيد قبول من Android وليس تقرير تسليم من شركة الاتصالات.', 'The password is active and Android accepted the SMS submission through the default SIM. This confirms submission, not carrier delivery.'));
       } catch (smsError) {
@@ -216,7 +224,7 @@ export const CustomerAccountNotificationsPanel: React.FC = () => {
     setBusy(true); setError(''); setMessage('');
     try {
       await sendSmsUsingSystemDefaultSim(issued.phone,
-        t(`مرحباً ${issued.customerName}، كلمة المرور المؤقتة لحسابك: ${issued.password}. يرجى تغييرها عند أول دخول وعدم مشاركتها مع أحد.`, `Hello ${issued.customerName}, your temporary account password is: ${issued.password}. Please change it after signing in and do not share it.`));
+        t(`مرحباً ${issued.customerName}، رمز الدخول المؤقت لحسابك: ${issued.password}. استخدمه لتعيين كلمة مرور جديدة خلال 15 دقيقة.`, `Hello ${issued.customerName}, your temporary sign-in code is: ${issued.password}. Use it to set a new password within 15 minutes.`));
       setIssued({ ...issued, password: '', smsSubmitted: true });
       setMessage(t('قُبلت رسالة SMS للإرسال عبر الشريحة الافتراضية. هذا ليس تقرير تسليم من شركة الاتصالات.', 'Android accepted the SMS submission through the default SIM; this is not a carrier delivery receipt.'));
     } catch (smsError) {
