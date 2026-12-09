@@ -169,6 +169,7 @@ jobs:
         run: npm test
 
   build-apk:
+    if: github.event_name != 'pull_request'
     needs: verify-native-notifications
     name: Build ${{ matrix.variant }} APK
     runs-on: ubuntu-latest
