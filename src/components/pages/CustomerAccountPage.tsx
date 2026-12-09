@@ -127,6 +127,7 @@ export const CustomerAccountPage: React.FC<{ token: string; search?: string }> =
   const [entry, setEntry] = useState<EntryStatus | null>(null);
   const [portalToken, setPortalToken] = useState(() => { try { return localStorage.getItem(portalTokenCacheKey(accountToken)) || token; } catch { return token; } });
   const [password, setPassword] = useState('');
+  const [useTemporaryCode, setUseTemporaryCode] = useState(false);
   const [confirmPassword, setConfirmPassword] = useState('');
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -143,7 +144,7 @@ export const CustomerAccountPage: React.FC<{ token: string; search?: string }> =
       ACCOUNT_UNAVAILABLE_OR_INVALID: ['الحساب غير متاح حاليًا. تأكد من الرمز أو تواصل مع الإدارة.', 'The account is currently unavailable. Check the QR or contact the administrator.'],
       SERVICE_UNAVAILABLE: ['تعذّر إكمال تسجيل الدخول بسبب مشكلة مؤقتة بالخادم. جرّب مرة ثانية بعد قليل.', 'A temporary server issue prevented sign-in. Please try again shortly.'],
       ACCOUNT_ALREADY_ACTIVATED: ['الحساب مفعّل مسبقًا. سجّل الدخول بكلمة السر.', 'This account is already activated. Sign in with your password.'],
-      INVALID_CREDENTIALS: ['كلمة السر غير صحيحة أو الحساب غير متاح.', 'The password is incorrect or the account is unavailable.'],
+      INVALID_CREDENTIALS: ['بيانات الدخول غير صحيحة أو الحساب غير متاح.', 'The password or temporary code is incorrect, or the account is unavailable.'],
       NETWORK_UNAVAILABLE: ['تعذّر الاتصال بالخادم. تحقق من الإنترنت وحاول مجددًا.', 'Could not reach the server. Check your connection and try again.'],
       PASSWORD_REQUIREMENTS: ['كلمة السر يجب أن تكون 8 أحرف على الأقل وألا تكون شائعة أو سهلة التخمين.', 'Use at least 8 characters and avoid common or easily guessed passwords.'],
       PASSWORD_MISMATCH: ['كلمتا السر غير متطابقتين.', 'The passwords do not match.'],
@@ -384,7 +385,7 @@ export const CustomerAccountPage: React.FC<{ token: string; search?: string }> =
   const submitLogin = async (event: React.FormEvent) => {
     event.preventDefault();
     const loginToken = directEntry ? username.trim() : accountToken;
-    if (!loginToken || !password) { setErrorMessage('INVALID_CREDENTIALS'); return; }
+    if (!loginToken || !password || (useTemporaryCode && !/^[a-z0-9]{6}$/.test(password))) { setErrorMessage('INVALID_CREDENTIALS'); return; }
     let loginAccountLabel = entry?.customer_name || loginToken;
     let loginAccountIdentifier = entry?.customer_code || loginToken;
     setBusy(true); setError('');
@@ -405,7 +406,8 @@ export const CustomerAccountPage: React.FC<{ token: string; search?: string }> =
         loginAccountIdentifier = entryResult.data.customer_code || loginToken;
       }
       const result = await callCustomerAccount<{ session?: { access_token: string; refresh_token: string }; must_change_password?: boolean; terms_version?: string | null; auth_provider?: EntryStatus["auth_provider"]; session_expires_at?: string; customer_qr_token?: string | null; customer_code?: string | null }>(
-        'login', { token: loginToken, password },
+        useTemporaryCode ? 'login-temporary-code' : 'login',
+        useTemporaryCode ? { token: loginToken, temporaryCode: password } : { token: loginToken, password },
       );
       const loginData = result.data;
       if (result.error || !loginData?.session) {
@@ -658,8 +660,8 @@ export const CustomerAccountPage: React.FC<{ token: string; search?: string }> =
               <form className="space-y-4" onSubmit={(event) => void submitLogin(event)}>
                 {(customerIdFromQuery || directEntry) && !selectedSavedCustomerAccountLabel && <label className="block text-sm font-semibold text-slate-700 dark:text-slate-200">{t('رقم العميل أو المعرّف', 'Customer ID or username')}<input value={directEntry ? username : customerIdFromQuery} onChange={directEntry ? (event) => setUsername(event.target.value) : undefined} readOnly={!directEntry} required={directEntry} maxLength={128} autoComplete="username" className="mt-2 min-h-12 w-full rounded-xl border border-slate-200 bg-white px-4 text-base text-slate-900 outline-none focus:border-[#27978b] focus:ring-2 focus:ring-[#27978b]/15 dark:border-slate-700 dark:bg-[#0b2029] dark:text-white" placeholder={t('أدخل رقم العميل', 'Enter customer ID')} /></label>}
                 {selectedSavedCustomerAccountLabel && <div className="flex items-center justify-between rounded-xl bg-slate-50 px-4 py-3 text-sm font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-100"><span className="truncate">{selectedSavedCustomerAccountLabel}</span><button type="button" onClick={() => { setSelectedSavedCustomerAccountLabel(''); setUsername(''); }} className="text-xs text-[#167d76]">{t('تغيير', 'Change')}</button></div>}
-                <label className="block text-sm font-semibold text-slate-700 dark:text-slate-200">{t('كلمة المرور', 'Password')}<div className="relative mt-2"><input required maxLength={128} type={showPassword ? 'text' : 'password'} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" className="min-h-12 w-full rounded-xl border border-slate-200 bg-white px-4 pe-12 text-base text-slate-900 outline-none focus:border-[#27978b] focus:ring-2 focus:ring-[#27978b]/15 dark:border-slate-700 dark:bg-[#0b2029] dark:text-white" placeholder={t('أدخل كلمة المرور', 'Enter your password')} /><button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute inset-y-0 end-2 my-auto grid h-9 w-9 place-items-center text-slate-500" aria-label={showPassword ? t('إخفاء كلمة المرور', 'Hide password') : t('إظهار كلمة المرور', 'Show password')}>{showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button></div></label>
-                <div className="flex justify-end"><button type="button" onClick={() => { setError(''); setMessage(''); setMode('forgot'); }} className="text-xs font-bold text-[#167d76]">{t('نسيت كلمة المرور؟', 'Forgot password?')}</button></div>
+                <label className="block text-sm font-semibold text-slate-700 dark:text-slate-200">{t(useTemporaryCode ? 'رمز الدخول المؤقت' : 'كلمة المرور', useTemporaryCode ? 'Temporary sign-in code' : 'Password')}<div className="relative mt-2"><input required maxLength={useTemporaryCode ? 6 : 128} type={useTemporaryCode ? 'text' : (showPassword ? 'text' : 'password')} value={password} onChange={(event) => setPassword(useTemporaryCode ? event.target.value.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 6) : event.target.value)} autoComplete={useTemporaryCode ? 'one-time-code' : 'current-password'} className="min-h-12 w-full rounded-xl border border-slate-200 bg-white px-4 pe-12 text-base text-slate-900 outline-none focus:border-[#27978b] focus:ring-2 focus:ring-[#27978b]/15 dark:border-slate-700 dark:bg-[#0b2029] dark:text-white" placeholder={t(useTemporaryCode ? 'أدخل الرمز المكوّن من 6 خانات' : 'أدخل كلمة المرور', useTemporaryCode ? 'Enter your 6-character code' : 'Enter your password')} /><button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute inset-y-0 end-2 my-auto grid h-9 w-9 place-items-center text-slate-500" aria-label={showPassword ? t('إخفاء كلمة المرور', 'Hide password') : t('إظهار كلمة المرور', 'Show password')}>{showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button></div></label>
+                <div className="flex items-center justify-between gap-3 text-xs"><button type="button" onClick={() => { setUseTemporaryCode((value) => !value); setPassword(''); setError(''); }} className="font-bold text-[#167d76]">{t(useTemporaryCode ? 'العودة لكلمة المرور' : 'لدي رمز مؤقت من الإدارة', useTemporaryCode ? 'Use my regular password' : 'I have a temporary code from the administrator')}</button>{!useTemporaryCode && <button type="button" onClick={() => { setError(''); setMessage(''); setMode('forgot'); }} className="font-bold text-[#167d76]">{t('نسيت كلمة المرور؟', 'Forgot password?')}</button>}</div>
                 <button disabled={busy} type="submit" className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#167d76] px-4 py-3 font-bold text-white transition hover:bg-[#116a64] disabled:opacity-60">{busy ? <LoaderCircle className="h-5 w-5 animate-spin" /> : <ShieldCheck className="h-5 w-5" />}{busy ? t('جارٍ تسجيل الدخول…', 'Signing in…') : t('تسجيل الدخول', 'Sign in')}</button>
                 {directEntry && savedCustomerAccounts.length > 0 && <button type="button" onClick={() => { setSelectedSavedCustomerAccountLabel(''); setShowSavedCustomerAccounts(true); setUsername(''); setPassword(''); }} className="w-full py-2 text-sm font-semibold text-[#167d76]">{t('اختيار حساب محفوظ', 'Choose a saved account')}</button>}
               </form>
@@ -856,20 +858,21 @@ export const CustomerAccountPage: React.FC<{ token: string; search?: string }> =
                       </label>
                     )}
                     {selectedSavedCustomerAccountLabel && <div className="cp-auth__chip !py-2.5"><span className="block truncate text-sm font-bold">{selectedSavedCustomerAccountLabel}</span><button type="button" className="ms-auto text-xs font-semibold text-[#146069] dark:text-[#a8dff5]" onClick={() => { setSelectedSavedCustomerAccountLabel(''); setUsername(''); }}>{t('تغيير الحساب', 'Change account')}</button></div>}
-                    <label className="cp-auth__label">{t('كلمة السر', 'Password')}
+                    <label className="cp-auth__label">{t(useTemporaryCode ? 'رمز الدخول المؤقت' : 'كلمة السر', useTemporaryCode ? 'Temporary sign-in code' : 'Password')}
                       <div className="relative">
-                        <input required maxLength={128} type={showPassword ? 'text' : 'password'} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" className="cp-auth__input !pe-12" placeholder={t('أدخل كلمة السر الخاصة بك', 'Enter your password')} />
-                        {eyeToggle}
+                        <input required maxLength={useTemporaryCode ? 6 : 128} type={useTemporaryCode ? 'text' : (showPassword ? 'text' : 'password')} value={password} onChange={(event) => setPassword(useTemporaryCode ? event.target.value.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 6) : event.target.value)} autoComplete={useTemporaryCode ? 'one-time-code' : 'current-password'} className="cp-auth__input !pe-12" placeholder={t(useTemporaryCode ? 'أدخل الرمز المكوّن من 6 خانات' : 'أدخل كلمة السر الخاصة بك', useTemporaryCode ? 'Enter your 6-character code' : 'Enter your password')} />
+                        {!useTemporaryCode && eyeToggle}
                       </div>
                     </label>
-                    {Capacitor.isNativePlatform() && mode === 'login' && (
+                    {Capacitor.isNativePlatform() && mode === 'login' && !useTemporaryCode && (
                       <button type="button" disabled={busy || biometricBusy} onClick={() => void submitBiometricLogin()} className="cp-auth__btn cp-auth__btn--ghost group">
                         {biometricBusy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Fingerprint className="h-4 w-4" />}
                         {biometricBusy ? t('جارٍ التحقق بالبصمة…', 'Verifying fingerprint…') : t('الدخول بالبصمة', 'Sign in with fingerprint')}
                       </button>
                     )}
-                    <div className="flex justify-end text-xs">
-                      <button type="button" onClick={() => { setError(''); setMessage(''); setMode('forgot'); }} className="cp-auth__link">{t('نسيت كلمة السر؟', 'Forgot password?')}</button>
+                    <div className="flex items-center justify-between gap-3 text-xs">
+                      <button type="button" onClick={() => { setUseTemporaryCode((value) => !value); setPassword(''); setError(''); }} className="cp-auth__link">{t(useTemporaryCode ? 'العودة لكلمة المرور' : 'لدي رمز مؤقت من الإدارة', useTemporaryCode ? 'Use my regular password' : 'I have a temporary code from the administrator')}</button>
+                      {!useTemporaryCode && <button type="button" onClick={() => { setError(''); setMessage(''); setMode('forgot'); }} className="cp-auth__link">{t('نسيت كلمة السر؟', 'Forgot password?')}</button>}
                     </div>
                     <button disabled={busy} type="submit" className="cp-auth__btn group">
                       {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
