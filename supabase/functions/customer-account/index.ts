@@ -36,8 +36,8 @@ const strongPassword = (value: string) => {
 };
 const validTemporaryCode = (value: string) =>
   /^[a-z0-9]{6}$/.test(value) && /[a-z]/.test(value) && /[0-9]/.test(value);
-const hashTemporaryCode = async (value: string) => {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+const hashTemporaryCode = async (value: string, pepper: string) => {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(pepper + ":" + value));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 };
 const makeInternalAuthPassword = () => {
@@ -323,7 +323,7 @@ Deno.serve(async (request: Request) => {
         .select("customer_id,auth_user_id,login_email,account_status,must_change_password,email_verified,terms_version,auth_provider")
         .eq("customer_id", resolved.customer.id).maybeSingle();
       if (linkError || !link || link.account_status !== "ACTIVE" || link.must_change_password !== true) return genericFailure();
-      const codeHash = await hashTemporaryCode(temporaryCode);
+      const codeHash = await hashTemporaryCode(temporaryCode, serviceSecret);
       await admin.from("customer_account_temporary_codes")
         .update({ status: "ACTIVE", processing_at: null })
         .eq("customer_id", resolved.customer.id).eq("status", "PROCESSING")
