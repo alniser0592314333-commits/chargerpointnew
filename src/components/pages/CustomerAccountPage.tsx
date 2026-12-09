@@ -864,7 +864,7 @@ export const CustomerAccountPage: React.FC<{ token: string; search?: string }> =
                         {!useTemporaryCode && eyeToggle}
                       </div>
                     </label>
-                    {Capacitor.isNativePlatform() && mode === 'login' && (
+                    {Capacitor.isNativePlatform() && mode === 'login' && !useTemporaryCode && (
                       <button type="button" disabled={busy || biometricBusy} onClick={() => void submitBiometricLogin()} className="cp-auth__btn cp-auth__btn--ghost group">
                         {biometricBusy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Fingerprint className="h-4 w-4" />}
                         {biometricBusy ? t('جارٍ التحقق بالبصمة…', 'Verifying fingerprint…') : t('الدخول بالبصمة', 'Sign in with fingerprint')}
