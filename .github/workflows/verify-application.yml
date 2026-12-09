@@ -427,6 +427,14 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d customer_account_auth_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261018060000_customer_account_auth.sql
+      - name: Apply temporary customer reset code storage migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d customer_account_auth_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261209090000_customer_account_temporary_codes.sql
+      - name: Verify temporary customer reset code ACL isolation
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d customer_account_auth_test -v ON_ERROR_STOP=1 -f supabase/tests/customer_account_temporary_codes_acl.test.sql
       - name: Verify customer account ACLs and atomic rate limiting
         env:
           PGPASSWORD: postgres
