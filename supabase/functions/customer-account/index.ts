@@ -46,13 +46,13 @@ const makeInternalAuthPassword = () => {
   const digits = "0123456789";
   const symbols = "!@#$%^&*";
   const alphabet = lower + upper + digits + symbols;
-  const randomIndex = (max: number) => crypto.getRandomValues(new Uint32Array(1))[0] % max;
+  const randomIndex = (max: number) => (crypto.getRandomValues(new Uint32Array(1))[0] ?? 0) % max;
   const chars = [
-    lower[randomIndex(lower.length)],
-    upper[randomIndex(upper.length)],
-    digits[randomIndex(digits.length)],
-    symbols[randomIndex(symbols.length)],
-    ...Array.from({ length: 44 }, () => alphabet[randomIndex(alphabet.length)]),
+    lower.charAt(randomIndex(lower.length)),
+    upper.charAt(randomIndex(upper.length)),
+    digits.charAt(randomIndex(digits.length)),
+    symbols.charAt(randomIndex(symbols.length)),
+    ...Array.from({ length: 44 }, () => alphabet.charAt(randomIndex(alphabet.length))),
   ];
   for (let index = chars.length - 1; index > 0; index -= 1) {
     const swapIndex = randomIndex(index + 1);
