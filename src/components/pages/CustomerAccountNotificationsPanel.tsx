@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { PushNotifications } from '@capacitor/push-notifications';
 import { Bell, Check, CheckCircle2, Clipboard, KeyRound, LoaderCircle, RefreshCw, ShieldAlert } from 'lucide-react';
@@ -69,6 +69,15 @@ export const CustomerAccountNotificationsPanel: React.FC = () => {
   const [message, setMessage] = useState('');
   const [prepared, setPrepared] = useState<{ requestId: string; customerName: string; phone: string; password: string } | null>(null);
   const [issued, setIssued] = useState<{ customerName: string; phone: string; password: string; smsSubmitted: boolean } | null>(null);
+  const preparedPanelRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!prepared) return;
+    const frame = window.requestAnimationFrame(() => {
+      preparedPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [prepared]);
 
   const t = (ar: string, en: string) => isAr ? ar : en;
   const load = useCallback(async (quiet = false, background = false) => {
@@ -371,7 +380,7 @@ export const CustomerAccountNotificationsPanel: React.FC = () => {
       {message && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200">{message}</p>}
 
       {prepared && (
-        <div className="space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-4 dark:border-amber-900 dark:bg-amber-950/25">
+        <div ref={preparedPanelRef} role="status" aria-live="polite" className="space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-4 dark:border-amber-900 dark:bg-amber-950/25">
           <div className="flex items-start gap-2"><ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-700 dark:text-amber-300" /><div><h3 className="font-bold">{t('كلمة سر مؤقتة جاهزة', 'Temporary password prepared')}</h3><p className="mt-1 text-sm">{t('للعميل: ', 'For customer: ')}<strong>{prepared.customerName}</strong> · <span dir="ltr">{prepared.phone}</span>. {t('لن تصبح فعالة قبل اعتماد الطلب وإرسال SMS.', 'It will not become active until you confirm and send the SMS.')}</p></div></div>
           <div className="flex flex-wrap items-center gap-2">
             <code dir="ltr" className="min-w-0 flex-1 select-all break-all rounded-lg border border-amber-300 bg-white px-3 py-3 text-sm font-bold tracking-wide text-gray-900">{prepared.password}</code>
