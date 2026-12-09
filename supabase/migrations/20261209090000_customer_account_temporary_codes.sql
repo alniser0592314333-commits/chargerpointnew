@@ -3,6 +3,7 @@ CREATE TABLE IF NOT EXISTS public.customer_account_temporary_codes (
   customer_id uuid PRIMARY KEY REFERENCES public.customer_account_links(customer_id) ON DELETE CASCADE,
   code_hash text NOT NULL CHECK (code_hash ~ '^[a-f0-9]{64}$'),
   status text NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'PROCESSING', 'CONSUMED')),
+  processing_at timestamptz,
   expires_at timestamptz NOT NULL,
   created_at timestamptz NOT NULL DEFAULT statement_timestamp()
 );
