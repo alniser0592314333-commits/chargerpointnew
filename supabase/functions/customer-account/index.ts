@@ -876,14 +876,18 @@ Deno.serve(async (request: Request) => {
         const { data: customerContact, error: contactError } = await admin.from("customers")
           .select("phone").eq("id", link.customer_id).maybeSingle();
         const destinations = buildWhatsAppRecoveryDestinations(customerContact?.phone);
+        const { data: whatsappConfig } = await admin.rpc("whatsapp_recovery_get_config");
+        const whatsappRuntime = whatsappConfig && typeof whatsappConfig === "object"
+          ? whatsappConfig as Record<string, unknown> : null;
         const whatsappConfigured = Boolean(
-          Deno.env.get("WHATSAPP_ACCESS_TOKEN") &&
-          Deno.env.get("WHATSAPP_PHONE_NUMBER_ID") &&
-          Deno.env.get("WHATSAPP_GRAPH_API_VERSION") &&
-          Deno.env.get("WHATSAPP_OTP_TEMPLATE_NAME") &&
-          Deno.env.get("WHATSAPP_OTP_TEMPLATE_LANGUAGE") &&
-          Deno.env.get("WHATSAPP_WEBHOOK_VERIFY_TOKEN") &&
-          Deno.env.get("WHATSAPP_APP_SECRET")
+          whatsappRuntime &&
+          typeof whatsappRuntime.accessToken === "string" && whatsappRuntime.accessToken.length >= 20 &&
+          typeof whatsappRuntime.phoneNumberId === "string" && /^\\d{8,32}$/.test(whatsappRuntime.phoneNumberId) &&
+          typeof whatsappRuntime.graphApiVersion === "string" && /^v\\d+\\.\\d+$/.test(whatsappRuntime.graphApiVersion) &&
+          typeof whatsappRuntime.templateName === "string" && /^[a-z0-9_]{1,128}$/.test(whatsappRuntime.templateName) &&
+          typeof whatsappRuntime.templateLanguage === "string" && /^[a-z]{2}(?:_[A-Z]{2})?$/.test(whatsappRuntime.templateLanguage) &&
+          typeof whatsappRuntime.webhookVerifyToken === "string" && whatsappRuntime.webhookVerifyToken.length >= 8 &&
+          typeof whatsappRuntime.appSecret === "string" && whatsappRuntime.appSecret.length >= 32
         );
         if (!contactError && destinations.length === 2 && whatsappConfigured) {
           await admin.from("customer_account_reset_requests").update({ status: "EXPIRED" })
@@ -961,7 +965,13 @@ Deno.serve(async (request: Request) => {
             return respond(200, { ok: true, manualReview: true });
           }
 
-          const sendResult = await sendWhatsAppRecoveryOtp(customerContact.phone, temporaryCode);
+          const sendResult = await sendWhatsAppRecoveryOtp(customerContact?.phone, temporaryCode, whatsappRuntime ? {
+            accessToken: String(whatsappRuntime.accessToken || ""),
+            phoneNumberId: String(whatsappRuntime.phoneNumberId || ""),
+            graphApiVersion: String(whatsappRuntime.graphApiVersion || ""),
+            templateName: String(whatsappRuntime.templateName || ""),
+            templateLanguage: String(whatsappRuntime.templateLanguage || ""),
+          } : null);
           if (!sendResult.configured || !sendResult.attempts.some((attempt) => attempt.accepted)) {
             await admin.from("customer_account_temporary_codes").delete().eq("customer_id", link.customer_id);
             await admin.from("customer_account_reset_requests").update({
