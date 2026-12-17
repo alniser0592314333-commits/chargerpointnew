@@ -35,7 +35,7 @@ For the COPY_CODE template, configure the body with Meta's security recommendati
 - Store WAMIDs and delivery statuses, not OTP values or full recipient numbers, in the delivery audit table.
 - Verify webhook signatures before accepting status updates.
 - Deduplicate webhook notifications by WAMID/status/timestamp.
-- A 200 response from /messages is ACCEPTED, not DELIVERED.
+- A 200 response from /messages is ACCEPTED, not DELIVERED. Do not change the customer's Auth password, set must_change_password, or revoke existing sessions before a signed webhook confirms delivery. On confirmed delivery, apply the password-change requirement and revoke existing sessions; make this transition retry-safe.
 - One successful delivery is enough; the same OTP remains single-use and expires after 15 minutes.
 - If both variants fail, do not tell the customer a code was sent. Preserve the manual admin approval route.
 - Rate-limit requests and prevent multiple active reset requests per customer.
