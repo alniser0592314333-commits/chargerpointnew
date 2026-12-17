@@ -24,7 +24,7 @@ function getConfig(): WhatsAppConfig | null {
   if (![accessToken, phoneNumberId, graphApiVersion, templateName, templateLanguage].every(Boolean)) return null;
   if (!/^v[0-9]+\\.[0-9]+$/.test(graphApiVersion)) return null;
   if (!/^[a-z0-9_]{1,128}$/.test(templateName)) return null;
-  if (!/^[a-z]{2}_[A-Z]{2}$/.test(templateLanguage)) return null;
+  if (!/^[a-z]{2}(?:_[A-Z]{2})?$/.test(templateLanguage)) return null;
   return { accessToken, phoneNumberId, graphApiVersion, templateName, templateLanguage };
 }
 
@@ -52,10 +52,18 @@ async function sendOne(
           template: {
             name: config.templateName,
             language: { code: config.templateLanguage },
-            components: [{
-              type: 'body',
-              parameters: [{ type: 'text', text: code }],
-            }],
+            components: [
+              {
+                type: 'body',
+                parameters: [{ type: 'text', text: code }],
+              },
+              {
+                type: 'button',
+                sub_type: 'url',
+                index: '0',
+                parameters: [{ type: 'text', text: code }],
+              },
+            ],
           },
         }),
         signal: controller.signal,
