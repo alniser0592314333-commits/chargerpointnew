@@ -9,7 +9,7 @@
 - If the customer chooses No WhatsApp, create a manual review request immediately.
 - Notify the administration for every request and every final outcome. Never include the OTP, password, access token, or full phone number in notifications.
 
-## Supabase Secrets required
+## Secure in-app configuration\n- Open Settings → WhatsApp API Settings (Super Admin or an administrator with settings:manage).\n- Enter the Meta credentials and approved template details in the form, then save.\n- The access token, webhook verification token, and Meta app secret are stored as one encrypted Supabase Vault secret. The browser never receives their saved values. Blank secret inputs preserve the previously saved value when rotating other settings.\n- The customer recovery sender and signed webhook load the configuration server-side from Vault. Do not add these values to normal database tables, app environment files, GitHub, or the AI provider settings.\n\n## Required WhatsApp configuration fields
 - WHATSAPP_ACCESS_TOKEN: long-lived/system-user token with whatsapp_business_messaging.
 - WHATSAPP_PHONE_NUMBER_ID: registered Cloud API sender phone-number ID.
 - WHATSAPP_GRAPH_API_VERSION: pinned Graph API version, updated deliberately.
