@@ -220,6 +220,8 @@ jobs:
         run: deno check --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/_shared/whatsappCloud.ts
       - name: Type-check WhatsApp recovery status webhook
         run: deno check --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/whatsapp-account-recovery-webhook/index.ts
+      - name: Type-check secure WhatsApp API settings gateway
+        run: deno check --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/whatsapp-settings/index.ts
       - name: Type-check isolated wallet management Edge Function
         run: deno check --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/wallet-service/index.ts
       - name: Type-check Sarah AI provider settings Edge Function
