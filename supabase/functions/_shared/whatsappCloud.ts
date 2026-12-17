@@ -16,7 +16,7 @@ export type WhatsAppRuntimeConfig = {
 };
 
 async function sendOne(
-  config: WhatsAppConfig,
+  config: WhatsAppRuntimeConfig,
   destination: { prefix: '+970' | '+972'; phone: string },
   code: string,
 ): Promise<WhatsAppSendAttempt> {
@@ -34,16 +34,13 @@ async function sendOne(
         body: JSON.stringify({
           messaging_product: 'whatsapp',
           recipient_type: 'individual',
-          to: destination.phone.replace(/^\+/, ''),
+          to: destination.phone.replace(/^\\+/, ''),
           type: 'template',
           template: {
             name: config.templateName,
             language: { code: config.templateLanguage },
             components: [
-              {
-                type: 'body',
-                parameters: [{ type: 'text', text: code }],
-              },
+              { type: 'body', parameters: [{ type: 'text', text: code }] },
               {
                 type: 'button',
                 sub_type: 'url',
@@ -76,13 +73,13 @@ async function sendOne(
 
 /**
  * Sends one identical OTP to both country-code variants concurrently.
- * An accepted API response is NOT delivery confirmation; webhook reconciliation
- * must later confirm at least one delivered destination.
+ * API acceptance is not delivery confirmation; the signed webhook must confirm delivery.
  */
-export async function sendWhatsAppRecoveryOtp(rawPhone: unknown, code: string): Promise<{
-  configured: boolean;
-  attempts: WhatsAppSendAttempt[];
-}> {
+export async function sendWhatsAppRecoveryOtp(
+  rawPhone: unknown,
+  code: string,
+  config: WhatsAppRuntimeConfig | null,
+): Promise<{ configured: boolean; attempts: WhatsAppSendAttempt[] }> {
   if (!/^[a-z0-9]{6}$/.test(code) || !/[a-z]/.test(code) || !/[0-9]/.test(code)) {
     return { configured: false, attempts: [] };
   }
