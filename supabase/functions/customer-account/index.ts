@@ -925,6 +925,10 @@ Deno.serve(async (request: Request) => {
             await admin.from("customer_account_reset_requests").update({
               status: "PENDING", recovery_method: "MANUAL", whatsapp_delivery_status: "FAILED",
             }).eq("id", autoRequest.id);
+            await admin.from("customer_account_events").insert({
+              customer_id: link.customer_id, event_type: "WHATSAPP_RESET_MANUAL_REVIEW",
+              request_id: autoRequest.id, payload: { reason: "ACCOUNT_LINK_UNAVAILABLE" },
+            });
             return respond(200, { ok: true, manualReview: true });
           }
 
