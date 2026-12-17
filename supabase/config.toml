@@ -66,3 +66,6 @@ verify_jwt = true
 
 [functions.sarah-ai-voice]
 verify_jwt = true
+
+[functions.whatsapp-settings]
+verify_jwt = false
