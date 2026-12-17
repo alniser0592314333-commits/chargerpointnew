@@ -34,7 +34,7 @@ async function sendOne(
         body: JSON.stringify({
           messaging_product: 'whatsapp',
           recipient_type: 'individual',
-          to: destination.phone.replace(/^\\+/, ''),
+          to: destination.phone.replace(/^\+/, ''),
           type: 'template',
           template: {
             name: config.templateName,
@@ -85,7 +85,7 @@ export async function sendWhatsAppRecoveryOtp(
   }
   const destinations = buildWhatsAppRecoveryDestinations(rawPhone);
   if (!config || !config.accessToken || !config.phoneNumberId ||
-      !/^v[0-9]+\\.[0-9]+$/.test(config.graphApiVersion) ||
+      !/^v[0-9]+\.[0-9]+$/.test(config.graphApiVersion) ||
       !/^[a-z0-9_]{1,128}$/.test(config.templateName) ||
       !/^[a-z]{2}(?:_[A-Z]{2})?$/.test(config.templateLanguage) ||
       destinations.length !== 2) return { configured: false, attempts: [] };
