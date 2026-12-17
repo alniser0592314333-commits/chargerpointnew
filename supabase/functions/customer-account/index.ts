@@ -882,8 +882,8 @@ Deno.serve(async (request: Request) => {
         const whatsappConfigured = Boolean(
           whatsappRuntime &&
           typeof whatsappRuntime.accessToken === "string" && whatsappRuntime.accessToken.length >= 20 &&
-          typeof whatsappRuntime.phoneNumberId === "string" && /^\\d{8,32}$/.test(whatsappRuntime.phoneNumberId) &&
-          typeof whatsappRuntime.graphApiVersion === "string" && /^v\\d+\\.\\d+$/.test(whatsappRuntime.graphApiVersion) &&
+          typeof whatsappRuntime.phoneNumberId === "string" && /^\d{8,32}$/.test(whatsappRuntime.phoneNumberId) &&
+          typeof whatsappRuntime.graphApiVersion === "string" && /^v\d+\.\d+$/.test(whatsappRuntime.graphApiVersion) &&
           typeof whatsappRuntime.templateName === "string" && /^[a-z0-9_]{1,128}$/.test(whatsappRuntime.templateName) &&
           typeof whatsappRuntime.templateLanguage === "string" && /^[a-z]{2}(?:_[A-Z]{2})?$/.test(whatsappRuntime.templateLanguage) &&
           typeof whatsappRuntime.webhookVerifyToken === "string" && whatsappRuntime.webhookVerifyToken.length >= 8 &&
