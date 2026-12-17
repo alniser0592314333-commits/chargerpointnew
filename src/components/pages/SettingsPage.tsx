@@ -527,6 +527,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate, onLogout
             personal: locale === "ar" ? "التفضيلات الشخصية" : "Personal Preferences",
             general: locale === "ar" ? "التفضيلات العامة" : "General Preferences",
             ai: locale === "ar" ? "إعدادات الذكاء الاصطناعي" : "Artificial Intelligence Settings",
+            whatsapp: locale === "ar" ? "إعدادات WhatsApp API" : "WhatsApp API Settings",
             orders: locale === "ar" ? "إدارة الطلبات والأجهزة" : "Orders & Devices",
             backup: locale === "ar" ? "النسخ الاحتياطية وإدارة البيانات" : "Backups & Data Management",
             sync: locale === "ar" ? "المزامنة وحالة النظام" : "Sync & System Status",
