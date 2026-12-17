@@ -913,38 +913,13 @@ Deno.serve(async (request: Request) => {
           const temporaryCode = makeTemporaryCode();
           const codeHash = await hashTemporaryCode(temporaryCode, serviceSecret);
           const expiresAt = new Date(now.getTime() + 15 * 60 * 1000).toISOString();
-          const { data: accountLink, error: accountLinkError } = await admin.from("customer_account_links")
-            .select("auth_user_id,must_change_password").eq("customer_id", link.customer_id)
-            .eq("account_status", "ACTIVE").maybeSingle();
-          if (accountLinkError || !accountLink?.auth_user_id) {
-            await admin.from("customer_account_reset_requests").update({
-              status: "PENDING", recovery_method: "MANUAL", whatsapp_delivery_status: "FAILED",
-            }).eq("id", autoRequest.id);
-            await admin.from("customer_account_events").insert({
-              customer_id: link.customer_id, event_type: "WHATSAPP_RESET_MANUAL_REVIEW",
-              request_id: autoRequest.id, payload: { reason: "ACCOUNT_LINK_UNAVAILABLE" },
-            });
-            return respond(200, { ok: true, manualReview: true });
-          }
-
-          const { error: revokeError } = await admin.from("customer_account_sessions")
-            .update({ revoked_at: now.toISOString() }).eq("customer_id", link.customer_id).is("revoked_at", null);
-          const internalPassword = makeInternalAuthPassword();
-          const { error: passwordError } = revokeError
-            ? { error: revokeError }
-            : await admin.auth.admin.updateUserById(accountLink.auth_user_id, { password: internalPassword });
-          const { error: codeError } = passwordError
-            ? { error: passwordError }
-            : await admin.from("customer_account_temporary_codes").upsert({
-                customer_id: link.customer_id, code_hash: codeHash, status: "ACTIVE",
-                processing_at: null, expires_at: expiresAt, created_at: now.toISOString(),
-              }, { onConflict: "customer_id" });
-          const { error: forceChangeError } = codeError
-            ? { error: codeError }
-            : await admin.from("customer_account_links").update({
-                must_change_password: true, updated_at: now.toISOString(),
-              }).eq("customer_id", link.customer_id).eq("account_status", "ACTIVE");
-          if (passwordError || codeError || forceChangeError) {
+          // Keep the customer's existing password and sessions untouched until Meta confirms
+          // that at least one WhatsApp destination actually received the OTP.
+          const { error: codeError } = await admin.from("customer_account_temporary_codes").upsert({
+            customer_id: link.customer_id, code_hash: codeHash, status: "ACTIVE",
+            processing_at: null, expires_at: expiresAt, created_at: now.toISOString(),
+          }, { onConflict: "customer_id" });
+          if (codeError) {
             await admin.from("customer_account_temporary_codes").delete().eq("customer_id", link.customer_id);
             await admin.from("customer_account_reset_requests").update({
               status: "PENDING", recovery_method: "MANUAL", whatsapp_delivery_status: "FAILED",
