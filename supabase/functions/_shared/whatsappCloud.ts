@@ -22,7 +22,7 @@ function getConfig(): WhatsAppConfig | null {
   const templateName = Deno.env.get('WHATSAPP_OTP_TEMPLATE_NAME') || '';
   const templateLanguage = Deno.env.get('WHATSAPP_OTP_TEMPLATE_LANGUAGE') || '';
   if (![accessToken, phoneNumberId, graphApiVersion, templateName, templateLanguage].every(Boolean)) return null;
-  if (!/^v[0-9]+\\.[0-9]+$/.test(graphApiVersion)) return null;
+  if (!/^v[0-9]+\.[0-9]+$/.test(graphApiVersion)) return null;
   if (!/^[a-z0-9_]{1,128}$/.test(templateName)) return null;
   if (!/^[a-z]{2}(?:_[A-Z]{2})?$/.test(templateLanguage)) return null;
   return { accessToken, phoneNumberId, graphApiVersion, templateName, templateLanguage };
@@ -47,7 +47,7 @@ async function sendOne(
         body: JSON.stringify({
           messaging_product: 'whatsapp',
           recipient_type: 'individual',
-          to: destination.phone.replace(/^\\+/, ''),
+          to: destination.phone.replace(/^\+/, ''),
           type: 'template',
           template: {
             name: config.templateName,
