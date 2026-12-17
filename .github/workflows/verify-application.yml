@@ -1443,6 +1443,14 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/sarah_ai_provider_config.test.sql
+      - name: Apply WhatsApp Vault configuration migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261217140000_whatsapp_recovery_vault_configuration.sql
+      - name: Verify WhatsApp Vault storage, rotation and role isolation
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/whatsapp_recovery_vault_configuration.test.sql
       - name: Apply Sarah multi-provider credential registry migration
         env:
           PGPASSWORD: postgres
