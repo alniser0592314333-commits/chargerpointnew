@@ -1018,7 +1018,7 @@ Deno.serve(async (request: Request) => {
         customer_id: link.customer_id, event_type: "RESET_REQUESTED", request_id: created.id,
         payload: { source: "CUSTOMER_REQUEST", recovery_method: "MANUAL" },
       });
-      return respond(200, { ok: true });
+      return respond(200, { ok: true, ...(whatsappAvailable ? { manualReview: true } : {}) });
     }
 
     if (action === "admin-send-debt-reminders") {
