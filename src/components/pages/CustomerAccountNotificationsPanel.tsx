@@ -335,6 +335,9 @@ export const CustomerAccountNotificationsPanel: React.FC = () => {
   const eventLabel = (event: AccountEvent) => {
     const labels: Record<string, [string, string]> = {
       RESET_REQUESTED: ['طلب إعادة تعيين كلمة السر', 'Password reset requested'],
+      WHATSAPP_RESET_AUTO_REQUESTED: ['سارة وافقت على طلب الاستعادة وأرسلت رمز واتساب تلقائيًا', 'Sarah approved the recovery request and initiated automatic WhatsApp OTP delivery'],
+      WHATSAPP_RESET_DELIVERED: ['تم تسليم رمز استعادة الحساب عبر واتساب', 'Account recovery code delivered through WhatsApp'],
+      WHATSAPP_RESET_MANUAL_REVIEW: ['تعذّر تسليم واتساب؛ حُوّل الطلب إلى مراجعة الإدارة', 'WhatsApp delivery failed; request moved to administrator review'],
       HISTORY_ACCESS_APPROVED: ['تمت الموافقة على كشف الطلبات لمدة 24 ساعة', 'Historical order access approved for 24 hours'],
       HISTORY_ACCESS_REJECTED: ['تم رفض طلب كشف الطلبات التاريخية', 'Historical order access request rejected'],
       DEBT_PAYMENT_REMINDER: ['تذكير بالدفع', 'Payment reminder'],
@@ -354,6 +357,21 @@ export const CustomerAccountNotificationsPanel: React.FC = () => {
       return t('أعاد المشرف تعيين كلمة المرور مباشرة', 'Administrator directly reset the password');
     }
     return labels[event.event_type]?.[isAr ? 0 : 1] ?? event.event_type;
+  };
+  const eventDetail = (event: AccountEvent) => {
+    if (event.event_type === 'WHATSAPP_RESET_AUTO_REQUESTED') {
+      const destinations = Array.isArray(event.payload?.destinations)
+        ? event.payload.destinations as Array<{ prefix?: string; status?: string }>
+        : [];
+      return destinations.map((item) => `${item.prefix ?? ''}: ${item.status ?? ''}`).filter(Boolean).join(' · ');
+    }
+    if (event.event_type === 'WHATSAPP_RESET_DELIVERED' && typeof event.payload?.destination_prefix === 'string') {
+      return t(`المقدمة التي وصل إليها: ${event.payload.destination_prefix}`, `Delivered to prefix: ${event.payload.destination_prefix}`);
+    }
+    if (event.event_type === 'WHATSAPP_RESET_MANUAL_REVIEW') {
+      return t('بانتظار موافقة الإدارة لإكمال الإرسال اليدوي.', 'Awaiting administrator approval for manual recovery.');
+    }
+    return '';
   };
   const dateLabel = (value: string) => {
     const date = new Date(value);
@@ -473,7 +491,7 @@ export const CustomerAccountNotificationsPanel: React.FC = () => {
               ? walletActivationRequests.find((request) => request.customer_id === event.customer_id)
               : undefined;
             return <article key={event.id} className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3 ${event.is_read ? 'border-gray-200 opacity-75 dark:border-[#244746]' : 'border-emerald-300 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/20'}`}>
-              <div className="flex items-start gap-2"><span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-emerald-600" /><div><p className="font-semibold">{customerName(event.customers) || event.customer_id}</p><p className="text-sm">{eventLabel(event)}</p><p className="mt-1 text-xs text-gray-500">{dateLabel(event.created_at)}</p></div></div>
+              <div className="flex items-start gap-2"><span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-emerald-600" /><div><p className="font-semibold">{customerName(event.customers) || event.customer_id}</p><p className="text-sm">{eventLabel(event)}</p>{eventDetail(event) && <p className="mt-1 text-xs text-gray-500">{eventDetail(event)}</p>}<p className="mt-1 text-xs text-gray-500">{dateLabel(event.created_at)}</p></div></div>
               <div className="flex flex-wrap items-center gap-2">
                 {!event.is_read && <button type="button" disabled={busy} onClick={() => void markRead(event)} className="inline-flex items-center gap-1 rounded-lg border border-gray-300 px-3 py-2 text-xs font-semibold dark:border-[#315653]"><Check className="h-3.5 w-3.5" />{t('تمت المراجعة', 'Mark read')}</button>}
                 {pendingWalletRequest && <div className="w-full space-y-2 rounded-lg border border-emerald-200 p-3 dark:border-emerald-900">

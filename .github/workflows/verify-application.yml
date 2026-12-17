@@ -30,6 +30,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: 2.x
       - name: Install dependencies
         run: npm install --legacy-peer-deps
       - name: Run customer reset SMS visibility regression
@@ -39,6 +43,10 @@ jobs:
           VITE_SUPABASE_URL: ''
           VITE_SUPABASE_ANON_KEY: ''
         run: npx vitest run src/tests/customer_temporary_reset_code.test.ts
+      - name: Test WhatsApp recovery phone normalization
+        run: npx vitest run tests/whatsappPhone.test.ts
+      - name: Test WhatsApp runtime configuration validation
+        run: deno test --no-check supabase/functions/_shared/whatsappConfig.test.ts
       - name: Run Sarah voice diagnostics regressions
         env:
           # Pure diagnostic classification/redaction tests; no network or production access.
@@ -214,6 +222,14 @@ jobs:
         run: deno check --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/sign-in-by-username/index.ts
       - name: Type-check customer account authentication Edge Function
         run: deno check --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/customer-account/index.ts
+      - name: Type-check WhatsApp Cloud OTP sender
+        run: deno check --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/_shared/whatsappCloud.ts
+      - name: Type-check shared WhatsApp runtime configuration
+        run: deno check --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/_shared/whatsappConfig.ts
+      - name: Type-check WhatsApp recovery status webhook
+        run: deno check --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/whatsapp-account-recovery-webhook/index.ts
+      - name: Type-check secure WhatsApp API settings gateway
+        run: deno check --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/whatsapp-settings/index.ts
       - name: Type-check isolated wallet management Edge Function
         run: deno check --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/wallet-service/index.ts
       - name: Type-check Sarah AI provider settings Edge Function
@@ -431,6 +447,14 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d customer_account_auth_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261209090000_customer_account_temporary_codes.sql
+      - name: Apply WhatsApp customer recovery delivery audit migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d customer_account_auth_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261217120000_customer_account_whatsapp_delivery_audit.sql
+      - name: Verify WhatsApp customer recovery delivery audit and role isolation
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d customer_account_auth_test -v ON_ERROR_STOP=1 -f supabase/tests/customer_account_whatsapp_delivery_audit.test.sql
       - name: Verify temporary customer reset code ACL isolation
         env:
           PGPASSWORD: postgres
@@ -1427,6 +1451,14 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/sarah_ai_provider_config.test.sql
+      - name: Apply WhatsApp Vault configuration migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261217140000_whatsapp_recovery_vault_configuration.sql
+      - name: Verify WhatsApp Vault storage, rotation and role isolation
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/whatsapp_recovery_vault_configuration.test.sql
       - name: Apply Sarah multi-provider credential registry migration
         env:
           PGPASSWORD: postgres
