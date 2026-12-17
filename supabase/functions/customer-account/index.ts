@@ -881,7 +881,9 @@ Deno.serve(async (request: Request) => {
           Deno.env.get("WHATSAPP_PHONE_NUMBER_ID") &&
           Deno.env.get("WHATSAPP_GRAPH_API_VERSION") &&
           Deno.env.get("WHATSAPP_OTP_TEMPLATE_NAME") &&
-          Deno.env.get("WHATSAPP_OTP_TEMPLATE_LANGUAGE")
+          Deno.env.get("WHATSAPP_OTP_TEMPLATE_LANGUAGE") &&
+          Deno.env.get("WHATSAPP_WEBHOOK_VERIFY_TOKEN") &&
+          Deno.env.get("WHATSAPP_APP_SECRET")
         );
         if (!contactError && destinations.length === 2 && whatsappConfigured) {
           await admin.from("customer_account_reset_requests").update({ status: "EXPIRED" })
