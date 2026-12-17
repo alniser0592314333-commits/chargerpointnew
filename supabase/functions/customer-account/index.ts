@@ -2,6 +2,8 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { readBoundedRequestBody } from "../_shared/http/requestBodyLimit.ts";
 import { CUSTOMER_ACCOUNT_TERMS_VERSION } from "../_shared/customerAccountTerms.ts";
 import { canRegisterCustomerSession } from "../_shared/customerSessionPolicy.ts";
+import { buildWhatsAppRecoveryDestinations } from "../_shared/whatsappPhone.ts";
+import { sendWhatsAppRecoveryOtp } from "../_shared/whatsappCloud.ts";
 
 const TERMS_VERSION = CUSTOMER_ACCOUNT_TERMS_VERSION;
 const SESSION_DAYS = 7;
@@ -36,6 +38,15 @@ const strongPassword = (value: string) => {
 };
 const validTemporaryCode = (value: string) =>
   /^[a-z0-9]{6}$/.test(value) && /[a-z]/.test(value) && /[0-9]/.test(value);
+const makeTemporaryCode = () => {
+  const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
+  for (let attempt = 0; attempt < 32; attempt += 1) {
+    const bytes = crypto.getRandomValues(new Uint8Array(6));
+    const value = Array.from(bytes, (byte) => alphabet[byte % alphabet.length]).join("");
+    if (validTemporaryCode(value)) return value;
+  }
+  throw new Error("TEMPORARY_CODE_GENERATION_FAILED");
+};
 const hashTemporaryCode = async (value: string, pepper: string) => {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(pepper + ":" + value));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -860,10 +871,138 @@ Deno.serve(async (request: Request) => {
         await admin.from("customer_account_events").insert({ customer_id: link.customer_id, event_type: "EMAIL_RESET_SENT" });
         return respond(200, { ok: true });
       }
+      const whatsappAvailable = input.whatsappAvailable === true;
+      if (whatsappAvailable) {
+        const { data: customerContact, error: contactError } = await admin.from("customers")
+          .select("phone").eq("id", link.customer_id).maybeSingle();
+        const destinations = buildWhatsAppRecoveryDestinations(customerContact?.phone);
+        const whatsappConfigured = Boolean(
+          Deno.env.get("WHATSAPP_ACCESS_TOKEN") &&
+          Deno.env.get("WHATSAPP_PHONE_NUMBER_ID") &&
+          Deno.env.get("WHATSAPP_GRAPH_API_VERSION") &&
+          Deno.env.get("WHATSAPP_OTP_TEMPLATE_NAME") &&
+          Deno.env.get("WHATSAPP_OTP_TEMPLATE_LANGUAGE")
+        );
+        if (!contactError && destinations.length === 2 && whatsappConfigured) {
+          await admin.from("customer_account_reset_requests").update({ status: "EXPIRED" })
+            .eq("customer_id", link.customer_id).in("status", ["PENDING", "PROCESSING"]).lt("expires_at", now.toISOString());
+          const { data: autoRequest, error: autoRequestError } = await admin.from("customer_account_reset_requests")
+            .insert({
+              customer_id: link.customer_id, status: "PROCESSING",
+              recovery_method: "WHATSAPP_AUTO", whatsapp_delivery_status: "PENDING",
+            }).select("id").single();
+          if (autoRequestError || !autoRequest) {
+            if (autoRequestError?.code === "23505") return respond(200, { ok: true, manualReview: false });
+            return respond(503, { ok: false, error: "SERVICE_UNAVAILABLE" });
+          }
+
+          const { error: attemptsError } = await admin.from("customer_account_whatsapp_deliveries").insert(
+            destinations.map((destination) => ({
+              request_id: autoRequest.id, customer_id: link.customer_id,
+              destination_prefix: destination.prefix, delivery_status: "QUEUED",
+            })),
+          );
+          if (attemptsError) {
+            await admin.from("customer_account_reset_requests").update({
+              status: "PENDING", recovery_method: "MANUAL", whatsapp_delivery_status: "FAILED",
+            }).eq("id", autoRequest.id);
+            await admin.from("customer_account_events").insert({
+              customer_id: link.customer_id, event_type: "WHATSAPP_RESET_MANUAL_REVIEW",
+              request_id: autoRequest.id, payload: { reason: "DELIVERY_AUDIT_SETUP_FAILED" },
+            });
+            return respond(200, { ok: true, manualReview: true });
+          }
+
+          const temporaryCode = makeTemporaryCode();
+          const codeHash = await hashTemporaryCode(temporaryCode, serviceSecret);
+          const expiresAt = new Date(now.getTime() + 15 * 60 * 1000).toISOString();
+          const { data: accountLink, error: accountLinkError } = await admin.from("customer_account_links")
+            .select("auth_user_id,must_change_password").eq("customer_id", link.customer_id)
+            .eq("account_status", "ACTIVE").maybeSingle();
+          if (accountLinkError || !accountLink?.auth_user_id) {
+            await admin.from("customer_account_reset_requests").update({
+              status: "PENDING", recovery_method: "MANUAL", whatsapp_delivery_status: "FAILED",
+            }).eq("id", autoRequest.id);
+            return respond(200, { ok: true, manualReview: true });
+          }
+
+          const { error: revokeError } = await admin.from("customer_account_sessions")
+            .update({ revoked_at: now.toISOString() }).eq("customer_id", link.customer_id).is("revoked_at", null);
+          const internalPassword = makeInternalAuthPassword();
+          const { error: passwordError } = revokeError
+            ? { error: revokeError }
+            : await admin.auth.admin.updateUserById(accountLink.auth_user_id, { password: internalPassword });
+          const { error: codeError } = passwordError
+            ? { error: passwordError }
+            : await admin.from("customer_account_temporary_codes").upsert({
+                customer_id: link.customer_id, code_hash: codeHash, status: "ACTIVE",
+                processing_at: null, expires_at: expiresAt, created_at: now.toISOString(),
+              }, { onConflict: "customer_id" });
+          const { error: forceChangeError } = codeError
+            ? { error: codeError }
+            : await admin.from("customer_account_links").update({
+                must_change_password: true, updated_at: now.toISOString(),
+              }).eq("customer_id", link.customer_id).eq("account_status", "ACTIVE");
+          if (passwordError || codeError || forceChangeError) {
+            await admin.from("customer_account_temporary_codes").delete().eq("customer_id", link.customer_id);
+            await admin.from("customer_account_reset_requests").update({
+              status: "PENDING", recovery_method: "MANUAL", whatsapp_delivery_status: "FAILED",
+            }).eq("id", autoRequest.id);
+            await admin.from("customer_account_events").insert({
+              customer_id: link.customer_id, event_type: "WHATSAPP_RESET_MANUAL_REVIEW",
+              request_id: autoRequest.id, payload: { reason: "SECURE_CODE_SETUP_FAILED" },
+            });
+            return respond(200, { ok: true, manualReview: true });
+          }
+
+          const sendResult = await sendWhatsAppRecoveryOtp(customerContact.phone, temporaryCode);
+          if (!sendResult.configured || !sendResult.attempts.some((attempt) => attempt.accepted)) {
+            await admin.from("customer_account_temporary_codes").delete().eq("customer_id", link.customer_id);
+            await admin.from("customer_account_reset_requests").update({
+              status: "PENDING", recovery_method: "MANUAL", whatsapp_delivery_status: "FAILED",
+            }).eq("id", autoRequest.id);
+            await admin.from("customer_account_whatsapp_deliveries").update({
+              delivery_status: "FAILED", failed_at: now.toISOString(), provider_error_code: "SEND_FAILED",
+              updated_at: now.toISOString(),
+            }).eq("request_id", autoRequest.id);
+            await admin.from("customer_account_events").insert({
+              customer_id: link.customer_id, event_type: "WHATSAPP_RESET_MANUAL_REVIEW",
+              request_id: autoRequest.id, payload: { reason: "BOTH_DESTINATIONS_SEND_FAILED" },
+            });
+            return respond(200, { ok: true, manualReview: true });
+          }
+
+          for (const attempt of sendResult.attempts) {
+            await admin.from("customer_account_whatsapp_deliveries").update({
+              delivery_status: attempt.accepted ? "ACCEPTED" : "FAILED",
+              provider_message_id: attempt.messageId ?? null,
+              provider_error_code: attempt.errorCode ?? null,
+              accepted_at: attempt.accepted ? now.toISOString() : null,
+              failed_at: attempt.accepted ? null : now.toISOString(),
+              updated_at: now.toISOString(),
+            }).eq("request_id", autoRequest.id).eq("destination_prefix", attempt.prefix);
+          }
+          await admin.from("customer_account_reset_requests").update({
+            whatsapp_delivery_status: "PARTIAL",
+          }).eq("id", autoRequest.id).eq("status", "PROCESSING");
+          await admin.from("customer_account_events").insert({
+            customer_id: link.customer_id, event_type: "WHATSAPP_RESET_AUTO_REQUESTED",
+            request_id: autoRequest.id,
+            payload: {
+              source: "SARAH_AUTOMATION",
+              destinations: sendResult.attempts.map((attempt) => ({
+                prefix: attempt.prefix, status: attempt.accepted ? "ACCEPTED" : "FAILED",
+              })),
+            },
+          });
+          return respond(200, { ok: true, whatsappPendingDelivery: true });
+        }
+        // Missing/invalid contact or unconfigured provider: safely fall back to the existing manual review path.
+      }
       await admin.from("customer_account_reset_requests").update({ status: "EXPIRED" })
         .eq("customer_id", link.customer_id).in("status", ["PENDING", "PROCESSING"]).lt("expires_at", now.toISOString());
       const { data: created, error: createError } = await admin.from("customer_account_reset_requests")
-        .insert({ customer_id: link.customer_id, status: "PENDING" }).select("id").single();
+        .insert({ customer_id: link.customer_id, status: "PENDING", recovery_method: "MANUAL" }).select("id").single();
       if (createError) {
         // One active request per customer. A duplicate click remains an idempotent success.
         if (createError.code === "23505") return respond(200, { ok: true });
@@ -871,6 +1010,7 @@ Deno.serve(async (request: Request) => {
       }
       await admin.from("customer_account_events").insert({
         customer_id: link.customer_id, event_type: "RESET_REQUESTED", request_id: created.id,
+        payload: { source: "CUSTOMER_REQUEST", recovery_method: "MANUAL" },
       });
       return respond(200, { ok: true });
     }
@@ -895,6 +1035,7 @@ Deno.serve(async (request: Request) => {
       const accountEventTypes = [
         "TEMP_PASSWORD_ISSUED", "PASSWORD_CHANGED",
         "EMAIL_RESET_SENT", "ACCOUNT_FROZEN", "ACCOUNT_REACTIVATED", "ACCOUNT_CANCELLED",
+        "WHATSAPP_RESET_AUTO_REQUESTED", "WHATSAPP_RESET_DELIVERED", "WHATSAPP_RESET_MANUAL_REVIEW",
       ];
       const [requestsResult, eventsResult] = await Promise.all([
         admin.from("customer_account_reset_requests")
@@ -922,7 +1063,7 @@ Deno.serve(async (request: Request) => {
         .eq("status", "PENDING").gt("expires_at", now.toISOString()).order("requested_at", { ascending: true });
       const { data: events, error: eventError } = await admin.from("customer_account_events")
         .select("id,customer_id,event_type,request_id,is_read,created_at,payload,customers(name,phone)")
-        .in("event_type", ["TEMP_PASSWORD_ISSUED", "PASSWORD_CHANGED", "EMAIL_RESET_SENT", "ACCOUNT_FROZEN", "ACCOUNT_REACTIVATED", "ACCOUNT_CANCELLED"])
+        .in("event_type", ["TEMP_PASSWORD_ISSUED", "PASSWORD_CHANGED", "EMAIL_RESET_SENT", "ACCOUNT_FROZEN", "ACCOUNT_REACTIVATED", "ACCOUNT_CANCELLED", "WHATSAPP_RESET_AUTO_REQUESTED", "WHATSAPP_RESET_DELIVERED", "WHATSAPP_RESET_MANUAL_REVIEW"])
         .order("created_at", { ascending: false }).limit(100);
       const { data: accounts, error: accountsError } = await admin.from("customer_account_links")
         .select("customer_id,account_status,auth_provider,must_change_password,created_at,customers(name,phone)")
