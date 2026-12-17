@@ -104,7 +104,8 @@ Deno.serve(async (request: Request) => {
     if (anyDelivered) {
       const { data: requestChanged } = await db.from("customer_account_reset_requests").update({
         status: "APPROVED", whatsapp_delivery_status: "DELIVERED", processed_at: timestamp,
-      }).eq("id", delivery.request_id).in("status", ["PROCESSING", "PENDING"]).select("id").maybeSingle();
+      }).eq("id", delivery.request_id).eq("status", "PROCESSING")
+        .eq("recovery_method", "WHATSAPP_AUTO").select("id").maybeSingle();
       if (requestChanged && nextStatus === "DELIVERED") {
         await db.from("customer_account_events").insert({
           customer_id: delivery.customer_id,
