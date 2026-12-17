@@ -27,7 +27,14 @@ async function verifySignature(rawBody: string, signature: string, appSecret: st
 Deno.serve(async (request: Request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
-  const verifyToken = Deno.env.get("WHATSAPP_WEBHOOK_VERIFY_TOKEN") || "";
+  const url = Deno.env.get("SUPABASE_URL") || "";
+  const serviceKey = Deno.env.get("auth_supabase_secret_key") || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+  if (!url || !serviceKey) return json(503, { ok: false });
+  const db = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+  const { data: savedConfig, error: configError } = await db.rpc("whatsapp_recovery_get_config");
+  const config = savedConfig && typeof savedConfig === "object" ? savedConfig as Record<string, unknown> : null;
+  if (configError || !config) return json(503, { ok: false });
+  const verifyToken = typeof config.webhookVerifyToken === "string" ? config.webhookVerifyToken : "";
   if (request.method === "GET") {
     const url = new URL(request.url);
     const mode = url.searchParams.get("hub.mode");
@@ -40,24 +47,19 @@ Deno.serve(async (request: Request) => {
   }
 
   if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: corsHeaders });
-  const appSecret = Deno.env.get("WHATSAPP_APP_SECRET") || "";
+  const appSecret = typeof config.appSecret === "string" ? config.appSecret : "";
   const signature = request.headers.get("x-hub-signature-256") || "";
   if (!appSecret || !(await verifySignature(await request.clone().text(), signature, appSecret))) {
     return new Response("Unauthorized", { status: 401, headers: corsHeaders });
   }
 
-  const url = Deno.env.get("SUPABASE_URL") || "";
-  const serviceKey = Deno.env.get("auth_supabase_secret_key") || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
-  if (!url || !serviceKey) return json(503, { ok: false });
-
   const body = await request.json().catch(() => null);
   if (!body || !Array.isArray(body.entry)) return json(400, { ok: false });
 
-  const db = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const statusRows: Array<{ id: string; status: string; errors?: Array<{ code?: number | string }> }> = [];
   for (const entry of body.entry) {
     for (const change of entry?.changes ?? []) {
-      const expectedPhoneNumberId = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID") || "";
+      const expectedPhoneNumberId = typeof config.phoneNumberId === "string" ? config.phoneNumberId : "";
       if (expectedPhoneNumberId && change?.value?.metadata?.phone_number_id !== expectedPhoneNumberId) continue;
       for (const status of change?.value?.statuses ?? []) {
         if (typeof status?.id === "string" && ["sent", "delivered", "read", "failed"].includes(status.status)) {
