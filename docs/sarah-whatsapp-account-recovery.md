@@ -24,8 +24,11 @@ Secrets must never be stored in the browser, application bundle, database rows, 
 1. A WhatsApp Business Account and a registered Cloud API sender number.
 2. A system-user access token with messaging permission.
 3. An approved Arabic AUTHENTICATION template whose body includes the OTP parameter.
-4. A public HTTPS webhook endpoint subscribed to message status updates.
-5. Webhook signature verification and idempotent event processing.
+4. An approved AUTHENTICATION template with a COPY_CODE OTP button. Meta's send payload supplies the same code in both the body and button components.
+5. A public HTTPS webhook endpoint subscribed to message status updates.
+6. Webhook signature verification and idempotent event processing.
+
+For the COPY_CODE template, configure the body with Meta's security recommendation and set its footer expiry to 15 minutes. The template must be APPROVED in the WABA used by the configured sender number before enabling customer traffic.
 
 ## Safety and delivery semantics
 - Store WAMIDs and delivery statuses, not OTP values or full recipient numbers, in the delivery audit table.
