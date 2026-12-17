@@ -57,6 +57,8 @@ Deno.serve(async (request: Request) => {
   const statusRows: Array<{ id: string; status: string; errors?: Array<{ code?: number | string }> }> = [];
   for (const entry of body.entry) {
     for (const change of entry?.changes ?? []) {
+      const expectedPhoneNumberId = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID") || "";
+      if (expectedPhoneNumberId && change?.value?.metadata?.phone_number_id !== expectedPhoneNumberId) continue;
       for (const status of change?.value?.statuses ?? []) {
         if (typeof status?.id === "string" && ["sent", "delivered", "read", "failed"].includes(status.status)) {
           statusRows.push(status);
@@ -97,20 +99,23 @@ Deno.serve(async (request: Request) => {
     const bothFailed = states.length === 2 && states.every((state: string) => state === "FAILED");
 
     if (anyDelivered) {
-      await db.from("customer_account_reset_requests").update({
+      const { data: requestChanged } = await db.from("customer_account_reset_requests").update({
         status: "APPROVED", whatsapp_delivery_status: "DELIVERED", processed_at: timestamp,
-      }).eq("id", delivery.request_id).in("status", ["PROCESSING", "PENDING"]);
-      await db.from("customer_account_events").insert({
-        customer_id: delivery.customer_id,
-        event_type: "WHATSAPP_RESET_DELIVERED",
-        request_id: delivery.request_id,
-        payload: { destination_prefix: delivery.destination_prefix, delivery_status: nextStatus },
-      });
+      }).eq("id", delivery.request_id).in("status", ["PROCESSING", "PENDING"]).select("id").maybeSingle();
+      if (requestChanged && nextStatus === "DELIVERED") {
+        await db.from("customer_account_events").insert({
+          customer_id: delivery.customer_id,
+          event_type: "WHATSAPP_RESET_DELIVERED",
+          request_id: delivery.request_id,
+          payload: { destination_prefix: delivery.destination_prefix, delivery_status: nextStatus },
+        });
+      }
     } else if (bothFailed) {
-      await db.from("customer_account_reset_requests").update({
+      const { data: requestChanged } = await db.from("customer_account_reset_requests").update({
         status: "PENDING", recovery_method: "MANUAL", whatsapp_delivery_status: "FAILED",
-      }).eq("id", delivery.request_id).eq("status", "PROCESSING");
-      await db.from("customer_account_events").insert({
+      }).eq("id", delivery.request_id).eq("status", "PROCESSING").select("id").maybeSingle();
+      await db.from("customer_account_temporary_codes").delete().eq("customer_id", delivery.customer_id);
+      if (requestChanged) await db.from("customer_account_events").insert({
         customer_id: delivery.customer_id,
         event_type: "WHATSAPP_RESET_MANUAL_REVIEW",
         request_id: delivery.request_id,
