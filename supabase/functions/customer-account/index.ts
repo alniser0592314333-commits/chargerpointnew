@@ -4,6 +4,7 @@ import { CUSTOMER_ACCOUNT_TERMS_VERSION } from "../_shared/customerAccountTerms.
 import { canRegisterCustomerSession } from "../_shared/customerSessionPolicy.ts";
 import { buildWhatsAppRecoveryDestinations } from "../_shared/whatsappPhone.ts";
 import { sendWhatsAppRecoveryOtp } from "../_shared/whatsappCloud.ts";
+import { isWhatsAppRecoveryRuntimeConfig } from "../_shared/whatsappConfig.ts";
 
 const TERMS_VERSION = CUSTOMER_ACCOUNT_TERMS_VERSION;
 const SESSION_DAYS = 7;
@@ -877,18 +878,8 @@ Deno.serve(async (request: Request) => {
           .select("phone").eq("id", link.customer_id).maybeSingle();
         const destinations = buildWhatsAppRecoveryDestinations(customerContact?.phone);
         const { data: whatsappConfig } = await admin.rpc("whatsapp_recovery_get_config");
-        const whatsappRuntime = whatsappConfig && typeof whatsappConfig === "object"
-          ? whatsappConfig as Record<string, unknown> : null;
-        const whatsappConfigured = Boolean(
-          whatsappRuntime &&
-          typeof whatsappRuntime.accessToken === "string" && whatsappRuntime.accessToken.length >= 20 &&
-          typeof whatsappRuntime.phoneNumberId === "string" && /^\d{8,32}$/.test(whatsappRuntime.phoneNumberId) &&
-          typeof whatsappRuntime.graphApiVersion === "string" && /^v\d+\.\d+$/.test(whatsappRuntime.graphApiVersion) &&
-          typeof whatsappRuntime.templateName === "string" && /^[a-z0-9_]{1,128}$/.test(whatsappRuntime.templateName) &&
-          typeof whatsappRuntime.templateLanguage === "string" && /^[a-z]{2}(?:_[A-Z]{2})?$/.test(whatsappRuntime.templateLanguage) &&
-          typeof whatsappRuntime.webhookVerifyToken === "string" && whatsappRuntime.webhookVerifyToken.length >= 8 &&
-          typeof whatsappRuntime.appSecret === "string" && whatsappRuntime.appSecret.length >= 32
-        );
+        const whatsappRuntime = isWhatsAppRecoveryRuntimeConfig(whatsappConfig) ? whatsappConfig : null;
+        const whatsappConfigured = whatsappRuntime !== null;
         if (!contactError && destinations.length === 2 && whatsappConfigured) {
           await admin.from("customer_account_reset_requests").update({ status: "EXPIRED" })
             .eq("customer_id", link.customer_id).in("status", ["PENDING", "PROCESSING"]).lt("expires_at", now.toISOString());
