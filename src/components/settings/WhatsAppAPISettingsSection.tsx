@@ -141,10 +141,15 @@ export const WhatsAppAPISettingsSection: React.FC<Props> = ({ locale }) => {
 
         <div className="rounded-xl border border-gray-200 dark:border-[#17443c] p-3 space-y-3">
           <div className="text-sm font-bold text-gray-800 dark:text-[#daf1de]">{ar ? "بيانات رقم واتساب والقالب" : "WhatsApp sender and template"}</div>
+          <label className="block space-y-1.5">
+            <span className="text-xs font-semibold text-gray-700 dark:text-[#daf1de]">{ar ? "رابط Webhook الذي تضيفه في Meta" : "Webhook callback URL for Meta"}</span>
+            <input readOnly value="https://ydhcyamtgioyrxfarkwk.supabase.co/functions/v1/whatsapp-account-recovery-webhook" dir="ltr" className="w-full rounded-xl border border-gray-200 dark:border-[#17443c] bg-gray-50 dark:bg-[#071f1b] px-3 py-2.5 text-[11px] text-gray-700 dark:text-[#8eb698] select-all" />
+          </label>
           {field("phoneNumberId", "WHATSAPP_PHONE_NUMBER_ID", "123456789012345", false, true)}
           {field("graphApiVersion", "WHATSAPP_GRAPH_API_VERSION", "v27.0", false, true)}
           {field("templateName", "WHATSAPP_OTP_TEMPLATE_NAME", "chargerpoint_account_recovery", false, true)}
           {field("templateLanguage", "WHATSAPP_OTP_TEMPLATE_LANGUAGE", "ar", false, true)}
+          <p className="text-[11px] leading-5 text-gray-500 dark:text-[#8eb698]">{ar ? "يجب أن يكون القالب معتمداً من Meta من نوع AUTHENTICATION وبزر COPY_CODE ومدة انتهاء 15 دقيقة، وأن يكون رقم الإرسال مرتبطاً بنفس WhatsApp Business Account." : "Meta must approve this AUTHENTICATION template with a COPY_CODE button and 15-minute expiry; the sender must belong to the configured WhatsApp Business Account."}</p>
         </div>
 
         {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 dark:bg-red-950/20 dark:border-red-900/60 p-3 text-xs text-red-700 dark:text-red-300">{error}</div>}
