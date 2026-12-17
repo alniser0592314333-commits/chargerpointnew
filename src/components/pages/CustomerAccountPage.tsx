@@ -546,7 +546,7 @@ export const CustomerAccountPage: React.FC<{ token: string; search?: string }> =
     } finally { setBusy(false); }
   };
 
-  const submitForgot = async (emailRecovery: boolean) => {
+  const submitForgot = async (emailRecovery: boolean, whatsappAvailable?: boolean) => {
     setBusy(true); setError(''); setMessage('');
     try {
       const action = emailRecovery ? 'email-reset' : 'request-reset';
@@ -554,11 +554,17 @@ export const CustomerAccountPage: React.FC<{ token: string; search?: string }> =
       redirectTo.searchParams.set('customer_recovery', '1');
       const result = await callCustomerAccount(action, {
         token: accountToken, redirectTo: redirectTo.toString(),
+        ...(emailRecovery ? {} : { whatsappAvailable: whatsappAvailable === true }),
       });
       if (result.error) { setErrorMessage(result.error); return; }
+      const resultData = result.data as { manualReview?: boolean; whatsappPendingDelivery?: boolean } | null;
       setMessage(emailRecovery
         ? t('إذا كان البريد الموثّق متاحًا، سيصلك رابط آمن لإعادة تعيين كلمة السر. افحص الوارد والرسائل غير المرغوب فيها.', 'If a verified email is available, a secure password-reset link will be sent. Check your inbox and spam folder.')
-        : t('تم إرسال طلب إعادة التعيين للإدارة. سيظهر في صفحة الإشعارات.', 'Your reset request has been sent to the administrator and will appear in Notifications.'));
+        : resultData?.whatsappPendingDelivery
+          ? t('أرسلنا طلب رمز التحقق عبر واتساب. قد تصلك الرسالة على إحدى صيغتي الرقم المسجل. إذا تعذر التسليم، سيتحول طلبك تلقائيًا إلى الإدارة.', 'Your verification-code request was sent through WhatsApp. It may arrive on either country-code variant of your registered number. If delivery fails, your request will automatically go to the administrator.')
+          : resultData?.manualReview
+            ? t('وصل طلبك للإدارة. لا تقلق، سيتم مراجعة الحساب وإرسال تعليمات الاستعادة في أقرب وقت.', 'Your request has reached the administrator. Your account will be reviewed and recovery instructions sent as soon as possible.')
+            : t('وصل طلبك للإدارة. ستتم مراجعته في أقرب وقت.', 'Your request has reached the administrator for review.'));
       setMode('login');
     } finally { setBusy(false); }
   };
@@ -891,10 +897,11 @@ export const CustomerAccountPage: React.FC<{ token: string; search?: string }> =
                   <div className="space-y-3.5">
                     <div className="cp-auth__chip mb-4 items-start">
                       <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white text-[#e8743b] dark:bg-[#0c2e3a]"><Mail className="h-5 w-5" /></div>
-                      <p className="text-sm leading-6">{t('إذا كان بريدك الإلكتروني موثّقًا، يمكنك طلب رابط استعادة آمن. وإلا يمكنك إرسال طلب للإدارة.', 'If you have a verified email, you can request a secure reset link. Otherwise, you can send a request to the administrator.')}</p>
+                      <p className="text-sm leading-6">{t('هل يمكنك استقبال رسائل واتساب على نفس رقم الهاتف المسجل في حسابك؟ إذا نعم، سنرسل رمز التحقق تلقائيًا. وإذا لا، سيصل طلبك للإدارة للمراجعة.', 'Can you receive WhatsApp messages on the same phone number registered to your account? If yes, we will send a verification code automatically. If not, your request will be sent to the administrator for review.')}</p>
                     </div>
-                    {entry?.email_recovery_available && <button type="button" disabled={busy} onClick={() => void submitForgot(true)} className="cp-auth__btn"><Mail className="h-4 w-4" />{busy ? t('جارٍ الإرسال…', 'Sending…') : t('إرسال رابط استعادة آمن', 'Send a secure recovery link')}</button>}
-                    <button type="button" disabled={busy} onClick={() => void submitForgot(false)} className="cp-auth__btn cp-auth__btn--ghost"><ShieldCheck className="h-4 w-4" />{t('طلب إعادة التعيين من الإدارة', 'Request a reset from the administrator')}</button>
+                    {entry?.email_recovery_available && <button type="button" disabled={busy} onClick={() => void submitForgot(true)} className="cp-auth__btn"><Mail className="h-4 w-4" />{busy ? t('جارٍ الإرسال…', 'Sending…') : t('إرسال رابط استعادة عبر البريد', 'Send a recovery link by email')}</button>}
+                    <button type="button" disabled={busy} onClick={() => void submitForgot(false, true)} className="cp-auth__btn"><ShieldCheck className="h-4 w-4" />{busy ? t('جارٍ الإرسال…', 'Sending…') : t('نعم، واتساب فعال على رقمي', 'Yes, WhatsApp is active on my number')}</button>
+                    <button type="button" disabled={busy} onClick={() => void submitForgot(false, false)} className="cp-auth__btn cp-auth__btn--ghost">{t('لا، أريد مراجعة الإدارة', 'No, request administrator review')}</button>
                     <button type="button" onClick={() => { setError(''); setMessage(''); setMode('login'); }} className="mt-1 flex w-full items-center justify-center gap-2 py-2 text-sm font-semibold text-[#5d7782] transition hover:text-[#e8743b] dark:text-[#9bb8bf]">{isAr ? <ArrowRight className="h-4 w-4" /> : <ArrowLeft className="h-4 w-4" />}{t('العودة لتسجيل الدخول', 'Back to sign in')}</button>
                   </div>
                 ) : null}
