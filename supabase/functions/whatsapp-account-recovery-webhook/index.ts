@@ -79,21 +79,24 @@ Deno.serve(async (request: Request) => {
 
     const current = delivery.delivery_status;
     const rank: Record<string, number> = { QUEUED: 0, ACCEPTED: 1, SENT: 2, DELIVERED: 3, READ: 4, FAILED: 5 };
-    if (["FAILED", "DELIVERED", "READ"].includes(current) ||
-        (nextStatus !== "FAILED" && (rank[current] ?? 0) >= (rank[nextStatus] ?? 0))) continue;
+    const alreadyDelivered = current === "DELIVERED" || current === "READ";
+    if (current === "FAILED" || (!alreadyDelivered && nextStatus !== "FAILED" &&
+        (rank[current] ?? 0) >= (rank[nextStatus] ?? 0))) continue;
 
     const timestamp = new Date().toISOString();
     const providerError = Array.isArray(item.errors) && item.errors[0]?.code != null
       ? String(item.errors[0].code).slice(0, 64) : null;
-    const patch: Record<string, unknown> = { delivery_status: nextStatus, updated_at: timestamp };
-    if (nextStatus === "DELIVERED" || nextStatus === "READ") patch.delivered_at = timestamp;
-    if (nextStatus === "FAILED") {
-      patch.failed_at = timestamp;
-      patch.provider_error_code = providerError;
+    if (!alreadyDelivered) {
+      const patch: Record<string, unknown> = { delivery_status: nextStatus, updated_at: timestamp };
+      if (nextStatus === "DELIVERED" || nextStatus === "READ") patch.delivered_at = timestamp;
+      if (nextStatus === "FAILED") {
+        patch.failed_at = timestamp;
+        patch.provider_error_code = providerError;
+      }
+      const { data: changed, error: updateError } = await db.from("customer_account_whatsapp_deliveries")
+        .update(patch).eq("id", delivery.id).eq("delivery_status", current).select("id").maybeSingle();
+      if (updateError || !changed) continue;
     }
-    const { data: changed, error: updateError } = await db.from("customer_account_whatsapp_deliveries")
-      .update(patch).eq("id", delivery.id).eq("delivery_status", current).select("id").maybeSingle();
-    if (updateError || !changed) continue;
 
     const { data: attempts } = await db.from("customer_account_whatsapp_deliveries")
       .select("delivery_status").eq("request_id", delivery.request_id);
@@ -106,6 +109,20 @@ Deno.serve(async (request: Request) => {
         status: "APPROVED", whatsapp_delivery_status: "DELIVERED", processed_at: timestamp,
       }).eq("id", delivery.request_id).eq("status", "PROCESSING")
         .eq("recovery_method", "WHATSAPP_AUTO").select("id").maybeSingle();
+      const { data: approvedRequest } = await db.from("customer_account_reset_requests")
+        .select("status,recovery_method").eq("id", delivery.request_id).maybeSingle();
+      if (approvedRequest?.status === "APPROVED" && approvedRequest.recovery_method === "WHATSAPP_AUTO") {
+        // Delivery is now confirmed: only at this point require a password change and revoke old sessions.
+        const { error: linkUpdateError } = await db.from("customer_account_links").update({
+          must_change_password: true, updated_at: timestamp,
+        }).eq("customer_id", delivery.customer_id).eq("account_status", "ACTIVE");
+        const { error: revokeError } = await db.from("customer_account_sessions")
+          .update({ revoked_at: timestamp }).eq("customer_id", delivery.customer_id).is("revoked_at", null);
+        if (linkUpdateError || revokeError) {
+          // Return a retryable failure so Meta retries; duplicate delivered webhooks re-run this idempotent block.
+          return json(503, { ok: false });
+        }
+      }
       if (requestChanged && nextStatus === "DELIVERED") {
         await db.from("customer_account_events").insert({
           customer_id: delivery.customer_id,
