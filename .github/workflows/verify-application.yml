@@ -39,6 +39,8 @@ jobs:
           VITE_SUPABASE_URL: ''
           VITE_SUPABASE_ANON_KEY: ''
         run: npx vitest run src/tests/customer_temporary_reset_code.test.ts
+      - name: Test WhatsApp recovery phone normalization
+        run: npx vitest run tests/whatsappPhone.test.ts
       - name: Run Sarah voice diagnostics regressions
         env:
           # Pure diagnostic classification/redaction tests; no network or production access.
@@ -214,6 +216,10 @@ jobs:
         run: deno check --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/sign-in-by-username/index.ts
       - name: Type-check customer account authentication Edge Function
         run: deno check --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/customer-account/index.ts
+      - name: Type-check WhatsApp Cloud OTP sender
+        run: deno check --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/_shared/whatsappCloud.ts
+      - name: Type-check WhatsApp recovery status webhook
+        run: deno check --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/whatsapp-account-recovery-webhook/index.ts
       - name: Type-check isolated wallet management Edge Function
         run: deno check --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/wallet-service/index.ts
       - name: Type-check Sarah AI provider settings Edge Function
