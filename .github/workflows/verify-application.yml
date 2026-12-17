@@ -437,6 +437,14 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d customer_account_auth_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261209090000_customer_account_temporary_codes.sql
+      - name: Apply WhatsApp customer recovery delivery audit migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d customer_account_auth_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261217120000_customer_account_whatsapp_delivery_audit.sql
+      - name: Verify WhatsApp customer recovery delivery audit and role isolation
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d customer_account_auth_test -v ON_ERROR_STOP=1 -f supabase/tests/customer_account_whatsapp_delivery_audit.test.sql
       - name: Verify temporary customer reset code ACL isolation
         env:
           PGPASSWORD: postgres
