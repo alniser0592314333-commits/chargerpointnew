@@ -123,13 +123,19 @@ Deno.serve(async (request: Request) => {
           return json(503, { ok: false });
         }
       }
-      if (requestChanged && nextStatus === "DELIVERED") {
-        await db.from("customer_account_events").insert({
-          customer_id: delivery.customer_id,
-          event_type: "WHATSAPP_RESET_DELIVERED",
-          request_id: delivery.request_id,
-          payload: { destination_prefix: delivery.destination_prefix, delivery_status: nextStatus },
-        });
+      if (nextStatus === "DELIVERED" || nextStatus === "READ") {
+        const { data: existingDeliveryEvent } = await db.from("customer_account_events")
+          .select("id").eq("request_id", delivery.request_id)
+          .eq("event_type", "WHATSAPP_RESET_DELIVERED").limit(1).maybeSingle();
+        if (!existingDeliveryEvent) {
+          const { error: eventError } = await db.from("customer_account_events").insert({
+            customer_id: delivery.customer_id,
+            event_type: "WHATSAPP_RESET_DELIVERED",
+            request_id: delivery.request_id,
+            payload: { destination_prefix: delivery.destination_prefix, delivery_status: "DELIVERED" },
+          });
+          if (eventError) return json(503, { ok: false });
+        }
       }
     } else if (bothFailed) {
       const { data: requestChanged } = await db.from("customer_account_reset_requests").update({
