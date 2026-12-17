@@ -74,7 +74,8 @@ Deno.serve(async (request: Request) => {
 
     const current = delivery.delivery_status;
     const rank: Record<string, number> = { QUEUED: 0, ACCEPTED: 1, SENT: 2, DELIVERED: 3, READ: 4, FAILED: 5 };
-    if (current === "FAILED" || (rank[current] ?? 0) >= (rank[nextStatus] ?? 0)) continue;
+    if (["FAILED", "DELIVERED", "READ"].includes(current) ||
+        (nextStatus !== "FAILED" && (rank[current] ?? 0) >= (rank[nextStatus] ?? 0))) continue;
 
     const timestamp = new Date().toISOString();
     const providerError = Array.isArray(item.errors) && item.errors[0]?.code != null
