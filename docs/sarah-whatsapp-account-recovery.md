@@ -1,0 +1,42 @@
+# Sarah WhatsApp account recovery — implementation notes
+
+## Agreed customer experience
+- Ask whether WhatsApp is active on the same local mobile number saved in the customer record.
+- If yes, derive two recipient variants from the local 05XXXXXXXX value: remove exactly the leading trunk zero, then prefix once with +970 and once with +972.
+- Send the same six-character, one-time recovery code to both variants concurrently through Meta WhatsApp Cloud API using an approved AUTHENTICATION template.
+- A successful HTTP response only means Meta accepted the message. The request remains pending until a delivery webhook reports at least one destination as delivered.
+- One delivered destination is sufficient. If both destinations become failed, move the request to manual review and tell the customer that the administration will follow up.
+- If the customer chooses No WhatsApp, create a manual review request immediately.
+- Notify the administration for every request and every final outcome. Never include the OTP, password, access token, or full phone number in notifications.
+
+## Supabase Secrets required
+- WHATSAPP_ACCESS_TOKEN: long-lived/system-user token with whatsapp_business_messaging.
+- WHATSAPP_PHONE_NUMBER_ID: registered Cloud API sender phone-number ID.
+- WHATSAPP_GRAPH_API_VERSION: pinned Graph API version, updated deliberately.
+- WHATSAPP_OTP_TEMPLATE_NAME: approved authentication template name.
+- WHATSAPP_OTP_TEMPLATE_LANGUAGE: exact approved template language code.
+- WHATSAPP_WEBHOOK_VERIFY_TOKEN: random verification token for Meta webhook setup.
+- WHATSAPP_APP_SECRET: Meta app secret for X-Hub-Signature-256 verification.
+
+Secrets must never be stored in the browser, application bundle, database rows, GitHub, or Sarah's model context.
+
+## Meta setup required before live delivery
+1. A WhatsApp Business Account and a registered Cloud API sender number.
+2. A system-user access token with messaging permission.
+3. An approved Arabic AUTHENTICATION template whose body includes the OTP parameter.
+4. A public HTTPS webhook endpoint subscribed to message status updates.
+5. Webhook signature verification and idempotent event processing.
+
+## Safety and delivery semantics
+- Store WAMIDs and delivery statuses, not OTP values or full recipient numbers, in the delivery audit table.
+- Verify webhook signatures before accepting status updates.
+- Deduplicate webhook notifications by WAMID/status/timestamp.
+- A 200 response from /messages is ACCEPTED, not DELIVERED.
+- One successful delivery is enough; the same OTP remains single-use and expires after 15 minutes.
+- If both variants fail, do not tell the customer a code was sent. Preserve the manual admin approval route.
+- Rate-limit requests and prevent multiple active reset requests per customer.
+- Do not reveal whether a customer account or phone exists in public responses.
+- No production schema migration or Edge Function deployment until the code is reviewed, tested, and Meta credentials/templates/webhook are configured.
+
+## Phone normalization
+Only local Palestinian mobile numbers matching 05XXXXXXXX are accepted. The single leading 0 is removed, then both country prefixes are prepended. No repeated prefixing or arbitrary international-number rewriting is permitted.
