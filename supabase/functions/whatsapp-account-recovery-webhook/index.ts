@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { isWhatsAppRecoveryRuntimeConfig } from "../_shared/whatsappConfig.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -32,9 +33,9 @@ Deno.serve(async (request: Request) => {
   if (!url || !serviceKey) return json(503, { ok: false });
   const db = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const { data: savedConfig, error: configError } = await db.rpc("whatsapp_recovery_get_config");
-  const config = savedConfig && typeof savedConfig === "object" ? savedConfig as Record<string, unknown> : null;
+  const config = isWhatsAppRecoveryRuntimeConfig(savedConfig) ? savedConfig : null;
   if (configError || !config) return json(503, { ok: false });
-  const verifyToken = typeof config.webhookVerifyToken === "string" ? config.webhookVerifyToken : "";
+  const verifyToken = config.webhookVerifyToken;
   if (request.method === "GET") {
     const url = new URL(request.url);
     const mode = url.searchParams.get("hub.mode");
@@ -47,7 +48,7 @@ Deno.serve(async (request: Request) => {
   }
 
   if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: corsHeaders });
-  const appSecret = typeof config.appSecret === "string" ? config.appSecret : "";
+  const appSecret = config.appSecret;
   const signature = request.headers.get("x-hub-signature-256") || "";
   if (!appSecret || !(await verifySignature(await request.clone().text(), signature, appSecret))) {
     return new Response("Unauthorized", { status: 401, headers: corsHeaders });
@@ -59,7 +60,7 @@ Deno.serve(async (request: Request) => {
   const statusRows: Array<{ id: string; status: string; errors?: Array<{ code?: number | string }> }> = [];
   for (const entry of body.entry) {
     for (const change of entry?.changes ?? []) {
-      const expectedPhoneNumberId = typeof config.phoneNumberId === "string" ? config.phoneNumberId : "";
+      const expectedPhoneNumberId = config.phoneNumberId;
       if (expectedPhoneNumberId && change?.value?.metadata?.phone_number_id !== expectedPhoneNumberId) continue;
       for (const status of change?.value?.statuses ?? []) {
         if (typeof status?.id === "string" && ["sent", "delivered", "read", "failed"].includes(status.status)) {
