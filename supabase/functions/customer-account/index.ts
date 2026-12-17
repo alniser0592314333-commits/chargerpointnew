@@ -1063,8 +1063,29 @@ Deno.serve(async (request: Request) => {
     if (action === "admin-list") {
       const administrator = await requireAdmin();
       if (!administrator) return respond(403, { ok: false, error: "FORBIDDEN" });
+      const timeoutAt = now.toISOString();
+      const manualReviewExpiry = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString();
+      const { data: timedOutRequests, error: timeoutError } = await admin.from("customer_account_reset_requests")
+        .update({
+          status: "PENDING", recovery_method: "MANUAL", whatsapp_delivery_status: "FAILED",
+          expires_at: manualReviewExpiry,
+        })
+        .eq("status", "PROCESSING").eq("recovery_method", "WHATSAPP_AUTO")
+        .lte("expires_at", timeoutAt).select("id,customer_id");
+      if (timeoutError) return respond(503, { ok: false, error: "SERVICE_UNAVAILABLE" });
+      for (const timedOut of timedOutRequests ?? []) {
+        await admin.from("customer_account_temporary_codes").delete().eq("customer_id", timedOut.customer_id);
+        await admin.from("customer_account_whatsapp_deliveries").update({
+          delivery_status: "FAILED", failed_at: timeoutAt, provider_error_code: "STATUS_TIMEOUT",
+          updated_at: timeoutAt,
+        }).eq("request_id", timedOut.id).in("delivery_status", ["QUEUED", "ACCEPTED", "SENT"]);
+        await admin.from("customer_account_events").insert({
+          customer_id: timedOut.customer_id, event_type: "WHATSAPP_RESET_MANUAL_REVIEW",
+          request_id: timedOut.id, payload: { reason: "DELIVERY_STATUS_TIMEOUT" },
+        });
+      }
       await admin.from("customer_account_reset_requests").update({ status: "EXPIRED" })
-        .in("status", ["PENDING", "PROCESSING"]).lt("expires_at", now.toISOString());
+        .in("status", ["PENDING", "PROCESSING"]).lt("expires_at", timeoutAt);
       const { data: requests, error: requestError } = await admin.from("customer_account_reset_requests")
         .select("id,customer_id,status,requested_at,expires_at,customers(name,phone)")
         .eq("status", "PENDING").gt("expires_at", now.toISOString()).order("requested_at", { ascending: true });
