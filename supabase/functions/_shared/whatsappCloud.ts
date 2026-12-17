@@ -7,26 +7,13 @@ export type WhatsAppSendAttempt = {
   errorCode?: string;
 };
 
-type WhatsAppConfig = {
+export type WhatsAppRuntimeConfig = {
   accessToken: string;
   phoneNumberId: string;
   graphApiVersion: string;
   templateName: string;
   templateLanguage: string;
 };
-
-function getConfig(): WhatsAppConfig | null {
-  const accessToken = Deno.env.get('WHATSAPP_ACCESS_TOKEN') || '';
-  const phoneNumberId = Deno.env.get('WHATSAPP_PHONE_NUMBER_ID') || '';
-  const graphApiVersion = Deno.env.get('WHATSAPP_GRAPH_API_VERSION') || '';
-  const templateName = Deno.env.get('WHATSAPP_OTP_TEMPLATE_NAME') || '';
-  const templateLanguage = Deno.env.get('WHATSAPP_OTP_TEMPLATE_LANGUAGE') || '';
-  if (![accessToken, phoneNumberId, graphApiVersion, templateName, templateLanguage].every(Boolean)) return null;
-  if (!/^v[0-9]+\.[0-9]+$/.test(graphApiVersion)) return null;
-  if (!/^[a-z0-9_]{1,128}$/.test(templateName)) return null;
-  if (!/^[a-z]{2}(?:_[A-Z]{2})?$/.test(templateLanguage)) return null;
-  return { accessToken, phoneNumberId, graphApiVersion, templateName, templateLanguage };
-}
 
 async function sendOne(
   config: WhatsAppConfig,
@@ -99,9 +86,12 @@ export async function sendWhatsAppRecoveryOtp(rawPhone: unknown, code: string): 
   if (!/^[a-z0-9]{6}$/.test(code) || !/[a-z]/.test(code) || !/[0-9]/.test(code)) {
     return { configured: false, attempts: [] };
   }
-  const config = getConfig();
   const destinations = buildWhatsAppRecoveryDestinations(rawPhone);
-  if (!config || destinations.length !== 2) return { configured: false, attempts: [] };
+  if (!config || !config.accessToken || !config.phoneNumberId ||
+      !/^v[0-9]+\\.[0-9]+$/.test(config.graphApiVersion) ||
+      !/^[a-z0-9_]{1,128}$/.test(config.templateName) ||
+      !/^[a-z]{2}(?:_[A-Z]{2})?$/.test(config.templateLanguage) ||
+      destinations.length !== 2) return { configured: false, attempts: [] };
   const attempts = await Promise.all(destinations.map((destination) => sendOne(config, destination, code)));
   return { configured: true, attempts };
 }
