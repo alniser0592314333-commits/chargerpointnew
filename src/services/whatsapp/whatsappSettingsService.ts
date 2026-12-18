@@ -46,6 +46,9 @@ export const whatsappSettingsService = {
     const result = await invoke<{ config: WhatsAppRecoverySettingsStatus }>("read");
     return result.config;
   },
+  saveWebhookToken: async (token: string) => {
+    await invoke<{ saved: boolean }>("save_webhook_token", { webhookVerifyToken: token });
+  },
   save: async (input: {
     accessToken?: string;
     phoneNumberId: string;
