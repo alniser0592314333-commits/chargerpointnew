@@ -60,6 +60,17 @@ Deno.serve(async (request: Request) => {
   const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const action = normalize(body.action, 16);
 
+  if (action === "save_webhook_token") {
+    const token = normalize(body.webhookVerifyToken, 256);
+    if (token.length < 8) return respond(400, { ok: false, error: "INVALID_WHATSAPP_CONFIGURATION" });
+    const { error } = await admin.rpc("whatsapp_recovery_save_webhook_verify_token", {
+      p_token: token,
+      p_actor_auth_user_id: authData.user.id,
+    });
+    if (error) return respond(503, { ok: false, error: "WHATSAPP_CONFIGURATION_SAVE_FAILED" });
+    return respond(200, { ok: true, saved: true });
+  }
+
   if (action === "read") {
     const { data, error } = await admin.rpc("whatsapp_recovery_get_status");
     if (error) return respond(503, { ok: false, error: "WHATSAPP_CONFIGURATION_UNAVAILABLE" });
@@ -73,9 +84,9 @@ Deno.serve(async (request: Request) => {
         graphApiVersion: typeof status.graph_api_version === "string" ? status.graph_api_version : "v27.0",
         templateName: typeof status.template_name === "string" ? status.template_name : "",
         templateLanguage: typeof status.template_language === "string" ? status.template_language : "ar",
-        hasAccessToken: status.configured === true,
-        hasWebhookVerifyToken: status.configured === true,
-        hasAppSecret: status.configured === true,
+        hasAccessToken: status.has_access_token === true,
+        hasWebhookVerifyToken: status.has_webhook_verify_token === true,
+        hasAppSecret: status.has_app_secret === true,
       },
     });
   }
