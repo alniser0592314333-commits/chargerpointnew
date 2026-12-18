@@ -58,7 +58,7 @@ Deno.serve(async (request: Request) => {
   }
 
   const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
-  const action = normalize(body.action, 16);
+  const action = normalize(body.action, 32);
 
   if (action === "save_webhook_token") {
     const token = normalize(body.webhookVerifyToken, 256);
