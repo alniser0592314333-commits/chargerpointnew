@@ -33,9 +33,10 @@ Deno.serve(async (request: Request) => {
   if (!url || !serviceKey) return json(503, { ok: false });
   const db = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const { data: savedConfig, error: configError } = await db.rpc("whatsapp_recovery_get_config");
-  const config = isWhatsAppRecoveryRuntimeConfig(savedConfig) ? savedConfig : null;
-  if (configError || !config) return json(503, { ok: false });
-  const verifyToken = config.webhookVerifyToken;
+  const partialConfig = savedConfig && typeof savedConfig === "object" && !Array.isArray(savedConfig)
+    ? savedConfig as Record<string, unknown> : null;
+  if (configError || !partialConfig) return json(503, { ok: false });
+  const verifyToken = typeof partialConfig.webhookVerifyToken === "string" ? partialConfig.webhookVerifyToken : "";
   if (request.method === "GET") {
     const url = new URL(request.url);
     const mode = url.searchParams.get("hub.mode");
@@ -48,6 +49,8 @@ Deno.serve(async (request: Request) => {
   }
 
   if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: corsHeaders });
+  const config = isWhatsAppRecoveryRuntimeConfig(partialConfig) ? partialConfig : null;
+  if (!config) return json(503, { ok: false });
   const appSecret = config.appSecret;
   const signature = request.headers.get("x-hub-signature-256") || "";
   if (!appSecret || !(await verifySignature(await request.clone().text(), signature, appSecret))) {

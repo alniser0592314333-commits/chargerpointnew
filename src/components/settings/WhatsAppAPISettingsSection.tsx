@@ -24,6 +24,7 @@ export const WhatsAppAPISettingsSection: React.FC<Props> = ({ locale }) => {
   const [status, setStatus] = useState<WhatsAppRecoverySettingsStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [webhookTokenSaving, setWebhookTokenSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -86,6 +87,23 @@ export const WhatsAppAPISettingsSection: React.FC<Props> = ({ locale }) => {
     }
   };
 
+  const saveWebhookToken = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setError("");
+    setNotice("");
+    setWebhookTokenSaving(true);
+    try {
+      await whatsappSettingsService.saveWebhookToken(fields.webhookVerifyToken);
+      setFields((old) => ({ ...old, webhookVerifyToken: "" }));
+      await refresh();
+      setNotice(ar ? "تم حفظ رمز تحقق Webhook بشكل آمن. ارجع إلى Meta واضغط تحقق وحفظ." : "Webhook verification token saved securely. Return to Meta and click Verify and Save.");
+    } catch (cause) {
+      setError(errorText(cause instanceof Error ? cause.message : ""));
+    } finally {
+      setWebhookTokenSaving(false);
+    }
+  };
+
   const field = (
     key: keyof Fields, label: string, placeholder: string, secret = false, required = false,
   ) => (
@@ -130,13 +148,23 @@ export const WhatsAppAPISettingsSection: React.FC<Props> = ({ locale }) => {
         </div>
       )}
 
+      <form onSubmit={saveWebhookToken} className="rounded-xl border border-emerald-200 dark:border-[#17443c] p-3 space-y-3">
+        <div className="text-sm font-bold text-gray-800 dark:text-[#daf1de]">{ar ? "الخطوة الأولى: رمز تحقق Webhook" : "Step 1: Webhook verification token"}</div>
+        <p className="text-xs leading-5 text-gray-500 dark:text-[#8eb698]">{ar ? "احفظ هذا الرمز وحده أولاً. استخدم نفس النص حرفياً في Meta. لا تحتاج إلى Access Token أو App Secret في هذه الخطوة." : "Save this token by itself first. Enter the exact same text in Meta. No Access Token or App Secret is needed for this step."}</p>
+        {field("webhookVerifyToken", "WHATSAPP_WEBHOOK_VERIFY_TOKEN", ar ? "أنشئ رمزاً عشوائياً من 8 أحرف على الأقل" : "Create a random token of at least 8 characters", true, !status?.hasWebhookVerifyToken)}
+        {status?.hasWebhookVerifyToken && <p className="text-[11px] text-emerald-700 dark:text-emerald-300">{ar ? "يوجد رمز تحقق محفوظ. اترك الحقل فارغاً للاحتفاظ به." : "A verification token is already saved. Leave blank to keep it."}</p>}
+        <button type="submit" disabled={webhookTokenSaving || loading || !fields.webhookVerifyToken.trim()} className="w-full rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white font-semibold text-sm py-3 flex items-center justify-center gap-2">
+          {webhookTokenSaving ? <LoaderCircle className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
+          {webhookTokenSaving ? (ar ? "جارٍ حفظ رمز التحقق..." : "Saving token...") : (ar ? "حفظ رمز Webhook وحده" : "Save webhook token only")}
+        </button>
+      </form>
+
       <form onSubmit={save} className="space-y-4">
         <div className="rounded-xl border border-gray-200 dark:border-[#17443c] p-3 space-y-3">
-          <div className="flex items-center gap-2 text-sm font-bold text-gray-800 dark:text-[#daf1de]"><KeyRound className="w-4 h-4" />{ar ? "مفاتيح الاتصال السرية" : "Secret credentials"}</div>
+          <div className="flex items-center gap-2 text-sm font-bold text-gray-800 dark:text-[#daf1de]"><KeyRound className="w-4 h-4" />{ar ? "بقية مفاتيح الاتصال (بعد نجاح تحقق Meta)" : "Remaining credentials (after Meta verification)"}</div>
           {field("accessToken", "WHATSAPP_ACCESS_TOKEN", ar ? "الصق Access Token من Meta" : "Paste Meta access token", true, true)}
-          {field("webhookVerifyToken", "WHATSAPP_WEBHOOK_VERIFY_TOKEN", ar ? "رمز تحقق تختاره أنت للـ Webhook" : "Your custom webhook verification token", true, true)}
           {field("appSecret", "WHATSAPP_APP_SECRET", ar ? "App Secret من إعدادات تطبيق Meta" : "Meta App Secret", true, true)}
-          <p className="text-[11px] leading-5 text-gray-500 dark:text-[#8eb698] flex items-start gap-1.5"><ShieldCheck className="w-3.5 h-3.5 mt-0.5 shrink-0" />{ar ? "المفاتيح لا تُعرض مرة أخرى بعد الحفظ، ولا تُخزّن في التطبيق أو في جدول مكشوف. اترك الحقل فارغاً عند التعديل للاحتفاظ بالمفتاح السابق." : "Secrets are never shown again after saving and are not stored in browser-accessible tables. Leave a secret field blank to keep its current value."}</p>
+          <p className="text-[11px] leading-5 text-gray-500 dark:text-[#8eb698] flex items-start gap-1.5"><ShieldCheck className="w-3.5 h-3.5 mt-0.5 shrink-0" />{ar ? "المفاتيح لا تُعرض مرة أخرى بعد الحفظ، ولا تُخزّن في التطبيق أو في جدول مكشوف. اترك الحقل فارغاً عند التعديل للاحتفاظ بالمفتاح السابق. رمز Webhook يُحفظ في الخطوة المنفصلة أعلاه." : "Secrets are never shown again after saving and are not stored in browser-accessible tables. Leave a secret field blank to keep its current value. The webhook token is saved separately above."}</p>
         </div>
 
         <div className="rounded-xl border border-gray-200 dark:border-[#17443c] p-3 space-y-3">
