@@ -1,0 +1,63 @@
+name: Verify WhatsApp recovery inbox foundation
+
+on:
+  pull_request:
+    paths:
+      - "supabase/migrations/*whatsapp_recovery_inbox_foundation.sql"
+      - "supabase/functions/whatsapp-recovery-inbox/**"
+      - "supabase/functions/whatsapp-account-recovery-webhook/**"
+      - "supabase/functions/customer-account/**"
+      - "supabase/tests/whatsapp_recovery_inbox_*.sql"
+      - ".github/workflows/verify-whatsapp-recovery-inbox.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify recovery inbox schema, trigger and Edge Function
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: 2.x
+
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Prepare isolated inbox schema and roles
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/whatsapp_recovery_inbox_fixture.sql
+
+      - name: Apply WhatsApp recovery inbox migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261221093000_whatsapp_recovery_inbox_foundation.sql
+
+      - name: Verify RLS, grants, one-thread-per-customer and OTP exclusion
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/whatsapp_recovery_inbox_foundation.test.sql
+
+      - name: Type-check WhatsApp recovery inbox Edge Function
+        run: deno check --no-lock supabase/functions/whatsapp-recovery-inbox/index.ts
