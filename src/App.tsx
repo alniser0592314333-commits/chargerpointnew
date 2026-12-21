@@ -53,6 +53,7 @@ import { CustomerPortalEventsAdminPage } from './components/pages/CustomerPortal
 import { NotificationsRequestsPage } from './components/pages/NotificationsRequestsPage';
 import { CustomerAccountNotificationsPanel } from './components/pages/CustomerAccountNotificationsPanel';
 import { SettingsPage } from './components/pages/SettingsPage';
+import { WhatsAppRecoveryInboxPage } from './components/pages/WhatsAppRecoveryInboxPage';
 import { RenumberDayPage } from './components/pages/RenumberDayPage';
 import { DeepOrderCleanupPage } from './components/pages/DeepOrderCleanupPage';
 import { DeepCustomerDeletionPage } from './components/pages/DeepCustomerDeletionPage';
@@ -861,6 +862,14 @@ export default function App() {
         return <NotificationsRequestsPage />;
       case '/app/customer-accounts':
         return <CustomerAccountNotificationsPanel />;
+      case '/app/settings/whatsapp-recovery': {
+        const canManageWhatsApp = Boolean(userSession && (
+          String(userSession.role || '').toUpperCase().replace(/\\s+/g, '_') === 'SUPER_ADMIN' ||
+          userSession.permissions.includes('settings:manage')
+        ));
+        if (!userSession || !canManageWhatsApp) return <UnauthorizedPage />;
+        return <WhatsAppRecoveryInboxPage onBack={() => navigate('/app/settings')} />;
+      }
       case '/app/settings':
         return <SettingsPage onNavigate={(path) => navigate(path)} onLogout={async (mode) => {
           const currentAuth = await authService.getSupabaseAuthSession();
