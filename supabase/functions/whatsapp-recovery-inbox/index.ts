@@ -31,8 +31,9 @@ Deno.serve(async (request: Request) => {
   const { data: authData, error: authError } = await caller.auth.getUser(bearer);
   if (authError || !authData.user) return respond(401, { ok: false, error: "ADMIN_SESSION_UNAVAILABLE" });
 
-  const { data: profile, error: profileError } = await caller.rpc("get_current_admin_profile");
-  if (profileError || !profile || profile.authenticated !== true || profile.is_admin !== true ||
+  const { data: profileData, error: profileError } = await caller.rpc("get_current_admin_profile");
+  const profile = Array.isArray(profileData) ? profileData[0] : profileData;
+  if (profileError || !profile || profile.is_admin !== true ||
       profile.is_active !== true || profile.auth_user_id !== authData.user.id) {
     return respond(401, { ok: false, error: "ADMIN_SESSION_UNAVAILABLE" });
   }
