@@ -113,6 +113,10 @@ Deno.serve(async (request: Request) => {
       .update({ delivery_status: aggregateStatus, updated_at: timestamp })
       .eq("reset_request_id", delivery.request_id).eq("message_type", "RECOVERY_CODE");
     if (inboxMessageError) return json(503, { ok: false });
+    const { error: conversationTouchError } = await db.from("customer_whatsapp_conversations")
+      .update({ last_message_at: timestamp, updated_at: timestamp })
+      .eq("customer_id", delivery.customer_id).eq("channel", "WHATSAPP").eq("purpose", "ACCOUNT_RECOVERY");
+    if (conversationTouchError) return json(503, { ok: false });
 
     if (anyDelivered) {
       const { data: requestChanged } = await db.from("customer_account_reset_requests").update({
