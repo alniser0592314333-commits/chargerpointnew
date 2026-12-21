@@ -1248,7 +1248,15 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate, onLogout
         )}
 
         {activeSettingsSection === "whatsapp" && hasPermission("settings:manage") && (
-          <section className="pb-6 border-b border-gray-200/80 dark:border-[#123832]">
+          <section className="pb-6 border-b border-gray-200/80 dark:border-[#123832] space-y-4">
+            <button
+              type="button"
+              onClick={() => onNavigate?.("/app/settings/whatsapp-recovery")}
+              className="w-full rounded-xl border border-emerald-200 dark:border-[#17443c] bg-emerald-50/70 dark:bg-[#0b342d] px-4 py-3 text-start hover:bg-emerald-100/70 dark:hover:bg-[#104238] transition-colors"
+            >
+              <span className="block text-sm font-bold text-emerald-900 dark:text-[#daf1de]">{locale === "ar" ? "فتح محادثات استعادة الحساب" : "Open account recovery conversations"}</span>
+              <span className="block mt-1 text-xs text-emerald-800/80 dark:text-[#8eb698]">{locale === "ar" ? "عرض الزبائن وسجل أكواد الاستعادة وحالات التسليم." : "View customers, recovery-code history and delivery states."}</span>
+            </button>
             <WhatsAppAPISettingsSection locale={locale} />
           </section>
         )}
