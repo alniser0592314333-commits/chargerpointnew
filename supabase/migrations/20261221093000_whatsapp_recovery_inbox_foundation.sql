@@ -51,7 +51,7 @@ as $function$
 declare
   v_conversation_id uuid;
 begin
-  if new.recovery_method <> 'WHATSAPP_AUTO' then
+  if new.recovery_method is distinct from 'WHATSAPP_AUTO' then
     return new;
   end if;
 
