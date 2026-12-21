@@ -77,7 +77,7 @@ export const WhatsAppRecoveryInboxPage: React.FC<Props> = ({ onBack }) => {
     }
   };
 
-  useEffect(() => { void refresh(false); }, []);
+  useEffect(() => { void refresh(); }, [refresh]);
   const selected = useMemo(() => conversations.find((row) => row.id === selectedId) || null, [conversations, selectedId]);
 
   return (
