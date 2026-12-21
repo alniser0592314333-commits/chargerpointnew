@@ -63,10 +63,12 @@ begin
 
   insert into public.customer_whatsapp_messages(
     conversation_id, customer_id, reset_request_id, direction, message_type, body, delivery_status, idempotency_key
-  ) values (
-    v_conversation_id, new.customer_id, new.id, 'SYSTEM', 'RECOVERY_REQUEST',
-    'طلب الزبون استعادة كلمة المرور عبر واتساب.', 'PENDING', 'recovery-request:' || new.id::text
-  ) on conflict (reset_request_id, message_type) do nothing;
+  ) values
+    (v_conversation_id, new.customer_id, new.id, 'SYSTEM', 'RECOVERY_REQUEST',
+     'طلب الزبون استعادة كلمة المرور عبر واتساب.', 'PENDING', 'recovery-request:' || new.id::text),
+    (v_conversation_id, new.customer_id, new.id, 'OUTBOUND', 'RECOVERY_CODE',
+     'طلب إرسال رمز استعادة كلمة المرور عبر واتساب.', 'PENDING', 'recovery-code:' || new.id::text)
+  on conflict (reset_request_id, message_type) do nothing;
 
   update public.customer_whatsapp_conversations
   set last_message_at = statement_timestamp(), updated_at = statement_timestamp()
