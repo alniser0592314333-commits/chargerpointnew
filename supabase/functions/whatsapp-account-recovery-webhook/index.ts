@@ -107,7 +107,7 @@ Deno.serve(async (request: Request) => {
     const anyDelivered = states.some((state: string) => state === "DELIVERED" || state === "READ");
     const bothFailed = states.length === 2 && states.every((state: string) => state === "FAILED");
     const aggregateStatus = anyDelivered ? (states.some((state: string) => state === "READ") ? "READ" : "DELIVERED")
-      : bothFailed ? "FAILED" : states.some((state: string) => state === "SENT") ? "SENT"
+      : bothFailed ? "MANUAL_REVIEW" : states.some((state: string) => state === "SENT") ? "SENT"
       : states.some((state: string) => state === "ACCEPTED") ? "ACCEPTED" : "PENDING";
     const { error: inboxMessageError } = await db.from("customer_whatsapp_messages")
       .update({ delivery_status: aggregateStatus, updated_at: timestamp })
