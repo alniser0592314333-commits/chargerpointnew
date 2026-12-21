@@ -29,7 +29,7 @@ Deno.serve(async (request: Request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   const url = Deno.env.get("SUPABASE_URL") || "";
-  const serviceKey = Deno.env.get("auth_supabase_secret_key") || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || Deno.env.get("auth_supabase_secret_key") || "";
   if (!url || !serviceKey) return json(503, { ok: false });
   const db = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const { data: savedConfig, error: configError } = await db.rpc("whatsapp_recovery_get_config");
@@ -106,6 +106,17 @@ Deno.serve(async (request: Request) => {
     const states = (attempts ?? []).map((row: { delivery_status: string }) => row.delivery_status);
     const anyDelivered = states.some((state: string) => state === "DELIVERED" || state === "READ");
     const bothFailed = states.length === 2 && states.every((state: string) => state === "FAILED");
+    const aggregateStatus = anyDelivered ? (states.some((state: string) => state === "READ") ? "READ" : "DELIVERED")
+      : bothFailed ? "MANUAL_REVIEW" : states.some((state: string) => state === "SENT") ? "SENT"
+      : states.some((state: string) => state === "ACCEPTED") ? "ACCEPTED" : "PENDING";
+    const { error: inboxMessageError } = await db.from("customer_whatsapp_messages")
+      .update({ delivery_status: aggregateStatus, updated_at: timestamp })
+      .eq("reset_request_id", delivery.request_id).eq("message_type", "RECOVERY_CODE");
+    if (inboxMessageError) return json(503, { ok: false });
+    const { error: conversationTouchError } = await db.from("customer_whatsapp_conversations")
+      .update({ last_message_at: timestamp, updated_at: timestamp })
+      .eq("customer_id", delivery.customer_id).eq("channel", "WHATSAPP").eq("purpose", "ACCOUNT_RECOVERY");
+    if (conversationTouchError) return json(503, { ok: false });
 
     if (anyDelivered) {
       const { data: requestChanged } = await db.from("customer_account_reset_requests").update({

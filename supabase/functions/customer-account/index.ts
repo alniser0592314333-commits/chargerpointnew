@@ -903,6 +903,9 @@ Deno.serve(async (request: Request) => {
             await admin.from("customer_account_reset_requests").update({
               status: "PENDING", recovery_method: "MANUAL", whatsapp_delivery_status: "FAILED",
             }).eq("id", autoRequest.id);
+            await admin.from("customer_whatsapp_messages").update({
+              delivery_status: "MANUAL_REVIEW", updated_at: now.toISOString(),
+            }).eq("reset_request_id", autoRequest.id).eq("message_type", "RECOVERY_CODE");
             await admin.from("customer_account_events").insert({
               customer_id: link.customer_id, event_type: "WHATSAPP_RESET_MANUAL_REVIEW",
               request_id: autoRequest.id, payload: { reason: "DELIVERY_AUDIT_SETUP_FAILED" },
@@ -924,6 +927,9 @@ Deno.serve(async (request: Request) => {
             await admin.from("customer_account_reset_requests").update({
               status: "PENDING", recovery_method: "MANUAL", whatsapp_delivery_status: "FAILED",
             }).eq("id", autoRequest.id);
+            await admin.from("customer_whatsapp_messages").update({
+              delivery_status: "MANUAL_REVIEW", updated_at: now.toISOString(),
+            }).eq("reset_request_id", autoRequest.id).eq("message_type", "RECOVERY_CODE");
             await admin.from("customer_account_events").insert({
               customer_id: link.customer_id, event_type: "WHATSAPP_RESET_MANUAL_REVIEW",
               request_id: autoRequest.id, payload: { reason: "SECURE_CODE_SETUP_FAILED" },
@@ -947,6 +953,9 @@ Deno.serve(async (request: Request) => {
               delivery_status: "FAILED", failed_at: now.toISOString(), provider_error_code: "SEND_FAILED",
               updated_at: now.toISOString(),
             }).eq("request_id", autoRequest.id);
+            await admin.from("customer_whatsapp_messages").update({
+              delivery_status: "MANUAL_REVIEW", updated_at: now.toISOString(),
+            }).eq("reset_request_id", autoRequest.id).eq("message_type", "RECOVERY_CODE");
             await admin.from("customer_account_events").insert({
               customer_id: link.customer_id, event_type: "WHATSAPP_RESET_MANUAL_REVIEW",
               request_id: autoRequest.id, payload: { reason: "BOTH_DESTINATIONS_SEND_FAILED" },
@@ -967,6 +976,9 @@ Deno.serve(async (request: Request) => {
           await admin.from("customer_account_reset_requests").update({
             whatsapp_delivery_status: "PARTIAL",
           }).eq("id", autoRequest.id).eq("status", "PROCESSING");
+          await admin.from("customer_whatsapp_messages").update({
+            delivery_status: "ACCEPTED", updated_at: now.toISOString(),
+          }).eq("reset_request_id", autoRequest.id).eq("message_type", "RECOVERY_CODE");
           await admin.from("customer_account_events").insert({
             customer_id: link.customer_id, event_type: "WHATSAPP_RESET_AUTO_REQUESTED",
             request_id: autoRequest.id,
