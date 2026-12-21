@@ -864,7 +864,7 @@ export default function App() {
         return <CustomerAccountNotificationsPanel />;
       case '/app/settings/whatsapp-recovery': {
         const canManageWhatsApp = Boolean(userSession && (
-          String(userSession.role || '').toUpperCase().replace(/\\s+/g, '_') === 'SUPER_ADMIN' ||
+          String(userSession.role || '').toUpperCase().replace(/\s+/g, '_') === 'SUPER_ADMIN' ||
           userSession.permissions.includes('settings:manage')
         ));
         if (!userSession || !canManageWhatsApp) return <UnauthorizedPage />;
