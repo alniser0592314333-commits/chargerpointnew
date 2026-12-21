@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 const registry = readFileSync("supabase/functions/sarah-ai-chat/capabilityRegistry.ts", "utf8");
 const gateway = readFileSync("supabase/functions/sarah-ai-chat/index.ts", "utf8");
 const migration = readFileSync("supabase/migrations/20261203090000_sarah_ai_order_day_routing_and_secure_reopen.sql", "utf8");
+const timezoneFix = readFileSync("supabase/migrations/20261217090000_sarah_ai_order_day_gaza_timezone.sql", "utf8");
 
 describe("Sarah order day selection and duplicate-order prevention", () => {
   it("requires a customer order read before create and directs existing same-day orders to item addition", () => {
@@ -25,10 +26,12 @@ describe("Sarah order day selection and duplicate-order prevention", () => {
     expect(gateway).toContain("const isOrderCreationRequest =");
     expect(gateway).toContain("جهاز|جوال|هاتف|موبايل|آيفون");
     expect(gateway).toContain("isOrderCreationRequest ? palestineBusinessDate : null");
-    expect(gateway).toContain('timeZone: "Asia/Jerusalem"');
-    expect(gateway).not.toContain('timeZone: "Asia/Gaza"');
+    expect(gateway).toContain('timeZone: "Asia/Gaza"');
+    expect(gateway).not.toContain('timeZone: "Asia/Jerusalem"');
     expect(registry).toContain("otherwise pass today's Palestine business date");
-    expect(migration).toContain("COALESCE(p_business_date,(now() AT TIME ZONE ''Asia/Jerusalem'')::date)");
+    expect(migration).toContain("v_date_marker text := 'v_day_date:=(now() AT TIME ZONE ''Asia/Jerusalem'')::date;'");
+    expect(timezoneFix).toContain("replace(v_definition, 'Asia/Jerusalem', 'Asia/Gaza')");
+    expect(timezoneFix).toContain("Asia/Gaza");
   });
   it("requires secure confirmation for delivered-order additions and Super Admin to reopen closed days", () => {
     expect(registry).toContain('return args.requires_bin_confirmation === true');
