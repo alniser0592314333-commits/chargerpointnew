@@ -59,5 +59,8 @@ jobs:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/whatsapp_recovery_inbox_foundation.test.sql
 
+      - name: Install Node dependencies for Deno npm imports
+        run: npm install --legacy-peer-deps
+
       - name: Type-check WhatsApp recovery inbox Edge Function
         run: deno check --no-lock supabase/functions/whatsapp-recovery-inbox/index.ts
