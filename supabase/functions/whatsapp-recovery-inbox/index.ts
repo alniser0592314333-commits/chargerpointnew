@@ -54,7 +54,10 @@ Deno.serve(async (request: Request) => {
     if (error) return respond(503, { ok: false, error: "WHATSAPP_INBOX_UNAVAILABLE" });
     const conversations = (data || []).map((row: Record<string, unknown>) => {
       const customer = Array.isArray(row.customers) ? row.customers[0] : row.customers;
-      const messages = Array.isArray(row.customer_whatsapp_messages) ? row.customer_whatsapp_messages : [];
+      const messages = Array.isArray(row.customer_whatsapp_messages)
+        ? [...row.customer_whatsapp_messages].sort((a: Record<string, unknown>, b: Record<string, unknown>) =>
+            String(a.created_at || "").localeCompare(String(b.created_at || "")))
+        : [];
       const last = messages.length ? messages[messages.length - 1] as Record<string, unknown> : null;
       return {
         id: row.id, customerId: row.customer_id, status: row.status, lastMessageAt: row.last_message_at,
