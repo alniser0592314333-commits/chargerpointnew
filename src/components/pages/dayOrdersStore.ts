@@ -5914,7 +5914,13 @@ export const createOrderWithPhase5Engine = async (
     return { success: false, error: 'يجب اختيار جهاز واحد على الأقل للطلب' };
   }
 
-  await ensureBusinessDayEntityExists(dayId);
+  // Never synthesize a parent day while creating a financial order. A missing
+  // day must be opened through createBusinessDay (which records OPEN_DAY), or
+  // restored through the explicit recovery flow after server verification.
+  await ensureStoreHydrated();
+  if (!daysMap.has(dayId)) {
+    return { success: false, error: 'اليوم غير موجود محلياً. افتح اليوم أو استعده من أدوات المزامنة أولاً.', errorCode: 'DAY_NOT_FOUND' };
+  }
   const commandId = crypto.randomUUID();
 
   try {
