@@ -278,6 +278,7 @@ export function isAuthOrNetworkError(error?: string): boolean {
     lower.includes('401') ||
     lower.includes('403') ||
     lower.includes('network') ||
+    lower.includes('load failed') ||
     lower.includes('failed to fetch') ||
     lower.includes('timeout')
   );
