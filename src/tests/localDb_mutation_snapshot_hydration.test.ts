@@ -71,4 +71,62 @@ describe('IndexedDB mutation snapshot hydration', () => {
 
     (restartedSession as any).db?.close();
   });
+
+  it('restores optimistic overlays together with pending rows and snapshots during an operational reset', async () => {
+    vi.stubGlobal('window', {});
+    const databaseName = 'pending-overlay-reset-regression';
+    const database = new IndexedDBLocalDatabase();
+    (database as any).dbName = databaseName;
+    await database.init();
+
+    await database.set('orders', 'order-preserved', {
+      id: 'order-preserved',
+      dayId: 'day-1',
+      customerId: 'customer-1',
+      status: 'pending',
+    });
+    await database.saveOutbox({
+      commandId: 'pending-order-command',
+      commandType: 'CREATE_ORDER',
+      aggregateType: 'orders',
+      aggregateId: 'order-preserved',
+      payload: { id: 'order-preserved', dayId: 'day-1' },
+      createdAt: '2026-12-26T10:00:00.000Z',
+      deviceId: 'device-1',
+      actorAdminId: 'admin-1',
+      status: 'pending',
+      retryCount: 0,
+    });
+    await database.saveMutationSnapshot({
+      commandId: 'pending-order-command',
+      mutationKey: 'order:order-preserved',
+      createdAt: '2026-12-26T10:00:00.000Z',
+      records: [{ table: 'orders', id: 'order-preserved', existed: false, data: null }],
+      items: [{ table: 'orders', id: 'order-preserved', existed: false, previousRecord: null }],
+    });
+    await database.saveOverlay({
+      commandId: 'pending-order-command',
+      mutationKey: 'order:order-preserved',
+      entityType: 'orders',
+      entityId: 'order-preserved',
+      operation: 'CREATE',
+      entityPayload: { id: 'order-preserved', dayId: 'day-1' },
+      sequence: 1,
+      createdAt: '2026-12-26T10:00:00.000Z',
+      status: 'PENDING',
+    });
+
+    await database.clearOperationalData({ preservePendingMutations: true });
+
+    expect(await database.get('orders', 'order-preserved')).toMatchObject({
+      id: 'order-preserved',
+      dayId: 'day-1',
+    });
+    expect(await database.getMutationSnapshot('pending-order-command'))
+      .toMatchObject({ commandId: 'pending-order-command' });
+    expect(await database.getOverlay('pending-order-command'))
+      .toMatchObject({ entityId: 'order-preserved', status: 'PENDING' });
+
+    (database as any).db?.close();
+  });
 });
