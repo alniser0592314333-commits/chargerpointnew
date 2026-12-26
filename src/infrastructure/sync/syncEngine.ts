@@ -1280,7 +1280,7 @@ export class SyncEngine {
               history.retryEligible = false;
               history.updatedAt = new Date().toISOString();
             } else if (res.code === 'IDEMPOTENCY_CONFLICT') {
-              item.status = 'rejected';
+              item.status = 'conflict';
             } else if (classification.errorClass === 'CONFLICT') {
               // A true version/idempotency conflict may already reflect a remote
               // mutation; keep it for explicit administrator reconciliation.
