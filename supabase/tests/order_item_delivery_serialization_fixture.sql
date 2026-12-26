@@ -43,7 +43,7 @@ BEGIN
             WHERE oi.id = v_item_uuid;
 
     WHEN 'CANCEL_ORDER_ITEM' THEN
-      v_item_uuid := (COALESCE(p_payload->>'itemId', p_payload->>'orderItemId', p_payload->>'id'))::UUID;
+            v_item_uuid := (COALESCE(p_payload->>'itemId', p_payload->>'orderItemId', p_payload->>'id'))::UUID;
 
             SELECT oi.*, o.customer_id
             INTO v_rec_item
