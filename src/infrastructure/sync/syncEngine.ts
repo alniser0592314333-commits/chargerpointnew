@@ -1220,7 +1220,7 @@ export class SyncEngine {
               item.status = 'conflict';
             }
             item.retryCount = history.attemptCount;
-            item.lastError = classification.errorClass === 'MISSING_BUSINESS_DAY'
+            item.lastError = (res.code === 'MISSING_BUSINESS_DAY' || classification.errorClass === 'MISSING_BUSINESS_DAY')
               ? `MISSING_BUSINESS_DAY: ${res.error || 'Referenced business day no longer exists'}`
               : res.error;
             if (classification.errorClass === 'AUTHORIZATION') {
