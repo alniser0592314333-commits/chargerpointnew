@@ -28,6 +28,8 @@ describe('Phase 4 Offline & Sync Engine Test Suite', () => {
     expect(isSafeTransportRetryError('RPC execute_sync_command failed [409]')).toBe(false);
     expect(isSafeTransportRetryError('VALIDATION: invalid payload')).toBe(false);
     expect(isSafeTransportRetryError('UNKNOWN: unexpected local failure')).toBe(false);
+    expect(isSafeTransportRetryError('SERVER: request timeout')).toBe(false);
+    expect(isSafeTransportRetryError('RPC: network error reported by remote procedure')).toBe(false);
   });
 
   it('handles legacy outbox rows with a missing payload without crashing dependency scheduling', () => {
