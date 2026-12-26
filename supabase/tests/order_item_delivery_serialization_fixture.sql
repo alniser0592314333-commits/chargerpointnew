@@ -33,7 +33,7 @@ DECLARE
 BEGIN
   CASE p_command_type
     WHEN 'DELIVER_ORDER_ITEM' THEN
-      v_item_uuid := (COALESCE(p_payload->>'itemId', p_payload->>'orderItemId', p_payload->>'id'))::UUID;
+            v_item_uuid := (COALESCE(p_payload->>'itemId', p_payload->>'orderItemId', p_payload->>'id'))::UUID;
 
             SELECT oi.*, o.customer_id, c.status AS cust_status, c.debt_limit_minor, c.charger_fee_exempt
             INTO v_rec_item
