@@ -1599,7 +1599,7 @@ export const reconcileAcceptedBusinessDay = async (
   }
   const allOutboxRecords = await localDb.listOutbox();
   const hasPendingCloseDay = allOutboxRecords.some(record => {
-    if (record.commandType !== 'CLOSE_DAY' || ['accepted', 'syncing', 'conflict', 'rejected'].includes(record.status)) return false;
+    if (!['CLOSE_DAY', 'CLOSE_BUSINESS_DAY'].includes(record.commandType) || ['accepted', 'syncing', 'conflict', 'rejected'].includes(record.status)) return false;
     const closePayload = (record.payload || {}) as Record<string, any>;
     return String(closePayload.id || closePayload.dayId || closePayload.day_id || '') === originalDayId;
   });
@@ -1817,7 +1817,7 @@ export const reconcileAcceptedBusinessDay = async (
       legacyCommand.payload,
       originalDayId,
       canonicalDayId,
-      ['CLOSE_DAY', 'UPDATE_BUSINESS_DAY'].includes(legacyCommand.type)
+      ['CLOSE_DAY', 'CLOSE_BUSINESS_DAY', 'UPDATE_BUSINESS_DAY'].includes(legacyCommand.type)
     );
     if (nextPayload) commandsMap.set(commandId, { ...legacyCommand, payload: nextPayload });
   }
