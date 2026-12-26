@@ -59,6 +59,9 @@ describe('canonical business-day ID reconciliation', () => {
             rpcReached: true,
           };
         }
+        expect(await localDb.getOverlay('create-order-command')).toMatchObject({
+          entityPayload: { dayId: 'server-day-id' },
+        });
         return { success: true, rpcReached: true };
       },
       pullChanges: async (cursor: number): Promise<SyncPullResponse> => ({
@@ -124,9 +127,6 @@ describe('canonical business-day ID reconciliation', () => {
       id: 'local-order-id',
       dayId: 'server-day-id',
       createdAt: '2026-12-26T06:05:00.000Z',
-    });
-    expect(await localDb.getOverlay('create-order-command')).toMatchObject({
-      entityPayload: { dayId: 'server-day-id' },
     });
     expect((await localDb.getHistoryByCommandId('create-order-command'))?.state).toBe('SUCCESS');
   });
