@@ -539,20 +539,7 @@ export const SyncCenter: React.FC = () => {
       for (const target of selected) {
         const payload = ((target.payload || {}) as any);
         target.payload = { ...payload, bin: normalizedBin, deferBinVerification: false };
-        target.status = 'pending';
-        target.retryCount = 0;
-        target.lastError = undefined;
-        await localDb.saveOutbox(target);
-
-        const hist = await localDb.getHistoryByCommandId(target.commandId);
-        if (hist) {
-          hist.state = 'PENDING';
-          hist.errorClass = undefined;
-          hist.errorMessage = undefined;
-          hist.retryEligible = undefined;
-          hist.updatedAt = new Date().toISOString();
-          await localDb.saveHistory(hist);
-        }
+        await transitionOutboxToPending(target);
       }
 
       setSelectedBinCommandIds([]);
