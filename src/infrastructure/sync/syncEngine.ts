@@ -1300,7 +1300,7 @@ export class SyncEngine {
             const shouldRollback = !isRetryableOutboxError(item.lastError) && !missingBusinessDay;
             history.state = missingBusinessDay
               ? 'BLOCKED'
-              : item.status === 'conflict'
+              : item.status === 'conflict' || classification.errorClass === 'CONFLICT' || res.code === 'IDEMPOTENCY_CONFLICT'
                 ? 'CONFLICT'
                 : isRetryableOutboxError(item.lastError)
                   ? 'FAILED_RETRYABLE'
@@ -1338,7 +1338,13 @@ export class SyncEngine {
               type: 'command_status_changed',
               commandId: item.commandId,
               groupId: item.groupId,
-              newState: missingBusinessDay ? 'BLOCKED' : 'FAILED_RETRYABLE',
+              newState: missingBusinessDay
+                ? 'BLOCKED'
+                : history.state === 'CONFLICT'
+                  ? 'CONFLICT'
+                  : history.state === 'FAILED_RETRYABLE'
+                    ? 'FAILED_RETRYABLE'
+                    : 'FAILED_PERMANENT',
               error: res.error,
               timestamp: new Date().toISOString(),
             });
