@@ -92,7 +92,7 @@ describe('canonical business-day ID reconciliation', () => {
         }
         if (request.commandType === 'CLOSE_DAY') {
           expect((request.payload as any).id).toBe('server-day-id');
-          expect(request.aggregateId).toBe('server-day-id');
+          expect((await localDb.getOutbox('close-day-command'))?.aggregateId).toBe('server-day-id');
           expect((await localDb.getHistoryByCommandId('close-day-command'))?.entityId).toBe('server-day-id');
           expect(await localDb.getOverlay('close-day-command')).toMatchObject({
             entityId: 'server-day-id',
