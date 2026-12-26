@@ -5,6 +5,9 @@ on:
     paths:
       - 'src/infrastructure/sync/**'
       - 'src/components/pages/dayOrdersStore.ts'
+      - 'src/components/settings/SyncCenter.tsx'
+      - 'src/tests/sync.test.ts'
+      - 'src/tests/phase6_16_online_create_day_pipeline.test.ts'
       - 'src/tests/fifo_payment_status_allocation.test.ts'
       - 'src/tests/business_day_canonical_id_reconciliation.test.ts'
       - '.github/workflows/sync-recovery-check.yml'
