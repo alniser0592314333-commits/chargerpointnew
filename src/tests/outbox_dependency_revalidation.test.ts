@@ -9,9 +9,17 @@ import {
   SyncCommandResponse,
   SyncPullResponse,
   OutboxScheduler,
+  isRetryableOutboxError,
 } from '../infrastructure/sync/syncEngine';
 
 describe('Outbox Dependency Revalidation & Automated Unblocking (Phase 2)', () => {
+  it('automatically retries transient transport/authentication failures but not authorization denials', () => {
+    expect(isRetryableOutboxError('NETWORK: connection timeout')).toBe(true);
+    expect(isRetryableOutboxError('AUTHENTICATION: access token expired')).toBe(true);
+    expect(isRetryableOutboxError('AUTHORIZATION: Forbidden 403')).toBe(false);
+    expect(isRetryableOutboxError('CONFLICT: version mismatch')).toBe(false);
+  });
+
   beforeEach(async () => {
     await localDb.clear();
     await initializeCanonicalSyncState();
