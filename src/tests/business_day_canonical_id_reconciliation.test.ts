@@ -47,6 +47,57 @@ describe('canonical business-day ID reconciliation', () => {
     });
   });
 
+  it('blocks a missing-day server error even when it is classified as a database constraint', async () => {
+    const engine = new SyncEngine({
+      pushCommand: async (): Promise<SyncCommandResponse> => ({
+        success: false,
+        error: 'MISSING_BUSINESS_DAY: referenced business day does not exist',
+        errorClass: 'DATABASE_CONSTRAINT',
+        failureStage: 'REMOTE_EXECUTION',
+        rpcReached: true,
+      }),
+      pullChanges: async (cursor: number): Promise<SyncPullResponse> => ({
+        changes: [],
+        latestSequence: cursor,
+        serverResetGeneration: 1,
+      }),
+    });
+    await localDb.saveMutationSnapshot({
+      commandId: 'create-order-command',
+      createdAt: '2026-12-26T06:05:00.000Z',
+      records: [{
+        table: 'orders',
+        id: 'local-order-id',
+        existed: false,
+        data: null,
+      }],
+    });
+    await engine.queueCommand(
+      'create-order-command',
+      'CREATE_ORDER',
+      'orders',
+      'local-order-id',
+      { id: 'local-order-id', dayId: 'local-day-id', customerId: 'customer-1' },
+      'device-1',
+      'admin-1'
+    );
+
+    await engine.synchronize();
+
+    const outbox = (await localDb.listOutbox()).find(item => item.commandId === 'create-order-command');
+    const history = await localDb.getHistoryByCommandId('create-order-command');
+    expect(outbox?.status).toBe('blocked');
+    expect(outbox?.lastError).toMatch(/^MISSING_BUSINESS_DAY:/);
+    expect(history).toMatchObject({
+      state: 'BLOCKED',
+      errorClass: 'MISSING_BUSINESS_DAY',
+      failureStage: 'REMOTE_EXECUTION',
+      retryEligible: false,
+    });
+    expect(await localDb.getOverlay('create-order-command')).toBeTruthy();
+    expect(await localDb.getMutationSnapshot('create-order-command')).toBeTruthy();
+  });
+
   it('repoints a blocked order to the server day ID before the dependent command is sent', async () => {
     const localDay = await localDb.get('businessDays', 'local-day-id') as any;
     await localDb.set('businessDays', 'local-day-id', {
