@@ -22,5 +22,5 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: npm run lint
-      - run: npx vitest run src/infrastructure/sync/outboxScheduler.test.ts src/tests/phaseB2_sync_history_and_classification.test.ts src/tests/fifo_payment_status_allocation.test.ts
+      - run: npx vitest run src/infrastructure/sync/outboxScheduler.test.ts src/tests/sync.test.ts src/tests/phase6_16_online_create_day_pipeline.test.ts src/tests/phaseB2_sync_history_and_classification.test.ts src/tests/fifo_payment_status_allocation.test.ts
       - run: npm run build:admin
