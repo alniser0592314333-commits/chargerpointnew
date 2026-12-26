@@ -164,12 +164,26 @@ describe('Outbox Dependency Revalidation & Automated Unblocking (Phase 2)', () =
     await engine1.synchronize();
     expect(executed).toEqual([]);
 
-    // Resolve conflict by allowing success on retry
+    // A semantic conflict is not auto-replayed. Resolve it explicitly, then
+    // requeue the same command ID so the dependency chain can proceed safely.
     hasConflict = false;
     const engine2 = new SyncEngine(transport);
     await engine2.resumePendingOutbox();
-    await engine2.synchronize();
+    expect((await localDb.getOutbox('cmd_parent'))?.status).toBe('conflict');
 
+    const parent = await localDb.getOutbox('cmd_parent');
+    expect(parent).toBeTruthy();
+    parent!.status = 'pending';
+    parent!.lastError = undefined;
+    await localDb.saveOutbox(parent!);
+    const parentHistory = await localDb.getHistoryByCommandId('cmd_parent');
+    expect(parentHistory).toBeTruthy();
+    parentHistory!.state = 'PENDING';
+    parentHistory!.errorClass = undefined;
+    parentHistory!.errorMessage = undefined;
+    await localDb.saveHistory(parentHistory!);
+
+    await engine2.synchronize();
     expect(executed).toEqual(['cmd_parent', 'cmd_child']);
   });
 
