@@ -662,6 +662,7 @@ export class IndexedDBLocalDatabase {
     const preservedRows: Array<{ table: string; id: ID; item: any }> = [];
     const preservedHistory: SyncHistoryRecord[] = [];
     const preservedSnapshots: MutationSnapshotRecord[] = [];
+    const preservedOverlays: OptimisticOverlayRecord[] = [];
 
     if (options?.preservePendingMutations) {
       const protectedStatuses = new Set<OutboxRecord['status']>([
@@ -719,6 +720,11 @@ export class IndexedDBLocalDatabase {
         if (history) preservedHistory.push(cloneForRollback(history));
         const snapshot = this.memoryMutationSnapshots.get(outbox.commandId);
         if (snapshot) preservedSnapshots.push(cloneForRollback(snapshot));
+        for (const overlay of this.memoryOverlays.values()) {
+          if (overlay.commandId === outbox.commandId || overlay.commandId.startsWith(`${outbox.commandId}:`)) {
+            preservedOverlays.push(cloneForRollback(overlay));
+          }
+        }
       }
     }
 
@@ -786,6 +792,9 @@ export class IndexedDBLocalDatabase {
       }
       for (const snapshot of preservedSnapshots) {
         await this.saveMutationSnapshot(snapshot);
+      }
+      for (const overlay of preservedOverlays) {
+        await this.saveOverlay(overlay);
       }
     }
   }
