@@ -1020,15 +1020,31 @@ export class SyncEngine {
             if (item && item.status !== 'blocked') {
               item.status = 'blocked';
               item.lastError = 'Circular dependency detected';
-              await localDb.saveOutbox(item);
-
+              const historyUpdatedAt = new Date().toISOString();
               let hist = await localDb.getHistoryByCommandId(cyclicId);
-              if (hist) {
+              if (!hist) {
+                hist = {
+                  historyId: cyclicId,
+                  commandId: cyclicId,
+                  groupId: item.groupId,
+                  commandType: item.commandType,
+                  entityType: item.aggregateType || 'UNKNOWN',
+                  entityId: item.aggregateId || cyclicId,
+                  state: 'BLOCKED',
+                  createdAt: item.createdAt || historyUpdatedAt,
+                  updatedAt: historyUpdatedAt,
+                  attemptCount: Number(item.retryCount) || 0,
+                  dependencyCommandId: item.dependencyCommandId,
+                  dependencyCommandIds: item.dependencyCommandIds,
+                  dependencies: item.dependencies,
+                  priority: item.priority,
+                };
+              } else {
                 hist.state = 'BLOCKED';
                 hist.errorMessage = 'Circular dependency detected';
-                hist.updatedAt = new Date().toISOString();
-                await localDb.saveHistory(hist);
+                hist.updatedAt = historyUpdatedAt;
               }
+              await this.persistCommandState(item, hist);
               syncEventEmitter.emit({
                 type: 'command_blocked',
                 commandId: cyclicId,
@@ -1067,14 +1083,30 @@ export class SyncEngine {
           if (missingLocalBusinessDay) {
             item.status = 'blocked';
             item.lastError = 'MISSING_BUSINESS_DAY: The order references a business day that is absent from the local authoritative cache.';
-            await localDb.saveOutbox(item);
           } else if (item.status !== 'blocked') {
             item.status = 'blocked';
             item.lastError = info.reason;
-            await localDb.saveOutbox(item);
           }
+          const historyUpdatedAt = new Date().toISOString();
           let hist = await localDb.getHistoryByCommandId(blockedId);
-          if (hist) {
+          if (!hist) {
+            hist = {
+              historyId: blockedId,
+              commandId: blockedId,
+              groupId: item.groupId,
+              commandType: item.commandType,
+              entityType: item.aggregateType || 'UNKNOWN',
+              entityId: item.aggregateId || blockedId,
+              state: 'BLOCKED',
+              createdAt: item.createdAt || historyUpdatedAt,
+              updatedAt: historyUpdatedAt,
+              attemptCount: Number(item.retryCount) || 0,
+              dependencyCommandId: item.dependencyCommandId,
+              dependencyCommandIds: item.dependencyCommandIds,
+              dependencies: item.dependencies,
+              priority: item.priority,
+            };
+          } else {
             const previousHistoryState = hist.state;
             hist.state = 'BLOCKED';
             if (missingLocalBusinessDay) {
@@ -1084,9 +1116,9 @@ export class SyncEngine {
             } else if (previousHistoryState !== 'WAITING_DEPENDENCY') {
               hist.errorMessage = info.reason;
             }
-            hist.updatedAt = new Date().toISOString();
-            await localDb.saveHistory(hist);
+            hist.updatedAt = historyUpdatedAt;
           }
+          await this.persistCommandState(item, hist);
           if (!previouslyBlocked.has(blockedId)) {
             previouslyBlocked.add(blockedId);
             syncEventEmitter.emit({
@@ -1117,13 +1149,30 @@ export class SyncEngine {
 
         if (previouslyBlocked.has(item.commandId) || item.status === 'blocked') {
           item.status = 'pending';
-          await localDb.saveOutbox(item);
+          const historyUpdatedAt = new Date().toISOString();
           let hist = await localDb.getHistoryByCommandId(item.commandId);
-          if (hist) {
+          if (!hist) {
+            hist = {
+              historyId: item.commandId,
+              commandId: item.commandId,
+              groupId: item.groupId,
+              commandType: item.commandType,
+              entityType: item.aggregateType || 'UNKNOWN',
+              entityId: item.aggregateId || item.commandId,
+              state: 'READY',
+              createdAt: item.createdAt || historyUpdatedAt,
+              updatedAt: historyUpdatedAt,
+              attemptCount: Number(item.retryCount) || 0,
+              dependencyCommandId: item.dependencyCommandId,
+              dependencyCommandIds: item.dependencyCommandIds,
+              dependencies: item.dependencies,
+              priority: item.priority,
+            };
+          } else {
             hist.state = 'READY';
-            hist.updatedAt = new Date().toISOString();
-            await localDb.saveHistory(hist);
+            hist.updatedAt = historyUpdatedAt;
           }
+          await this.persistCommandState(item, hist);
           previouslyBlocked.delete(item.commandId);
           syncEventEmitter.emit({
             type: 'command_unblocked',
