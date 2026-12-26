@@ -315,6 +315,37 @@ export function isRetryableOutboxError(error?: string): boolean {
   );
 }
 
+/**
+ * Only transport-level failures are eligible for the one-click safe recovery action.
+ * Legacy builds stored Safari's generic "Load failed" without a class; keep that
+ * exact legacy signature recoverable while never replaying idempotency conflicts,
+ * validation failures, authorization failures, or unknown local/RPC outcomes.
+ */
+export function isSafeTransportRetryError(error?: string): boolean {
+  const normalized = String(error || '').trim().toLowerCase();
+  if (!normalized) return false;
+
+  const prefix = normalized.match(/^([a-z_]+):/);
+  if (prefix) {
+    const errorClass = prefix[1].toUpperCase();
+    if (['NETWORK', 'TRANSPORT'].includes(errorClass)) return true;
+    if ([
+      'CONFLICT', 'IDEMPOTENCY_CONFLICT', 'VERSION_CONFLICT', 'VALIDATION',
+      'DATABASE_CONSTRAINT', 'AUTHORIZATION', 'AUTHENTICATION', 'NOT_FOUND',
+      'MISSING_BUSINESS_DAY', 'BUSINESS_RULE', 'UNKNOWN', 'LOCAL',
+    ].includes(errorClass)) return false;
+  }
+
+  return normalized === 'load failed' ||
+    normalized.includes('failed to fetch') ||
+    normalized.includes('network request failed') ||
+    normalized.includes('network error') ||
+    normalized.includes('connection reset') ||
+    normalized.includes('connection lost') ||
+    normalized.includes('econnrefused') ||
+    normalized.includes('timeout');
+}
+
 export function isMissingBusinessDayError(error?: string): boolean {
   const normalized = String(error || '').trim();
   return normalized === 'MISSING_BUSINESS_DAY' ||
