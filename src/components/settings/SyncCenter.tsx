@@ -5,7 +5,7 @@ import { useToast } from '../ui/Toast';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
 import { localDb, OutboxRecord, SyncHistoryRecord } from '../../infrastructure/localDb/localDb';
-import { syncEventEmitter } from '../../infrastructure/sync/syncEngine';
+import { isSafeTransportRetryError, syncEventEmitter } from '../../infrastructure/sync/syncEngine';
 import { globalSyncBridge } from '../../infrastructure/sync/syncBridge';
 import { downloadSyncFailureBundle } from '../../infrastructure/sync/syncDiagnosticExport';
 import { clearSyncDiagnosticJournal } from '../../infrastructure/sync/syncDiagnosticJournal';
@@ -244,6 +244,9 @@ export const SyncCenter: React.FC = () => {
   ).length;
 
   const failedCount = activeFailedCount;
+  const safeTransportRetryCount = outboxRecords.filter(
+    (item) => item.status === 'rejected' && isSafeTransportRetryError(item.lastError) && !isBinRequiredOutboxCommand(item)
+  ).length;
   const missingDayRecoveryCount = outboxRecords.filter(isMissingBusinessDayRecoveryItem).length;
 
   // Includes legacy payment commands rejected by the server without a BIN.
@@ -373,8 +376,24 @@ export const SyncCenter: React.FC = () => {
       return;
     }
     const firstPayload = (affected[0].payload || {}) as any;
-    const explicitDate = String(firstPayload.businessDate || firstPayload.business_date || firstPayload.date || '');
-    const createdAt = String(firstPayload.createdAt || firstPayload.created_at || '');
+    const localDay = await localDb.get('businessDays', oldDayId) as any;
+    const existingDayCreator = commands.find((item) => {
+      if (item.commandType !== 'OPEN_DAY' && item.commandType !== 'CREATE_BUSINESS_DAY') return false;
+      const payload = (item.payload || {}) as any;
+      const creatorDayId = String(payload.id || payload.businessDayId || payload.business_day_id || item.aggregateId || '');
+      return creatorDayId === oldDayId;
+    });
+    const creatorPayload = (existingDayCreator?.payload || {}) as any;
+    const explicitDate = String(
+      firstPayload.businessDate || firstPayload.business_date || firstPayload.date ||
+      localDay?.businessDate || localDay?.business_date ||
+      creatorPayload.businessDate || creatorPayload.business_date || ''
+    );
+    const createdAt = String(
+      firstPayload.createdAt || firstPayload.created_at ||
+      localDay?.createdAt || localDay?.created_at ||
+      creatorPayload.createdAt || creatorPayload.created_at || ''
+    );
     let businessDate = /^\d{4}-\d{2}-\d{2}$/.test(explicitDate)
       ? explicitDate
       : createdAt && Number.isFinite(Date.parse(createdAt))
@@ -390,6 +409,45 @@ export const SyncCenter: React.FC = () => {
     try {
       const remoteDays = await readAuthoritativeBusinessDays();
       const originalRemoteDay = remoteDays.find((day) => String(day.id) === oldDayId);
+      const originalRemoteDayClosed = Boolean(
+        originalRemoteDay && (
+          originalRemoteDay.is_closed ?? originalRemoteDay.isClosed ??
+          String(originalRemoteDay.status || '').toUpperCase() === 'CLOSED'
+        )
+      );
+      const matchingRemoteDay = remoteDays.find((day) =>
+        String(day.business_date || day.businessDate || '') === businessDate
+      );
+      const matchingRemoteDayClosed = Boolean(
+        matchingRemoteDay && (
+          matchingRemoteDay.is_closed ?? matchingRemoteDay.isClosed ??
+          String(matchingRemoteDay.status || '').toUpperCase() === 'CLOSED'
+        )
+      );
+
+      // A legacy transport failure may have left the original OPEN_DAY rejected.
+      // Retry that exact command ID and payload; the canonical RPC's idempotency
+      // contract returns its prior result or safely executes it once if absent.
+      // Never manufacture a second day-creation command while the original exists.
+      if (
+        existingDayCreator &&
+        existingDayCreator.status === 'rejected' &&
+        isSafeTransportRetryError(existingDayCreator.lastError) &&
+        !originalRemoteDayClosed &&
+        !matchingRemoteDayClosed
+      ) {
+        await transitionOutboxToPending(existingDayCreator);
+        await refreshSyncData();
+        showToast(
+          locale === 'ar'
+            ? 'وجدت أمر فتح اليوم الأصلي المتعثر. أعدنا نفس الأمر بمعرّفه وبياناته الأصلية، وسيعالج محرك المزامنة الطلبات التابعة بعد تأكيد الخادم.'
+            : 'Found the original failed day-opening command. Retrying the same command ID and payload; dependent orders will resume after server confirmation.',
+          'info'
+        );
+        await globalSyncBridge.requestManualSync();
+        return;
+      }
+
       if (originalRemoteDay) {
         const originalDayClosed = Boolean(originalRemoteDay.is_closed ?? originalRemoteDay.isClosed ?? String(originalRemoteDay.status || '').toUpperCase() === 'CLOSED');
         if (originalDayClosed) {
@@ -403,7 +461,7 @@ export const SyncCenter: React.FC = () => {
           : 'The original day exists and is open on the server. No changes were made because the rejection is not caused by a deleted day; export sync diagnostics for review.', 'error');
         return;
       }
-      const matchingDay = remoteDays.find((day) => String(day.business_date || day.businessDate || '') === businessDate);
+      const matchingDay = matchingRemoteDay;
       let targetDayId = '';
       let createdDayCommandId: string | null = null;
       let authoritativeDay: any = null;
@@ -619,8 +677,8 @@ export const SyncCenter: React.FC = () => {
     }
   };
 
-  // Requeue failed commands in FIFO order. The sync engine's scheduler then
-  // enforces dependencies and processes ready commands oldest-first.
+  // Retry only known transport failures. Never bulk-replay conflicts, validation
+  // failures, or unknown RPC outcomes; those require authoritative reconciliation.
   const handleRetryFailedOldestFirst = async () => {
     if (!isOnline) {
       showToast(locale === 'ar' ? 'لا يوجد اتصال بالإنترنت' : 'You are offline', 'error');
@@ -631,13 +689,20 @@ export const SyncCenter: React.FC = () => {
       const outbox = await localDb.listOutbox();
       const failedCommands = outbox
         .filter((item) =>
-          (item.status === 'rejected' || item.status === 'conflict') &&
-          !isMissingBusinessDayRecoveryItem(item)
+          item.status === 'rejected' &&
+          isSafeTransportRetryError(item.lastError) &&
+          !isMissingBusinessDayRecoveryItem(item) &&
+          !isBinRequiredOutboxCommand(item)
         )
         .sort((a, b) => new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime());
 
       if (failedCommands.length === 0) {
-        showToast(locale === 'ar' ? 'لا توجد عمليات فاشلة لإعادة المحاولة' : 'No failed operations to retry', 'info');
+        showToast(
+          locale === 'ar'
+            ? 'لا توجد عمليات نقل فاشلة آمنة لإعادة المحاولة. التعارضات وأخطاء الصلاحيات والتحقق تحتاج مراجعة منفصلة.'
+            : 'No safely retryable transport failures. Conflicts, authorization, and validation errors require separate review.',
+          'info'
+        );
         return;
       }
 
@@ -1120,11 +1185,11 @@ export const SyncCenter: React.FC = () => {
                 variant="outline"
                 size="sm"
                 onClick={handleRetryFailedOldestFirst}
-                disabled={isSyncing || !isOnline || activeFailedCount === 0}
+                disabled={isSyncing || !isOnline || safeTransportRetryCount === 0}
                 className="text-xs h-8 px-3 cursor-pointer border-gray-300 dark:border-[#31554e] text-gray-700 dark:text-[#c1d5c8] hover:bg-gray-100 dark:hover:bg-[#0c2823] rounded-md"
               >
                 <Play className={`w-3.5 h-3.5 ${isRTL ? 'ml-1.5' : 'mr-1.5'}`} />
-                <span>{locale === 'ar' ? `إعادة محاولة الفاشلة (${activeFailedCount})` : `Retry Failed (${activeFailedCount})`}</span>
+                <span>{locale === 'ar' ? `إعادة محاولة أخطاء الاتصال الآمنة (${safeTransportRetryCount})` : `Retry Safe Network Failures (${safeTransportRetryCount})`}</span>
               </Button>
 
               <Button
