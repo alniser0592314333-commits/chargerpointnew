@@ -48,6 +48,22 @@ describe('canonical business-day ID reconciliation', () => {
   });
 
   it('repoints a blocked order to the server day ID before the dependent command is sent', async () => {
+    await localDb.saveMutationSnapshot({
+      commandId: 'update-order-command',
+      createdAt: '2026-12-26T06:06:00.000Z',
+      records: [{
+        table: 'orders',
+        id: 'local-order-id',
+        existed: true,
+        data: { id: 'local-order-id', dayId: 'local-day-id', createdAt: '2026-12-26T06:05:00.000Z' },
+      }],
+      items: [{
+        table: 'orders',
+        id: 'local-order-id',
+        existed: true,
+        previousRecord: { id: 'local-order-id', dayId: 'local-day-id' },
+      }],
+    });
     const requests: SyncCommandRequest[] = [];
     const transport = {
       pushCommand: async (request: SyncCommandRequest): Promise<SyncCommandResponse> => {
@@ -128,6 +144,9 @@ describe('canonical business-day ID reconciliation', () => {
       dayId: 'server-day-id',
       createdAt: '2026-12-26T06:05:00.000Z',
     });
+    const updatedSnapshot = await localDb.getMutationSnapshot('update-order-command');
+    expect(updatedSnapshot?.records?.[0].data).toMatchObject({ dayId: 'server-day-id' });
+    expect(updatedSnapshot?.items?.[0].previousRecord).toMatchObject({ dayId: 'server-day-id' });
     expect((await localDb.getHistoryByCommandId('create-order-command'))?.state).toBe('SUCCESS');
   });
   it('keeps the original day ID when the authoritative server confirms that same ID', async () => {
