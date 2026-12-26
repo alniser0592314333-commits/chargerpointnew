@@ -1648,7 +1648,11 @@ export const reconcileAcceptedBusinessDay = async (
       String(currentPayload.dayId || currentPayload.day_id || '') === originalDayId
     );
     if (!nextPayload && !orderReferencesOriginalDay && !businessDayCommandReferencesOriginal) continue;
-    const nextRecord: OutboxRecord = { ...record, payload: nextPayload || currentPayload };
+    const nextRecord: OutboxRecord = {
+      ...record,
+      aggregateId: includeEntityId && record.aggregateId === originalDayId ? canonicalDayId : record.aggregateId,
+      payload: nextPayload || currentPayload,
+    };
     if (
       (orderReferencesOriginalDay || businessDayCommandReferencesOriginal) &&
       command.commandId &&
@@ -1659,38 +1663,51 @@ export const reconcileAcceptedBusinessDay = async (
       nextRecord.dependencies = Array.from(new Set([...(record.dependencies || []), command.commandId]));
       nextRecord.dependencyCommandId = nextRecord.dependencyCommandId || command.commandId;
     }
-    if (nextRecord.status === 'blocked' && String(nextRecord.lastError || '').startsWith('MISSING_BUSINESS_DAY:')) {
+    const missingDayBlocked = nextRecord.status === 'blocked'
+      && String(nextRecord.lastError || '').startsWith('MISSING_BUSINESS_DAY:');
+    if (missingDayBlocked) {
       nextRecord.status = 'pending';
       nextRecord.lastError = undefined;
+    }
+    if (businessDayCommandReferencesOriginal || missingDayBlocked) {
       const history = await localDb.getHistoryByCommandId(nextRecord.commandId);
       const historyUpdatedAt = new Date().toISOString();
-      historiesToUpdate.push(history ? {
-        ...history,
-        state: 'PENDING',
-        errorClass: undefined,
-        errorMessage: undefined,
-        errorDetails: undefined,
-        errorHint: undefined,
-        failureStage: undefined,
-        retryEligible: undefined,
-        nextRetryAt: undefined,
-        updatedAt: historyUpdatedAt,
-      } : {
-        historyId: nextRecord.commandId,
-        commandId: nextRecord.commandId,
-        groupId: nextRecord.groupId,
-        commandType: nextRecord.commandType,
-        entityType: nextRecord.aggregateType,
-        entityId: nextRecord.aggregateId,
-        state: 'PENDING',
-        createdAt: nextRecord.createdAt || historyUpdatedAt,
-        updatedAt: historyUpdatedAt,
-        attemptCount: Number(nextRecord.retryCount) || 0,
-        dependencyCommandId: nextRecord.dependencyCommandId,
-        dependencyCommandIds: nextRecord.dependencyCommandIds,
-        dependencies: nextRecord.dependencies,
-        priority: nextRecord.priority,
-      });
+      if (history) {
+        const nextHistory: SyncHistoryRecord = {
+          ...history,
+          entityId: businessDayCommandReferencesOriginal ? canonicalDayId : history.entityId,
+          updatedAt: historyUpdatedAt,
+        };
+        if (missingDayBlocked) {
+          nextHistory.state = 'PENDING';
+          nextHistory.errorClass = undefined;
+          nextHistory.errorMessage = undefined;
+          nextHistory.errorDetails = undefined;
+          nextHistory.errorHint = undefined;
+          nextHistory.failureStage = undefined;
+          nextHistory.retryEligible = undefined;
+          nextHistory.nextRetryAt = undefined;
+        }
+        historiesToUpdate.push(nextHistory);
+      } else {
+        historiesToUpdate.push({
+          historyId: nextRecord.commandId,
+          commandId: nextRecord.commandId,
+          groupId: nextRecord.groupId,
+          commandType: nextRecord.commandType,
+          entityType: nextRecord.aggregateType,
+          entityId: businessDayCommandReferencesOriginal ? canonicalDayId : nextRecord.aggregateId,
+          state: missingDayBlocked ? 'PENDING' : nextRecord.status === 'blocked' ? 'BLOCKED' : 'PENDING',
+          createdAt: nextRecord.createdAt || historyUpdatedAt,
+          updatedAt: historyUpdatedAt,
+          attemptCount: Number(nextRecord.retryCount) || 0,
+          dependencyCommandId: nextRecord.dependencyCommandId,
+          dependencyCommandIds: nextRecord.dependencyCommandIds,
+          dependencies: nextRecord.dependencies,
+          priority: nextRecord.priority,
+          errorMessage: nextRecord.lastError,
+        });
+      }
     }
     outboxToUpdate.push(nextRecord);
   }
