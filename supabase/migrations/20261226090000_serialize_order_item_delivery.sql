@@ -1,23 +1,39 @@
 BEGIN;
 
--- Serialize delivery for the same order item across devices. The command-level
--- advisory lock is keyed by command_id, so two devices with different command
--- IDs can otherwise both observe an unrecognized item before either inserts
--- its ledger charge. Lock only the order_items row; the existing unique ledger
--- index remains a second line of defense.
+-- Serialize delivery of an order item across devices with different command IDs.
+-- Lock the parent order first (matching CANCEL_ORDER's lock order), then the
+-- item row. CANCEL_ORDER_ITEM also locks the item row so delivery and
+-- cancellation cannot race. The unique financial-ledger index remains a
+-- second line of defense.
 DO $migration$
 DECLARE
   v_target regprocedure;
   v_definition text;
-  v_old text := $old$
+  v_old_delivery text := $old_delivery$
+            v_item_uuid := (COALESCE(p_payload->>'itemId', p_payload->>'orderItemId', p_payload->>'id'))::UUID;
+
             SELECT oi.*, o.customer_id, c.status AS cust_status, c.debt_limit_minor, c.charger_fee_exempt
             INTO v_rec_item
             FROM public.order_items oi
             JOIN public.orders o ON oi.order_id = o.id
             JOIN public.customers c ON o.customer_id = c.id
             WHERE oi.id = v_item_uuid;
-$old$;
-  v_new text := $new$
+$old_delivery$;
+  v_new_delivery text := $new_delivery$
+            v_item_uuid := (COALESCE(p_payload->>'itemId', p_payload->>'orderItemId', p_payload->>'id'))::UUID;
+
+            SELECT oi.order_id
+            INTO v_order_uuid
+            FROM public.order_items oi
+            WHERE oi.id = v_item_uuid;
+
+            IF v_order_uuid IS NOT NULL THEN
+                PERFORM 1
+                FROM public.orders o
+                WHERE o.id = v_order_uuid
+                FOR UPDATE;
+            END IF;
+
             SELECT oi.*, o.customer_id, c.status AS cust_status, c.debt_limit_minor, c.charger_fee_exempt
             INTO v_rec_item
             FROM public.order_items oi
@@ -25,8 +41,24 @@ $old$;
             JOIN public.customers c ON o.customer_id = c.id
             WHERE oi.id = v_item_uuid
             FOR UPDATE OF oi;
-$new$;
-  v_occurrences integer;
+$new_delivery$;
+  v_old_cancel text := $old_cancel$
+            SELECT oi.*, o.customer_id
+            INTO v_rec_item
+            FROM public.order_items oi
+            JOIN public.orders o ON oi.order_id = o.id
+            WHERE oi.id = v_item_uuid;
+$old_cancel$;
+  v_new_cancel text := $new_cancel$
+            SELECT oi.*, o.customer_id
+            INTO v_rec_item
+            FROM public.order_items oi
+            JOIN public.orders o ON oi.order_id = o.id
+            WHERE oi.id = v_item_uuid
+            FOR UPDATE OF oi;
+$new_cancel$;
+  v_delivery_occurrences integer;
+  v_cancel_occurrences integer;
 BEGIN
   v_target := to_regprocedure(
     'public.execute_canonical_sync_command_unlocked_internal(uuid,text,jsonb,text,text,uuid)'
@@ -38,20 +70,39 @@ BEGIN
 
   v_definition := pg_get_functiondef(v_target);
 
-  IF position(v_new IN v_definition) = 0 THEN
-    v_occurrences := (
-      length(v_definition) - length(replace(v_definition, v_old, ''))
-    ) / length(v_old);
+  IF position(v_new_delivery IN v_definition) = 0 THEN
+    v_delivery_occurrences := (
+      length(v_definition) - length(replace(v_definition, v_old_delivery, ''))
+    ) / length(v_old_delivery);
 
-    IF v_occurrences <> 1 THEN
+    IF v_delivery_occurrences <> 1 THEN
       RAISE EXCEPTION
-        'Expected exactly one DELIVER_ORDER_ITEM row lookup to serialize, found %',
-        v_occurrences;
+        'Expected exactly one DELIVER_ORDER_ITEM lookup to serialize, found %',
+        v_delivery_occurrences;
     END IF;
 
-    v_definition := replace(v_definition, v_old, v_new);
-    EXECUTE v_definition;
+    v_definition := replace(v_definition, v_old_delivery, v_new_delivery);
   END IF;
+
+  IF position(v_new_cancel IN v_definition) = 0 THEN
+    v_cancel_occurrences := (
+      length(v_definition) - length(replace(v_definition, v_old_cancel, ''))
+    ) / length(v_old_cancel);
+
+    IF v_cancel_occurrences <> 1 THEN
+      RAISE EXCEPTION
+        'Expected exactly one CANCEL_ORDER_ITEM lookup to serialize, found %',
+        v_cancel_occurrences;
+    END IF;
+
+    v_definition := replace(v_definition, v_old_cancel, v_new_cancel);
+  END IF;
+
+  IF position(v_new_delivery IN v_definition) = 0 OR position(v_new_cancel IN v_definition) = 0 THEN
+    RAISE EXCEPTION 'Delivery/cancellation serialization patch did not apply completely';
+  END IF;
+
+  EXECUTE v_definition;
 END;
 $migration$;
 
