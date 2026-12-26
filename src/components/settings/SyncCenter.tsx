@@ -430,7 +430,7 @@ export const SyncCenter: React.FC = () => {
         if (restored.created) createdDayCommandId = restored.commandId || targetDayId;
       }
       const recoveryCommand = {
-        commandId: createdDayCommandId || oldDayId,
+        commandId: createdDayCommandId || '',
         commandType: 'OPEN_DAY',
         aggregateType: 'business_days',
         aggregateId: oldDayId,
