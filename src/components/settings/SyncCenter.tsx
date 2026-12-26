@@ -74,6 +74,58 @@ const isMissingBusinessDayRecoveryItem = (item: OutboxRecord): boolean => {
   );
 };
 
+const transitionOutboxToPending = async (item: OutboxRecord): Promise<OutboxRecord> => {
+  const now = new Date().toISOString();
+  const nextItem: OutboxRecord = {
+    ...item,
+    status: 'pending',
+    lastError: undefined,
+    nextRetryAt: undefined,
+  };
+  const previousHistory = await localDb.getHistoryByCommandId(item.commandId);
+  const nextHistory: SyncHistoryRecord = previousHistory
+    ? {
+        ...previousHistory,
+        state: 'PENDING',
+        errorClass: undefined,
+        errorMessage: undefined,
+        errorDetails: undefined,
+        errorHint: undefined,
+        failureStage: undefined,
+        retryEligible: undefined,
+        nextRetryAt: undefined,
+        updatedAt: now,
+      }
+    : {
+        historyId: item.commandId,
+        commandId: item.commandId,
+        groupId: item.groupId,
+        commandType: item.commandType,
+        entityType: item.aggregateType,
+        entityId: item.aggregateId,
+        state: 'PENDING',
+        createdAt: item.createdAt || now,
+        updatedAt: now,
+        attemptCount: Number(item.retryCount) || 0,
+        dependencyCommandId: item.dependencyCommandId,
+        dependencyCommandIds: item.dependencyCommandIds,
+        dependencies: item.dependencies,
+        priority: item.priority,
+      };
+  await localDb.runTransaction(['outbox', 'syncHistory'], 'readwrite', (tx) => {
+    localDb.saveOutboxWithTx(tx, nextItem);
+    localDb.saveHistoryWithTx(tx, nextHistory);
+  });
+  syncEventEmitter.emit({
+    type: 'command_status_changed',
+    commandId: item.commandId,
+    groupId: item.groupId,
+    newState: 'PENDING',
+    timestamp: now,
+  });
+  return nextItem;
+};
+
 export const SyncCenter: React.FC = () => {
   const { locale, isRTL } = useI18n();
   const { showToast } = useToast();
@@ -416,10 +468,14 @@ export const SyncCenter: React.FC = () => {
           : 'This operation requires business-day recovery, not a normal retry. Its data is still preserved.', 'error');
         return;
       }
+      if (target && isBinRequiredOutboxCommand(target)) {
+        showToast(locale === 'ar'
+          ? 'هذه العملية تحتاج إدخال BIN أولاً.'
+          : 'This command requires BIN authorization first.', 'error');
+        return;
+      }
       if (target) {
-        target.status = 'pending';
-        target.retryCount = 0;
-        await localDb.saveOutbox(target);
+        await transitionOutboxToPending(target);
         await refreshSyncData();
         showToast(
           locale === 'ar' ? 'تم تحرير العملية بنجاح، جاري إعادة المزامنة...' : 'Command unblocked. Starting sync...',
@@ -531,10 +587,12 @@ export const SyncCenter: React.FC = () => {
       const outbox = await localDb.listOutbox();
       let count = 0;
       for (const item of outbox) {
-        if (item.status === 'blocked' && !isMissingBusinessDayRecoveryItem(item)) {
-          item.status = 'pending';
-          item.retryCount = 0;
-          await localDb.saveOutbox(item);
+        if (
+          item.status === 'blocked' &&
+          !isMissingBusinessDayRecoveryItem(item) &&
+          !isBinRequiredOutboxCommand(item)
+        ) {
+          await transitionOutboxToPending(item);
           count++;
         }
       }
@@ -571,7 +629,10 @@ export const SyncCenter: React.FC = () => {
     try {
       const outbox = await localDb.listOutbox();
       const failedCommands = outbox
-        .filter((item) => item.status === 'rejected' || item.status === 'conflict')
+        .filter((item) =>
+          (item.status === 'rejected' || item.status === 'conflict') &&
+          !isMissingBusinessDayRecoveryItem(item)
+        )
         .sort((a, b) => new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime());
 
       if (failedCommands.length === 0) {
@@ -610,24 +671,7 @@ export const SyncCenter: React.FC = () => {
           break;
         }
 
-        item.status = 'pending';
-        item.retryCount = 0;
-        item.lastError = undefined;
-        item.nextRetryAt = undefined;
-        await localDb.saveOutbox(item);
-
-        const history = await localDb.getHistoryByCommandId(item.commandId);
-        if (history) {
-          history.state = 'PENDING';
-          history.errorClass = undefined;
-          history.errorMessage = undefined;
-          history.errorDetails = undefined;
-          history.errorHint = undefined;
-          history.failureStage = undefined;
-          history.retryEligible = undefined;
-          history.updatedAt = new Date().toISOString();
-          await localDb.saveHistory(history);
-        }
+        await transitionOutboxToPending(item);
         requeued++;
       }
 
