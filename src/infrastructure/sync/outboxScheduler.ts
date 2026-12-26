@@ -469,11 +469,16 @@ export class OutboxScheduler {
               const isItemDep =
                 (candidate.commandType === 'DELIVER_ORDER_ITEM' || candidate.commandType === 'CANCEL_ORDER_ITEM' || (candidate.payload as any)?.itemId || (candidate.payload as any)?.orderItemId) &&
                 ((candidate.payload as any)?.itemId === depId || (candidate.payload as any)?.orderItemId === depId);
+              const payload = (candidate.payload || {}) as any;
               const isExplicitDep =
                 candidate.dependencyCommandId === depId ||
                 candidate.dependencyCommandIds?.includes(depId) ||
                 candidate.dependencies?.includes(depId) ||
-                (candidate.payload as any)?.dependencyCommandId === depId;
+                payload.dependencyCommandId === depId ||
+                (Array.isArray(payload.dependencyCommandIds) && payload.dependencyCommandIds.includes(depId)) ||
+                (Array.isArray(payload.dependencies) && payload.dependencies.includes(depId)) ||
+                payload.dependsOn === depId ||
+                (Array.isArray(payload.dependsOn) && payload.dependsOn.includes(depId));
 
               if (isDayDep || isOrderDep || isItemDep || isExplicitDep) {
                 unsatisfied.push(depId);

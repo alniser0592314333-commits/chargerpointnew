@@ -12,7 +12,7 @@ import { clearSyncDiagnosticJournal } from '../../infrastructure/sync/syncDiagno
 import { authService } from '../../services/auth/authService';
 import { invokeSupabaseRpc } from '../../services/supabase/client';
 import { getLocalBusinessDateStr } from '../../utils/dateFormatter';
-import { cacheAuthoritativeBusinessDay, relinkLocalOrderBusinessDay, restoreMissingBusinessDay } from '../pages/dayOrdersStore';
+import { reconcileAcceptedBusinessDay, restoreMissingBusinessDay } from '../pages/dayOrdersStore';
 import {
   RefreshCw,
   CheckCircle2,
@@ -66,12 +66,64 @@ const isMissingBusinessDayRecoveryItem = (item: OutboxRecord): boolean => {
   const error = String(item.lastError || '');
   const payload = (item.payload || {}) as any;
   const dayId = String(payload.dayId || payload.day_id || '');
-  return error.startsWith('MISSING_BUSINESS_DAY:') || (
+  return error === 'MISSING_BUSINESS_DAY' || error.startsWith('MISSING_BUSINESS_DAY:') || (
     item.commandType === 'CREATE_ORDER' && (
       /business day not found or closed|orders_day_id_fkey|business_days.*day_id|foreign key.*day_id/i.test(error) ||
       (item.status === 'blocked' && Boolean(dayId) && error.includes(dayId) && /waiting for dependencies/i.test(error))
     )
   );
+};
+
+const transitionOutboxToPending = async (item: OutboxRecord): Promise<OutboxRecord> => {
+  const now = new Date().toISOString();
+  const nextItem: OutboxRecord = {
+    ...item,
+    status: 'pending',
+    lastError: undefined,
+    nextRetryAt: undefined,
+  };
+  const previousHistory = await localDb.getHistoryByCommandId(item.commandId);
+  const nextHistory: SyncHistoryRecord = previousHistory
+    ? {
+        ...previousHistory,
+        state: 'PENDING',
+        errorClass: undefined,
+        errorMessage: undefined,
+        errorDetails: undefined,
+        errorHint: undefined,
+        failureStage: undefined,
+        retryEligible: undefined,
+        nextRetryAt: undefined,
+        updatedAt: now,
+      }
+    : {
+        historyId: item.commandId,
+        commandId: item.commandId,
+        groupId: item.groupId,
+        commandType: item.commandType,
+        entityType: item.aggregateType,
+        entityId: item.aggregateId,
+        state: 'PENDING',
+        createdAt: item.createdAt || now,
+        updatedAt: now,
+        attemptCount: Number(item.retryCount) || 0,
+        dependencyCommandId: item.dependencyCommandId,
+        dependencyCommandIds: item.dependencyCommandIds,
+        dependencies: item.dependencies,
+        priority: item.priority,
+      };
+  await localDb.runTransaction(['outbox', 'syncHistory'], 'readwrite', (tx) => {
+    localDb.saveOutboxWithTx(tx, nextItem);
+    localDb.saveHistoryWithTx(tx, nextHistory);
+  });
+  syncEventEmitter.emit({
+    type: 'command_status_changed',
+    commandId: item.commandId,
+    groupId: item.groupId,
+    newState: 'PENDING',
+    timestamp: now,
+  });
+  return nextItem;
 };
 
 export const SyncCenter: React.FC = () => {
@@ -313,7 +365,7 @@ export const SyncCenter: React.FC = () => {
     const commands = await localDb.listOutbox();
     const affected = commands.filter((item) => {
       const payload = (item.payload || {}) as any;
-      return item.commandType === 'CREATE_ORDER' && item.status !== 'accepted' && String(payload.dayId || payload.day_id || '') === oldDayId;
+      return item.commandType === 'CREATE_ORDER' && !['accepted', 'syncing', 'conflict', 'rejected'].includes(item.status) && String(payload.dayId || payload.day_id || '') === oldDayId;
     });
     if (affected.length === 0) {
       showToast(locale === 'ar' ? 'لم نعد نجد طلبات معلقة مرتبطة بهذا اليوم.' : 'No queued orders reference this missing day.', 'info');
@@ -354,6 +406,7 @@ export const SyncCenter: React.FC = () => {
       const matchingDay = remoteDays.find((day) => String(day.business_date || day.businessDate || '') === businessDate);
       let targetDayId = '';
       let createdDayCommandId: string | null = null;
+      let authoritativeDay: any = null;
       if (matchingDay) {
         const matchingDayClosed = Boolean(matchingDay.is_closed ?? matchingDay.isClosed ?? String(matchingDay.status || '').toUpperCase() === 'CLOSED');
         if (matchingDayClosed) {
@@ -367,7 +420,20 @@ export const SyncCenter: React.FC = () => {
           : 'A canonical day already exists for ' + businessDate + '. Reattach ' + affected.length + ' queued orders without changing payments or balances?');
         if (!confirmed) return;
         targetDayId = String(matchingDay.id);
-        await cacheAuthoritativeBusinessDay(matchingDay);
+        const snapshotTimestamp = new Date().toISOString();
+        authoritativeDay = {
+          id: targetDayId,
+          businessDate: String(matchingDay.business_date || matchingDay.businessDate || businessDate),
+          displayNumber: matchingDay.display_number ?? matchingDay.displayNumber,
+          status: String(matchingDay.status || 'OPEN').toUpperCase(),
+          isClosed: Boolean(matchingDay.is_closed ?? matchingDay.isClosed),
+          openedAt: matchingDay.opened_at ?? matchingDay.openedAt,
+          closedAt: matchingDay.closed_at ?? matchingDay.closedAt,
+          closedBy: matchingDay.closed_by ?? matchingDay.closedBy,
+          createdAt: String(matchingDay.created_at || matchingDay.createdAt || snapshotTimestamp),
+          updatedAt: String(matchingDay.updated_at || matchingDay.updatedAt || snapshotTimestamp),
+          version: Number(matchingDay.version || 1),
+        };
       } else {
         const confirmed = window.confirm(locale === 'ar'
           ? 'لم أجد يوماً على الخادم بتاريخ ' + businessDate + '. هل أنشئ اليوم بنفس معرّف اليوم الأصلي ثم أستعيد ' + affected.length + ' طلباً؟'
@@ -377,40 +443,25 @@ export const SyncCenter: React.FC = () => {
         targetDayId = restored.dayId;
         if (restored.created) createdDayCommandId = restored.commandId || targetDayId;
       }
-      const freshOutbox = await localDb.listOutbox();
-      const commandsToRelink = freshOutbox.filter((item) => {
-        const payload = (item.payload || {}) as any;
-        return item.commandType === 'CREATE_ORDER' && item.status !== 'accepted' && String(payload.dayId || payload.day_id || '') === oldDayId;
+      const recoveryCommand = {
+        commandId: createdDayCommandId || '',
+        commandType: 'OPEN_DAY',
+        aggregateType: 'business_days',
+        aggregateId: oldDayId,
+        payload: { id: oldDayId, businessDate },
+        status: createdDayCommandId ? 'pending' : 'accepted',
+        retryCount: 0,
+        createdAt: new Date().toISOString(),
+        deviceId: '',
+        actorAdminId: '',
+      } as OutboxRecord;
+      await reconcileAcceptedBusinessDay(recoveryCommand, {
+        success: true,
+        result: { businessDayId: targetDayId, businessDay: authoritativeDay || undefined },
+        rpcReached: true,
       });
-      for (const item of commandsToRelink) {
-        const payload = (item.payload || {}) as any;
-        item.payload = { ...payload, dayId: targetDayId, ...(payload.day_id ? { day_id: targetDayId } : {}) };
-        item.status = 'pending';
-        item.retryCount = 0;
-        item.lastError = undefined;
-        item.nextRetryAt = undefined;
-        if (createdDayCommandId && item.commandId !== createdDayCommandId) {
-          item.dependencyCommandIds = Array.from(new Set([...(item.dependencyCommandIds || []), createdDayCommandId]));
-          item.dependencies = Array.from(new Set([...(item.dependencies || []), createdDayCommandId]));
-          item.dependencyCommandId = item.dependencyCommandId || createdDayCommandId;
-        }
-        await localDb.saveOutbox(item);
-        const orderId = String(payload.id || payload.orderId || item.aggregateId);
-        await relinkLocalOrderBusinessDay(orderId, targetDayId, payload, item.commandId);
-        const history = await localDb.getHistoryByCommandId(item.commandId);
-        if (history) {
-          history.state = 'PENDING';
-          history.errorClass = undefined;
-          history.errorMessage = undefined;
-          history.errorDetails = undefined;
-          history.errorHint = undefined;
-          history.retryEligible = undefined;
-          history.updatedAt = new Date().toISOString();
-          await localDb.saveHistory(history);
-        }
-      }
       await refreshSyncData();
-      showToast(locale === 'ar' ? 'تم تجهيز ' + commandsToRelink.length + ' طلباً للاستعادة. جارٍ التحقق من المزامنة.' : 'Prepared ' + commandsToRelink.length + ' orders for recovery. Verifying sync now.', 'success');
+      showToast(locale === 'ar' ? 'تم تجهيز ' + affected.length + ' طلباً للاستعادة. جارٍ التحقق من المزامنة.' : 'Prepared ' + affected.length + ' orders for recovery. Verifying sync now.', 'success');
       await globalSyncBridge.requestManualSync();
     } catch (err: any) {
       showToast(err?.message || (locale === 'ar' ? 'تعذرت استعادة اليوم والطلبات.' : 'Could not recover the day and queued orders.'), 'error');
@@ -431,10 +482,14 @@ export const SyncCenter: React.FC = () => {
           : 'This operation requires business-day recovery, not a normal retry. Its data is still preserved.', 'error');
         return;
       }
+      if (target && isBinRequiredOutboxCommand(target)) {
+        showToast(locale === 'ar'
+          ? 'هذه العملية تحتاج إدخال BIN أولاً.'
+          : 'This command requires BIN authorization first.', 'error');
+        return;
+      }
       if (target) {
-        target.status = 'pending';
-        target.retryCount = 0;
-        await localDb.saveOutbox(target);
+        await transitionOutboxToPending(target);
         await refreshSyncData();
         showToast(
           locale === 'ar' ? 'تم تحرير العملية بنجاح، جاري إعادة المزامنة...' : 'Command unblocked. Starting sync...',
@@ -484,20 +539,7 @@ export const SyncCenter: React.FC = () => {
       for (const target of selected) {
         const payload = ((target.payload || {}) as any);
         target.payload = { ...payload, bin: normalizedBin, deferBinVerification: false };
-        target.status = 'pending';
-        target.retryCount = 0;
-        target.lastError = undefined;
-        await localDb.saveOutbox(target);
-
-        const hist = await localDb.getHistoryByCommandId(target.commandId);
-        if (hist) {
-          hist.state = 'PENDING';
-          hist.errorClass = undefined;
-          hist.errorMessage = undefined;
-          hist.retryEligible = undefined;
-          hist.updatedAt = new Date().toISOString();
-          await localDb.saveHistory(hist);
-        }
+        await transitionOutboxToPending(target);
       }
 
       setSelectedBinCommandIds([]);
@@ -546,10 +588,12 @@ export const SyncCenter: React.FC = () => {
       const outbox = await localDb.listOutbox();
       let count = 0;
       for (const item of outbox) {
-        if (item.status === 'blocked' && !isMissingBusinessDayRecoveryItem(item)) {
-          item.status = 'pending';
-          item.retryCount = 0;
-          await localDb.saveOutbox(item);
+        if (
+          item.status === 'blocked' &&
+          !isMissingBusinessDayRecoveryItem(item) &&
+          !isBinRequiredOutboxCommand(item)
+        ) {
+          await transitionOutboxToPending(item);
           count++;
         }
       }
@@ -586,7 +630,10 @@ export const SyncCenter: React.FC = () => {
     try {
       const outbox = await localDb.listOutbox();
       const failedCommands = outbox
-        .filter((item) => item.status === 'rejected' || item.status === 'conflict')
+        .filter((item) =>
+          (item.status === 'rejected' || item.status === 'conflict') &&
+          !isMissingBusinessDayRecoveryItem(item)
+        )
         .sort((a, b) => new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime());
 
       if (failedCommands.length === 0) {
@@ -625,24 +672,7 @@ export const SyncCenter: React.FC = () => {
           break;
         }
 
-        item.status = 'pending';
-        item.retryCount = 0;
-        item.lastError = undefined;
-        item.nextRetryAt = undefined;
-        await localDb.saveOutbox(item);
-
-        const history = await localDb.getHistoryByCommandId(item.commandId);
-        if (history) {
-          history.state = 'PENDING';
-          history.errorClass = undefined;
-          history.errorMessage = undefined;
-          history.errorDetails = undefined;
-          history.errorHint = undefined;
-          history.failureStage = undefined;
-          history.retryEligible = undefined;
-          history.updatedAt = new Date().toISOString();
-          await localDb.saveHistory(history);
-        }
+        await transitionOutboxToPending(item);
         requeued++;
       }
 

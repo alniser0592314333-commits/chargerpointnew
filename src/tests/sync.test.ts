@@ -546,4 +546,70 @@ describe('Phase 4 Offline & Sync Engine Test Suite', () => {
     expect(outbox[0].status).toBe('PENDING_RECONCILIATION');
     expect(outbox[0].resetGeneration).toBe(-1);
   });
+  it('requeues stale syncing commands and updates Outbox plus History atomically while preserving missing-day blocks', async () => {
+    await engine.queueCommand(
+      'cmd-resume-stale-syncing',
+      'UPDATE_ORDER',
+      'orders',
+      'order-resume-stale',
+      { id: 'order-resume-stale' },
+      'device-1',
+      'admin-1'
+    );
+    const syncing = (await localDb.listOutbox()).find(item => item.commandId === 'cmd-resume-stale-syncing')!;
+    syncing.status = 'syncing';
+    await localDb.saveOutbox(syncing);
+    const syncingHistory = await localDb.getHistoryByCommandId(syncing.commandId);
+    expect(syncingHistory).toBeTruthy();
+    syncingHistory!.state = 'SYNCING';
+    await localDb.saveHistory(syncingHistory!);
+
+    await engine.queueCommand(
+      'cmd-resume-missing-day',
+      'CREATE_ORDER',
+      'orders',
+      'order-missing-day',
+      { id: 'order-missing-day', dayId: 'missing-day-id' },
+      'device-1',
+      'admin-1'
+    );
+    const blocked = (await localDb.listOutbox()).find(item => item.commandId === 'cmd-resume-missing-day')!;
+    blocked.status = 'blocked';
+    blocked.lastError = 'MISSING_BUSINESS_DAY: missing-day-id';
+    await localDb.saveOutbox(blocked);
+    const blockedHistory = await localDb.getHistoryByCommandId(blocked.commandId);
+    expect(blockedHistory).toBeTruthy();
+    blockedHistory!.state = 'BLOCKED';
+    blockedHistory!.errorClass = 'MISSING_BUSINESS_DAY';
+    await localDb.saveHistory(blockedHistory!);
+
+    await engine.queueCommand(
+      'cmd-resume-dependency-blocked',
+      'CREATE_ORDER',
+      'orders',
+      'order-dependency-blocked',
+      { id: 'order-dependency-blocked', dayId: 'day-with-pending-parent' },
+      'device-1',
+      'admin-1'
+    );
+    const dependencyBlocked = (await localDb.listOutbox()).find(item => item.commandId === 'cmd-resume-dependency-blocked')!;
+    dependencyBlocked.status = 'blocked';
+    dependencyBlocked.lastError = 'Waiting for dependencies: OPEN_DAY';
+    await localDb.saveOutbox(dependencyBlocked);
+    const dependencyHistory = await localDb.getHistoryByCommandId(dependencyBlocked.commandId);
+    expect(dependencyHistory).toBeTruthy();
+    dependencyHistory!.state = 'BLOCKED';
+    await localDb.saveHistory(dependencyHistory!);
+
+    const resumed = await engine.resumePendingOutbox();
+
+    expect(resumed).toBe(2);
+    expect((await localDb.getOutbox(syncing.commandId))?.status).toBe('pending');
+    expect((await localDb.getHistoryByCommandId(syncing.commandId))?.state).toBe('PENDING');
+    expect((await localDb.getOutbox(blocked.commandId))?.status).toBe('blocked');
+    expect((await localDb.getHistoryByCommandId(blocked.commandId))?.state).toBe('BLOCKED');
+    expect((await localDb.getOutbox(dependencyBlocked.commandId))?.status).toBe('pending');
+    expect((await localDb.getHistoryByCommandId(dependencyBlocked.commandId))?.state).toBe('PENDING');
+  });
+
 });

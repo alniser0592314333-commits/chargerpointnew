@@ -224,7 +224,7 @@ export function classifySyncError(response: Partial<SyncCommandResponse>): Struc
     };
   }
 
-  if (err.includes('network') || err.includes('failed to fetch') || err.includes('timeout') || err.includes('econnrefused')) {
+  if (err.includes('load failed') || err.includes('network') || err.includes('failed to fetch') || err.includes('timeout') || err.includes('econnrefused')) {
     return {
       errorClass: 'NETWORK',
       failureStage: 'TRANSPORT',
@@ -273,14 +273,53 @@ export function isAuthOrNetworkError(error?: string): boolean {
     lower.includes('unauthorized') ||
     lower.includes('unauthorized_anonymous') ||
     lower.includes('authentication required') ||
+    lower.includes('authentication') ||
+    lower.includes('auth_required') ||
     lower.includes('forbidden') ||
     lower.includes('jwt') ||
     lower.includes('401') ||
     lower.includes('403') ||
     lower.includes('network') ||
+    lower.includes('load failed') ||
     lower.includes('failed to fetch') ||
     lower.includes('timeout')
   );
+}
+
+export function isRetryableOutboxError(error?: string): boolean {
+  if (!error) return false;
+  const lower = error.trim().toLowerCase();
+  const separator = lower.indexOf(':');
+  if (separator > 0) {
+    const errorClass = lower.slice(0, separator).trim().toUpperCase();
+    const knownClasses = [
+      'NETWORK', 'AUTHENTICATION', 'AUTHORIZATION', 'VALIDATION',
+      'CONFLICT', 'DATABASE_CONSTRAINT', 'NOT_FOUND', 'MISSING_BUSINESS_DAY',
+      'BUSINESS_RULE', 'SERVER', 'RPC', 'LOCAL', 'UNKNOWN',
+    ];
+    if (knownClasses.includes(errorClass)) {
+      return ['NETWORK', 'AUTHENTICATION', 'SERVER', 'RPC'].includes(errorClass);
+    }
+  }
+  return (
+    lower.includes('auth_token_missing') ||
+    lower.includes('unauthorized') ||
+    lower.includes('authentication') ||
+    lower.includes('auth_required') ||
+    lower.includes('jwt') ||
+    lower.includes('401') ||
+    lower.includes('network') ||
+    lower.includes('load failed') ||
+    lower.includes('failed to fetch') ||
+    lower.includes('timeout')
+  );
+}
+
+export function isMissingBusinessDayError(error?: string): boolean {
+  const normalized = String(error || '').trim();
+  return normalized === 'MISSING_BUSINESS_DAY' ||
+    normalized.startsWith('MISSING_BUSINESS_DAY:') ||
+    /business day not found|orders_day_id_fkey|missing business day/i.test(normalized);
 }
 
 export interface SyncCommandResponse {
@@ -419,8 +458,24 @@ export class SyncEngine {
   private isSyncing = false;
   public onAuthoritativeReset?: () => void;
   public onDeltaApplied?: (change: ChangeLogEntry, tx?: IDBTransaction) => Promise<void> | void;
+  /** Reconcile server-canonical identifiers before dependent outbox commands are scheduled. */
+  public onCommandAccepted?: (command: OutboxRecord, response: SyncCommandResponse) => Promise<void> | void;
 
   constructor(private transport: ServerSyncTransport) {}
+
+  private async persistCommandState(
+    item: OutboxRecord,
+    history: SyncHistoryRecord,
+    extraStores: string[] = [],
+    extraWork?: (tx: IDBTransaction) => void
+  ): Promise<void> {
+    const stores = Array.from(new Set([...extraStores, 'outbox', 'syncHistory']));
+    await localDb.runTransaction(stores, 'readwrite', (tx) => {
+      if (extraWork) extraWork(tx);
+      localDb.saveOutboxWithTx(tx, item);
+      localDb.saveHistoryWithTx(tx, history);
+    });
+  }
 
   async queueCommand(
     commandId: ID,
@@ -480,8 +535,6 @@ export class SyncEngine {
       priority,
       resetGeneration: currentGen,
     };
-    await localDb.saveOutbox(record);
-
     const history: SyncHistoryRecord = {
       historyId: commandId,
       commandId,
@@ -498,7 +551,10 @@ export class SyncEngine {
       dependencies,
       priority,
     };
-    await localDb.saveHistory(history);
+    await localDb.runTransaction(['outbox', 'syncHistory'], 'readwrite', (tx) => {
+      localDb.saveOutboxWithTx(tx, record);
+      localDb.saveHistoryWithTx(tx, history);
+    });
 
     syncEventEmitter.emit({
       type: 'command_status_changed',
@@ -516,16 +572,46 @@ export class SyncEngine {
       if (
         !isBinRequiredOutboxCommand(item) && (
         item.status === 'syncing' ||
-        item.status === 'conflict' ||
-        (item.status === 'blocked' && !String(item.lastError || '').startsWith('MISSING_BUSINESS_DAY:')) ||
+        // Dependency and structural blocks are explicitly re-queued so the
+        // scheduler can re-evaluate them against the latest parent state.
+        (item.status === 'blocked' && !isMissingBusinessDayError(item.lastError)) ||
+        // Legacy auth/network failures were previously persisted as conflicts.
+        // Retry only when the recorded error class proves the conflict is transient.
+        (item.status === 'conflict' && isRetryableOutboxError(item.lastError)) ||
         (item.status === 'rejected' && (
-          isAuthOrNetworkError(item.lastError) ||
+          isRetryableOutboxError(item.lastError) ||
           isRejectedPurchaseCommandFromMissingDispatcher(item)
         ))
         )
       ) {
-        item.status = 'pending';
-        await localDb.saveOutbox(item);
+        const nextItem: OutboxRecord = {
+          ...item,
+          status: 'pending',
+          lastError: undefined,
+        };
+        const history = await localDb.getHistoryByCommandId(item.commandId);
+        const nextHistory = history ? {
+          ...history,
+          state: 'PENDING' as const,
+          errorClass: undefined,
+          errorMessage: undefined,
+          errorDetails: undefined,
+          errorHint: undefined,
+          failureStage: undefined,
+          retryEligible: undefined,
+          updatedAt: new Date().toISOString(),
+        } : null;
+        await localDb.runTransaction(['outbox', 'syncHistory'], 'readwrite', (tx) => {
+          localDb.saveOutboxWithTx(tx, nextItem);
+          if (nextHistory) localDb.saveHistoryWithTx(tx, nextHistory);
+        });
+        syncEventEmitter.emit({
+          type: 'command_status_changed',
+          commandId: item.commandId,
+          groupId: item.groupId,
+          newState: 'PENDING',
+          timestamp: new Date().toISOString(),
+        });
         count++;
       }
     }
@@ -678,14 +764,32 @@ export class SyncEngine {
                     isValid = false;
                     item.status = 'conflict';
                     item.lastError = 'Version conflict';
-                    await localDb.saveOutbox(item);
-                    
+                    const historyUpdatedAt = new Date().toISOString();
                     let hist = await localDb.getHistoryByCommandId(item.commandId);
-                    if (hist) {
+                    if (!hist) {
+                        hist = {
+                            historyId: item.commandId,
+                            commandId: item.commandId,
+                            groupId: item.groupId,
+                            commandType: item.commandType,
+                            entityType: item.aggregateType || 'UNKNOWN',
+                            entityId: item.aggregateId || item.commandId,
+                            state: 'CONFLICT',
+                            errorClass: 'CONFLICT',
+                            errorMessage: 'Version conflict',
+                            retryEligible: false,
+                            createdAt: item.createdAt || historyUpdatedAt,
+                            updatedAt: historyUpdatedAt,
+                            attemptCount: Number(item.retryCount) || 0,
+                        };
+                    } else {
                         hist.state = 'CONFLICT';
+                        hist.errorClass = 'CONFLICT';
                         hist.errorMessage = 'Version conflict';
-                        await localDb.saveHistory(hist);
+                        hist.retryEligible = false;
+                        hist.updatedAt = historyUpdatedAt;
                     }
+                    await this.persistCommandState(item, hist);
                 }
 
                 if (isValid) {
@@ -697,16 +801,41 @@ export class SyncEngine {
                 await localDb.runTransaction(['outbox', 'syncHistory'], 'readwrite', (tx) => {
                     for (const item of promotionsToApply) {
                         item.status = 'pending';
+                        item.lastError = undefined;
+                        item.nextRetryAt = undefined;
                         item.resetGeneration = serverGen;
                         item.payload = { ...(item.payload as any), resetGeneration: serverGen };
-                        
+                        const historyUpdatedAt = new Date().toISOString();
                         let hist = localDb.getHistorySync(item.commandId);
-                        if (hist) {
+                        if (!hist) {
+                            hist = {
+                                historyId: item.commandId,
+                                commandId: item.commandId,
+                                groupId: item.groupId,
+                                commandType: item.commandType,
+                                entityType: item.aggregateType || 'UNKNOWN',
+                                entityId: item.aggregateId || item.commandId,
+                                state: 'READY',
+                                createdAt: item.createdAt || historyUpdatedAt,
+                                updatedAt: historyUpdatedAt,
+                                attemptCount: Number(item.retryCount) || 0,
+                                dependencyCommandId: item.dependencyCommandId,
+                                dependencyCommandIds: item.dependencyCommandIds,
+                                dependencies: item.dependencies,
+                                priority: item.priority,
+                            };
+                        } else {
                             hist.state = 'READY';
-                            hist.updatedAt = new Date().toISOString();
-                            localDb.saveHistoryWithTx(tx, hist);
+                            hist.errorClass = undefined;
+                            hist.errorMessage = undefined;
+                            hist.errorDetails = undefined;
+                            hist.errorHint = undefined;
+                            hist.failureStage = undefined;
+                            hist.retryEligible = undefined;
+                            hist.nextRetryAt = undefined;
+                            hist.updatedAt = historyUpdatedAt;
                         }
-                        
+                        localDb.saveHistoryWithTx(tx, hist);
                         localDb.saveOutboxWithTx(tx, item);
                     }
                 });
@@ -828,8 +957,8 @@ export class SyncEngine {
             ) {
               item.status = 'rejected';
               item.lastError = 'RESET_GENERATION_MISMATCH';
-              await localDb.saveOutbox(item);
 
+              const historyUpdatedAt = new Date().toISOString();
               let hist = await localDb.getHistoryByCommandId(item.commandId);
               if (!hist) {
                 hist = {
@@ -840,10 +969,10 @@ export class SyncEngine {
                   entityType: item.aggregateType || 'UNKNOWN',
                   entityId: item.aggregateId || item.commandId,
                   state: 'FAILED_PERMANENT',
-                  createdAt: item.createdAt || new Date().toISOString(),
-                  updatedAt: new Date().toISOString(),
+                  createdAt: item.createdAt || historyUpdatedAt,
+                  updatedAt: historyUpdatedAt,
                   attemptCount: (item.retryCount || 0) + 1,
-                  lastAttemptAt: new Date().toISOString(),
+                  lastAttemptAt: historyUpdatedAt,
                   errorMessage: 'RESET_GENERATION_MISMATCH',
                   retryEligible: false,
                 };
@@ -851,9 +980,9 @@ export class SyncEngine {
                 hist.state = 'FAILED_PERMANENT';
                 hist.errorMessage = 'RESET_GENERATION_MISMATCH';
                 hist.retryEligible = false;
-                hist.updatedAt = new Date().toISOString();
+                hist.updatedAt = historyUpdatedAt;
               }
-              await localDb.saveHistory(hist);
+              await this.persistCommandState(item, hist);
               continue;
             }
 
@@ -861,8 +990,7 @@ export class SyncEngine {
             if (containsNonUuidIdentity(item.payload)) {
               item.status = 'rejected';
               item.lastError = 'INVALID_UUID_IDENTIFIER';
-              await localDb.saveOutbox(item);
-
+              const historyUpdatedAt = new Date().toISOString();
               let hist = await localDb.getHistoryByCommandId(item.commandId);
               if (!hist) {
                 hist = {
@@ -873,10 +1001,10 @@ export class SyncEngine {
                   entityType: item.aggregateType || 'UNKNOWN',
                   entityId: item.aggregateId || item.commandId,
                   state: 'FAILED_PERMANENT',
-                  createdAt: item.createdAt || new Date().toISOString(),
-                  updatedAt: new Date().toISOString(),
+                  createdAt: item.createdAt || historyUpdatedAt,
+                  updatedAt: historyUpdatedAt,
                   attemptCount: (item.retryCount || 0) + 1,
-                  lastAttemptAt: new Date().toISOString(),
+                  lastAttemptAt: historyUpdatedAt,
                   errorMessage: 'INVALID_UUID_IDENTIFIER',
                   retryEligible: false,
                 };
@@ -884,9 +1012,9 @@ export class SyncEngine {
                 hist.state = 'FAILED_PERMANENT';
                 hist.errorMessage = 'INVALID_UUID_IDENTIFIER';
                 hist.retryEligible = false;
-                hist.updatedAt = new Date().toISOString();
+                hist.updatedAt = historyUpdatedAt;
               }
-              await localDb.saveHistory(hist);
+              await this.persistCommandState(item, hist);
               continue;
             }
           }
@@ -902,16 +1030,32 @@ export class SyncEngine {
           if (item.status === 'blocked' && item.lastError === 'BIN_REQUIRED') continue;
           item.status = 'blocked';
           item.lastError = 'BIN_REQUIRED';
-          await localDb.saveOutbox(item);
-          const hist = await localDb.getHistoryByCommandId(item.commandId);
-          if (hist) {
+          const historyUpdatedAt = new Date().toISOString();
+          let hist = await localDb.getHistoryByCommandId(item.commandId);
+          if (!hist) {
+            hist = {
+              historyId: item.commandId,
+              commandId: item.commandId,
+              groupId: item.groupId,
+              commandType: item.commandType,
+              entityType: item.aggregateType || 'UNKNOWN',
+              entityId: item.aggregateId || item.commandId,
+              state: 'BLOCKED',
+              errorClass: 'AUTHORIZATION',
+              errorMessage: 'BIN_REQUIRED',
+              retryEligible: false,
+              createdAt: item.createdAt || historyUpdatedAt,
+              updatedAt: historyUpdatedAt,
+              attemptCount: Number(item.retryCount) || 0,
+            };
+          } else {
             hist.state = 'BLOCKED';
             hist.errorClass = 'AUTHORIZATION';
             hist.errorMessage = 'BIN_REQUIRED';
             hist.retryEligible = false;
-            hist.updatedAt = new Date().toISOString();
-            await localDb.saveHistory(hist);
+            hist.updatedAt = historyUpdatedAt;
           }
+          await this.persistCommandState(item, hist);
           syncEventEmitter.emit({
             type: 'command_status_changed',
             commandId: item.commandId,
@@ -929,10 +1073,10 @@ export class SyncEngine {
             !processedInCycle.has(i.commandId) &&
             !isBinRequiredOutboxCommand(i) &&
             (i.status === 'pending' ||
-              (i.status === 'blocked' && !String(i.lastError || '').startsWith('MISSING_BUSINESS_DAY:')) ||
-              i.status === 'conflict' ||
+              (i.status === 'blocked' && !isMissingBusinessDayError(i.lastError)) ||
               i.status === 'syncing' ||
-              (i.status === 'rejected' && isAuthOrNetworkError(i.lastError)))
+              (i.status === 'conflict' && isRetryableOutboxError(i.lastError)) ||
+              (i.status === 'rejected' && isRetryableOutboxError(i.lastError)))
         );
 
         if (candidates.length === 0) {
@@ -952,15 +1096,36 @@ export class SyncEngine {
             if (item && item.status !== 'blocked') {
               item.status = 'blocked';
               item.lastError = 'Circular dependency detected';
-              await localDb.saveOutbox(item);
-
+              const historyUpdatedAt = new Date().toISOString();
               let hist = await localDb.getHistoryByCommandId(cyclicId);
-              if (hist) {
+              if (!hist) {
+                hist = {
+                  historyId: cyclicId,
+                  commandId: cyclicId,
+                  groupId: item.groupId,
+                  commandType: item.commandType,
+                  entityType: item.aggregateType || 'UNKNOWN',
+                  entityId: item.aggregateId || cyclicId,
+                  state: 'BLOCKED',
+                  errorClass: 'CONFLICT',
+                  errorMessage: 'Circular dependency detected',
+                  retryEligible: false,
+                  createdAt: item.createdAt || historyUpdatedAt,
+                  updatedAt: historyUpdatedAt,
+                  attemptCount: Number(item.retryCount) || 0,
+                  dependencyCommandId: item.dependencyCommandId,
+                  dependencyCommandIds: item.dependencyCommandIds,
+                  dependencies: item.dependencies,
+                  priority: item.priority,
+                };
+              } else {
                 hist.state = 'BLOCKED';
+                hist.errorClass = 'CONFLICT';
                 hist.errorMessage = 'Circular dependency detected';
-                hist.updatedAt = new Date().toISOString();
-                await localDb.saveHistory(hist);
+                hist.retryEligible = false;
+                hist.updatedAt = historyUpdatedAt;
               }
+              await this.persistCommandState(item, hist);
               syncEventEmitter.emit({
                 type: 'command_blocked',
                 commandId: cyclicId,
@@ -999,14 +1164,33 @@ export class SyncEngine {
           if (missingLocalBusinessDay) {
             item.status = 'blocked';
             item.lastError = 'MISSING_BUSINESS_DAY: The order references a business day that is absent from the local authoritative cache.';
-            await localDb.saveOutbox(item);
           } else if (item.status !== 'blocked') {
             item.status = 'blocked';
             item.lastError = info.reason;
-            await localDb.saveOutbox(item);
           }
+          const historyUpdatedAt = new Date().toISOString();
           let hist = await localDb.getHistoryByCommandId(blockedId);
-          if (hist) {
+          if (!hist) {
+            hist = {
+              historyId: blockedId,
+              commandId: blockedId,
+              groupId: item.groupId,
+              commandType: item.commandType,
+              entityType: item.aggregateType || 'UNKNOWN',
+              entityId: item.aggregateId || blockedId,
+              state: 'BLOCKED',
+              errorClass: missingLocalBusinessDay ? 'MISSING_BUSINESS_DAY' : undefined,
+              errorMessage: item.lastError || info.reason,
+              retryEligible: missingLocalBusinessDay ? false : undefined,
+              createdAt: item.createdAt || historyUpdatedAt,
+              updatedAt: historyUpdatedAt,
+              attemptCount: Number(item.retryCount) || 0,
+              dependencyCommandId: item.dependencyCommandId,
+              dependencyCommandIds: item.dependencyCommandIds,
+              dependencies: item.dependencies,
+              priority: item.priority,
+            };
+          } else {
             const previousHistoryState = hist.state;
             hist.state = 'BLOCKED';
             if (missingLocalBusinessDay) {
@@ -1016,9 +1200,9 @@ export class SyncEngine {
             } else if (previousHistoryState !== 'WAITING_DEPENDENCY') {
               hist.errorMessage = info.reason;
             }
-            hist.updatedAt = new Date().toISOString();
-            await localDb.saveHistory(hist);
+            hist.updatedAt = historyUpdatedAt;
           }
+          await this.persistCommandState(item, hist);
           if (!previouslyBlocked.has(blockedId)) {
             previouslyBlocked.add(blockedId);
             syncEventEmitter.emit({
@@ -1049,13 +1233,37 @@ export class SyncEngine {
 
         if (previouslyBlocked.has(item.commandId) || item.status === 'blocked') {
           item.status = 'pending';
-          await localDb.saveOutbox(item);
+          item.lastError = undefined;
+          const historyUpdatedAt = new Date().toISOString();
           let hist = await localDb.getHistoryByCommandId(item.commandId);
-          if (hist) {
+          if (!hist) {
+            hist = {
+              historyId: item.commandId,
+              commandId: item.commandId,
+              groupId: item.groupId,
+              commandType: item.commandType,
+              entityType: item.aggregateType || 'UNKNOWN',
+              entityId: item.aggregateId || item.commandId,
+              state: 'READY',
+              createdAt: item.createdAt || historyUpdatedAt,
+              updatedAt: historyUpdatedAt,
+              attemptCount: Number(item.retryCount) || 0,
+              dependencyCommandId: item.dependencyCommandId,
+              dependencyCommandIds: item.dependencyCommandIds,
+              dependencies: item.dependencies,
+              priority: item.priority,
+            };
+          } else {
             hist.state = 'READY';
-            hist.updatedAt = new Date().toISOString();
-            await localDb.saveHistory(hist);
+            hist.errorClass = undefined;
+            hist.errorMessage = undefined;
+            hist.errorDetails = undefined;
+            hist.errorHint = undefined;
+            hist.failureStage = undefined;
+            hist.retryEligible = undefined;
+            hist.updatedAt = historyUpdatedAt;
           }
+          await this.persistCommandState(item, hist);
           previouslyBlocked.delete(item.commandId);
           syncEventEmitter.emit({
             type: 'command_unblocked',
@@ -1104,7 +1312,8 @@ export class SyncEngine {
           history.updatedAt = now;
         }
 
-        await localDb.saveHistory(history);
+        item.status = 'syncing';
+        await this.persistCommandState(item, history);
 
         syncEventEmitter.emit({
           type: 'command_attempt_started',
@@ -1113,9 +1322,6 @@ export class SyncEngine {
           groupId: item.groupId,
           timestamp: now,
         });
-
-        item.status = 'syncing';
-        await localDb.saveOutbox(item);
         syncEventEmitter.emit({
           type: 'command_status_changed',
           commandId: item.commandId,
@@ -1124,6 +1330,7 @@ export class SyncEngine {
           timestamp: now,
         });
 
+        let rpcReachedForCommand = false;
         try {
           syncEventEmitter.emit({
             type: 'rpc_started',
@@ -1142,6 +1349,7 @@ export class SyncEngine {
           });
 
           const rpcReached = res.rpcReached !== undefined ? res.rpcReached : true;
+          rpcReachedForCommand = rpcReached;
           history.rpcReached = rpcReached;
           history.updatedAt = new Date().toISOString();
 
@@ -1155,10 +1363,13 @@ export class SyncEngine {
           });
 
           if (res.success) {
+            // A successful RPC may canonicalize an entity ID (for example, OPEN_DAY
+            // can resolve an existing row by business_date). Reconcile dependent
+            // local references before the next scheduler pass can send them.
+            if (this.onCommandAccepted) await this.onCommandAccepted(item, res);
             item.status = 'accepted';
             item.lastError = undefined;
             item.serverProcessedAt = new Date().toISOString();
-            pushedCount++;
 
             // Keep optimistic overlays visible until the final authoritative pull
             // has committed. Removing them here creates a gap: the command is accepted,
@@ -1174,7 +1385,9 @@ export class SyncEngine {
             history.errorHint = undefined;
             history.failureStage = undefined;
             history.retryEligible = undefined;
-            await localDb.saveHistory(history);
+            history.updatedAt = new Date().toISOString();
+            await this.persistCommandState(item, history);
+            pushedCount++;
 
             syncEventEmitter.emit({
               type: 'command_status_changed',
@@ -1195,7 +1408,6 @@ export class SyncEngine {
             history.postgresSqlstate = classification.postgresSqlstate || res.postgresSqlstate;
             history.constraintName = classification.constraintName || res.constraintName;
             history.retryEligible = classification.retryEligible;
-            await localDb.saveHistory(history);
 
             if (res.code === 'MISSING_BUSINESS_DAY' || classification.errorClass === 'MISSING_BUSINESS_DAY') {
               // A deleted/missing business-day parent is a recoverable data-link conflict,
@@ -1208,62 +1420,93 @@ export class SyncEngine {
               history.errorMessage = item.lastError;
               history.retryEligible = false;
               history.updatedAt = new Date().toISOString();
-              await localDb.saveHistory(history);
             } else if (res.code === 'IDEMPOTENCY_CONFLICT') {
               item.status = 'rejected';
-            } else if (classification.errorClass === 'CONFLICT' || isAuthOrNetworkError(res.error) || res.code === 'AUTH_REQUIRED') {
+            } else if (classification.errorClass === 'CONFLICT') {
+              // A true version/idempotency conflict may already reflect a remote
+              // mutation; keep it for explicit administrator reconciliation.
               item.status = 'conflict';
-            } else if (!classification.retryEligible) {
-              item.status = 'rejected';
             } else {
-              item.status = 'conflict';
+              // Retryable NETWORK/SERVER/RPC errors and permanent validation/authz
+              // failures are rejected, then policy decides whether they may replay.
+              item.status = 'rejected';
             }
             item.retryCount = history.attemptCount;
-            item.lastError = classification.errorClass === 'MISSING_BUSINESS_DAY'
+            const missingBusinessDay = res.code === 'MISSING_BUSINESS_DAY' ||
+              classification.errorClass === 'MISSING_BUSINESS_DAY' ||
+              isMissingBusinessDayError(res.error);
+            item.lastError = missingBusinessDay
               ? `MISSING_BUSINESS_DAY: ${res.error || 'Referenced business day no longer exists'}`
-              : res.error;
+              : `${classification.errorClass}: ${res.error || 'Remote command failed'}`;
             if (classification.errorClass === 'AUTHORIZATION') {
               item.payload = redactAuthorizationSecretsFromPayload(item.payload);
             }
-
-            if (!classification.retryEligible && classification.errorClass !== 'MISSING_BUSINESS_DAY') {
-              await localDb.runTransaction(['kvStore', 'mutationSnapshots', 'optimisticOverlays'], 'readwrite', (tx) => {
-                localDb.rollbackMutationSnapshotWithTx(tx, item.commandId);
-                localDb.removeOverlaysForCommandWithTx(tx, item.commandId);
-              });
+            if (missingBusinessDay) {
+              item.status = 'blocked';
+              history.errorClass = 'MISSING_BUSINESS_DAY';
+              history.failureStage = 'REMOTE_EXECUTION';
+              history.retryEligible = false;
+              history.errorMessage = res.error || 'Referenced business day no longer exists';
             }
 
-            syncEventEmitter.emit({
-              type: 'command_failed',
-              commandId: item.commandId,
-              groupId: item.groupId,
-              error: res.error || 'Unknown error',
-              timestamp: new Date().toISOString(),
-            });
+            const shouldRollback = !isRetryableOutboxError(item.lastError) && !missingBusinessDay;
+            history.state = missingBusinessDay
+              ? 'BLOCKED'
+              : item.status === 'conflict' || classification.errorClass === 'CONFLICT' || res.code === 'IDEMPOTENCY_CONFLICT'
+                ? 'CONFLICT'
+                : 'FAILED';
+            history.updatedAt = new Date().toISOString();
+            await this.persistCommandState(
+              item,
+              history,
+              shouldRollback ? ['kvStore', 'mutationSnapshots', 'optimisticOverlays'] : [],
+              shouldRollback
+                ? (tx) => {
+                    localDb.rollbackMutationSnapshotWithTx(tx, item.commandId);
+                    localDb.removeOverlaysForCommandWithTx(tx, item.commandId);
+                  }
+                : undefined
+            );
+            if (missingBusinessDay) {
+              syncEventEmitter.emit({
+                type: 'command_blocked',
+                commandId: item.commandId,
+                dependencies: [],
+                reason: item.lastError || 'MISSING_BUSINESS_DAY',
+                timestamp: new Date().toISOString(),
+              });
+            } else {
+              syncEventEmitter.emit({
+                type: 'command_failed',
+                commandId: item.commandId,
+                groupId: item.groupId,
+                error: res.error || 'Unknown error',
+                timestamp: new Date().toISOString(),
+              });
+            }
             syncEventEmitter.emit({
               type: 'command_status_changed',
               commandId: item.commandId,
               groupId: item.groupId,
-              newState: 'FAILED_RETRYABLE',
+              newState: missingBusinessDay ? 'BLOCKED' : history.state === 'CONFLICT' ? 'CONFLICT' : 'FAILED',
               error: res.error,
               timestamp: new Date().toISOString(),
             });
           }
-          await localDb.saveOutbox(item);
         } catch (err: any) {
           const errMsg = err?.message || 'Network error';
-          history.state = 'FAILED';
-          history.rpcReached = false;
-          history.failureStage = 'TRANSPORT';
-          history.errorClass = 'NETWORK';
-          history.retryEligible = true;
+          history.rpcReached = rpcReachedForCommand;
+          history.failureStage = rpcReachedForCommand ? 'LOCAL' : 'TRANSPORT';
+          history.errorClass = rpcReachedForCommand ? 'UNKNOWN' : 'NETWORK';
+          history.retryEligible = !rpcReachedForCommand;
+          history.state = rpcReachedForCommand ? 'CONFLICT' : 'FAILED';
           history.errorMessage = errMsg;
           history.updatedAt = new Date().toISOString();
-          await localDb.saveHistory(history);
 
-          item.status = 'pending';
+          item.status = rpcReachedForCommand ? 'conflict' : 'pending';
           item.retryCount = history.attemptCount;
-          item.lastError = errMsg;
+          item.lastError = `${rpcReachedForCommand ? 'LOCAL' : 'NETWORK'}: ${errMsg}`;
+          await this.persistCommandState(item, history);
 
           syncEventEmitter.emit({
             type: 'rpc_finished',
@@ -1280,7 +1523,14 @@ export class SyncEngine {
             error: errMsg,
             timestamp: new Date().toISOString(),
           });
-          await localDb.saveOutbox(item);
+          syncEventEmitter.emit({
+            type: 'command_status_changed',
+            commandId: item.commandId,
+            groupId: item.groupId,
+            newState: history.state,
+            error: errMsg,
+            timestamp: new Date().toISOString(),
+          });
         }
       }
 
