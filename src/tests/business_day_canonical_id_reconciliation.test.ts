@@ -353,6 +353,92 @@ describe('canonical business-day ID reconciliation', () => {
     expect(await localDb.get('businessDays', 'server-day-id')).toBeTruthy();
   });
 
+  it('retries a legacy Load failed OPEN_DAY with the same command identity and releases dependent orders', async () => {
+    const requests: SyncCommandRequest[] = [];
+    let openAttempts = 0;
+    const transport = {
+      pushCommand: async (request: SyncCommandRequest): Promise<SyncCommandResponse> => {
+        requests.push(request);
+        if (request.commandType === 'OPEN_DAY' && openAttempts++ === 0) {
+          return { success: false, error: 'Load failed', rpcReached: true };
+        }
+        if (request.commandType === 'OPEN_DAY') {
+          return {
+            success: true,
+            result: {
+              businessDayId: 'server-day-id',
+              businessDay: {
+                id: 'server-day-id',
+                businessDate: '2026-12-26',
+                status: 'OPEN',
+                isClosed: false,
+                createdAt: '2026-12-26T06:00:00.000Z',
+                updatedAt: '2026-12-26T06:00:00.000Z',
+                version: 1,
+              },
+            },
+            rpcReached: true,
+          };
+        }
+        return { success: true, rpcReached: true };
+      },
+      pullChanges: async (cursor: number): Promise<SyncPullResponse> => ({
+        changes: [],
+        latestSequence: cursor,
+        serverResetGeneration: 1,
+      }),
+    };
+    const engine = new SyncEngine(transport);
+    engine.onCommandAccepted = reconcileAcceptedBusinessDay;
+
+    await engine.queueCommand(
+      'open-day-command',
+      'OPEN_DAY',
+      'business_days',
+      'local-day-id',
+      { id: 'local-day-id', businessDate: '2026-12-26', isClosed: false },
+      'device-1',
+      'admin-1'
+    );
+    await engine.queueCommand(
+      'create-order-command',
+      'CREATE_ORDER',
+      'orders',
+      'local-order-id',
+      {
+        id: 'local-order-id',
+        dayId: 'local-day-id',
+        customerId: 'customer-1',
+        createdAt: '2026-12-26T06:05:00.000Z',
+      },
+      'device-1',
+      'admin-1',
+      undefined,
+      { dependencyCommandId: 'open-day-command' }
+    );
+
+    await engine.synchronize();
+
+    expect(await localDb.getOutbox('open-day-command')).toMatchObject({
+      status: 'rejected',
+      lastError: 'NETWORK: Load failed',
+    });
+    expect(await localDb.getOutbox('create-order-command')).toMatchObject({ status: 'blocked' });
+
+    const recovered = await engine.synchronize();
+
+    expect(recovered.pushed).toBe(2);
+    const openRequests = requests.filter(request => request.commandType === 'OPEN_DAY');
+    expect(openRequests).toHaveLength(2);
+    expect(openRequests[0].commandId).toBe('open-day-command');
+    expect(openRequests[1].commandId).toBe('open-day-command');
+    expect(openRequests[1].payload).toEqual(openRequests[0].payload);
+    const orderRequest = requests.find(request => request.commandType === 'CREATE_ORDER');
+    expect((orderRequest?.payload as any)?.dayId).toBe('server-day-id');
+    expect((await localDb.getHistoryByCommandId('open-day-command'))?.state).toBe('SUCCESS');
+    expect((await localDb.getHistoryByCommandId('create-order-command'))?.state).toBe('SUCCESS');
+  });
+
   it('keeps the original day ID when the authoritative server confirms that same ID', async () => {
     const transport = {
       pushCommand: async (): Promise<SyncCommandResponse> => ({ success: true, rpcReached: true }),
