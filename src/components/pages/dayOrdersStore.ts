@@ -1639,7 +1639,6 @@ export const reconcileAcceptedBusinessDay = async (
       })
       .map(record => record.commandId)
   );
-  const authoritativeDayAlreadyExists = command.status === 'accepted' || !command.commandId;
   const outboxToUpdate: OutboxRecord[] = [];
   const historiesToUpdate: SyncHistoryRecord[] = [];
   for (const record of allOutboxRecords) {
@@ -1664,6 +1663,18 @@ export const reconcileAcceptedBusinessDay = async (
       ...(record.dependencies || []),
       ...(record.dependencyCommandId ? [record.dependencyCommandId] : []),
     ]));
+    for (const dependencyId of dependencyIds) {
+      if (dayCreationCommandIds.has(dependencyId)) continue;
+      const dependencyHistory = await localDb.getHistoryByCommandId(dependencyId);
+      if (
+        dependencyHistory &&
+        ['OPEN_DAY', 'CREATE_BUSINESS_DAY'].includes(dependencyHistory.commandType) &&
+        ['business_days', 'businessdays'].includes(String(dependencyHistory.entityType || '').toLowerCase()) &&
+        [originalDayId, canonicalDayId].includes(String(dependencyHistory.entityId || ''))
+      ) {
+        dayCreationCommandIds.add(dependencyId);
+      }
+    }
     const hadDayDependency = dependencyIds.some(dependencyId => dayCreationCommandIds.has(dependencyId));
     const remainingDependencyIds = dependencyIds.filter(dependencyId => !dayCreationCommandIds.has(dependencyId));
     const shouldAddOpenDependency = Boolean(
@@ -1674,8 +1685,12 @@ export const reconcileAcceptedBusinessDay = async (
     );
     if (shouldAddOpenDependency && command.commandId) remainingDependencyIds.push(command.commandId);
     const nextDependencyIds = Array.from(new Set(remainingDependencyIds));
+    const nextPrimaryDependencyId = record.dependencyCommandId && nextDependencyIds.includes(record.dependencyCommandId)
+      ? record.dependencyCommandId
+      : nextDependencyIds[0];
     const dependenciesChanged = nextDependencyIds.length !== dependencyIds.length ||
-      nextDependencyIds.some((dependencyId, index) => dependencyId !== dependencyIds[index]);
+      nextDependencyIds.some((dependencyId, index) => dependencyId !== dependencyIds[index]) ||
+      nextPrimaryDependencyId !== record.dependencyCommandId;
     if (
       !nextPayload &&
       !orderReferencesOriginalDay &&
@@ -1689,7 +1704,7 @@ export const reconcileAcceptedBusinessDay = async (
       payload: nextPayload || currentPayload,
       dependencyCommandIds: nextDependencyIds.length ? nextDependencyIds : undefined,
       dependencies: nextDependencyIds.length ? nextDependencyIds : undefined,
-      dependencyCommandId: nextDependencyIds[0],
+      dependencyCommandId: nextPrimaryDependencyId,
     };
     const lastError = String(nextRecord.lastError || '');
     const missingDayBlocked = nextRecord.status === 'blocked' &&
