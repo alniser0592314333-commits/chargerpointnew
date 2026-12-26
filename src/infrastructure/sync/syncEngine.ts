@@ -1157,6 +1157,7 @@ export class SyncEngine {
 
         if (previouslyBlocked.has(item.commandId) || item.status === 'blocked') {
           item.status = 'pending';
+          item.lastError = undefined;
           const historyUpdatedAt = new Date().toISOString();
           let hist = await localDb.getHistoryByCommandId(item.commandId);
           if (!hist) {
