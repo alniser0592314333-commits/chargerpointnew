@@ -353,7 +353,7 @@ describe('canonical business-day ID reconciliation', () => {
     expect(await localDb.get('businessDays', 'server-day-id')).toBeTruthy();
   });
 
-  it('retries a legacy Load failed OPEN_DAY with the same command identity and releases dependent orders', async () => {
+  it('retries a legacy Load failed OPEN_DAY with the same command identity and releases dependent order and item commands', async () => {
     const requests: SyncCommandRequest[] = [];
     let openAttempts = 0;
     const transport = {
@@ -416,6 +416,29 @@ describe('canonical business-day ID reconciliation', () => {
       undefined,
       { dependencyCommandId: 'open-day-command' }
     );
+    await localDb.set('deviceTypes', 'device-type-id', { id: 'device-type-id', name: 'Test device' });
+    await engine.queueCommand(
+      'add-item-command',
+      'ADD_ORDER_ITEM',
+      'order_items',
+      'local-item-id',
+      { id: 'local-item-id', orderId: 'local-order-id', deviceTypeId: 'device-type-id' },
+      'device-1',
+      'admin-1',
+      undefined,
+      { dependencyCommandId: 'create-order-command' }
+    );
+    await engine.queueCommand(
+      'update-item-command',
+      'UPDATE_ORDER_ITEM',
+      'order_items',
+      'local-item-id',
+      { id: 'local-item-id', itemId: 'local-item-id', orderId: 'local-order-id', status: 'ready' },
+      'device-1',
+      'admin-1',
+      undefined,
+      { dependencyCommandId: 'add-item-command' }
+    );
 
     await engine.synchronize();
 
@@ -424,10 +447,12 @@ describe('canonical business-day ID reconciliation', () => {
       lastError: 'NETWORK: Load failed',
     });
     expect(await localDb.getOutbox('create-order-command')).toMatchObject({ status: 'blocked' });
+    expect(await localDb.getOutbox('add-item-command')).toMatchObject({ status: 'blocked' });
+    expect(await localDb.getOutbox('update-item-command')).toMatchObject({ status: 'blocked' });
 
     const recovered = await engine.synchronize();
 
-    expect(recovered.pushed).toBe(2);
+    expect(recovered.pushed).toBe(4);
     const openRequests = requests.filter(request => request.commandType === 'OPEN_DAY');
     expect(openRequests).toHaveLength(2);
     expect(openRequests[0].commandId).toBe('open-day-command');
@@ -435,8 +460,13 @@ describe('canonical business-day ID reconciliation', () => {
     expect(openRequests[1].payload).toEqual(openRequests[0].payload);
     const orderRequest = requests.find(request => request.commandType === 'CREATE_ORDER');
     expect((orderRequest?.payload as any)?.dayId).toBe('server-day-id');
+    expect(requests.map(request => request.commandType)).toEqual([
+      'OPEN_DAY', 'OPEN_DAY', 'CREATE_ORDER', 'ADD_ORDER_ITEM', 'UPDATE_ORDER_ITEM',
+    ]);
     expect((await localDb.getHistoryByCommandId('open-day-command'))?.state).toBe('SUCCESS');
     expect((await localDb.getHistoryByCommandId('create-order-command'))?.state).toBe('SUCCESS');
+    expect((await localDb.getHistoryByCommandId('add-item-command'))?.state).toBe('SUCCESS');
+    expect((await localDb.getHistoryByCommandId('update-item-command'))?.state).toBe('SUCCESS');
   });
 
   it('keeps the original day ID when the authoritative server confirms that same ID', async () => {
