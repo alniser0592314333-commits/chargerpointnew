@@ -1234,9 +1234,11 @@ export class SyncEngine {
               });
             }
 
+            const missingBusinessDay = res.code === 'MISSING_BUSINESS_DAY' || classification.errorClass === 'MISSING_BUSINESS_DAY';
             syncEventEmitter.emit({
-              type: 'command_failed',
+              type: missingBusinessDay ? 'command_blocked' : 'command_failed',
               commandId: item.commandId,
+              ...(missingBusinessDay ? { dependencies: [], reason: item.lastError || 'MISSING_BUSINESS_DAY' } : {}),
               groupId: item.groupId,
               error: res.error || 'Unknown error',
               timestamp: new Date().toISOString(),
@@ -1245,7 +1247,7 @@ export class SyncEngine {
               type: 'command_status_changed',
               commandId: item.commandId,
               groupId: item.groupId,
-              newState: 'FAILED_RETRYABLE',
+              newState: missingBusinessDay ? 'BLOCKED' : 'FAILED_RETRYABLE',
               error: res.error,
               timestamp: new Date().toISOString(),
             });
