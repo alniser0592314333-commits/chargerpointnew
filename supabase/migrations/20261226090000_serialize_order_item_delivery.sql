@@ -2,9 +2,9 @@ BEGIN;
 
 -- Serialize delivery of an order item across devices with different command IDs.
 -- Lock the parent order first (matching CANCEL_ORDER's lock order), then the
--- item row. CANCEL_ORDER_ITEM also locks the item row so delivery and
--- cancellation cannot race. The unique financial-ledger index remains a
--- second line of defense.
+-- item row in both delivery and item-cancellation paths. This serializes
+-- competing financial mutations without reversing the parent/item lock order.
+-- The unique financial-ledger index remains a second line of defense.
 DO $migration$
 DECLARE
   v_target regprocedure;
