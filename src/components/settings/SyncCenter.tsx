@@ -138,6 +138,7 @@ export const SyncCenter: React.FC = () => {
   const [historyRecords, setHistoryRecords] = useState<SyncHistoryRecord[]>([]);
   const [lastPulledAt, setLastPulledAt] = useState<string | null>(null);
   const [isSuperAdmin, setIsSuperAdmin] = useState<boolean>(false);
+  const [activeAdminId, setActiveAdminId] = useState<string>('');
 
   // Modal & Tab States
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
@@ -159,12 +160,13 @@ export const SyncCenter: React.FC = () => {
       if (dayId) groups.set(dayId, [...(groups.get(dayId) || []), item]);
     }
     return Array.from(groups.entries()).map(([dayId, commands]) => ({ dayId, commands }));
-  }, [outboxRecords]);
+  }, [outboxRecords, activeAdminId]);
 
   // Load active session to determine Super Admin diagnostic authorization
   useEffect(() => {
     authService.getCurrentSession().then((s) => {
       setIsSuperAdmin(s?.role === 'SUPER_ADMIN' || Boolean((s as any)?.isSuperAdmin));
+      setActiveAdminId(String((s as any)?.userId ?? (s as any)?.id ?? ''));
     });
   }, []);
 
@@ -245,7 +247,8 @@ export const SyncCenter: React.FC = () => {
 
   const failedCount = activeFailedCount;
   const safeTransportRetryCount = outboxRecords.filter(
-    (item) => item.status === 'rejected' && isSafeTransportRetryError(item.lastError) && !isBinRequiredOutboxCommand(item)
+    (item) => item.status === 'rejected' && item.actorAdminId === activeAdminId && Boolean(activeAdminId) &&
+      isSafeTransportRetryError(item.lastError) && !isBinRequiredOutboxCommand(item)
   ).length;
   const missingDayRecoveryCount = outboxRecords.filter(isMissingBusinessDayRecoveryItem).length;
 
@@ -368,7 +371,10 @@ export const SyncCenter: React.FC = () => {
     const commands = await localDb.listOutbox();
     const affected = commands.filter((item) => {
       const payload = (item.payload || {}) as any;
-      return item.commandType === 'CREATE_ORDER' && !['accepted', 'syncing', 'conflict', 'rejected'].includes(item.status) && String(payload.dayId || payload.day_id || '') === oldDayId;
+      return item.actorAdminId === activeAdminId && Boolean(activeAdminId) &&
+        item.commandType === 'CREATE_ORDER' &&
+        !['accepted', 'syncing', 'conflict', 'rejected'].includes(item.status) &&
+        String(payload.dayId || payload.day_id || '') === oldDayId;
     });
     if (affected.length === 0) {
       showToast(locale === 'ar' ? 'لم نعد نجد طلبات معلقة مرتبطة بهذا اليوم.' : 'No queued orders reference this missing day.', 'info');
@@ -381,7 +387,7 @@ export const SyncCenter: React.FC = () => {
       if (item.commandType !== 'OPEN_DAY' && item.commandType !== 'CREATE_BUSINESS_DAY') return false;
       const payload = (item.payload || {}) as any;
       const creatorDayId = String(payload.id || payload.businessDayId || payload.business_day_id || item.aggregateId || '');
-      return creatorDayId === oldDayId;
+      return item.actorAdminId === activeAdminId && Boolean(activeAdminId) && creatorDayId === oldDayId;
     });
     const creatorPayload = (existingDayCreator?.payload || {}) as any;
     const explicitDate = String(
@@ -690,6 +696,8 @@ export const SyncCenter: React.FC = () => {
       const failedCommands = outbox
         .filter((item) =>
           item.status === 'rejected' &&
+          Boolean(activeAdminId) &&
+          item.actorAdminId === activeAdminId &&
           isSafeTransportRetryError(item.lastError) &&
           !isMissingBusinessDayRecoveryItem(item) &&
           !isBinRequiredOutboxCommand(item)
