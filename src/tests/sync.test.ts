@@ -5,11 +5,21 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { localDb } from '../infrastructure/localDb/localDb';
-import { SyncEngine, MockServerSyncTransport } from '../infrastructure/sync/syncEngine';
+import { isSafeTransportRetryError, SyncEngine, MockServerSyncTransport } from '../infrastructure/sync/syncEngine';
 import { extractCommandDependencies } from '../infrastructure/sync/outboxScheduler';
 import { initializeCanonicalSyncState } from './utils/testSetup';
 
 describe('Phase 4 Offline & Sync Engine Test Suite', () => {
+  it('allows only known transport failures through the safe recovery retry gate', () => {
+    expect(isSafeTransportRetryError('Load failed')).toBe(true);
+    expect(isSafeTransportRetryError('NETWORK: Load failed')).toBe(true);
+    expect(isSafeTransportRetryError('failed to fetch')).toBe(true);
+    expect(isSafeTransportRetryError('CONFLICT: Idempotency payload conflict')).toBe(false);
+    expect(isSafeTransportRetryError('RPC execute_sync_command failed [409]')).toBe(false);
+    expect(isSafeTransportRetryError('VALIDATION: invalid payload')).toBe(false);
+    expect(isSafeTransportRetryError('UNKNOWN: unexpected local failure')).toBe(false);
+  });
+
   it('handles legacy outbox rows with a missing payload without crashing dependency scheduling', () => {
     const legacyRecord = {
       commandId: 'legacy-command-without-payload',
