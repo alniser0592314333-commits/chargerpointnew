@@ -1570,7 +1570,7 @@ export const reconcileAcceptedBusinessDay = async (
   const originalDayId = String(payload.id || payload.businessDayId || payload.business_day_id || command.aggregateId || '');
   const canonicalDayId = String(result?.businessDayId || result?.business_day_id || result?.id || '');
   const businessDate = String(payload.businessDate || payload.business_date || payload.date || '');
-  if (!originalDayId || !canonicalDayId || canonicalDayId === originalDayId) return;
+  if (!originalDayId || !canonicalDayId) return;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(businessDate)) {
     throw new Error('OPEN_DAY_CANONICAL_ID_WITHOUT_VALID_BUSINESS_DATE');
   }
@@ -1612,9 +1612,19 @@ export const reconcileAcceptedBusinessDay = async (
       record.commandId === command.commandId ||
       ['accepted', 'syncing', 'conflict', 'rejected'].includes(record.status)
     ) continue;
-    const nextPayload = remapBusinessDayReference(record.payload, originalDayId, canonicalDayId);
-    if (!nextPayload) continue;
-    const nextRecord: OutboxRecord = { ...record, payload: nextPayload };
+    const currentPayload = record.payload && typeof record.payload === 'object'
+      ? record.payload as Record<string, any>
+      : {};
+    const nextPayload = remapBusinessDayReference(currentPayload, originalDayId, canonicalDayId);
+    const orderReferencesOriginalDay = record.commandType === 'CREATE_ORDER'
+      && String(currentPayload.dayId || currentPayload.day_id || '') === originalDayId;
+    if (!nextPayload && !orderReferencesOriginalDay) continue;
+    const nextRecord: OutboxRecord = { ...record, payload: nextPayload || currentPayload };
+    if (orderReferencesOriginalDay && command.commandId && command.commandId !== record.commandId) {
+      nextRecord.dependencyCommandIds = Array.from(new Set([...(record.dependencyCommandIds || []), command.commandId]));
+      nextRecord.dependencies = Array.from(new Set([...(record.dependencies || []), command.commandId]));
+      nextRecord.dependencyCommandId = nextRecord.dependencyCommandId || command.commandId;
+    }
     if (nextRecord.status === 'blocked' && String(nextRecord.lastError || '').startsWith('MISSING_BUSINESS_DAY:')) {
       nextRecord.status = 'pending';
       nextRecord.lastError = undefined;
