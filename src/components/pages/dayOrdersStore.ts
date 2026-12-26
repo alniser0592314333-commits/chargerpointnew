@@ -6648,13 +6648,13 @@ export const restoreMissingBusinessDay = async (
     }
     return { dayId: safeOriginalId, created: true, commandId: pendingCreator.commandId };
   }
-  // A stale blocked/conflicting creator must not remain in the dependency graph;
-  // the fresh command below uses a new idempotency key for the same day entity.
-  for (const staleCreator of dayCreators) {
-    if (['blocked', 'conflict', 'rejected'].includes(staleCreator.status)) {
-      await localDb.deleteOutbox(staleCreator.commandId);
-      commandsMap.delete(staleCreator.commandId);
-    }
+  // Never discard a creator whose server outcome is unknown. It may have
+  // committed before a network failure. Reconcile it before creating a new key.
+  const unresolvedCreator = dayCreators.find(command =>
+    ['blocked', 'conflict', 'rejected', 'syncing'].includes(command.status)
+  );
+  if (unresolvedCreator) {
+    throw new Error('DAY_CREATOR_REQUIRES_RECONCILIATION: ' + unresolvedCreator.commandId);
   }
   // The authoritative server read already confirmed this date is absent. Remove
   // only the stale local day parent so OPEN_DAY recreates it remotely; preserve orders.
