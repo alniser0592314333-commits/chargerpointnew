@@ -917,10 +917,10 @@ export const SyncCenter: React.FC = () => {
             : (missingDayRecoveryCount > 0 ? 'Orders need business-day recovery' : 'Blocked Operations (Dependency)'),
           desc: locale === 'ar'
             ? (missingDayRecoveryCount > 0
-              ? `توجد ${missingDayRecoveryCount} عمليات مرتبطة بيوم محذوف. بياناتها محفوظة ولن نعيد إرسالها قبل معالجة ربط اليوم.`
+              ? `توجد ${missingDayRecoveryCount} عمليات تحتاج التحقق من اليوم المرتبط بها. بياناتها محفوظة ولن نرسلها قبل حسم اعتماد اليوم.`
               : `توجد ${blockedCount} عمليات محجوزة بانتظار المزامنة. يمكن تحريرها ومزامنتها الآن.`)
             : (missingDayRecoveryCount > 0
-              ? `${missingDayRecoveryCount} operations reference a deleted business day. Their data is preserved and will not be retried until the day link is repaired.`
+              ? `${missingDayRecoveryCount} operations require authoritative verification of their business-day dependency. Their data is preserved and will not be sent until that dependency is resolved.`
               : `${blockedCount} operations blocked pending prerequisite commands.`),
           badgeBg: 'bg-amber-500/10 text-amber-700 dark:text-amber-300',
           icon: <Lock className="w-5 h-5 text-amber-600 dark:text-amber-400" />,
@@ -996,7 +996,7 @@ export const SyncCenter: React.FC = () => {
         updatedAt: item.createdAt,
         requiresBusinessDayRecovery: isMissingBusinessDayRecoveryItem(item),
         errorMsg: isMissingBusinessDayRecoveryItem(item)
-          ? (locale === 'ar' ? 'اليوم المرتبط بهذه العملية محذوف. الطلب محفوظ ويحتاج إلى استعادة ربط اليوم قبل المزامنة.' : 'The referenced business day was deleted. The order is preserved and needs day-link recovery before sync.')
+          ? (locale === 'ar' ? 'اليوم المرتبط بهذه العملية محذوف. الطلب محفوظ ويحتاج إلى استعادة ربط اليوم قبل المزامنة.' : 'The referenced business day dependency needs authoritative verification. The order is preserved until its parent day is resolved before sync.')
           : item.lastError || (st === 'BLOCKED' ? (locale === 'ar' ? 'عملية محجوزة بانتظار إعادة تقييم التبعيات والمزامنة' : 'Blocked operation waiting for dependency sync') : undefined),
         customerName: p.customerName || p.name || p.customer_name,
         customerId: p.customerId || (item.aggregateType === 'customers' ? item.aggregateId : undefined),
@@ -1233,12 +1233,12 @@ export const SyncCenter: React.FC = () => {
                 <ShieldAlert className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                 <div>
                   <h4 className="text-sm font-bold text-amber-900 dark:text-amber-200">
-                    {locale === 'ar' ? 'استعادة الطلبات المرتبطة بيوم محذوف' : 'Recover orders linked to a deleted day'}
+                    {locale === 'ar' ? 'استعادة الطلبات المرتبطة بيوم محذوف' : 'Verify and recover orders linked to a business day'}
                   </h4>
                   <p className="text-xs text-amber-800 dark:text-amber-300 mt-1">
                     {locale === 'ar'
-                      ? 'هذه الطلبات محفوظة على هذا الجهاز. افحص التاريخ أولاً؛ سنربطها بيوم موجود إن وجد، أو ننشئ اليوم المفقود بعد موافقتك. لن نكرر الدفعات أو القيود المالية.'
-                      : 'These orders are preserved on this device. We will look for an existing day by date, or create the missing day after your confirmation. Payments and ledger entries will not be replayed.'}
+                      ? 'هذه الطلبات محفوظة على هذا الجهاز. سنفحص اليوم الأصلي على الخادم؛ إذا تعثر أمر فتحه بسبب الاتصال سنعيد نفس الأمر بمعرّفه وبياناته، وإذا وُجد يوم قانوني سنعتمد نتيجته. لن نغيّر المبالغ أو نعيد الدفعات.'
+                      : 'These orders are preserved on this device. We will verify the original day on the server; if its original OPEN_DAY failed at transport, we retry that same command identity and payload. Any canonical day mapping is taken from the server response. Payments and ledger entries are not replayed.'}
                   </p>
                 </div>
               </div>
