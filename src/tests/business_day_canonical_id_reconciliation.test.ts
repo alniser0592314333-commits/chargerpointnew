@@ -130,4 +130,57 @@ describe('canonical business-day ID reconciliation', () => {
     });
     expect((await localDb.getHistoryByCommandId('create-order-command'))?.state).toBe('SUCCESS');
   });
+  it('keeps the original day ID when the authoritative server confirms that same ID', async () => {
+    const transport = {
+      pushCommand: async (): Promise<SyncCommandResponse> => ({ success: true, rpcReached: true }),
+      pullChanges: async (cursor: number): Promise<SyncPullResponse> => ({
+        changes: [],
+        latestSequence: cursor,
+        serverResetGeneration: 1,
+      }),
+    };
+    const engine = new SyncEngine(transport);
+    await engine.queueCommand(
+      'recreated-open-day-command',
+      'OPEN_DAY',
+      'business_days',
+      'local-day-id',
+      { id: 'local-day-id', businessDate: '2026-12-26', isClosed: false },
+      'device-1',
+      'admin-1'
+    );
+    await engine.queueCommand(
+      'create-order-command',
+      'CREATE_ORDER',
+      'orders',
+      'local-order-id',
+      { id: 'local-order-id', dayId: 'local-day-id', customerId: 'customer-1' },
+      'device-1',
+      'admin-1'
+    );
+
+    const order = (await localDb.listOutbox()).find(item => item.commandId === 'create-order-command')!;
+    order.status = 'blocked';
+    order.lastError = 'MISSING_BUSINESS_DAY: local-day-id';
+    await localDb.saveOutbox(order);
+    const history = await localDb.getHistoryByCommandId(order.commandId);
+    history!.state = 'BLOCKED';
+    history!.errorClass = 'MISSING_BUSINESS_DAY';
+    await localDb.saveHistory(history!);
+
+    const openDay = (await localDb.listOutbox()).find(item => item.commandId === 'recreated-open-day-command')!;
+    await reconcileAcceptedBusinessDay(openDay, {
+      success: true,
+      result: { businessDayId: 'local-day-id' },
+      rpcReached: true,
+    });
+
+    const repairedOrder = (await localDb.listOutbox()).find(item => item.commandId === 'create-order-command')!;
+    expect(repairedOrder.status).toBe('pending');
+    expect(repairedOrder.payload).toMatchObject({ dayId: 'local-day-id' });
+    expect(repairedOrder.dependencyCommandId).toBe('recreated-open-day-command');
+    expect((await localDb.getHistoryByCommandId(order.commandId))?.state).toBe('PENDING');
+    expect(await localDb.get('businessDays', 'local-day-id')).toBeTruthy();
+  });
+
 });
