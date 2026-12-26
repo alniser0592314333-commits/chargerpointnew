@@ -939,8 +939,8 @@ export class SyncEngine {
             ) {
               item.status = 'rejected';
               item.lastError = 'RESET_GENERATION_MISMATCH';
-              await localDb.saveOutbox(item);
 
+              const historyUpdatedAt = new Date().toISOString();
               let hist = await localDb.getHistoryByCommandId(item.commandId);
               if (!hist) {
                 hist = {
@@ -951,10 +951,10 @@ export class SyncEngine {
                   entityType: item.aggregateType || 'UNKNOWN',
                   entityId: item.aggregateId || item.commandId,
                   state: 'FAILED_PERMANENT',
-                  createdAt: item.createdAt || new Date().toISOString(),
-                  updatedAt: new Date().toISOString(),
+                  createdAt: item.createdAt || historyUpdatedAt,
+                  updatedAt: historyUpdatedAt,
                   attemptCount: (item.retryCount || 0) + 1,
-                  lastAttemptAt: new Date().toISOString(),
+                  lastAttemptAt: historyUpdatedAt,
                   errorMessage: 'RESET_GENERATION_MISMATCH',
                   retryEligible: false,
                 };
@@ -962,9 +962,9 @@ export class SyncEngine {
                 hist.state = 'FAILED_PERMANENT';
                 hist.errorMessage = 'RESET_GENERATION_MISMATCH';
                 hist.retryEligible = false;
-                hist.updatedAt = new Date().toISOString();
+                hist.updatedAt = historyUpdatedAt;
               }
-              await localDb.saveHistory(hist);
+              await this.persistCommandState(item, hist);
               continue;
             }
 
