@@ -295,7 +295,7 @@ export function isRetryableOutboxError(error?: string): boolean {
     const knownClasses = [
       'NETWORK', 'AUTHENTICATION', 'AUTHORIZATION', 'VALIDATION',
       'CONFLICT', 'DATABASE_CONSTRAINT', 'NOT_FOUND', 'MISSING_BUSINESS_DAY',
-      'BUSINESS_RULE', 'SERVER', 'RPC', 'UNKNOWN',
+      'BUSINESS_RULE', 'SERVER', 'RPC', 'LOCAL', 'UNKNOWN',
     ];
     if (knownClasses.includes(errorClass)) {
       return ['NETWORK', 'AUTHENTICATION', 'SERVER', 'RPC'].includes(errorClass);
