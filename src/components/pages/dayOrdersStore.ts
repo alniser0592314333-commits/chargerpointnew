@@ -1617,7 +1617,7 @@ export const reconcileAcceptedBusinessDay = async (
     ...sourceDay,
     id: canonicalDayId,
     businessDate,
-    status: preserveLocalCloseState ? originalDay!.status : 'OPEN',
+    status: preserveLocalCloseState ? (originalDay!.status || 'CLOSED') : 'OPEN',
     isClosed: preserveLocalCloseState,
     closedAt: preserveLocalCloseState ? originalDay!.closedAt : undefined,
     closedBy: preserveLocalCloseState ? originalDay!.closedBy : undefined,
