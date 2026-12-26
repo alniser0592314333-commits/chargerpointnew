@@ -494,12 +494,15 @@ export class IndexedDBLocalDatabase {
       });
     }
 
-    // Reconcile orphaned mutation snapshots against active outbox commands
+    // Reconcile mutation snapshots only when their outbox command is gone.
+    // A blocked MISSING_BUSINESS_DAY command, a retryable rejection/conflict,
+    // or an accepted command awaiting its final authoritative pull can still
+    // require its snapshot for safe rollback/reconciliation after an app restart.
+    // Permanent failures remove their snapshot in the same transaction that
+    // rolls back the optimistic mutation, so status-based pruning here is unsafe.
     const activeOutboxIds = new Set<ID>();
     for (const cmd of this.memoryOutbox.values()) {
-      if (cmd.status === 'pending' || cmd.status === 'syncing' || cmd.status === 'PENDING_RECONCILIATION' || cmd.status === 'READY') {
-        activeOutboxIds.add(cmd.commandId);
-      }
+      if (cmd?.commandId) activeOutboxIds.add(cmd.commandId);
     }
     for (const [cmdId] of this.memoryMutationSnapshots.entries()) {
       if (!activeOutboxIds.has(cmdId)) {
