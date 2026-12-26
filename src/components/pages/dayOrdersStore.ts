@@ -1629,20 +1629,34 @@ export const reconcileAcceptedBusinessDay = async (
       nextRecord.status = 'pending';
       nextRecord.lastError = undefined;
       const history = await localDb.getHistoryByCommandId(nextRecord.commandId);
-      if (history) {
-        historiesToUpdate.push({
-          ...history,
-          state: 'PENDING',
-          errorClass: undefined,
-          errorMessage: undefined,
-          errorDetails: undefined,
-          errorHint: undefined,
-          failureStage: undefined,
-          retryEligible: undefined,
-          nextRetryAt: undefined,
-          updatedAt: new Date().toISOString(),
-        });
-      }
+      const historyUpdatedAt = new Date().toISOString();
+      historiesToUpdate.push(history ? {
+        ...history,
+        state: 'PENDING',
+        errorClass: undefined,
+        errorMessage: undefined,
+        errorDetails: undefined,
+        errorHint: undefined,
+        failureStage: undefined,
+        retryEligible: undefined,
+        nextRetryAt: undefined,
+        updatedAt: historyUpdatedAt,
+      } : {
+        historyId: nextRecord.commandId,
+        commandId: nextRecord.commandId,
+        groupId: nextRecord.groupId,
+        commandType: nextRecord.commandType,
+        entityType: nextRecord.aggregateType,
+        entityId: nextRecord.aggregateId,
+        state: 'PENDING',
+        createdAt: nextRecord.createdAt || historyUpdatedAt,
+        updatedAt: historyUpdatedAt,
+        attemptCount: Number(nextRecord.retryCount) || 0,
+        dependencyCommandId: nextRecord.dependencyCommandId,
+        dependencyCommandIds: nextRecord.dependencyCommandIds,
+        dependencies: nextRecord.dependencies,
+        priority: nextRecord.priority,
+      });
     }
     outboxToUpdate.push(nextRecord);
   }
