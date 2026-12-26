@@ -301,7 +301,18 @@ export function isRetryableOutboxError(error?: string): boolean {
       return ['NETWORK', 'AUTHENTICATION', 'SERVER', 'RPC'].includes(errorClass);
     }
   }
-  return isAuthOrNetworkError(error);
+  return (
+    lower.includes('auth_token_missing') ||
+    lower.includes('unauthorized') ||
+    lower.includes('authentication') ||
+    lower.includes('auth_required') ||
+    lower.includes('jwt') ||
+    lower.includes('401') ||
+    lower.includes('network') ||
+    lower.includes('load failed') ||
+    lower.includes('failed to fetch') ||
+    lower.includes('timeout')
+  );
 }
 
 export function isMissingBusinessDayError(error?: string): boolean {
