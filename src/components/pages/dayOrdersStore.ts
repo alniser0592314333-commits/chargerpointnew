@@ -1597,6 +1597,13 @@ export const reconcileAcceptedBusinessDay = async (
   if (serverCanonicalDay && (serverCanonicalDay.id !== canonicalDayId || serverCanonicalDay.businessDate !== businessDate)) {
     throw new Error('OPEN_DAY_AUTHORITATIVE_SNAPSHOT_MISMATCH');
   }
+  const allOutboxRecords = await localDb.listOutbox();
+  const hasPendingCloseDay = allOutboxRecords.some(record => {
+    if (record.commandType !== 'CLOSE_DAY' || ['accepted', 'syncing', 'conflict', 'rejected'].includes(record.status)) return false;
+    const closePayload = (record.payload || {}) as Record<string, any>;
+    return String(closePayload.id || closePayload.dayId || closePayload.day_id || '') === originalDayId;
+  });
+  const preserveLocalCloseState = Boolean(originalDay?.isClosed && hasPendingCloseDay);
   const sourceDay = serverCanonicalDay || existingCanonicalDay || originalDay || ({
     ...payload,
     id: canonicalDayId,
@@ -1608,21 +1615,18 @@ export const reconcileAcceptedBusinessDay = async (
   } as BusinessDayEntity);
   const canonicalDay: BusinessDayEntity = {
     ...sourceDay,
-    ...(originalDay ? {
-      status: originalDay.status,
-      isClosed: originalDay.isClosed,
-      closedAt: originalDay.closedAt,
-      closedBy: originalDay.closedBy,
-    } : {}),
     id: canonicalDayId,
     businessDate,
+    status: preserveLocalCloseState ? originalDay!.status : 'OPEN',
+    isClosed: preserveLocalCloseState,
+    closedAt: preserveLocalCloseState ? originalDay!.closedAt : undefined,
+    closedBy: preserveLocalCloseState ? originalDay!.closedBy : undefined,
   };
 
   const ordersToUpdate = Array.from(ordersMap.values())
     .filter(order => order.dayId === originalDayId)
     .map(order => ({ ...order, dayId: canonicalDayId }));
 
-  const allOutboxRecords = await localDb.listOutbox();
   const outboxByCommandId = new Map(allOutboxRecords.map(record => [record.commandId, record]));
   const outboxToUpdate: OutboxRecord[] = [];
   const historiesToUpdate: SyncHistoryRecord[] = [];
