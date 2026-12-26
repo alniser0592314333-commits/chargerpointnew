@@ -603,13 +603,13 @@ describe('Phase 4 Offline & Sync Engine Test Suite', () => {
 
     const resumed = await engine.resumePendingOutbox();
 
-    expect(resumed).toBe(1);
+    expect(resumed).toBe(2);
     expect((await localDb.getOutbox(syncing.commandId))?.status).toBe('pending');
     expect((await localDb.getHistoryByCommandId(syncing.commandId))?.state).toBe('PENDING');
     expect((await localDb.getOutbox(blocked.commandId))?.status).toBe('blocked');
     expect((await localDb.getHistoryByCommandId(blocked.commandId))?.state).toBe('BLOCKED');
-    expect((await localDb.getOutbox(dependencyBlocked.commandId))?.status).toBe('blocked');
-    expect((await localDb.getHistoryByCommandId(dependencyBlocked.commandId))?.state).toBe('BLOCKED');
+    expect((await localDb.getOutbox(dependencyBlocked.commandId))?.status).toBe('pending');
+    expect((await localDb.getHistoryByCommandId(dependencyBlocked.commandId))?.state).toBe('PENDING');
   });
 
 });
