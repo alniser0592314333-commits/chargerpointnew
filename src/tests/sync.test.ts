@@ -7,9 +7,19 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { localDb } from '../infrastructure/localDb/localDb';
 import { isSafeTransportRetryError, SyncEngine, MockServerSyncTransport } from '../infrastructure/sync/syncEngine';
 import { extractCommandDependencies } from '../infrastructure/sync/outboxScheduler';
+import { isSupabaseTransportFailure } from '../infrastructure/sync/SupabaseSyncTransport';
 import { initializeCanonicalSyncState } from './utils/testSetup';
 
 describe('Phase 4 Offline & Sync Engine Test Suite', () => {
+  it('does not mark browser transport errors as an RPC that reached Postgres', () => {
+    expect(isSupabaseTransportFailure('Load failed')).toBe(true);
+    expect(isSupabaseTransportFailure('TypeError: Failed to fetch')).toBe(true);
+    expect(isSupabaseTransportFailure('Network request failed')).toBe(true);
+    expect(isSupabaseTransportFailure('Load failed', 503)).toBe(false);
+    expect(isSupabaseTransportFailure('Load failed', undefined, '23505')).toBe(false);
+    expect(isSupabaseTransportFailure('Idempotency Conflict', 409)).toBe(false);
+  });
+
   it('allows only known transport failures through the safe recovery retry gate', () => {
     expect(isSafeTransportRetryError('Load failed')).toBe(true);
     expect(isSafeTransportRetryError('NETWORK: Load failed')).toBe(true);
