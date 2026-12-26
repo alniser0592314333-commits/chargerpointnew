@@ -12,7 +12,7 @@ import { clearSyncDiagnosticJournal } from '../../infrastructure/sync/syncDiagno
 import { authService } from '../../services/auth/authService';
 import { invokeSupabaseRpc } from '../../services/supabase/client';
 import { getLocalBusinessDateStr } from '../../utils/dateFormatter';
-import { cacheAuthoritativeBusinessDay, reconcileAcceptedBusinessDay, restoreMissingBusinessDay } from '../pages/dayOrdersStore';
+import { reconcileAcceptedBusinessDay, restoreMissingBusinessDay } from '../pages/dayOrdersStore';
 import {
   RefreshCw,
   CheckCircle2,
@@ -406,6 +406,7 @@ export const SyncCenter: React.FC = () => {
       const matchingDay = remoteDays.find((day) => String(day.business_date || day.businessDate || '') === businessDate);
       let targetDayId = '';
       let createdDayCommandId: string | null = null;
+      let authoritativeDay: any = null;
       if (matchingDay) {
         const matchingDayClosed = Boolean(matchingDay.is_closed ?? matchingDay.isClosed ?? String(matchingDay.status || '').toUpperCase() === 'CLOSED');
         if (matchingDayClosed) {
@@ -419,7 +420,7 @@ export const SyncCenter: React.FC = () => {
           : 'A canonical day already exists for ' + businessDate + '. Reattach ' + affected.length + ' queued orders without changing payments or balances?');
         if (!confirmed) return;
         targetDayId = String(matchingDay.id);
-        await cacheAuthoritativeBusinessDay(matchingDay);
+        authoritativeDay = matchingDay;
       } else {
         const confirmed = window.confirm(locale === 'ar'
           ? 'لم أجد يوماً على الخادم بتاريخ ' + businessDate + '. هل أنشئ اليوم بنفس معرّف اليوم الأصلي ثم أستعيد ' + affected.length + ' طلباً؟'
@@ -443,7 +444,7 @@ export const SyncCenter: React.FC = () => {
       } as OutboxRecord;
       await reconcileAcceptedBusinessDay(recoveryCommand, {
         success: true,
-        result: { businessDayId: targetDayId },
+        result: { businessDayId: targetDayId, businessDay: authoritativeDay || undefined },
         rpcReached: true,
       });
       await refreshSyncData();
