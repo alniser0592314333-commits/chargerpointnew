@@ -420,6 +420,8 @@ export class SyncEngine {
   private isSyncing = false;
   public onAuthoritativeReset?: () => void;
   public onDeltaApplied?: (change: ChangeLogEntry, tx?: IDBTransaction) => Promise<void> | void;
+  /** Reconcile server-canonical identifiers before dependent outbox commands are scheduled. */
+  public onCommandAccepted?: (command: OutboxRecord, response: SyncCommandResponse) => Promise<void> | void;
 
   constructor(private transport: ServerSyncTransport) {}
 
@@ -1156,6 +1158,10 @@ export class SyncEngine {
           });
 
           if (res.success) {
+            // A successful RPC may canonicalize an entity ID (for example, OPEN_DAY
+            // can resolve an existing row by business_date). Reconcile dependent
+            // local references before the next scheduler pass can send them.
+            if (this.onCommandAccepted) await this.onCommandAccepted(item, res);
             item.status = 'accepted';
             item.lastError = undefined;
             item.serverProcessedAt = new Date().toISOString();
