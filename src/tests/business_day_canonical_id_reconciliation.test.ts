@@ -406,4 +406,77 @@ describe('canonical business-day ID reconciliation', () => {
     expect(await localDb.get('businessDays', 'local-day-id')).toBeTruthy();
   });
 
+
+  it('does not remove another offline day creator dependency just because its business date matches', async () => {
+    await localDb.set('businessDays', 'other-local-day-id', {
+      id: 'other-local-day-id',
+      businessDate: '2026-12-26',
+      isClosed: false,
+      createdAt: '2026-12-26T06:01:00.000Z',
+      updatedAt: '2026-12-26T06:01:00.000Z',
+      version: 1,
+    });
+    resetStoreMemory();
+    await ensureStoreHydrated();
+
+    const engine = new SyncEngine({
+      pushCommand: async (): Promise<SyncCommandResponse> => ({ success: true, rpcReached: true }),
+      pullChanges: async (cursor: number): Promise<SyncPullResponse> => ({
+        changes: [],
+        latestSequence: cursor,
+        serverResetGeneration: 1,
+      }),
+    });
+    await engine.queueCommand(
+      'open-original-day-command',
+      'OPEN_DAY',
+      'business_days',
+      'local-day-id',
+      { id: 'local-day-id', businessDate: '2026-12-26' },
+      'device-1',
+      'admin-1'
+    );
+    await engine.queueCommand(
+      'open-other-day-command',
+      'OPEN_DAY',
+      'business_days',
+      'other-local-day-id',
+      { id: 'other-local-day-id', businessDate: '2026-12-26' },
+      'device-2',
+      'admin-1'
+    );
+    await engine.queueCommand(
+      'other-day-order-command',
+      'CREATE_ORDER',
+      'orders',
+      'other-order-id',
+      { id: 'other-order-id', dayId: 'other-local-day-id', customerId: 'customer-1' },
+      'device-2',
+      'admin-1',
+      undefined,
+      { dependencyCommandId: 'open-other-day-command' }
+    );
+
+    await reconcileAcceptedBusinessDay({
+      commandId: 'open-original-day-command',
+      commandType: 'OPEN_DAY',
+      aggregateType: 'business_days',
+      aggregateId: 'local-day-id',
+      payload: { id: 'local-day-id', businessDate: '2026-12-26' },
+      status: 'accepted',
+      createdAt: '2026-12-26T06:00:00.000Z',
+    } as any, {
+      success: true,
+      result: { businessDayId: 'server-day-id' },
+      rpcReached: true,
+    });
+
+    const otherOrder = await localDb.getOutbox('other-day-order-command');
+    expect(otherOrder?.payload).toMatchObject({ dayId: 'other-local-day-id' });
+    expect(otherOrder?.dependencyCommandId).toBe('open-other-day-command');
+    expect((await localDb.getHistoryByCommandId('other-day-order-command'))?.dependencyCommandId)
+      .toBe('open-other-day-command');
+    expect((await localDb.getOutbox('open-other-day-command'))?.status).toBe('pending');
+  });
+
 });
