@@ -1234,6 +1234,8 @@ export const seedDemoOperationalData = async (): Promise<void> => {
     { id: 'day-2026-09-25', businessDate: '2026-09-25', isClosed: false, createdAt: '2026-09-25T00:00:00Z', updatedAt: '2026-09-25T00:00:00Z', version: 1 },
     { id: 'day-2026-09-24', businessDate: '2026-09-24', isClosed: false, createdAt: '2026-09-24T00:00:00Z', updatedAt: '2026-09-24T00:00:00Z', version: 1 },
     { id: 'day-2026-09-23', businessDate: '2026-09-23', isClosed: false, createdAt: '2026-09-23T00:00:00Z', updatedAt: '2026-09-23T00:00:00Z', version: 1 },
+    // Explicit canonical test day used by offline payment-allocation regressions.
+    { id: 'day-2026-10-02', businessDate: '2026-10-02', isClosed: false, createdAt: '2026-10-02T00:00:00Z', updatedAt: '2026-10-02T00:00:00Z', version: 1 },
   ];
   for (const d of days) {
     daysMap.set(d.id, d);
