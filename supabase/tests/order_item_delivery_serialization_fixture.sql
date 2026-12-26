@@ -29,6 +29,7 @@ AS $function$
 DECLARE
   v_rec_item record;
   v_item_uuid uuid;
+  v_order_uuid uuid;
 BEGIN
   CASE p_command_type
     WHEN 'DELIVER_ORDER_ITEM' THEN
@@ -39,6 +40,15 @@ BEGIN
             FROM public.order_items oi
             JOIN public.orders o ON oi.order_id = o.id
             JOIN public.customers c ON o.customer_id = c.id
+            WHERE oi.id = v_item_uuid;
+
+    WHEN 'CANCEL_ORDER_ITEM' THEN
+      v_item_uuid := (COALESCE(p_payload->>'itemId', p_payload->>'orderItemId', p_payload->>'id'))::UUID;
+
+            SELECT oi.*, o.customer_id
+            INTO v_rec_item
+            FROM public.order_items oi
+            JOIN public.orders o ON oi.order_id = o.id
             WHERE oi.id = v_item_uuid;
 
     WHEN 'UPDATE_ORDER_ITEM' THEN
