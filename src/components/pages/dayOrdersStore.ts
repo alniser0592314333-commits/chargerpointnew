@@ -23,7 +23,7 @@ import {
   PurchaseBookEntity, PurchaseBookTable, PurchaseCatalogEntity, PurchaseMonthEntity, PurchaseWeekEntity, PurchaseDayEntity, PurchaseOrderEntity,
 } from '../../domain/models';
 import { ClosedDayError, InactiveCustomerError, NotFoundError, ConflictError, OrderNumberReservationExhaustedError, presentError } from '../../domain/errors';
-import { localDb, OutboxRecord, OptimisticOverlayRecord } from '../../infrastructure/localDb/localDb';
+import { localDb, OutboxRecord, OptimisticOverlayRecord, SyncHistoryRecord } from '../../infrastructure/localDb/localDb';
 import { generateSecurePublicToken, computeTokenHash } from '../../services/supabase/qrSecurity';
 import { getPublicPortalOrigin } from '../../services/publicPortalOrigin';
 import {
@@ -40,7 +40,7 @@ import {
   invokeSupabaseRestUpsert,
   getStoredSupabaseAuthSession,
 } from '../../services/supabase/client';
-import { SyncEngine, syncEventEmitter } from '../../infrastructure/sync/syncEngine';
+import { SyncEngine, SyncCommandResponse, syncEventEmitter } from '../../infrastructure/sync/syncEngine';
 import { SupabaseSyncTransport } from '../../infrastructure/sync/SupabaseSyncTransport';
 import { BOOTSTRAP_COLLECTIONS, BootstrapCollection, fetchAuthoritativeBootstrapSnapshot, assertCustomerBootstrapRowsHaveNames } from '../../infrastructure/sync/bootstrapSnapshot';
 import { clearActiveBootstrapStagingSession, clearBootstrapStagingSession, readBootstrapStagedCollection } from '../../infrastructure/sync/bootstrapStagingStore';
@@ -1541,9 +1541,145 @@ export const reloadStoreFromLocal = async (): Promise<void> => {
   notifyStore('all');
 };
 
+const remapBusinessDayReference = (value: unknown, oldDayId: string, canonicalDayId: string): Record<string, any> | null => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const next = { ...(value as Record<string, any>) };
+  let changed = false;
+  for (const key of ['dayId', 'day_id', 'businessDayId', 'business_day_id']) {
+    if (next[key] === oldDayId) {
+      next[key] = canonicalDayId;
+      changed = true;
+    }
+  }
+  return changed ? next : null;
+};
+
+/**
+ * OPEN_DAY is unique by business_date on the server. If another device already
+ * opened that date, the RPC returns the existing canonical business-day ID.
+ * Repoint unsent local orders and their durable overlays before the scheduler
+ * is allowed to send dependent commands; preserve order timestamps and money.
+ */
+export const reconcileAcceptedBusinessDay = async (
+  command: OutboxRecord,
+  response: SyncCommandResponse
+): Promise<void> => {
+  if (command.commandType !== 'OPEN_DAY' && command.commandType !== 'CREATE_BUSINESS_DAY') return;
+  const payload = (command.payload || {}) as Record<string, any>;
+  const result = (Array.isArray(response.result) ? response.result[0] : response.result) as Record<string, any> | undefined;
+  const originalDayId = String(payload.id || payload.businessDayId || payload.business_day_id || command.aggregateId || '');
+  const canonicalDayId = String(result?.businessDayId || result?.business_day_id || result?.id || '');
+  const businessDate = String(payload.businessDate || payload.business_date || payload.date || '');
+  if (!originalDayId || !canonicalDayId || canonicalDayId === originalDayId) return;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(businessDate)) {
+    throw new Error('OPEN_DAY_CANONICAL_ID_WITHOUT_VALID_BUSINESS_DATE');
+  }
+
+  await ensureStoreHydrated();
+  const originalDay = daysMap.get(originalDayId);
+  if (originalDay && originalDay.businessDate !== businessDate) {
+    throw new Error('OPEN_DAY_CANONICAL_DATE_MISMATCH');
+  }
+  const existingCanonicalDay = daysMap.get(canonicalDayId);
+  if (existingCanonicalDay && existingCanonicalDay.businessDate !== businessDate) {
+    throw new Error('OPEN_DAY_CANONICAL_ID_COLLISION');
+  }
+  const sourceDay = existingCanonicalDay || originalDay || ({
+    ...payload,
+    id: canonicalDayId,
+    businessDate,
+    isClosed: false,
+    createdAt: String(payload.createdAt || new Date().toISOString()),
+    updatedAt: String(payload.updatedAt || new Date().toISOString()),
+    version: Number(payload.version || 1),
+  } as BusinessDayEntity);
+  const canonicalDay: BusinessDayEntity = {
+    ...sourceDay,
+    id: canonicalDayId,
+    businessDate,
+    status: 'OPEN',
+    isClosed: false,
+  };
+
+  const ordersToUpdate = Array.from(ordersMap.values())
+    .filter(order => order.dayId === originalDayId)
+    .map(order => ({ ...order, dayId: canonicalDayId }));
+
+  const outboxToUpdate: OutboxRecord[] = [];
+  const historiesToUpdate: SyncHistoryRecord[] = [];
+  for (const record of await localDb.listOutbox()) {
+    if (
+      record.commandId === command.commandId ||
+      ['accepted', 'syncing', 'conflict', 'rejected'].includes(record.status)
+    ) continue;
+    const nextPayload = remapBusinessDayReference(record.payload, originalDayId, canonicalDayId);
+    if (!nextPayload) continue;
+    const nextRecord: OutboxRecord = { ...record, payload: nextPayload };
+    if (nextRecord.status === 'blocked' && String(nextRecord.lastError || '').startsWith('MISSING_BUSINESS_DAY:')) {
+      nextRecord.status = 'pending';
+      nextRecord.lastError = undefined;
+      const history = await localDb.getHistoryByCommandId(nextRecord.commandId);
+      if (history) {
+        historiesToUpdate.push({
+          ...history,
+          state: 'PENDING',
+          errorClass: undefined,
+          errorMessage: undefined,
+          errorDetails: undefined,
+          errorHint: undefined,
+          failureStage: undefined,
+          retryEligible: undefined,
+          nextRetryAt: undefined,
+          updatedAt: new Date().toISOString(),
+        });
+      }
+    }
+    outboxToUpdate.push(nextRecord);
+  }
+
+  const overlaysToUpdate: OptimisticOverlayRecord[] = [];
+  for (const overlay of await localDb.listOverlays()) {
+    if (overlay.entityType !== 'orders') continue;
+    const nextPatch = remapBusinessDayReference(overlay.patch, originalDayId, canonicalDayId);
+    const nextEntityPayload = remapBusinessDayReference(overlay.entityPayload, originalDayId, canonicalDayId);
+    if (!nextPatch && !nextEntityPayload) continue;
+    overlaysToUpdate.push({
+      ...overlay,
+      patch: nextPatch || overlay.patch,
+      entityPayload: nextEntityPayload || overlay.entityPayload,
+    });
+  }
+
+  await localDb.runTransaction(
+    ['kvStore', 'outbox', 'optimisticOverlays', 'syncHistory'],
+    'readwrite',
+    (tx) => {
+      if (originalDayId !== canonicalDayId) {
+        localDb.removeWithTx(tx, 'businessDays', originalDayId);
+      }
+      localDb.setWithTx(tx, 'businessDays', canonicalDayId, canonicalDay);
+      for (const order of ordersToUpdate) localDb.setWithTx(tx, 'orders', order.id, order);
+      for (const record of outboxToUpdate) localDb.saveOutboxWithTx(tx, record);
+      for (const overlay of overlaysToUpdate) localDb.saveOverlayWithTx(tx, overlay);
+      for (const history of historiesToUpdate) localDb.saveHistoryWithTx(tx, history);
+    }
+  );
+
+  if (originalDayId !== canonicalDayId) daysMap.delete(originalDayId);
+  daysMap.set(canonicalDayId, canonicalDay);
+  for (const order of ordersToUpdate) ordersMap.set(order.id, order);
+  for (const [commandId, legacyCommand] of commandsMap) {
+    if (legacyCommand.type === 'OPEN_DAY' || legacyCommand.type === 'CREATE_BUSINESS_DAY') continue;
+    const nextPayload = remapBusinessDayReference(legacyCommand.payload, originalDayId, canonicalDayId);
+    if (nextPayload) commandsMap.set(commandId, { ...legacyCommand, payload: nextPayload });
+  }
+  notifyStore('all');
+};
+
 export const globalSyncTransport = new SupabaseSyncTransport();
 export const globalSyncEngine = new SyncEngine(globalSyncTransport);
 globalSyncEngine.onDeltaApplied = applyRemoteChange;
+globalSyncEngine.onCommandAccepted = reconcileAcceptedBusinessDay;
 
 let onTransactionCommitted: (() => void) | null = null;
 export const setTransactionCommittedHook = (hook: () => void) => {
