@@ -48,7 +48,7 @@ describe('canonical business-day ID reconciliation', () => {
   });
 
   it('repoints a blocked order to the server day ID before the dependent command is sent', async () => {
-    const localDay = await localDb.get('businessDays', 'local-day-id');
+    const localDay = await localDb.get('businessDays', 'local-day-id') as any;
     await localDb.set('businessDays', 'local-day-id', {
       ...localDay,
       status: 'CLOSED',
@@ -155,7 +155,7 @@ describe('canonical business-day ID reconciliation', () => {
       mutationKey: 'businessDays:local-day-id',
       entityType: 'businessDays',
       entityId: 'local-day-id',
-      operation: 'UPDATE',
+      operation: 'PATCH',
       patch: { status: 'CLOSED', isClosed: true },
       entityPayload: { id: 'local-day-id', status: 'CLOSED', isClosed: true },
       sequence: await localDb.getNextSequence(),
