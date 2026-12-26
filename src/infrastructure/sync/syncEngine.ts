@@ -273,6 +273,8 @@ export function isAuthOrNetworkError(error?: string): boolean {
     lower.includes('unauthorized') ||
     lower.includes('unauthorized_anonymous') ||
     lower.includes('authentication required') ||
+    lower.includes('authentication') ||
+    lower.includes('auth_required') ||
     lower.includes('forbidden') ||
     lower.includes('jwt') ||
     lower.includes('401') ||
