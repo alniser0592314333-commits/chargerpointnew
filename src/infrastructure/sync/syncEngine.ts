@@ -932,7 +932,6 @@ export class SyncEngine {
             !isBinRequiredOutboxCommand(i) &&
             (i.status === 'pending' ||
               (i.status === 'blocked' && !String(i.lastError || '').startsWith('MISSING_BUSINESS_DAY:')) ||
-              i.status === 'conflict' ||
               i.status === 'syncing' ||
               (i.status === 'rejected' && isAuthOrNetworkError(i.lastError)))
         );
