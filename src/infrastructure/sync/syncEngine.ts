@@ -327,13 +327,7 @@ export function isSafeTransportRetryError(error?: string): boolean {
 
   const prefix = normalized.match(/^([a-z_]+):/);
   if (prefix) {
-    const errorClass = prefix[1].toUpperCase();
-    if (['NETWORK', 'TRANSPORT'].includes(errorClass)) return true;
-    if ([
-      'CONFLICT', 'IDEMPOTENCY_CONFLICT', 'VERSION_CONFLICT', 'VALIDATION',
-      'DATABASE_CONSTRAINT', 'AUTHORIZATION', 'AUTHENTICATION', 'NOT_FOUND',
-      'MISSING_BUSINESS_DAY', 'BUSINESS_RULE', 'UNKNOWN', 'LOCAL',
-    ].includes(errorClass)) return false;
+    return ['NETWORK', 'TRANSPORT'].includes(prefix[1].toUpperCase());
   }
 
   return normalized === 'load failed' ||
