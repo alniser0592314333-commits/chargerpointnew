@@ -154,7 +154,7 @@ export const SyncCenter: React.FC = () => {
   const missingDayGroups = useMemo(() => {
     const groups = new Map<string, OutboxRecord[]>();
     for (const item of outboxRecords) {
-      if (!isMissingBusinessDayRecoveryItem(item)) continue;
+      if (!activeAdminId || item.actorAdminId !== activeAdminId || !isMissingBusinessDayRecoveryItem(item)) continue;
       const payload = (item.payload || {}) as any;
       const dayId = String(payload.dayId || payload.day_id || '');
       if (dayId) groups.set(dayId, [...(groups.get(dayId) || []), item]);
@@ -368,10 +368,17 @@ export const SyncCenter: React.FC = () => {
       showToast(locale === 'ar' ? 'يلزم الاتصال بالإنترنت لإصلاح ربط اليوم.' : 'An internet connection is required to recover the day.', 'error');
       return;
     }
+    const currentSession = await authService.getCurrentSession();
+    const currentAdminId = String((currentSession as any)?.userId ?? (currentSession as any)?.id ?? '');
+    if (!currentAdminId) {
+      showToast(locale === 'ar' ? 'تعذر التحقق من الحساب الحالي؛ لم نغيّر أي عملية.' : 'Could not verify the active account; no commands were changed.', 'error');
+      return;
+    }
+    setActiveAdminId(currentAdminId);
     const commands = await localDb.listOutbox();
     const affected = commands.filter((item) => {
       const payload = (item.payload || {}) as any;
-      return item.actorAdminId === activeAdminId && Boolean(activeAdminId) &&
+      return item.actorAdminId === currentAdminId &&
         item.commandType === 'CREATE_ORDER' &&
         !['accepted', 'syncing', 'conflict', 'rejected'].includes(item.status) &&
         String(payload.dayId || payload.day_id || '') === oldDayId;
@@ -387,7 +394,7 @@ export const SyncCenter: React.FC = () => {
       if (item.commandType !== 'OPEN_DAY' && item.commandType !== 'CREATE_BUSINESS_DAY') return false;
       const payload = (item.payload || {}) as any;
       const creatorDayId = String(payload.id || payload.businessDayId || payload.business_day_id || item.aggregateId || '');
-      return item.actorAdminId === activeAdminId && Boolean(activeAdminId) && creatorDayId === oldDayId;
+      return item.actorAdminId === currentAdminId && creatorDayId === oldDayId;
     });
     const creatorPayload = (existingDayCreator?.payload || {}) as any;
     const explicitDate = String(
@@ -692,12 +699,18 @@ export const SyncCenter: React.FC = () => {
     }
 
     try {
+      const currentSession = await authService.getCurrentSession();
+      const currentAdminId = String((currentSession as any)?.userId ?? (currentSession as any)?.id ?? '');
+      if (!currentAdminId) {
+        showToast(locale === 'ar' ? 'تعذر التحقق من الحساب الحالي؛ لم نغيّر أي عملية.' : 'Could not verify the active account; no commands were changed.', 'error');
+        return;
+      }
+      setActiveAdminId(currentAdminId);
       const outbox = await localDb.listOutbox();
       const failedCommands = outbox
         .filter((item) =>
           item.status === 'rejected' &&
-          Boolean(activeAdminId) &&
-          item.actorAdminId === activeAdminId &&
+          item.actorAdminId === currentAdminId &&
           isSafeTransportRetryError(item.lastError) &&
           !isMissingBusinessDayRecoveryItem(item) &&
           !isBinRequiredOutboxCommand(item)
