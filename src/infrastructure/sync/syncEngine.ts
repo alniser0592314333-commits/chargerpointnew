@@ -1246,8 +1246,19 @@ export class SyncEngine {
               await localDb.saveHistory(history);
             } else if (res.code === 'IDEMPOTENCY_CONFLICT') {
               item.status = 'rejected';
-            } else if (classification.errorClass === 'CONFLICT' || isAuthOrNetworkError(res.error) || res.code === 'AUTH_REQUIRED') {
+            } else if (classification.errorClass === 'CONFLICT') {
+              // A true version/idempotency conflict may already reflect a remote
+              // mutation; keep it for explicit administrator reconciliation.
               item.status = 'conflict';
+            } else if (
+              classification.errorClass === 'NETWORK' ||
+              classification.errorClass === 'AUTHENTICATION' ||
+              isAuthOrNetworkError(res.error) ||
+              res.code === 'AUTH_REQUIRED'
+            ) {
+              // Transient transport/auth failures are safe to retry with the same
+              // command ID; they are not semantic conflicts.
+              item.status = 'rejected';
             } else if (!classification.retryEligible) {
               item.status = 'rejected';
             } else {
@@ -1256,7 +1267,9 @@ export class SyncEngine {
             item.retryCount = history.attemptCount;
             item.lastError = (res.code === 'MISSING_BUSINESS_DAY' || classification.errorClass === 'MISSING_BUSINESS_DAY')
               ? `MISSING_BUSINESS_DAY: ${res.error || 'Referenced business day no longer exists'}`
-              : res.error;
+              : classification.errorClass === 'NETWORK' || classification.errorClass === 'AUTHENTICATION'
+                ? `${classification.errorClass}: ${res.error || 'Retryable transport/authentication failure'}`
+                : res.error;
             if (classification.errorClass === 'AUTHORIZATION') {
               item.payload = redactAuthorizationSecretsFromPayload(item.payload);
             }
