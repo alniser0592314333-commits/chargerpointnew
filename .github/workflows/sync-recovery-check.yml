@@ -5,7 +5,8 @@ on:
     paths:
       - 'src/infrastructure/sync/**'
       - 'src/components/pages/dayOrdersStore.ts'
-      - 'src/tests/fifo_payment_status_allocation.test.ts'
+      - 'src/tests/fifo_payment_status_allocation.test.ts src/tests/business_day_canonical_id_reconciliation.test.ts'
+      - 'src/tests/business_day_canonical_id_reconciliation.test.ts'
       - '.github/workflows/sync-recovery-check.yml'
   push:
     branches: [fix/sync-recovery-network-retry]
