@@ -12,7 +12,7 @@ import { clearSyncDiagnosticJournal } from '../../infrastructure/sync/syncDiagno
 import { authService } from '../../services/auth/authService';
 import { invokeSupabaseRpc } from '../../services/supabase/client';
 import { getLocalBusinessDateStr } from '../../utils/dateFormatter';
-import { cacheAuthoritativeBusinessDay, relinkLocalOrderBusinessDay, restoreMissingBusinessDay } from '../pages/dayOrdersStore';
+import { cacheAuthoritativeBusinessDay, reconcileAcceptedBusinessDay, restoreMissingBusinessDay } from '../pages/dayOrdersStore';
 import {
   RefreshCw,
   CheckCircle2,
@@ -313,7 +313,7 @@ export const SyncCenter: React.FC = () => {
     const commands = await localDb.listOutbox();
     const affected = commands.filter((item) => {
       const payload = (item.payload || {}) as any;
-      return item.commandType === 'CREATE_ORDER' && item.status !== 'accepted' && String(payload.dayId || payload.day_id || '') === oldDayId;
+      return item.commandType === 'CREATE_ORDER' && !['accepted', 'syncing', 'conflict', 'rejected'].includes(item.status) && String(payload.dayId || payload.day_id || '') === oldDayId;
     });
     if (affected.length === 0) {
       showToast(locale === 'ar' ? 'لم نعد نجد طلبات معلقة مرتبطة بهذا اليوم.' : 'No queued orders reference this missing day.', 'info');
@@ -377,40 +377,25 @@ export const SyncCenter: React.FC = () => {
         targetDayId = restored.dayId;
         if (restored.created) createdDayCommandId = restored.commandId || targetDayId;
       }
-      const freshOutbox = await localDb.listOutbox();
-      const commandsToRelink = freshOutbox.filter((item) => {
-        const payload = (item.payload || {}) as any;
-        return item.commandType === 'CREATE_ORDER' && item.status !== 'accepted' && String(payload.dayId || payload.day_id || '') === oldDayId;
+      const recoveryCommand = {
+        commandId: createdDayCommandId || '',
+        commandType: 'OPEN_DAY',
+        aggregateType: 'business_days',
+        aggregateId: oldDayId,
+        payload: { id: oldDayId, businessDate },
+        status: 'accepted',
+        retryCount: 0,
+        createdAt: new Date().toISOString(),
+        deviceId: '',
+        actorAdminId: '',
+      } as OutboxRecord;
+      await reconcileAcceptedBusinessDay(recoveryCommand, {
+        success: true,
+        result: { businessDayId: targetDayId },
+        rpcReached: true,
       });
-      for (const item of commandsToRelink) {
-        const payload = (item.payload || {}) as any;
-        item.payload = { ...payload, dayId: targetDayId, ...(payload.day_id ? { day_id: targetDayId } : {}) };
-        item.status = 'pending';
-        item.retryCount = 0;
-        item.lastError = undefined;
-        item.nextRetryAt = undefined;
-        if (createdDayCommandId && item.commandId !== createdDayCommandId) {
-          item.dependencyCommandIds = Array.from(new Set([...(item.dependencyCommandIds || []), createdDayCommandId]));
-          item.dependencies = Array.from(new Set([...(item.dependencies || []), createdDayCommandId]));
-          item.dependencyCommandId = item.dependencyCommandId || createdDayCommandId;
-        }
-        await localDb.saveOutbox(item);
-        const orderId = String(payload.id || payload.orderId || item.aggregateId);
-        await relinkLocalOrderBusinessDay(orderId, targetDayId, payload, item.commandId);
-        const history = await localDb.getHistoryByCommandId(item.commandId);
-        if (history) {
-          history.state = 'PENDING';
-          history.errorClass = undefined;
-          history.errorMessage = undefined;
-          history.errorDetails = undefined;
-          history.errorHint = undefined;
-          history.retryEligible = undefined;
-          history.updatedAt = new Date().toISOString();
-          await localDb.saveHistory(history);
-        }
-      }
       await refreshSyncData();
-      showToast(locale === 'ar' ? 'تم تجهيز ' + commandsToRelink.length + ' طلباً للاستعادة. جارٍ التحقق من المزامنة.' : 'Prepared ' + commandsToRelink.length + ' orders for recovery. Verifying sync now.', 'success');
+      showToast(locale === 'ar' ? 'تم تجهيز ' + affected.length + ' طلباً للاستعادة. جارٍ التحقق من المزامنة.' : 'Prepared ' + affected.length + ' orders for recovery. Verifying sync now.', 'success');
       await globalSyncBridge.requestManualSync();
     } catch (err: any) {
       showToast(err?.message || (locale === 'ar' ? 'تعذرت استعادة اليوم والطلبات.' : 'Could not recover the day and queued orders.'), 'error');
