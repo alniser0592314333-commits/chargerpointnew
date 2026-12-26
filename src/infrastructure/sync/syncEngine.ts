@@ -286,6 +286,24 @@ export function isAuthOrNetworkError(error?: string): boolean {
   );
 }
 
+export function isRetryableOutboxError(error?: string): boolean {
+  if (!error) return false;
+  const lower = error.trim().toLowerCase();
+  const separator = lower.indexOf(':');
+  if (separator > 0) {
+    const errorClass = lower.slice(0, separator).trim().toUpperCase();
+    const knownClasses = [
+      'NETWORK', 'AUTHENTICATION', 'AUTHORIZATION', 'VALIDATION',
+      'CONFLICT', 'DATABASE_CONSTRAINT', 'NOT_FOUND', 'MISSING_BUSINESS_DAY',
+      'BUSINESS_RULE', 'SERVER', 'RPC', 'UNKNOWN',
+    ];
+    if (knownClasses.includes(errorClass)) {
+      return ['NETWORK', 'AUTHENTICATION', 'SERVER', 'RPC'].includes(errorClass);
+    }
+  }
+  return isAuthOrNetworkError(error);
+}
+
 export interface SyncCommandResponse {
   success: boolean;
   error?: string;
@@ -527,7 +545,7 @@ export class SyncEngine {
         // Conflicts may represent an already applied financial operation.
         // Keep them for explicit reconciliation, not automatic replay.
         (item.status === 'rejected' && (
-          isAuthOrNetworkError(item.lastError) ||
+          isRetryableOutboxError(item.lastError) ||
           isRejectedPurchaseCommandFromMissingDispatcher(item)
         ))
         )
@@ -965,7 +983,7 @@ export class SyncEngine {
             (i.status === 'pending' ||
               (i.status === 'blocked' && !String(i.lastError || '').startsWith('MISSING_BUSINESS_DAY:')) ||
               i.status === 'syncing' ||
-              (i.status === 'rejected' && isAuthOrNetworkError(i.lastError)))
+              (i.status === 'rejected' && isRetryableOutboxError(i.lastError)))
         );
 
         if (candidates.length === 0) {
@@ -1252,26 +1270,15 @@ export class SyncEngine {
               // A true version/idempotency conflict may already reflect a remote
               // mutation; keep it for explicit administrator reconciliation.
               item.status = 'conflict';
-            } else if (
-              classification.errorClass === 'NETWORK' ||
-              classification.errorClass === 'AUTHENTICATION' ||
-              isAuthOrNetworkError(res.error) ||
-              res.code === 'AUTH_REQUIRED'
-            ) {
-              // Transient transport/auth failures are safe to retry with the same
-              // command ID; they are not semantic conflicts.
-              item.status = 'rejected';
-            } else if (!classification.retryEligible) {
-              item.status = 'rejected';
             } else {
-              item.status = 'conflict';
+              // Retryable NETWORK/SERVER/RPC errors and permanent validation/authz
+              // failures are rejected, then policy decides whether they may replay.
+              item.status = 'rejected';
             }
             item.retryCount = history.attemptCount;
             item.lastError = (res.code === 'MISSING_BUSINESS_DAY' || classification.errorClass === 'MISSING_BUSINESS_DAY')
               ? `MISSING_BUSINESS_DAY: ${res.error || 'Referenced business day no longer exists'}`
-              : classification.errorClass === 'NETWORK' || classification.errorClass === 'AUTHENTICATION'
-                ? `${classification.errorClass}: ${res.error || 'Retryable transport/authentication failure'}`
-                : res.error;
+              : `${classification.errorClass}: ${res.error || 'Remote command failed'}`;
             if (classification.errorClass === 'AUTHORIZATION') {
               item.payload = redactAuthorizationSecretsFromPayload(item.payload);
             }
