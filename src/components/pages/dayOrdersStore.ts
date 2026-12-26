@@ -3755,15 +3755,15 @@ export const repoContext: RepositoryContext = {
             const openedDays = new Map<string, string>();
             const saveDay = txCtx.dayRepo.save.bind(txCtx.dayRepo);
             const recordCommand = txCtx.commandRepo.record.bind(txCtx.commandRepo);
-            txCtx.dayRepo.save = (day: Parameters<typeof txCtx.dayRepo.save>[0]) => {
+            txCtx.dayRepo.save = (day: BusinessDayEntity) => {
               if (!daysMap.has(day.id)) newDays.set(day.id, day.businessDate);
               return saveDay(day);
             };
             txCtx.commandRepo.record = (
-              id: Parameters<typeof txCtx.commandRepo.record>[0],
-              type: Parameters<typeof txCtx.commandRepo.record>[1],
-              payload: Parameters<typeof txCtx.commandRepo.record>[2],
-              expectedVersion: Parameters<typeof txCtx.commandRepo.record>[3],
+              id: string,
+              type: string,
+              payload: any,
+              expectedVersion?: number,
             ) => {
               const result = recordCommand(id, type, payload, expectedVersion);
               if (type === 'OPEN_DAY' && payload?.id && payload?.businessDate) {
