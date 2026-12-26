@@ -1541,11 +1541,18 @@ export const reloadStoreFromLocal = async (): Promise<void> => {
   notifyStore('all');
 };
 
-const remapBusinessDayReference = (value: unknown, oldDayId: string, canonicalDayId: string): Record<string, any> | null => {
+const remapBusinessDayReference = (
+  value: unknown,
+  oldDayId: string,
+  canonicalDayId: string,
+  includeEntityId = false
+): Record<string, any> | null => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const next = { ...(value as Record<string, any>) };
   let changed = false;
-  for (const key of ['dayId', 'day_id', 'businessDayId', 'business_day_id']) {
+  const keys = ['dayId', 'day_id', 'businessDayId', 'business_day_id'];
+  if (includeEntityId) keys.push('id');
+  for (const key of keys) {
     if (next[key] === oldDayId) {
       next[key] = canonicalDayId;
       changed = true;
@@ -1601,19 +1608,25 @@ export const reconcileAcceptedBusinessDay = async (
   } as BusinessDayEntity);
   const canonicalDay: BusinessDayEntity = {
     ...sourceDay,
+    ...(originalDay ? {
+      status: originalDay.status,
+      isClosed: originalDay.isClosed,
+      closedAt: originalDay.closedAt,
+      closedBy: originalDay.closedBy,
+    } : {}),
     id: canonicalDayId,
     businessDate,
-    status: 'OPEN',
-    isClosed: false,
   };
 
   const ordersToUpdate = Array.from(ordersMap.values())
     .filter(order => order.dayId === originalDayId)
     .map(order => ({ ...order, dayId: canonicalDayId }));
 
+  const allOutboxRecords = await localDb.listOutbox();
+  const outboxByCommandId = new Map(allOutboxRecords.map(record => [record.commandId, record]));
   const outboxToUpdate: OutboxRecord[] = [];
   const historiesToUpdate: SyncHistoryRecord[] = [];
-  for (const record of await localDb.listOutbox()) {
+  for (const record of allOutboxRecords) {
     if (
       record.commandId === command.commandId ||
       ['accepted', 'syncing', 'conflict', 'rejected'].includes(record.status)
@@ -1621,12 +1634,23 @@ export const reconcileAcceptedBusinessDay = async (
     const currentPayload = record.payload && typeof record.payload === 'object'
       ? record.payload as Record<string, any>
       : {};
-    const nextPayload = remapBusinessDayReference(currentPayload, originalDayId, canonicalDayId);
+    const isBusinessDayAggregate = ['business_days', 'businessdays'].includes(String(record.aggregateType || '').toLowerCase());
+    const includeEntityId = isBusinessDayAggregate && !['OPEN_DAY', 'CREATE_BUSINESS_DAY'].includes(record.commandType);
+    const nextPayload = remapBusinessDayReference(currentPayload, originalDayId, canonicalDayId, includeEntityId);
     const orderReferencesOriginalDay = record.commandType === 'CREATE_ORDER'
       && String(currentPayload.dayId || currentPayload.day_id || '') === originalDayId;
-    if (!nextPayload && !orderReferencesOriginalDay) continue;
+    const businessDayCommandReferencesOriginal = includeEntityId && (
+      String(currentPayload.id || '') === originalDayId ||
+      String(currentPayload.dayId || currentPayload.day_id || '') === originalDayId
+    );
+    if (!nextPayload && !orderReferencesOriginalDay && !businessDayCommandReferencesOriginal) continue;
     const nextRecord: OutboxRecord = { ...record, payload: nextPayload || currentPayload };
-    if (orderReferencesOriginalDay && command.commandId && command.commandId !== record.commandId && command.status !== 'accepted') {
+    if (
+      (orderReferencesOriginalDay || businessDayCommandReferencesOriginal) &&
+      command.commandId &&
+      command.commandId !== record.commandId &&
+      command.status !== 'accepted'
+    ) {
       nextRecord.dependencyCommandIds = Array.from(new Set([...(record.dependencyCommandIds || []), command.commandId]));
       nextRecord.dependencies = Array.from(new Set([...(record.dependencies || []), command.commandId]));
       nextRecord.dependencyCommandId = nextRecord.dependencyCommandId || command.commandId;
@@ -1669,12 +1693,20 @@ export const reconcileAcceptedBusinessDay = async (
 
   const overlaysToUpdate: OptimisticOverlayRecord[] = [];
   for (const overlay of await localDb.listOverlays()) {
-    if (overlay.entityType !== 'orders') continue;
-    const nextPatch = remapBusinessDayReference(overlay.patch, originalDayId, canonicalDayId);
-    const nextEntityPayload = remapBusinessDayReference(overlay.entityPayload, originalDayId, canonicalDayId);
-    if (!nextPatch && !nextEntityPayload) continue;
+    const isOrderOverlay = overlay.entityType === 'orders';
+    const isBusinessDayOverlay = ['business_days', 'businessDays'].includes(String(overlay.entityType));
+    if (!isOrderOverlay && !isBusinessDayOverlay) continue;
+    const nextPatch = remapBusinessDayReference(overlay.patch, originalDayId, canonicalDayId, isBusinessDayOverlay);
+    const nextEntityPayload = remapBusinessDayReference(overlay.entityPayload, originalDayId, canonicalDayId, isBusinessDayOverlay);
+    const nextEntityId = isBusinessDayOverlay && overlay.entityId === originalDayId ? canonicalDayId : overlay.entityId;
+    const nextMutationKey = isBusinessDayOverlay && overlay.mutationKey?.endsWith(originalDayId)
+      ? `${overlay.mutationKey.slice(0, -originalDayId.length)}${canonicalDayId}`
+      : overlay.mutationKey;
+    if (!nextPatch && !nextEntityPayload && nextEntityId === overlay.entityId && nextMutationKey === overlay.mutationKey) continue;
     overlaysToUpdate.push({
       ...overlay,
+      entityId: nextEntityId,
+      mutationKey: nextMutationKey,
       patch: nextPatch || overlay.patch,
       entityPayload: nextEntityPayload || overlay.entityPayload,
     });
@@ -1684,22 +1716,56 @@ export const reconcileAcceptedBusinessDay = async (
   for (const snapshot of await localDb.listMutationSnapshots()) {
     let changed = false;
     const nextSnapshot: MutationSnapshotRecord = { ...snapshot };
+    const snapshotCommand = outboxByCommandId.get(snapshot.commandId);
+    const isBusinessDayMutation = Boolean(
+      snapshotCommand &&
+      ['business_days', 'businessdays'].includes(String(snapshotCommand.aggregateType || '').toLowerCase()) &&
+      !['OPEN_DAY', 'CREATE_BUSINESS_DAY'].includes(snapshotCommand.commandType)
+    );
     if (snapshot.records) {
       nextSnapshot.records = snapshot.records.map(record => {
-        if (record.table !== 'orders' || !record.data) return record;
-        const nextData = remapBusinessDayReference(record.data, originalDayId, canonicalDayId);
-        if (!nextData) return record;
-        changed = true;
-        return { ...record, data: nextData };
+        if (record.table === 'orders' && record.data) {
+          const nextData = remapBusinessDayReference(record.data, originalDayId, canonicalDayId);
+          if (nextData) {
+            changed = true;
+            return { ...record, data: nextData };
+          }
+        }
+        if (
+          isBusinessDayMutation &&
+          ['businessDays', 'business_days'].includes(record.table) &&
+          record.id === originalDayId
+        ) {
+          const nextData = record.data && typeof record.data === 'object'
+            ? { ...(record.data as Record<string, any>), id: canonicalDayId }
+            : record.data;
+          changed = true;
+          return { ...record, id: canonicalDayId, data: nextData };
+        }
+        return record;
       });
     }
     if (snapshot.items) {
       nextSnapshot.items = snapshot.items.map(item => {
-        if (item.table !== 'orders' || !item.previousRecord) return item;
-        const nextPreviousRecord = remapBusinessDayReference(item.previousRecord, originalDayId, canonicalDayId);
-        if (!nextPreviousRecord) return item;
-        changed = true;
-        return { ...item, previousRecord: nextPreviousRecord };
+        if (item.table === 'orders' && item.previousRecord) {
+          const nextPreviousRecord = remapBusinessDayReference(item.previousRecord, originalDayId, canonicalDayId);
+          if (nextPreviousRecord) {
+            changed = true;
+            return { ...item, previousRecord: nextPreviousRecord };
+          }
+        }
+        if (
+          isBusinessDayMutation &&
+          ['businessDays', 'business_days'].includes(item.table) &&
+          item.id === originalDayId
+        ) {
+          const nextPreviousRecord = item.previousRecord && typeof item.previousRecord === 'object'
+            ? { ...(item.previousRecord as Record<string, any>), id: canonicalDayId }
+            : item.previousRecord;
+          changed = true;
+          return { ...item, id: canonicalDayId, previousRecord: nextPreviousRecord };
+        }
+        return item;
       });
     }
     if (changed) mutationSnapshotsToUpdate.push(nextSnapshot);
@@ -1726,7 +1792,12 @@ export const reconcileAcceptedBusinessDay = async (
   for (const order of ordersToUpdate) ordersMap.set(order.id, order);
   for (const [commandId, legacyCommand] of commandsMap) {
     if (legacyCommand.type === 'OPEN_DAY' || legacyCommand.type === 'CREATE_BUSINESS_DAY') continue;
-    const nextPayload = remapBusinessDayReference(legacyCommand.payload, originalDayId, canonicalDayId);
+    const nextPayload = remapBusinessDayReference(
+      legacyCommand.payload,
+      originalDayId,
+      canonicalDayId,
+      ['CLOSE_DAY', 'UPDATE_BUSINESS_DAY'].includes(legacyCommand.type)
+    );
     if (nextPayload) commandsMap.set(commandId, { ...legacyCommand, payload: nextPayload });
   }
   notifyStore('all');
