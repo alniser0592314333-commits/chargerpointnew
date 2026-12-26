@@ -223,7 +223,7 @@ describe('Phase 6.16: Online Create Day Forensic & Regression Suite', () => {
     expect(syncRes.pushed).toBe(0);
 
     const outbox = await localDb.listOutbox();
-    expect(outbox[0].status).toBe('conflict');
+    expect(outbox[0].status).toBe('rejected');
     expect(outbox[0].lastError).toContain('Database connection timeout');
   });
 
