@@ -1620,7 +1620,7 @@ export const reconcileAcceptedBusinessDay = async (
       && String(currentPayload.dayId || currentPayload.day_id || '') === originalDayId;
     if (!nextPayload && !orderReferencesOriginalDay) continue;
     const nextRecord: OutboxRecord = { ...record, payload: nextPayload || currentPayload };
-    if (orderReferencesOriginalDay && command.commandId && command.commandId !== record.commandId) {
+    if (orderReferencesOriginalDay && command.commandId && command.commandId !== record.commandId && command.status !== 'accepted') {
       nextRecord.dependencyCommandIds = Array.from(new Set([...(record.dependencyCommandIds || []), command.commandId]));
       nextRecord.dependencies = Array.from(new Set([...(record.dependencies || []), command.commandId]));
       nextRecord.dependencyCommandId = nextRecord.dependencyCommandId || command.commandId;
