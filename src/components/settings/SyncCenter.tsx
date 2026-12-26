@@ -447,7 +447,13 @@ export const SyncCenter: React.FC = () => {
         isSafeTransportRetryError(existingDayCreator.lastError) &&
         (!/^\\d{4}-\\d{2}-\\d{2}$/.test(creatorBusinessDate) || creatorBusinessDate !== businessDate)
       ) {
-        throw new Error('DAY_CREATOR_DATE_MISMATCH: refusing to replay an original day command whose date does not match the affected orders.');
+        showToast(
+          locale === 'ar'
+            ? 'تاريخ أمر فتح اليوم الأصلي لا يطابق تاريخ الطلبات المرتبطة. أوقفنا الاستعادة ولم نعد إرسال أي أمر.'
+            : 'The original day-opening command date does not match the affected orders. Recovery stopped without replaying any command.',
+          'error'
+        );
+        return;
       }
 
       // A legacy transport failure may have left the original OPEN_DAY rejected.
