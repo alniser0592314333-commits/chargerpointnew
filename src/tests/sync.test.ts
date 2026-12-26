@@ -583,6 +583,24 @@ describe('Phase 4 Offline & Sync Engine Test Suite', () => {
     blockedHistory!.errorClass = 'MISSING_BUSINESS_DAY';
     await localDb.saveHistory(blockedHistory!);
 
+    await engine.queueCommand(
+      'cmd-resume-dependency-blocked',
+      'CREATE_ORDER',
+      'orders',
+      'order-dependency-blocked',
+      { id: 'order-dependency-blocked', dayId: 'day-with-pending-parent' },
+      'device-1',
+      'admin-1'
+    );
+    const dependencyBlocked = (await localDb.listOutbox()).find(item => item.commandId === 'cmd-resume-dependency-blocked')!;
+    dependencyBlocked.status = 'blocked';
+    dependencyBlocked.lastError = 'Waiting for dependencies: OPEN_DAY';
+    await localDb.saveOutbox(dependencyBlocked);
+    const dependencyHistory = await localDb.getHistoryByCommandId(dependencyBlocked.commandId);
+    expect(dependencyHistory).toBeTruthy();
+    dependencyHistory!.state = 'BLOCKED';
+    await localDb.saveHistory(dependencyHistory!);
+
     const resumed = await engine.resumePendingOutbox();
 
     expect(resumed).toBe(1);
@@ -590,6 +608,8 @@ describe('Phase 4 Offline & Sync Engine Test Suite', () => {
     expect((await localDb.getHistoryByCommandId(syncing.commandId))?.state).toBe('PENDING');
     expect((await localDb.getOutbox(blocked.commandId))?.status).toBe('blocked');
     expect((await localDb.getHistoryByCommandId(blocked.commandId))?.state).toBe('BLOCKED');
+    expect((await localDb.getOutbox(dependencyBlocked.commandId))?.status).toBe('blocked');
+    expect((await localDb.getHistoryByCommandId(dependencyBlocked.commandId))?.state).toBe('BLOCKED');
   });
 
 });
