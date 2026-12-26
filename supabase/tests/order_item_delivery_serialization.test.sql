@@ -26,6 +26,20 @@ DECLARE
             FOR UPDATE OF oi;
 $expected_delivery$;
   v_expected_cancel text := $expected_cancel$
+            v_item_uuid := (COALESCE(p_payload->>'itemId', p_payload->>'orderItemId', p_payload->>'id'))::UUID;
+
+            SELECT oi.order_id
+            INTO v_order_uuid
+            FROM public.order_items oi
+            WHERE oi.id = v_item_uuid;
+
+            IF v_order_uuid IS NOT NULL THEN
+                PERFORM 1
+                FROM public.orders o
+                WHERE o.id = v_order_uuid
+                FOR UPDATE;
+            END IF;
+
             SELECT oi.*, o.customer_id
             INTO v_rec_item
             FROM public.order_items oi
