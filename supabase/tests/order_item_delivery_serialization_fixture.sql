@@ -30,6 +30,7 @@ DECLARE
   v_rec_item record;
   v_item_uuid uuid;
   v_order_uuid uuid;
+  v_expected_version integer;
 BEGIN
   CASE p_command_type
     WHEN 'DELIVER_ORDER_ITEM' THEN
@@ -41,6 +42,14 @@ BEGIN
             JOIN public.orders o ON oi.order_id = o.id
             JOIN public.customers c ON o.customer_id = c.id
             WHERE oi.id = v_item_uuid;
+
+            IF v_expected_version IS NOT NULL AND v_rec_item.version <> v_expected_version THEN
+                RAISE EXCEPTION 'VERSION_CONFLICT [409]: Aggregate version mismatch on order item %. Expected version %, current server version is %', v_item_uuid, v_expected_version, v_rec_item.version USING ERRCODE='P0409';
+            END IF;
+
+            IF v_rec_item.cust_status = 'DELETED' THEN
+                RAISE EXCEPTION 'Customer is soft-deleted/frozen. Cannot deliver item';
+            END IF;
 
     WHEN 'CANCEL_ORDER_ITEM' THEN
             v_item_uuid := (COALESCE(p_payload->>'itemId', p_payload->>'orderItemId', p_payload->>'id'))::UUID;
