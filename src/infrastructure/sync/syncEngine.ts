@@ -517,7 +517,8 @@ export class SyncEngine {
       if (
         !isBinRequiredOutboxCommand(item) && (
         item.status === 'syncing' ||
-        item.status === 'conflict' ||
+        // Conflicts may represent an already applied financial operation.
+        // Keep them for explicit reconciliation, not automatic replay.
         (item.status === 'blocked' && !String(item.lastError || '').startsWith('MISSING_BUSINESS_DAY:')) ||
         (item.status === 'rejected' && (
           isAuthOrNetworkError(item.lastError) ||
