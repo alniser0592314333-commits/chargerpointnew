@@ -1633,9 +1633,10 @@ export const reconcileAcceptedBusinessDay = async (
       .filter(record => {
         if (!['OPEN_DAY', 'CREATE_BUSINESS_DAY'].includes(record.commandType)) return false;
         const dayPayload = (record.payload || {}) as Record<string, any>;
-        return record.aggregateId === originalDayId ||
-          String(dayPayload.id || '') === originalDayId ||
-          String(dayPayload.businessDate || dayPayload.business_date || dayPayload.date || '') === businessDate;
+        return [originalDayId, canonicalDayId].includes(String(record.aggregateId || '')) ||
+          [originalDayId, canonicalDayId].includes(String(
+            dayPayload.id || dayPayload.businessDayId || dayPayload.business_day_id || ''
+          ));
       })
       .map(record => record.commandId)
   );
