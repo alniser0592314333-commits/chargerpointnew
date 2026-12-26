@@ -437,6 +437,18 @@ export const SyncCenter: React.FC = () => {
           String(matchingRemoteDay.status || '').toUpperCase() === 'CLOSED'
         )
       );
+      const creatorBusinessDate = String(
+        creatorPayload.businessDate || creatorPayload.business_date || creatorPayload.date || ''
+      );
+
+      if (
+        existingDayCreator &&
+        existingDayCreator.status === 'rejected' &&
+        isSafeTransportRetryError(existingDayCreator.lastError) &&
+        (!/^\\d{4}-\\d{2}-\\d{2}$/.test(creatorBusinessDate) || creatorBusinessDate !== businessDate)
+      ) {
+        throw new Error('DAY_CREATOR_DATE_MISMATCH: refusing to replay an original day command whose date does not match the affected orders.');
+      }
 
       // A legacy transport failure may have left the original OPEN_DAY rejected.
       // Retry that exact command ID and payload; the canonical RPC's idempotency
