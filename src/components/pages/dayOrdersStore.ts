@@ -1584,7 +1584,13 @@ export const reconcileAcceptedBusinessDay = async (
   if (existingCanonicalDay && existingCanonicalDay.businessDate !== businessDate) {
     throw new Error('OPEN_DAY_CANONICAL_ID_COLLISION');
   }
-  const sourceDay = existingCanonicalDay || originalDay || ({
+  const serverCanonicalDay = result?.businessDay && typeof result.businessDay === 'object'
+    ? result.businessDay as BusinessDayEntity
+    : undefined;
+  if (serverCanonicalDay && (serverCanonicalDay.id !== canonicalDayId || serverCanonicalDay.businessDate !== businessDate)) {
+    throw new Error('OPEN_DAY_AUTHORITATIVE_SNAPSHOT_MISMATCH');
+  }
+  const sourceDay = serverCanonicalDay || existingCanonicalDay || originalDay || ({
     ...payload,
     id: canonicalDayId,
     businessDate,
