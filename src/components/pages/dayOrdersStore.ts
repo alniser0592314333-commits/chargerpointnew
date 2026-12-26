@@ -3746,7 +3746,31 @@ export const repoContext: RepositoryContext = {
           'readwrite',
           (tx) => {
             const txCtx = createTransactionalRepoContext(tx, postCommitActions);
-            return work(txCtx);
+            // A new local day must never commit without its OPEN_DAY outbox
+            // command in this same IndexedDB transaction. Existing-day updates
+            // (e.g. closing a day) do not require a new OPEN_DAY.
+            const newDays = new Map<string, string>();
+            const openedDays = new Map<string, string>();
+            const saveDay = txCtx.dayRepo.save.bind(txCtx.dayRepo);
+            const recordCommand = txCtx.commandRepo.record.bind(txCtx.commandRepo);
+            txCtx.dayRepo.save = (day) => {
+              if (!daysMap.has(day.id)) newDays.set(day.id, day.businessDate);
+              return saveDay(day);
+            };
+            txCtx.commandRepo.record = (id, type, payload, expectedVersion) => {
+              const result = recordCommand(id, type, payload, expectedVersion);
+              if (type === 'OPEN_DAY' && payload?.id && payload?.businessDate) {
+                openedDays.set(String(payload.id), String(payload.businessDate));
+              }
+              return result;
+            };
+            const result = work(txCtx);
+            for (const [id, date] of newDays) {
+              if (openedDays.get(id) !== date) {
+                throw new Error('DAY_OPEN_COMMAND_REQUIRED: ' + id);
+              }
+            }
+            return result;
           }
         );
 
