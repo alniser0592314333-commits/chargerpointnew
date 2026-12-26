@@ -30,7 +30,9 @@ DECLARE
   v_rec_item record;
   v_item_uuid uuid;
 BEGIN
-  v_item_uuid := (COALESCE(p_payload->>'itemId', p_payload->>'orderItemId', p_payload->>'id'))::UUID;
+  CASE p_command_type
+    WHEN 'DELIVER_ORDER_ITEM' THEN
+      v_item_uuid := (COALESCE(p_payload->>'itemId', p_payload->>'orderItemId', p_payload->>'id'))::UUID;
 
             SELECT oi.*, o.customer_id, c.status AS cust_status, c.debt_limit_minor, c.charger_fee_exempt
             INTO v_rec_item
@@ -38,6 +40,18 @@ BEGIN
             JOIN public.orders o ON oi.order_id = o.id
             JOIN public.customers c ON o.customer_id = c.id
             WHERE oi.id = v_item_uuid;
+
+    WHEN 'UPDATE_ORDER_ITEM' THEN
+      v_item_uuid := (COALESCE(p_payload->>'itemId', p_payload->>'orderItemId', p_payload->>'id'))::UUID;
+      SELECT oi.*, o.customer_id
+      INTO v_rec_item
+      FROM public.order_items oi
+      JOIN public.orders o ON oi.order_id = o.id
+      WHERE oi.id = v_item_uuid
+      FOR UPDATE OF oi;
+    ELSE
+      NULL;
+  END CASE;
 
   RETURN '{}'::jsonb;
 END;
