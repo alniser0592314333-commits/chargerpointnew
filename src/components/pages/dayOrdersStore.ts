@@ -23,7 +23,7 @@ import {
   PurchaseBookEntity, PurchaseBookTable, PurchaseCatalogEntity, PurchaseMonthEntity, PurchaseWeekEntity, PurchaseDayEntity, PurchaseOrderEntity,
 } from '../../domain/models';
 import { ClosedDayError, InactiveCustomerError, NotFoundError, ConflictError, OrderNumberReservationExhaustedError, presentError } from '../../domain/errors';
-import { localDb, OutboxRecord, OptimisticOverlayRecord, SyncHistoryRecord } from '../../infrastructure/localDb/localDb';
+import { localDb, MutationSnapshotRecord, OutboxRecord, OptimisticOverlayRecord, SyncHistoryRecord } from '../../infrastructure/localDb/localDb';
 import { generateSecurePublicToken, computeTokenHash } from '../../services/supabase/qrSecurity';
 import { getPublicPortalOrigin } from '../../services/publicPortalOrigin';
 import {
@@ -1680,8 +1680,33 @@ export const reconcileAcceptedBusinessDay = async (
     });
   }
 
+  const mutationSnapshotsToUpdate: MutationSnapshotRecord[] = [];
+  for (const snapshot of await localDb.listMutationSnapshots()) {
+    let changed = false;
+    const nextSnapshot: MutationSnapshotRecord = { ...snapshot };
+    if (snapshot.records) {
+      nextSnapshot.records = snapshot.records.map(record => {
+        if (record.table !== 'orders' || !record.data) return record;
+        const nextData = remapBusinessDayReference(record.data, originalDayId, canonicalDayId);
+        if (!nextData) return record;
+        changed = true;
+        return { ...record, data: nextData };
+      });
+    }
+    if (snapshot.items) {
+      nextSnapshot.items = snapshot.items.map(item => {
+        if (item.table !== 'orders' || !item.previousRecord) return item;
+        const nextPreviousRecord = remapBusinessDayReference(item.previousRecord, originalDayId, canonicalDayId);
+        if (!nextPreviousRecord) return item;
+        changed = true;
+        return { ...item, previousRecord: nextPreviousRecord };
+      });
+    }
+    if (changed) mutationSnapshotsToUpdate.push(nextSnapshot);
+  }
+
   await localDb.runTransaction(
-    ['kvStore', 'outbox', 'optimisticOverlays', 'syncHistory'],
+    ['kvStore', 'outbox', 'optimisticOverlays', 'mutationSnapshots', 'syncHistory'],
     'readwrite',
     (tx) => {
       if (originalDayId !== canonicalDayId) {
@@ -1691,6 +1716,7 @@ export const reconcileAcceptedBusinessDay = async (
       for (const order of ordersToUpdate) localDb.setWithTx(tx, 'orders', order.id, order);
       for (const record of outboxToUpdate) localDb.saveOutboxWithTx(tx, record);
       for (const overlay of overlaysToUpdate) localDb.saveOverlayWithTx(tx, overlay);
+      for (const snapshot of mutationSnapshotsToUpdate) localDb.saveMutationSnapshotWithTx(tx, snapshot);
       for (const history of historiesToUpdate) localDb.saveHistoryWithTx(tx, history);
     }
   );
