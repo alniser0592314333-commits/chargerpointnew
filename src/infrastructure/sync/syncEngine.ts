@@ -304,6 +304,11 @@ export function isRetryableOutboxError(error?: string): boolean {
   return isAuthOrNetworkError(error);
 }
 
+export function isMissingBusinessDayError(error?: string): boolean {
+  const normalized = String(error || '').trim();
+  return normalized === 'MISSING_BUSINESS_DAY' || normalized.startsWith('MISSING_BUSINESS_DAY:');
+}
+
 export interface SyncCommandResponse {
   success: boolean;
   error?: string;
@@ -556,7 +561,7 @@ export class SyncEngine {
         item.status === 'syncing' ||
         // Dependency and structural blocks are explicitly re-queued so the
         // scheduler can re-evaluate them against the latest parent state.
-        (item.status === 'blocked' && !String(item.lastError || '').startsWith('MISSING_BUSINESS_DAY:')) ||
+        (item.status === 'blocked' && !isMissingBusinessDayError(item.lastError)) ||
         // Legacy auth/network failures were previously persisted as conflicts.
         // Retry only when the recorded error class proves the conflict is transient.
         (item.status === 'conflict' && isRetryableOutboxError(item.lastError)) ||
@@ -1055,7 +1060,7 @@ export class SyncEngine {
             !processedInCycle.has(i.commandId) &&
             !isBinRequiredOutboxCommand(i) &&
             (i.status === 'pending' ||
-              (i.status === 'blocked' && !String(i.lastError || '').startsWith('MISSING_BUSINESS_DAY:')) ||
+              (i.status === 'blocked' && !isMissingBusinessDayError(i.lastError)) ||
               i.status === 'syncing' ||
               (i.status === 'conflict' && isRetryableOutboxError(i.lastError)) ||
               (i.status === 'rejected' && isRetryableOutboxError(i.lastError)))
