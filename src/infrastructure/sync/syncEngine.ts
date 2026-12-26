@@ -528,8 +528,34 @@ export class SyncEngine {
         ))
         )
       ) {
-        item.status = 'pending';
-        await localDb.saveOutbox(item);
+        const nextItem: OutboxRecord = {
+          ...item,
+          status: 'pending',
+          lastError: undefined,
+        };
+        const history = await localDb.getHistoryByCommandId(item.commandId);
+        const nextHistory = history ? {
+          ...history,
+          state: 'PENDING' as const,
+          errorClass: undefined,
+          errorMessage: undefined,
+          errorDetails: undefined,
+          errorHint: undefined,
+          failureStage: undefined,
+          retryEligible: undefined,
+          updatedAt: new Date().toISOString(),
+        } : null;
+        await localDb.runTransaction(['outbox', 'syncHistory'], 'readwrite', (tx) => {
+          localDb.saveOutboxWithTx(tx, nextItem);
+          if (nextHistory) localDb.saveHistoryWithTx(tx, nextHistory);
+        });
+        syncEventEmitter.emit({
+          type: 'command_status_changed',
+          commandId: item.commandId,
+          groupId: item.groupId,
+          newState: 'PENDING',
+          timestamp: new Date().toISOString(),
+        });
         count++;
       }
     }
