@@ -48,6 +48,15 @@ describe('canonical business-day ID reconciliation', () => {
   });
 
   it('repoints a blocked order to the server day ID before the dependent command is sent', async () => {
+    const localDay = await localDb.get('businessDays', 'local-day-id');
+    await localDb.set('businessDays', 'local-day-id', {
+      ...localDay,
+      status: 'CLOSED',
+      isClosed: true,
+      closedAt: '2026-12-26T06:20:00.000Z',
+    });
+    resetStoreMemory();
+    await ensureStoreHydrated();
     await localDb.saveMutationSnapshot({
       commandId: 'update-order-command',
       createdAt: '2026-12-26T06:06:00.000Z',
@@ -75,9 +84,25 @@ describe('canonical business-day ID reconciliation', () => {
             rpcReached: true,
           };
         }
-        expect(await localDb.getOverlay('create-order-command')).toMatchObject({
-          entityPayload: { dayId: 'server-day-id' },
-        });
+        if (request.commandType === 'CREATE_ORDER') {
+          expect((request.payload as any).dayId).toBe('server-day-id');
+          expect(await localDb.getOverlay('create-order-command')).toMatchObject({
+            entityPayload: { dayId: 'server-day-id' },
+          });
+        }
+        if (request.commandType === 'CLOSE_DAY') {
+          expect((request.payload as any).id).toBe('server-day-id');
+          expect(await localDb.getOverlay('close-day-command')).toMatchObject({
+            entityId: 'server-day-id',
+            mutationKey: 'businessDays:server-day-id',
+          });
+          const closeSnapshot = await localDb.getMutationSnapshot('close-day-command');
+          expect(closeSnapshot?.records?.[0]).toMatchObject({
+            table: 'businessDays',
+            id: 'server-day-id',
+            data: { id: 'server-day-id' },
+          });
+        }
         return { success: true, rpcReached: true };
       },
       pullChanges: async (cursor: number): Promise<SyncPullResponse> => ({
@@ -114,6 +139,39 @@ describe('canonical business-day ID reconciliation', () => {
       undefined,
       { dependencyCommandId: 'open-day-command' }
     );
+    await engine.queueCommand(
+      'close-day-command',
+      'CLOSE_DAY',
+      'business_days',
+      'local-day-id',
+      { id: 'local-day-id' },
+      'device-1',
+      'admin-1',
+      undefined,
+      { dependencyCommandId: 'open-day-command' }
+    );
+    await localDb.saveOverlay({
+      commandId: 'close-day-command',
+      mutationKey: 'businessDays:local-day-id',
+      entityType: 'businessDays',
+      entityId: 'local-day-id',
+      operation: 'UPDATE',
+      patch: { status: 'CLOSED', isClosed: true },
+      entityPayload: { id: 'local-day-id', status: 'CLOSED', isClosed: true },
+      sequence: await localDb.getNextSequence(),
+      createdAt: '2026-12-26T06:20:00.000Z',
+      status: 'PENDING',
+    });
+    await localDb.saveMutationSnapshot({
+      commandId: 'close-day-command',
+      createdAt: '2026-12-26T06:20:00.000Z',
+      records: [{
+        table: 'businessDays',
+        id: 'local-day-id',
+        existed: true,
+        data: { id: 'local-day-id', status: 'OPEN', isClosed: false },
+      }],
+    });
 
     const orderOutbox = (await localDb.listOutbox()).find(item => item.commandId === 'create-order-command');
     expect(orderOutbox).toBeDefined();
@@ -130,14 +188,16 @@ describe('canonical business-day ID reconciliation', () => {
 
     const result = await engine.synchronize();
 
-    expect(result.pushed).toBe(2);
-    expect(requests.map(request => request.commandType)).toEqual(['OPEN_DAY', 'CREATE_ORDER']);
-    expect((requests[1].payload as any).dayId).toBe('server-day-id');
+    expect(result.pushed).toBe(3);
+    expect(requests[0].commandType).toBe('OPEN_DAY');
+    expect(requests.some(request => request.commandType === 'CREATE_ORDER' && (request.payload as any).dayId === 'server-day-id')).toBe(true);
+    expect(requests.some(request => request.commandType === 'CLOSE_DAY' && (request.payload as any).id === 'server-day-id')).toBe(true);
     expect(await localDb.get('businessDays', 'local-day-id')).toBeNull();
     expect(await localDb.get('businessDays', 'server-day-id')).toMatchObject({
       id: 'server-day-id',
       businessDate: '2026-12-26',
-      isClosed: false,
+      isClosed: true,
+      status: 'CLOSED',
     });
     expect(await localDb.get('orders', 'local-order-id')).toMatchObject({
       id: 'local-order-id',
