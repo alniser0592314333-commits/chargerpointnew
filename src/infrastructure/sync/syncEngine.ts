@@ -542,8 +542,9 @@ export class SyncEngine {
         // Dependency and structural blocks are explicitly re-queued so the
         // scheduler can re-evaluate them against the latest parent state.
         (item.status === 'blocked' && !String(item.lastError || '').startsWith('MISSING_BUSINESS_DAY:')) ||
-        // Conflicts may represent an already applied financial operation.
-        // Keep them for explicit reconciliation, not automatic replay.
+        // Legacy auth/network failures were previously persisted as conflicts.
+        // Retry only when the recorded error class proves the conflict is transient.
+        (item.status === 'conflict' && isRetryableOutboxError(item.lastError)) ||
         (item.status === 'rejected' && (
           isRetryableOutboxError(item.lastError) ||
           isRejectedPurchaseCommandFromMissingDispatcher(item)
@@ -983,6 +984,7 @@ export class SyncEngine {
             (i.status === 'pending' ||
               (i.status === 'blocked' && !String(i.lastError || '').startsWith('MISSING_BUSINESS_DAY:')) ||
               i.status === 'syncing' ||
+              (i.status === 'conflict' && isRetryableOutboxError(i.lastError)) ||
               (i.status === 'rejected' && isRetryableOutboxError(i.lastError)))
         );
 
