@@ -1031,6 +1031,9 @@ export class SyncEngine {
                   entityType: item.aggregateType || 'UNKNOWN',
                   entityId: item.aggregateId || cyclicId,
                   state: 'BLOCKED',
+                  errorClass: 'CONFLICT',
+                  errorMessage: 'Circular dependency detected',
+                  retryEligible: false,
                   createdAt: item.createdAt || historyUpdatedAt,
                   updatedAt: historyUpdatedAt,
                   attemptCount: Number(item.retryCount) || 0,
@@ -1041,7 +1044,9 @@ export class SyncEngine {
                 };
               } else {
                 hist.state = 'BLOCKED';
+                hist.errorClass = 'CONFLICT';
                 hist.errorMessage = 'Circular dependency detected';
+                hist.retryEligible = false;
                 hist.updatedAt = historyUpdatedAt;
               }
               await this.persistCommandState(item, hist);
@@ -1098,6 +1103,9 @@ export class SyncEngine {
               entityType: item.aggregateType || 'UNKNOWN',
               entityId: item.aggregateId || blockedId,
               state: 'BLOCKED',
+              errorClass: missingLocalBusinessDay ? 'MISSING_BUSINESS_DAY' : undefined,
+              errorMessage: item.lastError || info.reason,
+              retryEligible: missingLocalBusinessDay ? false : undefined,
               createdAt: item.createdAt || historyUpdatedAt,
               updatedAt: historyUpdatedAt,
               attemptCount: Number(item.retryCount) || 0,
@@ -1170,6 +1178,12 @@ export class SyncEngine {
             };
           } else {
             hist.state = 'READY';
+            hist.errorClass = undefined;
+            hist.errorMessage = undefined;
+            hist.errorDetails = undefined;
+            hist.errorHint = undefined;
+            hist.failureStage = undefined;
+            hist.retryEligible = undefined;
             hist.updatedAt = historyUpdatedAt;
           }
           await this.persistCommandState(item, hist);
