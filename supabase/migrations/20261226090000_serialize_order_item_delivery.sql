@@ -38,7 +38,7 @@ BEGIN
 
   v_definition := pg_get_functiondef(v_target);
 
-  IF position('FOR UPDATE OF oi' IN v_definition) = 0 THEN
+  IF position(v_new IN v_definition) = 0 THEN
     v_occurrences := (
       length(v_definition) - length(replace(v_definition, v_old, ''))
     ) / length(v_old);
