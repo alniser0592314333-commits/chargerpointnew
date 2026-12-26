@@ -518,9 +518,10 @@ export class SyncEngine {
     for (const item of outboxItems) {
       if (
         !isBinRequiredOutboxCommand(item) && (
-        // BLOCKED commands are re-evaluated by the dependency scheduler itself;
-        // do not blanket-reset dependency or structural blocks to PENDING.
         item.status === 'syncing' ||
+        // Dependency and structural blocks are explicitly re-queued so the
+        // scheduler can re-evaluate them against the latest parent state.
+        (item.status === 'blocked' && !String(item.lastError || '').startsWith('MISSING_BUSINESS_DAY:')) ||
         // Conflicts may represent an already applied financial operation.
         // Keep them for explicit reconciliation, not automatic replay.
         (item.status === 'rejected' && (
