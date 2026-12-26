@@ -494,12 +494,11 @@ export class IndexedDBLocalDatabase {
       });
     }
 
-    // Reconcile mutation snapshots only when their outbox command is gone.
-    // A blocked MISSING_BUSINESS_DAY command, a retryable rejection/conflict,
-    // or an accepted command awaiting its final authoritative pull can still
-    // require its snapshot for safe rollback/reconciliation after an app restart.
-    // Permanent failures remove their snapshot in the same transaction that
-    // rolls back the optimistic mutation, so status-based pruning here is unsafe.
+    // Outbox status alone does not prove that rollback/reconciliation is complete.
+    // Keep a mutation snapshot for every command that still exists in the Outbox:
+    // blocked commands may be repaired, and accepted commands retain their
+    // snapshot until the final authoritative pull commits. Completion/rollback
+    // paths explicitly delete snapshots when they have finished using them.
     const activeOutboxIds = new Set<ID>();
     for (const cmd of this.memoryOutbox.values()) {
       if (cmd?.commandId) activeOutboxIds.add(cmd.commandId);
