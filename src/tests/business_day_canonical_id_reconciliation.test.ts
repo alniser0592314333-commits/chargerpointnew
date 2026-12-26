@@ -94,6 +94,7 @@ describe('canonical business-day ID reconciliation', () => {
           expect((request.payload as any).id).toBe('server-day-id');
           expect((await localDb.getOutbox('close-day-command'))?.aggregateId).toBe('server-day-id');
           expect((await localDb.getHistoryByCommandId('close-day-command'))?.entityId).toBe('server-day-id');
+          expect((await localDb.getHistoryByCommandId('close-day-command'))?.dependencyCommandId).toBe('open-day-command');
           expect(await localDb.getOverlay('close-day-command')).toMatchObject({
             entityId: 'server-day-id',
             mutationKey: 'businessDays:server-day-id',
@@ -289,10 +290,13 @@ describe('canonical business-day ID reconciliation', () => {
     expect(repairedOrder.payload).toMatchObject({ dayId: 'server-day-id' });
     expect(repairedOrder.dependencyCommandId).toBeUndefined();
     expect(repairedOrder.dependencyCommandIds).toBeUndefined();
-    expect((await localDb.getHistoryByCommandId('create-order-command'))).toMatchObject({
+    const repairedHistory = await localDb.getHistoryByCommandId('create-order-command');
+    expect(repairedHistory).toMatchObject({
       state: 'PENDING',
       entityId: 'local-order-id',
     });
+    expect(repairedHistory?.dependencyCommandId).toBeUndefined();
+    expect(repairedHistory?.dependencyCommandIds).toBeUndefined();
     expect((await localDb.getHistoryByCommandId('old-open-day-command'))?.state).toBe('CONFLICT');
     expect(await localDb.get('businessDays', 'local-day-id')).toBeNull();
     expect(await localDb.get('businessDays', 'server-day-id')).toBeTruthy();
