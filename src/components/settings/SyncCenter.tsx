@@ -420,7 +420,20 @@ export const SyncCenter: React.FC = () => {
           : 'A canonical day already exists for ' + businessDate + '. Reattach ' + affected.length + ' queued orders without changing payments or balances?');
         if (!confirmed) return;
         targetDayId = String(matchingDay.id);
-        authoritativeDay = matchingDay;
+        const snapshotTimestamp = new Date().toISOString();
+        authoritativeDay = {
+          id: targetDayId,
+          businessDate: String(matchingDay.business_date || matchingDay.businessDate || businessDate),
+          displayNumber: matchingDay.display_number ?? matchingDay.displayNumber,
+          status: String(matchingDay.status || 'OPEN').toUpperCase(),
+          isClosed: Boolean(matchingDay.is_closed ?? matchingDay.isClosed),
+          openedAt: matchingDay.opened_at ?? matchingDay.openedAt,
+          closedAt: matchingDay.closed_at ?? matchingDay.closedAt,
+          closedBy: matchingDay.closed_by ?? matchingDay.closedBy,
+          createdAt: String(matchingDay.created_at || matchingDay.createdAt || snapshotTimestamp),
+          updatedAt: String(matchingDay.updated_at || matchingDay.updatedAt || snapshotTimestamp),
+          version: Number(matchingDay.version || 1),
+        };
       } else {
         const confirmed = window.confirm(locale === 'ar'
           ? 'لم أجد يوماً على الخادم بتاريخ ' + businessDate + '. هل أنشئ اليوم بنفس معرّف اليوم الأصلي ثم أستعيد ' + affected.length + ' طلباً؟'
