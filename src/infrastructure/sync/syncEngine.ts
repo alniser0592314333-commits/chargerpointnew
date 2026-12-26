@@ -783,16 +783,41 @@ export class SyncEngine {
                 await localDb.runTransaction(['outbox', 'syncHistory'], 'readwrite', (tx) => {
                     for (const item of promotionsToApply) {
                         item.status = 'pending';
+                        item.lastError = undefined;
+                        item.nextRetryAt = undefined;
                         item.resetGeneration = serverGen;
                         item.payload = { ...(item.payload as any), resetGeneration: serverGen };
-                        
+                        const historyUpdatedAt = new Date().toISOString();
                         let hist = localDb.getHistorySync(item.commandId);
-                        if (hist) {
+                        if (!hist) {
+                            hist = {
+                                historyId: item.commandId,
+                                commandId: item.commandId,
+                                groupId: item.groupId,
+                                commandType: item.commandType,
+                                entityType: item.aggregateType || 'UNKNOWN',
+                                entityId: item.aggregateId || item.commandId,
+                                state: 'READY',
+                                createdAt: item.createdAt || historyUpdatedAt,
+                                updatedAt: historyUpdatedAt,
+                                attemptCount: Number(item.retryCount) || 0,
+                                dependencyCommandId: item.dependencyCommandId,
+                                dependencyCommandIds: item.dependencyCommandIds,
+                                dependencies: item.dependencies,
+                                priority: item.priority,
+                            };
+                        } else {
                             hist.state = 'READY';
-                            hist.updatedAt = new Date().toISOString();
-                            localDb.saveHistoryWithTx(tx, hist);
+                            hist.errorClass = undefined;
+                            hist.errorMessage = undefined;
+                            hist.errorDetails = undefined;
+                            hist.errorHint = undefined;
+                            hist.failureStage = undefined;
+                            hist.retryEligible = undefined;
+                            hist.nextRetryAt = undefined;
+                            hist.updatedAt = historyUpdatedAt;
                         }
-                        
+                        localDb.saveHistoryWithTx(tx, hist);
                         localDb.saveOutboxWithTx(tx, item);
                     }
                 });
