@@ -1281,7 +1281,7 @@ export class SyncEngine {
               history.retryEligible = false;
               history.updatedAt = new Date().toISOString();
             } else if (res.code === 'IDEMPOTENCY_CONFLICT') {
-              item.status = 'conflict';
+              item.status = 'rejected';
             } else if (classification.errorClass === 'CONFLICT') {
               // A true version/idempotency conflict may already reflect a remote
               // mutation; keep it for explicit administrator reconciliation.
@@ -1305,9 +1305,7 @@ export class SyncEngine {
               ? 'BLOCKED'
               : item.status === 'conflict' || classification.errorClass === 'CONFLICT' || res.code === 'IDEMPOTENCY_CONFLICT'
                 ? 'CONFLICT'
-                : isRetryableOutboxError(item.lastError)
-                  ? 'FAILED_RETRYABLE'
-                  : 'FAILED_PERMANENT';
+                : 'FAILED';
             history.updatedAt = new Date().toISOString();
             await this.persistCommandState(
               item,
@@ -1341,13 +1339,7 @@ export class SyncEngine {
               type: 'command_status_changed',
               commandId: item.commandId,
               groupId: item.groupId,
-              newState: missingBusinessDay
-                ? 'BLOCKED'
-                : history.state === 'CONFLICT'
-                  ? 'CONFLICT'
-                  : history.state === 'FAILED_RETRYABLE'
-                    ? 'FAILED_RETRYABLE'
-                    : 'FAILED_PERMANENT',
+              newState: missingBusinessDay ? 'BLOCKED' : history.state === 'CONFLICT' ? 'CONFLICT' : 'FAILED',
               error: res.error,
               timestamp: new Date().toISOString(),
             });
@@ -1358,11 +1350,11 @@ export class SyncEngine {
           history.failureStage = rpcReachedForCommand ? 'LOCAL' : 'TRANSPORT';
           history.errorClass = rpcReachedForCommand ? 'UNKNOWN' : 'NETWORK';
           history.retryEligible = !rpcReachedForCommand;
-          history.state = rpcReachedForCommand ? 'CONFLICT' : 'FAILED_RETRYABLE';
+          history.state = rpcReachedForCommand ? 'CONFLICT' : 'FAILED';
           history.errorMessage = errMsg;
           history.updatedAt = new Date().toISOString();
 
-          item.status = rpcReachedForCommand ? 'conflict' : 'rejected';
+          item.status = rpcReachedForCommand ? 'conflict' : 'pending';
           item.retryCount = history.attemptCount;
           item.lastError = `${rpcReachedForCommand ? 'LOCAL' : 'NETWORK'}: ${errMsg}`;
           await this.persistCommandState(item, history);
