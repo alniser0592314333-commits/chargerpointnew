@@ -73,8 +73,33 @@ $old_cancel$;
             WHERE oi.id = v_item_uuid
             FOR UPDATE OF oi;
 $new_cancel$;
+  v_old_delivery_guard text := $old_guard$
+            IF v_expected_version IS NOT NULL AND v_rec_item.version <> v_expected_version THEN
+                RAISE EXCEPTION 'VERSION_CONFLICT [409]: Aggregate version mismatch on order item %. Expected version %, current server version is %', v_item_uuid, v_expected_version, v_rec_item.version USING ERRCODE='P0409';
+            END IF;
+
+            IF v_rec_item.cust_status = 'DELETED' THEN
+                RAISE EXCEPTION 'Customer is soft-deleted/frozen. Cannot deliver item';
+            END IF;
+$old_guard$;
+  v_new_delivery_guard text := $new_guard$
+            IF v_expected_version IS NOT NULL AND v_rec_item.version <> v_expected_version THEN
+                RAISE EXCEPTION 'VERSION_CONFLICT [409]: Aggregate version mismatch on order item %. Expected version %, current server version is %', v_item_uuid, v_expected_version, v_rec_item.version USING ERRCODE='P0409';
+            END IF;
+
+            IF upper(COALESCE(v_rec_item.operational_status, '')) = 'CANCELLED'
+                OR lower(COALESCE(v_rec_item.status, '')) = 'cancelled'
+                OR v_rec_item.financial_status = 'REVERSED' THEN
+                RAISE EXCEPTION 'Cannot deliver a cancelled or reversed order item' USING ERRCODE = 'P2201';
+            END IF;
+
+            IF v_rec_item.cust_status = 'DELETED' THEN
+                RAISE EXCEPTION 'Customer is soft-deleted/frozen. Cannot deliver item';
+            END IF;
+$new_guard$;
   v_delivery_occurrences integer;
   v_cancel_occurrences integer;
+  v_guard_occurrences integer;
 BEGIN
   v_target := to_regprocedure(
     'public.execute_canonical_sync_command_unlocked_internal(uuid,text,jsonb,text,text,uuid)'
@@ -114,7 +139,23 @@ BEGIN
     v_definition := replace(v_definition, v_old_cancel, v_new_cancel);
   END IF;
 
-  IF position(v_new_delivery IN v_definition) = 0 OR position(v_new_cancel IN v_definition) = 0 THEN
+  IF position(v_new_delivery_guard IN v_definition) = 0 THEN
+    v_guard_occurrences := (
+      length(v_definition) - length(replace(v_definition, v_old_delivery_guard, ''))
+    ) / length(v_old_delivery_guard);
+
+    IF v_guard_occurrences <> 1 THEN
+      RAISE EXCEPTION
+        'Expected exactly one DELIVER_ORDER_ITEM validation block to protect cancelled items, found %',
+        v_guard_occurrences;
+    END IF;
+
+    v_definition := replace(v_definition, v_old_delivery_guard, v_new_delivery_guard);
+  END IF;
+
+  IF position(v_new_delivery IN v_definition) = 0
+    OR position(v_new_cancel IN v_definition) = 0
+    OR position(v_new_delivery_guard IN v_definition) = 0 THEN
     RAISE EXCEPTION 'Delivery/cancellation serialization patch did not apply completely';
   END IF;
 
