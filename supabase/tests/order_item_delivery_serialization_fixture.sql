@@ -1,0 +1,44 @@
+CREATE TABLE public.order_items (
+  id uuid PRIMARY KEY,
+  order_id uuid NOT NULL
+);
+
+CREATE TABLE public.orders (
+  id uuid PRIMARY KEY,
+  customer_id uuid NOT NULL
+);
+
+CREATE TABLE public.customers (
+  id uuid PRIMARY KEY,
+  status text,
+  debt_limit_minor bigint,
+  charger_fee_exempt boolean
+);
+
+CREATE OR REPLACE FUNCTION public.execute_canonical_sync_command_unlocked_internal(
+  p_command_id uuid,
+  p_command_type text,
+  p_payload jsonb,
+  p_payload_hash text,
+  p_device_id text,
+  p_actor_id uuid
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+AS $function$
+DECLARE
+  v_rec_item record;
+  v_item_uuid uuid;
+BEGIN
+  v_item_uuid := (COALESCE(p_payload->>'itemId', p_payload->>'orderItemId', p_payload->>'id'))::UUID;
+
+            SELECT oi.*, o.customer_id, c.status AS cust_status, c.debt_limit_minor, c.charger_fee_exempt
+            INTO v_rec_item
+            FROM public.order_items oi
+            JOIN public.orders o ON oi.order_id = o.id
+            JOIN public.customers c ON o.customer_id = c.id
+            WHERE oi.id = v_item_uuid;
+
+  RETURN '{}'::jsonb;
+END;
+$function$;
