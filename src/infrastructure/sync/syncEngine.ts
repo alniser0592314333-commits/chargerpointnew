@@ -445,6 +445,20 @@ export class SyncEngine {
 
   constructor(private transport: ServerSyncTransport) {}
 
+  private async persistCommandState(
+    item: OutboxRecord,
+    history: SyncHistoryRecord,
+    extraStores: string[] = [],
+    extraWork?: (tx: IDBTransaction) => void
+  ): Promise<void> {
+    const stores = Array.from(new Set([...extraStores, 'outbox', 'syncHistory']));
+    await localDb.runTransaction(stores, 'readwrite', (tx) => {
+      if (extraWork) extraWork(tx);
+      localDb.saveOutboxWithTx(tx, item);
+      localDb.saveHistoryWithTx(tx, history);
+    });
+  }
+
   async queueCommand(
     commandId: ID,
     commandType: string,
@@ -1157,7 +1171,8 @@ export class SyncEngine {
           history.updatedAt = now;
         }
 
-        await localDb.saveHistory(history);
+        item.status = 'syncing';
+        await this.persistCommandState(item, history);
 
         syncEventEmitter.emit({
           type: 'command_attempt_started',
@@ -1166,9 +1181,6 @@ export class SyncEngine {
           groupId: item.groupId,
           timestamp: now,
         });
-
-        item.status = 'syncing';
-        await localDb.saveOutbox(item);
         syncEventEmitter.emit({
           type: 'command_status_changed',
           commandId: item.commandId,
@@ -1215,7 +1227,6 @@ export class SyncEngine {
             item.status = 'accepted';
             item.lastError = undefined;
             item.serverProcessedAt = new Date().toISOString();
-            pushedCount++;
 
             // Keep optimistic overlays visible until the final authoritative pull
             // has committed. Removing them here creates a gap: the command is accepted,
@@ -1231,7 +1242,9 @@ export class SyncEngine {
             history.errorHint = undefined;
             history.failureStage = undefined;
             history.retryEligible = undefined;
-            await localDb.saveHistory(history);
+            history.updatedAt = new Date().toISOString();
+            await this.persistCommandState(item, history);
+            pushedCount++;
 
             syncEventEmitter.emit({
               type: 'command_status_changed',
