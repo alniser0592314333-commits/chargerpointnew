@@ -27,6 +27,8 @@ describe('canonical business-day ID reconciliation', () => {
       updatedAt: '2026-12-26T06:05:00.000Z',
       version: 1,
     });
+    resetStoreMemory();
+    await ensureStoreHydrated();
     await localDb.saveOverlay({
       commandId: 'create-order-command',
       mutationKey: 'order:local-order-id',
@@ -43,8 +45,6 @@ describe('canonical business-day ID reconciliation', () => {
       createdAt: '2026-12-26T06:05:00.000Z',
       status: 'PENDING',
     });
-    resetStoreMemory();
-    await ensureStoreHydrated();
   });
 
   it('repoints a blocked order to the server day ID before the dependent command is sent', async () => {
