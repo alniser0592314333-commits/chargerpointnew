@@ -317,7 +317,9 @@ export function isRetryableOutboxError(error?: string): boolean {
 
 export function isMissingBusinessDayError(error?: string): boolean {
   const normalized = String(error || '').trim();
-  return normalized === 'MISSING_BUSINESS_DAY' || normalized.startsWith('MISSING_BUSINESS_DAY:');
+  return normalized === 'MISSING_BUSINESS_DAY' ||
+    normalized.startsWith('MISSING_BUSINESS_DAY:') ||
+    /business day not found|orders_day_id_fkey|missing business day/i.test(normalized);
 }
 
 export interface SyncCommandResponse {
@@ -1430,14 +1432,23 @@ export class SyncEngine {
               item.status = 'rejected';
             }
             item.retryCount = history.attemptCount;
-            item.lastError = (res.code === 'MISSING_BUSINESS_DAY' || classification.errorClass === 'MISSING_BUSINESS_DAY')
+            const missingBusinessDay = res.code === 'MISSING_BUSINESS_DAY' ||
+              classification.errorClass === 'MISSING_BUSINESS_DAY' ||
+              isMissingBusinessDayError(res.error);
+            item.lastError = missingBusinessDay
               ? `MISSING_BUSINESS_DAY: ${res.error || 'Referenced business day no longer exists'}`
               : `${classification.errorClass}: ${res.error || 'Remote command failed'}`;
             if (classification.errorClass === 'AUTHORIZATION') {
               item.payload = redactAuthorizationSecretsFromPayload(item.payload);
             }
+            if (missingBusinessDay) {
+              item.status = 'blocked';
+              history.errorClass = 'MISSING_BUSINESS_DAY';
+              history.failureStage = 'REMOTE_EXECUTION';
+              history.retryEligible = false;
+              history.errorMessage = res.error || 'Referenced business day no longer exists';
+            }
 
-            const missingBusinessDay = res.code === 'MISSING_BUSINESS_DAY' || classification.errorClass === 'MISSING_BUSINESS_DAY';
             const shouldRollback = !isRetryableOutboxError(item.lastError) && !missingBusinessDay;
             history.state = missingBusinessDay
               ? 'BLOCKED'
