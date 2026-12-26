@@ -1189,6 +1189,7 @@ export class SyncEngine {
           timestamp: now,
         });
 
+        let rpcReachedForCommand = false;
         try {
           syncEventEmitter.emit({
             type: 'rpc_started',
@@ -1207,6 +1208,7 @@ export class SyncEngine {
           });
 
           const rpcReached = res.rpcReached !== undefined ? res.rpcReached : true;
+          rpcReachedForCommand = rpcReached;
           history.rpcReached = rpcReached;
           history.updatedAt = new Date().toISOString();
 
@@ -1351,17 +1353,17 @@ export class SyncEngine {
           }
         } catch (err: any) {
           const errMsg = err?.message || 'Network error';
-          history.state = 'FAILED_RETRYABLE';
-          history.rpcReached = false;
-          history.failureStage = 'TRANSPORT';
-          history.errorClass = 'NETWORK';
-          history.retryEligible = true;
+          history.rpcReached = rpcReachedForCommand;
+          history.failureStage = rpcReachedForCommand ? 'LOCAL' : 'TRANSPORT';
+          history.errorClass = rpcReachedForCommand ? 'UNKNOWN' : 'NETWORK';
+          history.retryEligible = !rpcReachedForCommand;
+          history.state = rpcReachedForCommand ? 'CONFLICT' : 'FAILED_RETRYABLE';
           history.errorMessage = errMsg;
           history.updatedAt = new Date().toISOString();
 
-          item.status = 'rejected';
+          item.status = rpcReachedForCommand ? 'conflict' : 'rejected';
           item.retryCount = history.attemptCount;
-          item.lastError = `NETWORK: ${errMsg}`;
+          item.lastError = `${rpcReachedForCommand ? 'LOCAL' : 'NETWORK'}: ${errMsg}`;
           await this.persistCommandState(item, history);
 
           syncEventEmitter.emit({
@@ -1376,6 +1378,14 @@ export class SyncEngine {
             type: 'command_failed',
             commandId: item.commandId,
             groupId: item.groupId,
+            error: errMsg,
+            timestamp: new Date().toISOString(),
+          });
+          syncEventEmitter.emit({
+            type: 'command_status_changed',
+            commandId: item.commandId,
+            groupId: item.groupId,
+            newState: history.state,
             error: errMsg,
             timestamp: new Date().toISOString(),
           });
