@@ -224,7 +224,7 @@ export function classifySyncError(response: Partial<SyncCommandResponse>): Struc
     };
   }
 
-  if (err.includes('network') || err.includes('failed to fetch') || err.includes('timeout') || err.includes('econnrefused')) {
+  if (err.includes('load failed') || err.includes('network') || err.includes('failed to fetch') || err.includes('timeout') || err.includes('econnrefused')) {
     return {
       errorClass: 'NETWORK',
       failureStage: 'TRANSPORT',
