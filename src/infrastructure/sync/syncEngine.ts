@@ -517,8 +517,6 @@ export class SyncEngine {
       priority,
       resetGeneration: currentGen,
     };
-    await localDb.saveOutbox(record);
-
     const history: SyncHistoryRecord = {
       historyId: commandId,
       commandId,
@@ -535,7 +533,10 @@ export class SyncEngine {
       dependencies,
       priority,
     };
-    await localDb.saveHistory(history);
+    await localDb.runTransaction(['outbox', 'syncHistory'], 'readwrite', (tx) => {
+      localDb.saveOutboxWithTx(tx, record);
+      localDb.saveHistoryWithTx(tx, history);
+    });
 
     syncEventEmitter.emit({
       type: 'command_status_changed',
