@@ -1227,7 +1227,7 @@ export class SyncEngine {
               item.payload = redactAuthorizationSecretsFromPayload(item.payload);
             }
 
-            if (!classification.retryEligible && classification.errorClass !== 'MISSING_BUSINESS_DAY') {
+            if (!classification.retryEligible && res.code !== 'MISSING_BUSINESS_DAY' && classification.errorClass !== 'MISSING_BUSINESS_DAY') {
               await localDb.runTransaction(['kvStore', 'mutationSnapshots', 'optimisticOverlays'], 'readwrite', (tx) => {
                 localDb.rollbackMutationSnapshotWithTx(tx, item.commandId);
                 localDb.removeOverlaysForCommandWithTx(tx, item.commandId);
