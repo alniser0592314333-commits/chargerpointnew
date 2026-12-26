@@ -1,0 +1,133 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { localDb } from '../infrastructure/localDb/localDb';
+import { SyncCommandRequest, SyncCommandResponse, SyncEngine, SyncPullResponse } from '../infrastructure/sync/syncEngine';
+import { ensureStoreHydrated, reconcileAcceptedBusinessDay, resetStoreMemory } from '../components/pages/dayOrdersStore';
+import { initializeCanonicalSyncState } from './utils/testSetup';
+
+describe('canonical business-day ID reconciliation', () => {
+  beforeEach(async () => {
+    await localDb.clear();
+    await initializeCanonicalSyncState();
+    await localDb.set('businessDays', 'local-day-id', {
+      id: 'local-day-id',
+      businessDate: '2026-12-26',
+      isClosed: false,
+      createdAt: '2026-12-26T06:00:00.000Z',
+      updatedAt: '2026-12-26T06:00:00.000Z',
+      version: 1,
+    });
+    await localDb.set('orders', 'local-order-id', {
+      id: 'local-order-id',
+      dayId: 'local-day-id',
+      customerId: 'customer-1',
+      displayNumber: 1,
+      internalSequence: 1,
+      status: 'pending',
+      createdAt: '2026-12-26T06:05:00.000Z',
+      updatedAt: '2026-12-26T06:05:00.000Z',
+      version: 1,
+    });
+    await localDb.saveOverlay({
+      commandId: 'create-order-command',
+      mutationKey: 'order:local-order-id',
+      entityType: 'orders',
+      entityId: 'local-order-id',
+      operation: 'CREATE',
+      entityPayload: {
+        id: 'local-order-id',
+        dayId: 'local-day-id',
+        customerId: 'customer-1',
+        createdAt: '2026-12-26T06:05:00.000Z',
+      },
+      sequence: await localDb.getNextSequence(),
+      createdAt: '2026-12-26T06:05:00.000Z',
+      status: 'PENDING',
+    });
+    resetStoreMemory();
+    await ensureStoreHydrated();
+  });
+
+  it('repoints a blocked order to the server day ID before the dependent command is sent', async () => {
+    const requests: SyncCommandRequest[] = [];
+    const transport = {
+      pushCommand: async (request: SyncCommandRequest): Promise<SyncCommandResponse> => {
+        requests.push(request);
+        if (request.commandType === 'OPEN_DAY') {
+          return {
+            success: true,
+            result: { businessDayId: 'server-day-id' },
+            rpcReached: true,
+          };
+        }
+        return { success: true, rpcReached: true };
+      },
+      pullChanges: async (cursor: number): Promise<SyncPullResponse> => ({
+        changes: [],
+        latestSequence: cursor,
+        serverResetGeneration: 1,
+      }),
+    };
+    const engine = new SyncEngine(transport);
+    engine.onCommandAccepted = reconcileAcceptedBusinessDay;
+
+    await engine.queueCommand(
+      'open-day-command',
+      'OPEN_DAY',
+      'business_days',
+      'local-day-id',
+      { id: 'local-day-id', businessDate: '2026-12-26', isClosed: false },
+      'device-1',
+      'admin-1'
+    );
+    await engine.queueCommand(
+      'create-order-command',
+      'CREATE_ORDER',
+      'orders',
+      'local-order-id',
+      {
+        id: 'local-order-id',
+        dayId: 'local-day-id',
+        customerId: 'customer-1',
+        createdAt: '2026-12-26T06:05:00.000Z',
+      },
+      'device-1',
+      'admin-1',
+      undefined,
+      { dependencyCommandId: 'open-day-command' }
+    );
+
+    const orderOutbox = (await localDb.listOutbox()).find(item => item.commandId === 'create-order-command');
+    expect(orderOutbox).toBeDefined();
+    orderOutbox!.status = 'blocked';
+    orderOutbox!.lastError = 'MISSING_BUSINESS_DAY: referenced day is absent';
+    await localDb.saveOutbox(orderOutbox!);
+    const orderHistory = await localDb.getHistoryByCommandId('create-order-command');
+    if (orderHistory) {
+      orderHistory.state = 'BLOCKED';
+      orderHistory.errorClass = 'MISSING_BUSINESS_DAY';
+      orderHistory.errorMessage = orderOutbox!.lastError;
+      await localDb.saveHistory(orderHistory);
+    }
+
+    const result = await engine.synchronize();
+
+    expect(result.pushed).toBe(2);
+    expect(requests.map(request => request.commandType)).toEqual(['OPEN_DAY', 'CREATE_ORDER']);
+    expect((requests[1].payload as any).dayId).toBe('server-day-id');
+    expect(await localDb.get('businessDays', 'local-day-id')).toBeNull();
+    expect(await localDb.get('businessDays', 'server-day-id')).toMatchObject({
+      id: 'server-day-id',
+      businessDate: '2026-12-26',
+      isClosed: false,
+    });
+    expect(await localDb.get('orders', 'local-order-id')).toMatchObject({
+      id: 'local-order-id',
+      dayId: 'server-day-id',
+      createdAt: '2026-12-26T06:05:00.000Z',
+    });
+    expect(await localDb.getOverlay('create-order-command')).toMatchObject({
+      entityPayload: { dayId: 'server-day-id' },
+    });
+    expect((await localDb.getHistoryByCommandId('create-order-command'))?.state).toBe('SUCCESS');
+  });
+});
