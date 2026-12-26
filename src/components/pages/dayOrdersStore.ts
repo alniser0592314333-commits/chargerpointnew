@@ -1628,6 +1628,18 @@ export const reconcileAcceptedBusinessDay = async (
     .map(order => ({ ...order, dayId: canonicalDayId }));
 
   const outboxByCommandId = new Map(allOutboxRecords.map(record => [record.commandId, record]));
+  const dayCreationCommandIds = new Set(
+    allOutboxRecords
+      .filter(record => {
+        if (!['OPEN_DAY', 'CREATE_BUSINESS_DAY'].includes(record.commandType)) return false;
+        const dayPayload = (record.payload || {}) as Record<string, any>;
+        return record.aggregateId === originalDayId ||
+          String(dayPayload.id || '') === originalDayId ||
+          String(dayPayload.businessDate || dayPayload.business_date || dayPayload.date || '') === businessDate;
+      })
+      .map(record => record.commandId)
+  );
+  const authoritativeDayAlreadyExists = command.status === 'accepted' || !command.commandId;
   const outboxToUpdate: OutboxRecord[] = [];
   const historiesToUpdate: SyncHistoryRecord[] = [];
   for (const record of allOutboxRecords) {
@@ -1642,43 +1654,69 @@ export const reconcileAcceptedBusinessDay = async (
     const includeEntityId = isBusinessDayAggregate && !['OPEN_DAY', 'CREATE_BUSINESS_DAY'].includes(record.commandType);
     const nextPayload = remapBusinessDayReference(currentPayload, originalDayId, canonicalDayId, includeEntityId);
     const orderReferencesOriginalDay = record.commandType === 'CREATE_ORDER'
-      && String(currentPayload.dayId || currentPayload.day_id || '') === originalDayId;
+      && String(currentPayload.dayId || currentPayload.day_id || currentPayload.businessDayId || currentPayload.business_day_id || '') === originalDayId;
     const businessDayCommandReferencesOriginal = includeEntityId && (
       String(currentPayload.id || '') === originalDayId ||
       String(currentPayload.dayId || currentPayload.day_id || '') === originalDayId
     );
-    if (!nextPayload && !orderReferencesOriginalDay && !businessDayCommandReferencesOriginal) continue;
-    const nextRecord: OutboxRecord = {
-      ...record,
-      aggregateId: includeEntityId && record.aggregateId === originalDayId ? canonicalDayId : record.aggregateId,
-      payload: nextPayload || currentPayload,
-    };
-    if (
+    const dependencyIds = Array.from(new Set([
+      ...(record.dependencyCommandIds || []),
+      ...(record.dependencies || []),
+      ...(record.dependencyCommandId ? [record.dependencyCommandId] : []),
+    ]));
+    const hadDayDependency = dependencyIds.some(dependencyId => dayCreationCommandIds.has(dependencyId));
+    const remainingDependencyIds = dependencyIds.filter(dependencyId => !dayCreationCommandIds.has(dependencyId));
+    const shouldAddOpenDependency = Boolean(
       (orderReferencesOriginalDay || businessDayCommandReferencesOriginal) &&
       command.commandId &&
       command.commandId !== record.commandId &&
       command.status !== 'accepted'
-    ) {
-      nextRecord.dependencyCommandIds = Array.from(new Set([...(record.dependencyCommandIds || []), command.commandId]));
-      nextRecord.dependencies = Array.from(new Set([...(record.dependencies || []), command.commandId]));
-      nextRecord.dependencyCommandId = nextRecord.dependencyCommandId || command.commandId;
-    }
-    const missingDayBlocked = nextRecord.status === 'blocked'
-      && String(nextRecord.lastError || '').startsWith('MISSING_BUSINESS_DAY:');
-    if (missingDayBlocked) {
+    );
+    if (shouldAddOpenDependency && command.commandId) remainingDependencyIds.push(command.commandId);
+    const nextDependencyIds = Array.from(new Set(remainingDependencyIds));
+    const dependenciesChanged = nextDependencyIds.length !== dependencyIds.length ||
+      nextDependencyIds.some((dependencyId, index) => dependencyId !== dependencyIds[index]);
+    if (
+      !nextPayload &&
+      !orderReferencesOriginalDay &&
+      !businessDayCommandReferencesOriginal &&
+      !dependenciesChanged
+    ) continue;
+
+    const nextRecord: OutboxRecord = {
+      ...record,
+      aggregateId: includeEntityId && record.aggregateId === originalDayId ? canonicalDayId : record.aggregateId,
+      payload: nextPayload || currentPayload,
+      dependencyCommandIds: nextDependencyIds.length ? nextDependencyIds : undefined,
+      dependencies: nextDependencyIds.length ? nextDependencyIds : undefined,
+      dependencyCommandId: nextDependencyIds[0],
+    };
+    const lastError = String(nextRecord.lastError || '');
+    const missingDayBlocked = nextRecord.status === 'blocked' &&
+      (lastError === 'MISSING_BUSINESS_DAY' || lastError.startsWith('MISSING_BUSINESS_DAY:'));
+    const dependencyBlocked = nextRecord.status === 'blocked' &&
+      hadDayDependency &&
+      !lastError.startsWith('BIN_REQUIRED') &&
+      !lastError.toLowerCase().includes('circular dependency');
+    const shouldUnblock = missingDayBlocked || dependencyBlocked;
+    if (shouldUnblock) {
       nextRecord.status = 'pending';
       nextRecord.lastError = undefined;
     }
-    if (businessDayCommandReferencesOriginal || missingDayBlocked) {
+
+    if (businessDayCommandReferencesOriginal || hadDayDependency || shouldUnblock) {
       const history = await localDb.getHistoryByCommandId(nextRecord.commandId);
       const historyUpdatedAt = new Date().toISOString();
       if (history) {
         const nextHistory: SyncHistoryRecord = {
           ...history,
           entityId: businessDayCommandReferencesOriginal ? canonicalDayId : history.entityId,
+          dependencyCommandId: nextRecord.dependencyCommandId,
+          dependencyCommandIds: nextRecord.dependencyCommandIds,
+          dependencies: nextRecord.dependencies,
           updatedAt: historyUpdatedAt,
         };
-        if (missingDayBlocked) {
+        if (shouldUnblock) {
           nextHistory.state = 'PENDING';
           nextHistory.errorClass = undefined;
           nextHistory.errorMessage = undefined;
@@ -1697,7 +1735,7 @@ export const reconcileAcceptedBusinessDay = async (
           commandType: nextRecord.commandType,
           entityType: nextRecord.aggregateType,
           entityId: businessDayCommandReferencesOriginal ? canonicalDayId : nextRecord.aggregateId,
-          state: missingDayBlocked ? 'PENDING' : nextRecord.status === 'blocked' ? 'BLOCKED' : 'PENDING',
+          state: shouldUnblock ? 'PENDING' : nextRecord.status === 'blocked' ? 'BLOCKED' : 'PENDING',
           createdAt: nextRecord.createdAt || historyUpdatedAt,
           updatedAt: historyUpdatedAt,
           attemptCount: Number(nextRecord.retryCount) || 0,
@@ -1705,7 +1743,7 @@ export const reconcileAcceptedBusinessDay = async (
           dependencyCommandIds: nextRecord.dependencyCommandIds,
           dependencies: nextRecord.dependencies,
           priority: nextRecord.priority,
-          errorMessage: nextRecord.lastError,
+          errorMessage: shouldUnblock ? undefined : nextRecord.lastError,
         });
       }
     }
