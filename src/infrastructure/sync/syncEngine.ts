@@ -1265,7 +1265,6 @@ export class SyncEngine {
             history.postgresSqlstate = classification.postgresSqlstate || res.postgresSqlstate;
             history.constraintName = classification.constraintName || res.constraintName;
             history.retryEligible = classification.retryEligible;
-            await localDb.saveHistory(history);
 
             if (res.code === 'MISSING_BUSINESS_DAY' || classification.errorClass === 'MISSING_BUSINESS_DAY') {
               // A deleted/missing business-day parent is a recoverable data-link conflict,
@@ -1278,7 +1277,6 @@ export class SyncEngine {
               history.errorMessage = item.lastError;
               history.retryEligible = false;
               history.updatedAt = new Date().toISOString();
-              await localDb.saveHistory(history);
             } else if (res.code === 'IDEMPOTENCY_CONFLICT') {
               item.status = 'rejected';
             } else if (classification.errorClass === 'CONFLICT') {
@@ -1298,14 +1296,27 @@ export class SyncEngine {
               item.payload = redactAuthorizationSecretsFromPayload(item.payload);
             }
 
-            if (!classification.retryEligible && res.code !== 'MISSING_BUSINESS_DAY' && classification.errorClass !== 'MISSING_BUSINESS_DAY') {
-              await localDb.runTransaction(['kvStore', 'mutationSnapshots', 'optimisticOverlays'], 'readwrite', (tx) => {
-                localDb.rollbackMutationSnapshotWithTx(tx, item.commandId);
-                localDb.removeOverlaysForCommandWithTx(tx, item.commandId);
-              });
-            }
-
             const missingBusinessDay = res.code === 'MISSING_BUSINESS_DAY' || classification.errorClass === 'MISSING_BUSINESS_DAY';
+            const shouldRollback = !isRetryableOutboxError(item.lastError) && !missingBusinessDay;
+            history.state = missingBusinessDay
+              ? 'BLOCKED'
+              : item.status === 'conflict'
+                ? 'CONFLICT'
+                : isRetryableOutboxError(item.lastError)
+                  ? 'FAILED_RETRYABLE'
+                  : 'FAILED_PERMANENT';
+            history.updatedAt = new Date().toISOString();
+            await this.persistCommandState(
+              item,
+              history,
+              shouldRollback ? ['kvStore', 'mutationSnapshots', 'optimisticOverlays'] : [],
+              shouldRollback
+                ? (tx) => {
+                    localDb.rollbackMutationSnapshotWithTx(tx, item.commandId);
+                    localDb.removeOverlaysForCommandWithTx(tx, item.commandId);
+                  }
+                : undefined
+            );
             if (missingBusinessDay) {
               syncEventEmitter.emit({
                 type: 'command_blocked',
@@ -1332,21 +1343,20 @@ export class SyncEngine {
               timestamp: new Date().toISOString(),
             });
           }
-          await localDb.saveOutbox(item);
         } catch (err: any) {
           const errMsg = err?.message || 'Network error';
-          history.state = 'FAILED';
+          history.state = 'FAILED_RETRYABLE';
           history.rpcReached = false;
           history.failureStage = 'TRANSPORT';
           history.errorClass = 'NETWORK';
           history.retryEligible = true;
           history.errorMessage = errMsg;
           history.updatedAt = new Date().toISOString();
-          await localDb.saveHistory(history);
 
-          item.status = 'pending';
+          item.status = 'rejected';
           item.retryCount = history.attemptCount;
-          item.lastError = errMsg;
+          item.lastError = `NETWORK: ${errMsg}`;
+          await this.persistCommandState(item, history);
 
           syncEventEmitter.emit({
             type: 'rpc_finished',
@@ -1363,7 +1373,6 @@ export class SyncEngine {
             error: errMsg,
             timestamp: new Date().toISOString(),
           });
-          await localDb.saveOutbox(item);
         }
       }
 
