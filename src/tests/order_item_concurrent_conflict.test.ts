@@ -236,8 +236,6 @@ describe('Multi-Device Same-Order-Item Concurrent Conflict Integration Suite', (
       'admin_2',
       initialExpectedVersion
     );
-    const activeSessionadmin_2 = JSON.parse(localStorage.getItem('app_auth_session') || '{}');
-    localStorage.setItem('app_auth_session', JSON.stringify({ ...activeSessionadmin_2, userId: 'admin_2' }));
     const syncResB = await engineB.synchronize();
     expect(syncResB.pushed).toBe(0);
     const cancelRecordB = await localDb.getOutbox(cmdCancelId);
@@ -258,6 +256,8 @@ describe('Multi-Device Same-Order-Item Concurrent Conflict Integration Suite', (
     const initialExpectedVersion = 5;
     const cmdCancelId = 'cmd-devB-cancel-win';
 
+    const activeSessionadmin_2 = JSON.parse(localStorage.getItem('app_auth_session') || '{}');
+    localStorage.setItem('app_auth_session', JSON.stringify({ ...activeSessionadmin_2, userId: 'admin_2' }));
     setTransientBinCredential(cmdCancelId, 'admin_2', '1234');
     await engineB.queueCommand(
       cmdCancelId,
