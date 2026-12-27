@@ -55,7 +55,26 @@ BEGIN
        AND pc.actor_admin_id = v_actor_id;
 
     IF NOT FOUND THEN
-        RETURN jsonb_build_object('verified', FALSE, 'reason', 'PROCESSED_COMMAND_NOT_FOUND');
+        -- A missing idempotency record alone is not enough to prove the payment
+        -- is absent. Check the actor-scoped payment row before allowing any retry.
+        SELECT COUNT(*) INTO v_payment_count
+          FROM public.payments p
+         WHERE p.command_id = p_command_id
+           AND p.actor_admin_id = v_actor_id;
+
+        IF v_payment_count = 0 THEN
+            RETURN jsonb_build_object(
+                'verified', FALSE,
+                'reason', 'PAYMENT_AND_PROCESSED_COMMAND_NOT_FOUND',
+                'safeToRetry', TRUE
+            );
+        END IF;
+
+        RETURN jsonb_build_object(
+            'verified', FALSE,
+            'reason', 'PAYMENT_EXISTS_WITHOUT_PROCESSED_COMMAND',
+            'paymentRowCount', v_payment_count
+        );
     END IF;
 
     SELECT COUNT(*) INTO v_payment_count
