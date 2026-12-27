@@ -7,6 +7,7 @@ import { isPaymentReconciliationCandidate } from '../../infrastructure/sync/sync
 import { Button } from '../ui/Button';
 
 export interface SyncRepairSummary {
+  unassigned: OutboxRecord[];
   reconciliationRequired: OutboxRecord[];
   transportRoots: OutboxRecord[];
   blocked: OutboxRecord[];
@@ -17,6 +18,7 @@ export interface SyncRepairSummary {
 }
 
 export function buildSyncRepairSummary(records: OutboxRecord[], adminId: string, historyRecords: SyncHistoryRecord[] = []): SyncRepairSummary {
+  const unassigned = records.filter(item => !String(item.actorAdminId || '').trim());
   const owned = records.filter(item => Boolean(adminId) && item.actorAdminId === adminId);
   const historyByCommand = new Map(historyRecords.map(history => [history.commandId, history]));
   const reconciliationRequired = owned.filter(item => item.status === 'PENDING_RECONCILIATION');
@@ -57,7 +59,7 @@ export function buildSyncRepairSummary(records: OutboxRecord[], adminId: string,
     item.status === 'rejected' && !transportRoots.includes(item) &&
     !missingDay.includes(item) && !binRequired.includes(item) && !conflicts.includes(item)
   );
-  return { reconciliationRequired, transportRoots, blocked, missingDay, binRequired, conflicts, permanent };
+  return { unassigned, reconciliationRequired, transportRoots, blocked, missingDay, binRequired, conflicts, permanent };
 }
 
 interface Props {
@@ -91,9 +93,9 @@ export const SyncRepairPanel: React.FC<Props> = ({
     }
     return Array.from(groups.entries()).map(([dayId, items]) => ({ dayId, items }));
   }, [summary.missingDay]);
-  const total = summary.reconciliationRequired.length + summary.transportRoots.length + summary.blocked.length + summary.missingDay.length +
+  const total = summary.unassigned.length + summary.reconciliationRequired.length + summary.transportRoots.length + summary.blocked.length + summary.missingDay.length +
     summary.binRequired.length + summary.conflicts.length + summary.permanent.length;
-  const repairableTotal = total - summary.reconciliationRequired.length;
+  const repairableTotal = total - summary.reconciliationRequired.length - summary.unassigned.length;
   const errorText = (item: OutboxRecord) => {
     const history = historyByCommand.get(item.commandId);
     const payload = (item.payload || {}) as Record<string, unknown>;
@@ -170,6 +172,23 @@ export const SyncRepairPanel: React.FC<Props> = ({
           </p>
         </div>
       </div>
+
+      {summary.unassigned.length > 0 && (
+        <div className="space-y-1 border-y border-rose-300 dark:border-rose-900 py-3">
+          <div className="flex items-start gap-2 text-xs text-rose-800 dark:text-rose-300">
+            <ShieldAlert className="w-4 h-4 shrink-0" />
+            <span>{ar
+              ? summary.unassigned.length + ' أوامر قديمة بلا حساب مالك مسجل. لن نرسلها تحت أي حساب؛ تحتاج مراجعة وتحديد صاحبها أولاً.'
+              : summary.unassigned.length + ' commands have no recorded owner account. They will never be sent under another account and require manual ownership review.'}</span>
+          </div>
+          {renderCommandList(summary.unassigned)}
+          <div className="flex justify-end">
+            <Button type="button" size="sm" variant="outline" onClick={onExportDiagnostics}>
+              {ar ? 'تصدير الأوامر بلا مالك' : 'Export unassigned commands'}
+            </Button>
+          </div>
+        </div>
+      )}
 
       {summary.reconciliationRequired.length > 0 && (
         <div className="space-y-1 border-y border-amber-300 dark:border-amber-800 py-3">
