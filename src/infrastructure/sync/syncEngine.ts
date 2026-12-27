@@ -297,7 +297,7 @@ export function isRetryableOutboxError(error?: string): boolean {
   if (!error) return false;
   const lower = error.trim().toLowerCase();
   if (
-    /HTTP\\s*(?:400|403|404|405|409|410|413|415|422|424|451)|STATUS\\s*(?:400|403|404|405|409|410|413|415|422|424|451)|\\b(?:400|403|404|405|409|410|413|415|422|424|451)\\b|PGRST202|PGRST204|42883|SQLSTATE\\s*(?:22|23|42)\\d{3}|forbidden|permission denied|insufficient privileges|row.level security|\\bRLS\\b/i.test(lower)
+    /HTTP\s*(?:400|403|404|405|409|410|413|415|422|424|451)|STATUS\s*(?:400|403|404|405|409|410|413|415|422|424|451)|\b(?:400|403|404|405|409|410|413|415|422|424|451)\b|PGRST202|PGRST204|42883|SQLSTATE\s*(?:22|23|42)\d{3}|forbidden|permission denied|insufficient privileges|row.level security|\bRLS\b/i.test(lower)
   ) return false;
   const separator = lower.indexOf(':');
   if (separator > 0) {
@@ -330,7 +330,7 @@ export function isRetryableOutboxError(error?: string): boolean {
     lower.includes('auth_token_missing') ||
     lower.includes('auth_required') ||
     lower.includes('unauthorized') ||
-    /\\b401\\b|jwt.*expired|token.*expired|session.*expired|refresh token/i.test(lower) ||
+    /\b401\b|jwt.*expired|token.*expired|session.*expired|refresh token/i.test(lower) ||
     lower.includes('network') ||
     lower.includes('load failed') ||
     lower.includes('failed to fetch') ||
