@@ -568,7 +568,8 @@ export const SyncCenter: React.FC = () => {
         targetDayId = restored.dayId;
         if (restored.created) createdDayCommandId = restored.commandId || targetDayId;
       }
-      if (await authService.getCurrentAdminId() !== currentAdminId) {
+      const latestSession = await authService.getCurrentSession();
+      if (String((latestSession as any)?.userId ?? (latestSession as any)?.id ?? '') !== currentAdminId) {
         throw new Error('ACCOUNT_CHANGED_DURING_BUSINESS_DAY_RECOVERY');
       }
       const recoveryCommand = {
