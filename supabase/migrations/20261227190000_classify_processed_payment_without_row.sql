@@ -88,6 +88,22 @@ BEGIN
            AND p.actor_admin_id = v_actor_id;
 
         IF v_payment_count = 0 THEN
+            -- Do not declare absence safe if the local payment ID already belongs
+            -- to another server row. Return no owner or payment details.
+            IF NULLIF(BTRIM(COALESCE(p_payment_id, '')), '') IS NOT NULL
+               AND BTRIM(p_payment_id) ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' THEN
+                IF EXISTS (
+                    SELECT 1
+                      FROM public.payments p
+                     WHERE p.id = BTRIM(p_payment_id)::UUID
+                ) THEN
+                    RETURN jsonb_build_object(
+                        'verified', FALSE,
+                        'reason', 'PAYMENT_ID_COLLISION'
+                    );
+                END IF;
+            END IF;
+
             -- A ledger row or allocation can survive a partial/manual repair
             -- even when the payment row and idempotency row are absent. Its
             -- presence is never proof that replay is safe.
@@ -117,22 +133,6 @@ BEGIN
                     'verified', FALSE,
                     'reason', 'PAYMENT_LEDGER_EXISTS_WITHOUT_PAYMENT'
                 );
-            END IF;
-
-            -- Do not declare absence safe if the local payment ID already belongs
-            -- to another server row. Return no owner or payment details.
-            IF NULLIF(BTRIM(COALESCE(p_payment_id, '')), '') IS NOT NULL
-               AND BTRIM(p_payment_id) ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' THEN
-                IF EXISTS (
-                    SELECT 1
-                      FROM public.payments p
-                     WHERE p.id = BTRIM(p_payment_id)::UUID
-                ) THEN
-                    RETURN jsonb_build_object(
-                        'verified', FALSE,
-                        'reason', 'PAYMENT_ID_COLLISION'
-                    );
-                END IF;
             END IF;
 
             RETURN jsonb_build_object(
