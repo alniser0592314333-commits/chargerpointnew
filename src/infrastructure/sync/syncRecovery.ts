@@ -1,5 +1,5 @@
 import { localDb, OutboxRecord, SyncHistoryRecord } from '../localDb/localDb';
-import { syncEventEmitter } from './syncEngine';
+import { isSafeTransportRetryError, syncEventEmitter } from './syncEngine';
 import { globalSyncBridge } from './syncBridge';
 import { rpcVerifyProcessedPaymentForSyncRecovery, VerifyProcessedPaymentRecoveryResult } from '../../services/supabase/client';
 import { authService } from '../../services/auth/authService';
@@ -162,4 +162,34 @@ export async function reconcileAlreadyAppliedPayment(
     timestamp: now,
   });
   return { success: true };
+}
+
+
+/**
+ * Preserve strict oldest-first ordering for rejected commands belonging to the
+ * active account. Retry only the uninterrupted prefix of known-safe transport
+ * failures; an older credential, missing-day, reset-generation, or permanent
+ * failure must be resolved before a newer rejected command can be replayed.
+ */
+export function getOldestFirstSafeTransportRetryPrefix(
+  commands: OutboxRecord[],
+  activeAdminId: string,
+  isMissingBusinessDay: (command: OutboxRecord) => boolean,
+  isBinRequired: (command: OutboxRecord) => boolean
+): OutboxRecord[] {
+  if (!activeAdminId) return [];
+  const rejected = commands
+    .filter(command => command.actorAdminId === activeAdminId && command.status === 'rejected')
+    .sort((a, b) => new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime());
+
+  const retryablePrefix: OutboxRecord[] = [];
+  for (const command of rejected) {
+    const isSafe = isSafeTransportRetryError(command.lastError) &&
+      !isMissingBusinessDay(command) &&
+      !isBinRequired(command) &&
+      !String(command.lastError || '').includes('RESET_GENERATION_MISMATCH');
+    if (!isSafe) break;
+    retryablePrefix.push(command);
+  }
+  return retryablePrefix;
 }
