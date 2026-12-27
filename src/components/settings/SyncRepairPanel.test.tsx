@@ -135,4 +135,14 @@ describe('sync repair diagnosis', () => {
     expect(result.permanent).toHaveLength(0);
   });
 
+  it('surfaces commands without an owner account and never classifies them as retryable', () => {
+    const result = buildSyncRepairSummary([
+      command({ commandId: 'ownerless-command', actorAdminId: undefined, lastError: 'Load failed' }),
+    ], 'admin-a');
+
+    expect(result.unassigned.map(item => item.commandId)).toEqual(['ownerless-command']);
+    expect(result.transportRoots).toHaveLength(0);
+    expect(result.permanent).toHaveLength(0);
+  });
+
 });
