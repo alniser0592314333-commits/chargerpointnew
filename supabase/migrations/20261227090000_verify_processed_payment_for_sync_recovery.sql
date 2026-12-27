@@ -1,4 +1,5 @@
 -- Verify an already-processed payment without exposing processed_commands.
+DROP FUNCTION IF EXISTS public.verify_processed_payment_for_sync_recovery(UUID, UUID, BIGINT, TEXT, TEXT);
 DROP FUNCTION IF EXISTS public.verify_processed_payment_for_sync_recovery(UUID, TEXT, UUID, BIGINT, TEXT, TEXT);
 
 -- The function is actor-scoped and read-only; it never mutates payment or ledger data.
