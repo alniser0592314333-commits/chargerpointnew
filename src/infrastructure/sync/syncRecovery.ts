@@ -10,9 +10,14 @@ export interface AppliedPaymentEvidence {
 }
 
 /** Every failed payment must be checked against the server before any retry. */
-export function isPaymentReconciliationCandidate(command: OutboxRecord): boolean {
-  return command.commandType === 'CREATE_PAYMENT' &&
-    ['rejected', 'conflict'].includes(command.status);
+export function isPaymentReconciliationCandidate(
+  command: OutboxRecord,
+  historyAttemptCount = 0
+): boolean {
+  return command.commandType === 'CREATE_PAYMENT' && (
+    ['rejected', 'conflict'].includes(command.status) ||
+    (command.status === 'pending' && (Number(command.retryCount) > 0 || historyAttemptCount > 0))
+  );
 }
 
 /**
@@ -67,8 +72,9 @@ export async function reconcileAlreadyAppliedPayment(
   if (!command || command.actorAdminId !== activeAdminId) {
     return { success: false, reason: 'COMMAND_NOT_FOUND_FOR_ACTIVE_ACCOUNT' };
   }
-  if (!isPaymentReconciliationCandidate(command)) {
-    return { success: false, reason: 'NOT_A_RECONCILABLE_PAYMENT_CONFLICT' };
+  const initialHistory = await localDb.getHistoryByCommandId(commandId);
+  if (!isPaymentReconciliationCandidate(command, Number(initialHistory?.attemptCount || 0))) {
+    return { success: false, reason: 'NOT_A_RECONCILABLE_PAYMENT_ATTEMPT' };
   }
 
   const payload = (command.payload || {}) as Record<string, unknown>;
@@ -104,10 +110,11 @@ export async function reconcileAlreadyAppliedPayment(
   const prePullActorId = String((prePullSession as any)?.userId ?? (prePullSession as any)?.id ?? '');
   if (prePullActorId !== activeAdminId) return { success: false, reason: 'ACTIVE_ACCOUNT_CHANGED' };
   const prePullCommand = (await localDb.listOutbox()).find(item => item.commandId === commandId);
+  const prePullHistory = await localDb.getHistoryByCommandId(commandId);
   if (
     !prePullCommand ||
     prePullCommand.actorAdminId !== activeAdminId ||
-    !['rejected', 'conflict'].includes(prePullCommand.status) ||
+    !isPaymentReconciliationCandidate(prePullCommand, Number(prePullHistory?.attemptCount || 0)) ||
     JSON.stringify(prePullCommand.payload) !== JSON.stringify(command.payload)
   ) {
     return { success: false, reason: 'LOCAL_COMMAND_CHANGED_BEFORE_RECONCILIATION' };
@@ -155,10 +162,11 @@ export async function reconcileAlreadyAppliedPayment(
   if (finalActorId !== activeAdminId) return { success: false, reason: 'ACTIVE_ACCOUNT_CHANGED' };
 
   const latestCommand = (await localDb.listOutbox()).find(item => item.commandId === commandId);
+  const latestHistory = await localDb.getHistoryByCommandId(commandId);
   if (
     !latestCommand ||
     latestCommand.actorAdminId !== activeAdminId ||
-    !isPotentiallyAppliedPaymentConflict(latestCommand) ||
+    !isPaymentReconciliationCandidate(latestCommand, Number(latestHistory?.attemptCount || 0)) ||
     JSON.stringify(latestCommand.payload) !== JSON.stringify(command.payload)
   ) {
     return { success: false, reason: 'LOCAL_COMMAND_CHANGED_DURING_RECONCILIATION' };
