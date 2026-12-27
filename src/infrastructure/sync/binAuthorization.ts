@@ -102,7 +102,10 @@ export const isBinRequiredOutboxCommand = (item: BinRequiredOutboxItem): boolean
   // do not overwrite it with BIN_REQUIRED after the transient credential expires
   // or is intentionally cleared. If an administrator explicitly requeues it,
   // its new pending state is checked for a fresh BIN before transport.
-  if (item.status === 'conflict') return false;
+  const serverConflict = item.status === 'conflict' ||
+    /\\b(?:VERSION_CONFLICT|IDEMPOTENCY_CONFLICT)\\b/i.test(error) ||
+    /^CONFLICT\\s*:/i.test(error);
+  if (serverConflict) return false;
 
   const persistedBin = String(payload.bin || '').trim();
   // A credential found in IndexedDB is legacy persisted secret material, not a
