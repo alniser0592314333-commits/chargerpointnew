@@ -1464,6 +1464,7 @@ export class SyncEngine {
         });
 
         let rpcReachedForCommand = false;
+        let serverAcceptedForCommand = false;
         try {
           syncEventEmitter.emit({
             type: 'rpc_started',
@@ -1482,7 +1483,6 @@ export class SyncEngine {
           if (!activeAdminId || item.actorAdminId !== activeAdminId) {
             throw new Error('ACTIVE_ACCOUNT_CHANGED_DURING_SYNC');
           }
-          await assertSyncAccount();
           // Revalidate the authoritative Supabase session immediately before
           // each command dispatch; the server independently enforces the actor ID.
           await assertSyncAccount();
@@ -1498,8 +1498,13 @@ export class SyncEngine {
 
           const rpcReached = res.rpcReached !== undefined ? res.rpcReached : true;
           rpcReachedForCommand = rpcReached;
+          serverAcceptedForCommand = Boolean(res.success && rpcReached);
           history.rpcReached = rpcReached;
           history.updatedAt = new Date().toISOString();
+
+          // The account can switch while the network request is in flight.
+          // Never apply an accepted response into the newly active account.
+          await assertSyncAccount();
 
           syncEventEmitter.emit({
             type: 'rpc_finished',
@@ -1515,6 +1520,7 @@ export class SyncEngine {
             // can resolve an existing row by business_date). Reconcile dependent
             // local references before the next scheduler pass can send them.
             if (this.onCommandAccepted) await this.onCommandAccepted(item, res);
+            await assertSyncAccount();
             item.status = 'accepted';
             item.lastError = undefined;
             item.serverProcessedAt = new Date().toISOString();
@@ -1644,9 +1650,42 @@ export class SyncEngine {
           }
         } catch (err: any) {
           const errMsg = err?.message || 'Network error';
-          if (errMsg === 'ACTIVE_ACCOUNT_CHANGED_DURING_SYNC') {
-            // The server-side actor guard refused dispatch, or the local account
-            // changed before the request started. Keep the original command pending.
+          if (errMsg === 'ACTIVE_ACCOUNT_CHANGED_DURING_SYNC' && rpcReachedForCommand && serverAcceptedForCommand) {
+            // The server committed this exact command, but the account changed
+            // before local reconciliation. Preserve its idempotency key and let
+            // only its owning account replay that same key to receive the cached
+            // canonical result; never execute it under the newly active account.
+            history.rpcReached = true;
+            history.failureStage = 'LOCAL';
+            history.errorClass = 'ACCOUNT_SCOPE';
+            history.retryEligible = true;
+            history.state = 'PENDING';
+            history.errorMessage = 'SERVER_ACCEPTED_ACCOUNT_SWITCH_REQUIRES_LOCAL_RECONCILIATION';
+            history.updatedAt = new Date().toISOString();
+            item.status = 'pending';
+            item.retryCount = history.attemptCount;
+            item.lastError = 'ACCOUNT_CHANGED_AFTER_SERVER_ACCEPTANCE: SERVER_ACCEPTED_ACCOUNT_SWITCH_REQUIRES_LOCAL_RECONCILIATION';
+            item.payload = redactBinCredentialFromPayload(item.payload);
+            await this.persistCommandState(item, history);
+            syncEventEmitter.emit({
+              type: 'rpc_finished',
+              commandId: item.commandId,
+              groupId: item.groupId,
+              success: true,
+              rpcReached: 'YES',
+              timestamp: new Date().toISOString(),
+            });
+            syncEventEmitter.emit({
+              type: 'command_status_changed',
+              commandId: item.commandId,
+              groupId: item.groupId,
+              newState: 'PENDING',
+              error: item.lastError,
+              timestamp: new Date().toISOString(),
+            });
+          } else if (errMsg === 'ACTIVE_ACCOUNT_CHANGED_DURING_SYNC') {
+            // The server-side actor guard refused dispatch, or the account changed
+            // before a successful response. Keep the original idempotency key pending.
             history.rpcReached = rpcReachedForCommand;
             history.failureStage = rpcReachedForCommand ? 'LOCAL_GUARD' : 'LOCAL';
             history.errorClass = 'ACCOUNT_SCOPE';
@@ -1656,7 +1695,9 @@ export class SyncEngine {
             history.updatedAt = new Date().toISOString();
             item.status = 'pending';
             item.retryCount = history.attemptCount;
-            item.lastError = `ACCOUNT_CHANGED_BEFORE_SERVER_EXECUTION: ${errMsg}`;
+            item.lastError = rpcReachedForCommand
+              ? `ACCOUNT_CHANGED_AFTER_SERVER_RESPONSE: ${errMsg}`
+              : `ACCOUNT_CHANGED_BEFORE_SERVER_EXECUTION: ${errMsg}`;
             item.payload = redactBinCredentialFromPayload(item.payload);
             await this.persistCommandState(item, history);
             syncEventEmitter.emit({
