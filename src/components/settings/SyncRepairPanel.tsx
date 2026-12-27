@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { AlertTriangle, CheckCircle2, Lock, RefreshCw, ShieldAlert } from 'lucide-react';
-import { OutboxRecord } from '../../infrastructure/localDb/localDb';
+import { OutboxRecord, SyncHistoryRecord } from '../../infrastructure/localDb/localDb';
 import { isSafeTransportRetryError } from '../../infrastructure/sync/syncEngine';
 import { isBinRequiredOutboxCommand } from '../../infrastructure/sync/binAuthorization';
 import { Button } from '../ui/Button';
@@ -40,24 +40,51 @@ export function buildSyncRepairSummary(records: OutboxRecord[], adminId: string)
 
 interface Props {
   records: OutboxRecord[];
+  historyRecords: SyncHistoryRecord[];
   adminId: string;
+  locale: string;
   online: boolean;
   busy: boolean;
   onRepairTransport: () => void;
 }
 
-export const SyncRepairPanel: React.FC<Props> = ({ records, adminId, online, busy, onRepairTransport }) => {
+export const SyncRepairPanel: React.FC<Props> = ({
+  records, historyRecords, adminId, locale, online, busy, onRepairTransport,
+}) => {
+  const ar = locale === 'ar';
   const summary = useMemo(() => buildSyncRepairSummary(records, adminId), [records, adminId]);
-  const hasIssues = summary.transportRoots.length + summary.blocked.length + summary.missingDay.length +
-    summary.binRequired.length + summary.conflicts.length + summary.permanent.length > 0;
+  const historyByCommand = useMemo(
+    () => new Map(historyRecords.map(item => [item.commandId, item])),
+    [historyRecords]
+  );
+  const total = summary.transportRoots.length + summary.blocked.length + summary.missingDay.length +
+    summary.binRequired.length + summary.conflicts.length + summary.permanent.length;
+  const errorText = (item: OutboxRecord) => {
+    const history = historyByCommand.get(item.commandId);
+    return String(item.lastError || history?.errorMessage || history?.errorClass || (ar ? 'سبب الخطأ غير مسجل' : 'No error details recorded'));
+  };
+  const renderCommandList = (items: OutboxRecord[]) => (
+    <div className="max-h-32 overflow-auto space-y-1">
+      {items.slice(0, 8).map(item => (
+        <div key={item.commandId} className="text-[10px] text-gray-500 dark:text-gray-400 border-t border-gray-100 dark:border-[#24483f] pt-1">
+          <div className="font-semibold" dir="ltr">{item.commandType} · {item.commandId}</div>
+          <div dir="auto">{errorText(item)}</div>
+          {historyByCommand.get(item.commandId)?.errorHint && (
+            <div className="text-gray-600 dark:text-gray-300" dir="auto">{historyByCommand.get(item.commandId)?.errorHint}</div>
+          )}
+        </div>
+      ))}
+      {items.length > 8 && <p className="text-[10px] text-gray-500">{ar ? 'و' + (items.length - 8) + ' عمليات أخرى' : (items.length - 8) + ' more operations'}</p>}
+    </div>
+  );
 
-  if (!hasIssues) {
+  if (!total) {
     return (
       <section className="border-y border-emerald-200 dark:border-emerald-900 py-4 flex items-start gap-3">
         <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
         <div>
-          <h4 className="text-sm font-bold text-gray-900 dark:text-[#daf1de]">لا توجد أخطاء مزامنة تحتاج إصلاحاً</h4>
-          <p className="text-xs text-gray-600 dark:text-[#a8c5b5] mt-1">تم فحص طابور الحساب الحالي فقط.</p>
+          <h4 className="text-sm font-bold text-gray-900 dark:text-[#daf1de]">{ar ? 'لا توجد أخطاء مزامنة تحتاج إصلاحاً' : 'No sync errors need repair'}</h4>
+          <p className="text-xs text-gray-600 dark:text-[#a8c5b5] mt-1">{ar ? 'تم فحص طابور الحساب الحالي فقط.' : 'Only the active account queue was inspected.'}</p>
         </div>
       </section>
     );
@@ -68,9 +95,9 @@ export const SyncRepairPanel: React.FC<Props> = ({ records, adminId, online, bus
       <div className="flex items-start gap-3">
         <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
         <div className="min-w-0 flex-1">
-          <h4 className="text-sm font-bold text-gray-900 dark:text-[#daf1de]">إصلاح أخطاء المزامنة</h4>
+          <h4 className="text-sm font-bold text-gray-900 dark:text-[#daf1de]">{ar ? 'إصلاح أخطاء المزامنة' : 'Sync Error Repair'}</h4>
           <p className="text-xs text-gray-600 dark:text-[#a8c5b5] mt-1">
-            تشخيص حسب الحساب الحالي. نعالج الأوامر الأصلية أولاً، ثم يعيد محرك الاعتماديات تقييم العمليات التابعة.
+            {ar ? 'التشخيص مرتبط بالحساب الحالي. نعالج الأوامر الأصلية أولاً، ثم يعيد محرك الاعتماديات تقييم العمليات التابعة.' : 'Diagnosis is scoped to the active account. Root commands are handled first, then the dependency scheduler re-evaluates descendants.'}
           </p>
         </div>
       </div>
@@ -79,58 +106,68 @@ export const SyncRepairPanel: React.FC<Props> = ({ records, adminId, online, bus
         <div className="rounded-lg border border-amber-300 dark:border-amber-800 p-3 space-y-2">
           <div className="flex items-center gap-2 text-sm font-bold text-gray-900 dark:text-[#daf1de]">
             <AlertTriangle className="w-4 h-4 text-amber-600" />
-            أخطاء اتصال قابلة للاستعادة ({summary.transportRoots.length})
+            {ar ? 'أخطاء اتصال قابلة للاستعادة' : 'Recoverable transport failures'} ({summary.transportRoots.length})
           </div>
           <p className="text-xs text-gray-700 dark:text-[#c1d5c8]">
-            السبب المسجل يشير إلى فشل نقل مثل Load failed أو انقطاع الشبكة. لا يثبت السجل وحده هل الخادم نفّذ الأمر؛ لذلك تتم إعادة المحاولة بنفس Command ID والبيانات الأصلية، وتُستخدم حماية منع التكرار في الخادم.
+            {ar
+              ? 'السبب المسجل يشير إلى فشل نقل مثل Load failed أو انقطاع الشبكة. السجل وحده لا يثبت هل الخادم نفّذ الأمر؛ لذلك تتم إعادة المحاولة بنفس Command ID والبيانات الأصلية، وتُستخدم حماية منع التكرار في الخادم.'
+              : 'The recorded cause indicates a transport failure such as Load failed or a network interruption. The local log cannot prove whether the server committed it, so the exact original command ID and payload are retried through server idempotency protection.'}
           </p>
           <p className="text-xs text-gray-500 dark:text-gray-400">
-            العمليات التابعة المحجوبة حالياً: {summary.blocked.length}. سيعيد محرك المزامنة فحص اعتمادياتها بعد معالجة الأوامر الأصلية.
+            {ar ? 'العمليات التابعة المحجوبة حالياً: ' : 'Currently blocked descendants: '}{summary.blocked.length}. {ar ? 'سيعيد محرك المزامنة فحص اعتمادياتها بعد معالجة الأوامر الأصلية.' : 'The sync scheduler will re-check their dependencies after the root commands are handled.'}
           </p>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[11px] text-gray-500 dark:text-gray-400">لا يتم تغيير مبالغ الطلبات أو إنشاء دفعات جديدة من شاشة الإصلاح.</span>
+            <span className="text-[11px] text-gray-500 dark:text-gray-400">{ar ? 'لا يتم تغيير مبالغ الطلبات أو إنشاء دفعات جديدة من شاشة الإصلاح.' : 'The repair screen does not change order amounts or create new payments.'}</span>
             <Button type="button" size="sm" onClick={onRepairTransport} disabled={!online || busy}>
               <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
-              إصلاح أخطاء الاتصال وتحرير التوابع
+              {ar ? 'إصلاح أخطاء الاتصال وتحرير التوابع' : 'Repair transport errors & release descendants'}
             </Button>
           </div>
-          <div className="max-h-28 overflow-auto space-y-1">
-            {summary.transportRoots.slice(0, 8).map(item => (
-              <div key={item.commandId} className="text-[10px] text-gray-500 dark:text-gray-400 truncate" dir="ltr">
-                {item.commandType} · {item.commandId} · {item.lastError || 'Transport failure'}
-              </div>
-            ))}
-            {summary.transportRoots.length > 8 && <p className="text-[10px] text-gray-500">و{summary.transportRoots.length - 8} عمليات أخرى.</p>}
-          </div>
+          {renderCommandList(summary.transportRoots)}
         </div>
       )}
 
       {summary.missingDay.length > 0 && (
-        <div className="flex items-start gap-2 text-xs text-amber-800 dark:text-amber-300">
-          <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{summary.missingDay.length} عملية مرتبطة بيوم عمل تحتاج مطابقة اليوم الأصلي مع الخادم؛ لا يجوز إنشاء يوم بديل أو إعادة إرسالها قبل التحقق.</span>
+        <div className="space-y-1">
+          <div className="flex items-start gap-2 text-xs text-amber-800 dark:text-amber-300">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>{ar ? summary.missingDay.length + ' عملية مرتبطة بيوم عمل تحتاج مطابقة اليوم الأصلي مع الخادم؛ لا يجوز إنشاء يوم بديل أو إعادة إرسالها قبل التحقق.' : summary.missingDay.length + ' commands reference a business day that must be verified on the server before retrying or creating any replacement.'}</span>
+          </div>
+          {renderCommandList(summary.missingDay)}
         </div>
       )}
       {summary.binRequired.length > 0 && (
-        <div className="flex items-start gap-2 text-xs text-amber-800 dark:text-amber-300">
-          <Lock className="w-4 h-4 shrink-0" />
-          <span>{summary.binRequired.length} عملية تحتاج تحقق BIN قبل الإرسال. لن يعيدها الإصلاح التلقائي.</span>
+        <div className="space-y-1">
+          <div className="flex items-start gap-2 text-xs text-amber-800 dark:text-amber-300">
+            <Lock className="w-4 h-4 shrink-0" />
+            <span>{ar ? summary.binRequired.length + ' عملية تحتاج تحقق BIN قبل الإرسال. لن يعيدها الإصلاح التلقائي.' : summary.binRequired.length + ' commands require BIN authorization and are excluded from automatic retry.'}</span>
+          </div>
+          {renderCommandList(summary.binRequired)}
         </div>
       )}
       {summary.conflicts.length > 0 && (
-        <div className="flex items-start gap-2 text-xs text-rose-700 dark:text-rose-300">
-          <ShieldAlert className="w-4 h-4 shrink-0" />
-          <span>{summary.conflicts.length} تعارضات أو مفاتيح Idempotency؛ متوقفة عن إعادة الإرسال حتى تتم مطابقة نتيجة الخادم.</span>
+        <div className="space-y-1">
+          <div className="flex items-start gap-2 text-xs text-rose-700 dark:text-rose-300">
+            <ShieldAlert className="w-4 h-4 shrink-0" />
+            <span>{ar ? summary.conflicts.length + ' تعارضات أو مفاتيح Idempotency؛ متوقفة عن إعادة الإرسال حتى تتم مطابقة نتيجة الخادم.' : summary.conflicts.length + ' idempotency or version conflicts; retries are blocked until the server result is reconciled.'}</span>
+          </div>
+          {renderCommandList(summary.conflicts)}
         </div>
       )}
       {summary.permanent.length > 0 && (
-        <div className="text-xs text-rose-700 dark:text-rose-300">
-          {summary.permanent.length} أخطاء دائمة أو غير معروفة. لن تُعاد تلقائياً؛ يلزم تشخيص السبب المحدد قبل أي تعديل.
+        <div className="space-y-1">
+          <div className="text-xs text-rose-700 dark:text-rose-300">
+            {ar ? summary.permanent.length + ' أخطاء دائمة أو غير معروفة. لن تُعاد تلقائياً.' : summary.permanent.length + ' permanent or unknown failures. They will not be replayed automatically.'}
+          </div>
+          {renderCommandList(summary.permanent)}
         </div>
       )}
       {summary.blocked.length > 0 && summary.transportRoots.length === 0 && (
-        <div className="text-xs text-gray-600 dark:text-gray-300">
-          {summary.blocked.length} عملية محجوبة بسبب اعتمادياتها. لا يوجد أمر أصل قابل للإصلاح تلقائياً حالياً؛ يجب معالجة سبب الاعتمادية أولاً.
+        <div className="space-y-1">
+          <div className="text-xs text-gray-600 dark:text-gray-300">
+            {ar ? summary.blocked.length + ' عملية محجوبة بسبب اعتمادياتها. لا يوجد أمر أصل قابل للإصلاح التلقائي حالياً.' : summary.blocked.length + ' commands are blocked by dependencies, with no currently eligible root transport failure.'}
+          </div>
+          {renderCommandList(summary.blocked)}
         </div>
       )}
     </section>
