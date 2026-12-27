@@ -8,7 +8,7 @@ import { Modal } from '../ui/Modal';
 import { localDb, OutboxRecord, SyncHistoryRecord } from '../../infrastructure/localDb/localDb';
 import { isSafeTransportRetryError, syncEventEmitter } from '../../infrastructure/sync/syncEngine';
 import { globalSyncBridge } from '../../infrastructure/sync/syncBridge';
-import { getOldestFirstSafeTransportRetryPrefix, reconcileAlreadyAppliedPayment } from '../../infrastructure/sync/syncRecovery';
+import { getOldestFirstSafeTransportRetryPrefix, isPotentiallyAppliedPaymentConflict, reconcileAlreadyAppliedPayment } from '../../infrastructure/sync/syncRecovery';
 import { downloadSyncFailureBundle } from '../../infrastructure/sync/syncDiagnosticExport';
 import { clearSyncDiagnosticJournal } from '../../infrastructure/sync/syncDiagnosticJournal';
 import { authService } from '../../services/auth/authService';
@@ -830,9 +830,7 @@ export const SyncCenter: React.FC = () => {
       let outbox = await localDb.listOutbox();
       const paymentConflicts = outbox.filter(item =>
         item.actorAdminId === currentAdminId &&
-        item.commandType === 'CREATE_PAYMENT' &&
-        ['rejected', 'conflict'].includes(item.status) &&
-        /IDEMPOTENCY_CONFLICT|Idempotency Conflict/i.test(String(item.lastError || ''))
+        isPotentiallyAppliedPaymentConflict(item)
       );
       let reconciledPayments = 0;
       let unresolvedPayments = 0;
