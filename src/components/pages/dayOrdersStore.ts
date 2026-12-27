@@ -1597,12 +1597,30 @@ export const reconcileAcceptedBusinessDay = async (
   if (serverCanonicalDay && (serverCanonicalDay.id !== canonicalDayId || serverCanonicalDay.businessDate !== businessDate)) {
     throw new Error('OPEN_DAY_AUTHORITATIVE_SNAPSHOT_MISMATCH');
   }
-  // Keep the full ownership index, but only reconcile queue entries belonging
-  // to the actor whose OPEN_DAY command was accepted.
-  const allOutboxRecords = await localDb.listOutbox();
-  const accountOutboxRecords = accountOutboxRecords
-    .filter(record => record.actorAdminId === command.actorAdminId);
-  const hasPendingCloseDay = accountOutboxRecords.some(record => {
+  const rawOutboxRecords = await localDb.listOutbox();
+  const referencesTargetDay = (record: OutboxRecord): boolean => {
+    const recordPayload = (record.payload || {}) as Record<string, any>;
+    const explicitDayReference = [
+      recordPayload.dayId,
+      recordPayload.day_id,
+      recordPayload.businessDayId,
+      recordPayload.business_day_id,
+    ].some(value => [originalDayId, canonicalDayId].includes(String(value || '')));
+    const isBusinessDayAggregate = ['business_days', 'businessdays'].includes(String(record.aggregateType || '').toLowerCase());
+    const isDayCommand = ['OPEN_DAY', 'CREATE_BUSINESS_DAY', 'CLOSE_DAY', 'CLOSE_BUSINESS_DAY', 'UPDATE_BUSINESS_DAY'].includes(record.commandType);
+    const aggregateDayReference = (isBusinessDayAggregate || isDayCommand) &&
+      [originalDayId, canonicalDayId].includes(String(record.aggregateId || ''));
+    const payloadEntityReference = isDayCommand &&
+      [originalDayId, canonicalDayId].includes(String(
+        recordPayload.id || recordPayload.businessDayId || recordPayload.business_day_id || ''
+      ));
+    return explicitDayReference || aggregateDayReference || payloadEntityReference;
+  };
+  if (rawOutboxRecords.some(record => record.actorAdminId !== command.actorAdminId && referencesTargetDay(record))) {
+    throw new Error('BUSINESS_DAY_ID_CROSSES_ACCOUNT_BOUNDARY');
+  }
+  const allOutboxRecords = rawOutboxRecords.filter(record => record.actorAdminId === command.actorAdminId);
+  const hasPendingCloseDay = allOutboxRecords.some(record => {
     if (!['CLOSE_DAY', 'CLOSE_BUSINESS_DAY'].includes(record.commandType) || ['accepted', 'syncing', 'conflict', 'rejected'].includes(record.status)) return false;
     const closePayload = (record.payload || {}) as Record<string, any>;
     return String(closePayload.id || closePayload.dayId || closePayload.day_id || '') === originalDayId;
@@ -1631,10 +1649,9 @@ export const reconcileAcceptedBusinessDay = async (
     .filter(order => order.dayId === originalDayId)
     .map(order => ({ ...order, dayId: canonicalDayId }));
 
-  const outboxByCommandId = new Map(accountOutboxRecords.map(record => [record.commandId, record]));
-  const allOutboxByCommandId = new Map(allOutboxRecords.map(record => [record.commandId, record]));
+  const outboxByCommandId = new Map(allOutboxRecords.map(record => [record.commandId, record]));
   const dayCreationCommandIds = new Set(
-    accountOutboxRecords
+    allOutboxRecords
       .filter(record => {
         if (!['OPEN_DAY', 'CREATE_BUSINESS_DAY'].includes(record.commandType)) return false;
         const dayPayload = (record.payload || {}) as Record<string, any>;
@@ -1773,10 +1790,8 @@ export const reconcileAcceptedBusinessDay = async (
 
   const overlaysToUpdate: OptimisticOverlayRecord[] = [];
   for (const overlay of await localDb.listOverlays()) {
-    // Preserve known overlays owned by another account. Orphan overlays keep
-    // the legacy remapping behavior because their owner is no longer recorded.
-    const overlayCommand = allOutboxByCommandId.get(overlay.commandId);
-    if (overlayCommand && overlayCommand.actorAdminId !== command.actorAdminId) continue;
+    // Only rewrite overlays whose owning command is present in this account's queue.
+    if (!outboxByCommandId.has(overlay.commandId)) continue;
     const isOrderOverlay = overlay.entityType === 'orders';
     const isBusinessDayOverlay = ['business_days', 'businessDays'].includes(String(overlay.entityType));
     if (!isOrderOverlay && !isBusinessDayOverlay) continue;
@@ -1801,8 +1816,7 @@ export const reconcileAcceptedBusinessDay = async (
     let changed = false;
     const nextSnapshot: MutationSnapshotRecord = { ...snapshot };
     const snapshotCommand = outboxByCommandId.get(snapshot.commandId);
-    const anySnapshotCommand = allOutboxByCommandId.get(snapshot.commandId);
-    if (anySnapshotCommand && anySnapshotCommand.actorAdminId !== command.actorAdminId) continue;
+    if (!snapshotCommand) continue;
     const isBusinessDayMutation = Boolean(
       snapshotCommand &&
       ['business_days', 'businessdays'].includes(String(snapshotCommand.aggregateType || '').toLowerCase()) &&
