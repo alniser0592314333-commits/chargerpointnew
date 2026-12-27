@@ -907,7 +907,9 @@ export const SyncCenter: React.FC = () => {
     let schedulerPassError: string | null = null;
     let repairAdminId = '';
     const assertRepairAccount = async () => {
-      if (!repairAdminId || await authService.getCurrentAdminId() !== repairAdminId) {
+      const session = await authService.getCurrentSession();
+      const activeAdminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
+      if (!repairAdminId || activeAdminId !== repairAdminId) {
         throw new Error('ACCOUNT_CHANGED_DURING_SYNC_REPAIR');
       }
     };
