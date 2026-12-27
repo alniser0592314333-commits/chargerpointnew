@@ -8,7 +8,7 @@ import { Modal } from '../ui/Modal';
 import { localDb, OutboxRecord, SyncHistoryRecord } from '../../infrastructure/localDb/localDb';
 import { isRetryableOutboxError, syncEventEmitter } from '../../infrastructure/sync/syncEngine';
 import { globalSyncBridge } from '../../infrastructure/sync/syncBridge';
-import { getOldestFirstSafeTransportRetries, isPaymentReconciliationCandidate, reconcileAlreadyAppliedPayment } from '../../infrastructure/sync/syncRecovery';
+import { getOldestFirstSafeRetryCommands, isPaymentReconciliationCandidate, reconcileAlreadyAppliedPayment } from '../../infrastructure/sync/syncRecovery';
 import { downloadSyncFailureBundle } from '../../infrastructure/sync/syncDiagnosticExport';
 import { clearSyncDiagnosticJournal } from '../../infrastructure/sync/syncDiagnosticJournal';
 import { authService } from '../../services/auth/authService';
@@ -818,7 +818,7 @@ export const SyncCenter: React.FC = () => {
       }
       setActiveAdminId(currentAdminId);
       const outbox = await localDb.listOutbox();
-      const failedCommands = getOldestFirstSafeTransportRetries(
+      const failedCommands = getOldestFirstSafeRetryCommands(
         outbox,
         currentAdminId,
         isMissingBusinessDayRecoveryItem,
@@ -1050,7 +1050,7 @@ export const SyncCenter: React.FC = () => {
         // scheduler preserves FIFO within causal order/customer streams while allowing
         // independent aggregates to continue past an unrelated permanent blocker.
         outbox = await localDb.listOutbox();
-        const safeTransportRoots = getOldestFirstSafeTransportRetries(
+        const safeTransportRoots = getOldestFirstSafeRetryCommands(
           outbox,
           currentAdminId,
           isMissingBusinessDayRecoveryItem,
