@@ -45,11 +45,11 @@ interface Props {
   locale: string;
   online: boolean;
   busy: boolean;
-  onRepairTransport: () => void;
+  onRepairAll: () => void;
 }
 
 export const SyncRepairPanel: React.FC<Props> = ({
-  records, historyRecords, adminId, locale, online, busy, onRepairTransport,
+  records, historyRecords, adminId, locale, online, busy, onRepairAll,
 }) => {
   const ar = locale === 'ar';
   const summary = useMemo(() => buildSyncRepairSummary(records, adminId), [records, adminId]);
@@ -102,6 +102,15 @@ export const SyncRepairPanel: React.FC<Props> = ({
         </div>
       </div>
 
+      {(summary.transportRoots.length > 0 || summary.conflicts.some(item => item.commandType === 'CREATE_PAYMENT' && /IDEMPOTENCY_CONFLICT|Idempotency Conflict/i.test(String(item.lastError || '')))) && (
+        <div className="flex justify-end">
+          <Button type="button" size="sm" onClick={onRepairAll} disabled={!online || busy}>
+            <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
+            {ar ? 'إصلاح الأخطاء الآمنة ومزامنة الطابور' : 'Repair safe failures and synchronize queue'}
+          </Button>
+        </div>
+      )}
+
       {summary.transportRoots.length > 0 && (
         <div className="rounded-lg border border-amber-300 dark:border-amber-800 p-3 space-y-2">
           <div className="flex items-center gap-2 text-sm font-bold text-gray-900 dark:text-[#daf1de]">
@@ -116,13 +125,7 @@ export const SyncRepairPanel: React.FC<Props> = ({
           <p className="text-xs text-gray-500 dark:text-gray-400">
             {ar ? 'العمليات التابعة المحجوبة حالياً: ' : 'Currently blocked descendants: '}{summary.blocked.length}. {ar ? 'سيعيد محرك المزامنة فحص اعتمادياتها بعد معالجة الأوامر الأصلية.' : 'The sync scheduler will re-check their dependencies after the root commands are handled.'}
           </p>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[11px] text-gray-500 dark:text-gray-400">{ar ? 'لا يتم تغيير مبالغ الطلبات أو إنشاء دفعات جديدة من شاشة الإصلاح.' : 'The repair screen does not change order amounts or create new payments.'}</span>
-            <Button type="button" size="sm" onClick={onRepairTransport} disabled={!online || busy}>
-              <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
-              {ar ? 'إصلاح أخطاء الاتصال وتحرير التوابع' : 'Repair transport errors & release descendants'}
-            </Button>
-          </div>
+          <div className="text-[11px] text-gray-500 dark:text-gray-400">{ar ? 'لا يتم تغيير مبالغ الطلبات أو إنشاء دفعات جديدة من شاشة الإصلاح.' : 'The repair screen does not change order amounts or create new payments.'}</div>
           {renderCommandList(summary.transportRoots)}
         </div>
       )}
@@ -149,7 +152,7 @@ export const SyncRepairPanel: React.FC<Props> = ({
         <div className="space-y-1">
           <div className="flex items-start gap-2 text-xs text-rose-700 dark:text-rose-300">
             <ShieldAlert className="w-4 h-4 shrink-0" />
-            <span>{ar ? summary.conflicts.length + ' تعارضات أو مفاتيح Idempotency؛ متوقفة عن إعادة الإرسال حتى تتم مطابقة نتيجة الخادم.' : summary.conflicts.length + ' idempotency or version conflicts; retries are blocked until the server result is reconciled.'}</span>
+            <span>{ar ? summary.conflicts.length + ' تعارضات أو مفاتيح Idempotency؛ لن نعيد إرسالها عشوائياً. تعارضات الدفع تُفحص عبر الخادم وتُسوّى محلياً فقط إذا ثبت وجود الدفعة وقيدها مرة واحدة.' : summary.conflicts.length + ' idempotency or version conflicts are never replayed blindly. Payment conflicts are checked against server payment and exactly-once ledger evidence before local reconciliation.'}</span>
           </div>
           {renderCommandList(summary.conflicts)}
         </div>
