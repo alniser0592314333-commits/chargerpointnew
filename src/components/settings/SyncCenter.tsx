@@ -1816,6 +1816,7 @@ export const SyncCenter: React.FC = () => {
             onClose={() => {
               setIsBinModalOpen(false);
               setBinInput('');
+              setSelectedBinCommandIds([]);
             }}
             title={locale === 'ar' ? 'إدخال BIN' : 'Enter BIN'}
             className="max-w-md"
@@ -1849,6 +1850,7 @@ export const SyncCenter: React.FC = () => {
                   onClick={() => {
                     setIsBinModalOpen(false);
                     setBinInput('');
+                    setSelectedBinCommandIds([]);
                   }}
                 >
                   {locale === 'ar' ? 'إلغاء' : 'Cancel'}
