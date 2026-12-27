@@ -1096,6 +1096,21 @@ export const SyncCenter: React.FC = () => {
           'info'
         );
       }
+      const unresolvedBlocked = latestOutbox.some(item =>
+        item.actorAdminId === currentAdminId &&
+        item.status === 'blocked' &&
+        !isMissingBusinessDayRecoveryItem(item) &&
+        !isBinRequiredOutboxCommand(item) &&
+        !isPaymentProofRequiredOutboxCommand(item)
+      );
+      if (unresolvedBlocked) {
+        showToast(
+          locale === 'ar'
+            ? 'بقيت عمليات محجوبة بسبب اعتماديات لم تُحسم. لم نحررها عشوائياً؛ راجع سبب العملية السابقة في لوحة المزامنة.'
+            : 'Some commands remain blocked by unresolved dependencies. They were not released blindly; review the parent command in Sync Center.',
+          'info'
+        );
+      }
       const finalHistory = await localDb.listHistory();
       const finalHistoryByCommand = new Map(finalHistory.map(history => [history.commandId, history]));
       const remainingRepairable = latestOutbox.some(item => {
