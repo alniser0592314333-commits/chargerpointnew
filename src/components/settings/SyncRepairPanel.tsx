@@ -40,6 +40,7 @@ export function buildSyncRepairSummary(records: OutboxRecord[], adminId: string,
   const binRequired = owned.filter(item =>
     item.status !== 'accepted' && item.status !== 'syncing' &&
     !paymentProofRequired.includes(item) &&
+    !isPaymentProofRequiredOutboxCommand(item, historyByCommand.get(item.commandId)?.attemptCount) &&
     isBinRequiredOutboxCommand(item)
   );
   const conflicts = owned.filter(item =>
