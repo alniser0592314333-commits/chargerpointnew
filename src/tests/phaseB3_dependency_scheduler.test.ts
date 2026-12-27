@@ -46,7 +46,7 @@ describe('Phase B.3: Real Dependency-Aware Outbox Scheduler + BLOCKED -> READY',
       'ord_1',
       { customerId: 'cust_1' },
       'dev_1',
-      'admin_1',
+      'admin_test_session',
       undefined,
       { dependencyCommandId: 'cmd_cust_1' }
     );
@@ -59,7 +59,7 @@ describe('Phase B.3: Real Dependency-Aware Outbox Scheduler + BLOCKED -> READY',
       'cust_1',
       { name: 'John Doe' },
       'dev_1',
-      'admin_1'
+      'admin_test_session'
     );
 
     const result = await engine.synchronize();
@@ -100,7 +100,7 @@ describe('Phase B.3: Real Dependency-Aware Outbox Scheduler + BLOCKED -> READY',
       'ord_99',
       { total: 500 },
       'dev_1',
-      'admin_1',
+      'admin_test_session',
       undefined,
       { priority: 100, dependencyCommandId: 'cmd_low_priority_prereq' }
     );
@@ -113,7 +113,7 @@ describe('Phase B.3: Real Dependency-Aware Outbox Scheduler + BLOCKED -> READY',
       'day_1',
       { date: '2026-10-01' },
       'dev_1',
-      'admin_1',
+      'admin_test_session',
       undefined,
       { priority: 1 }
     );
@@ -143,10 +143,10 @@ describe('Phase B.3: Real Dependency-Aware Outbox Scheduler + BLOCKED -> READY',
     const engine = new SyncEngine(transport);
 
     // Queue 4 independent, ready commands with different priorities
-    await engine.queueCommand('cmd_pri_5_first', 'TEST', 'test', 't1', {}, 'dev_1', 'admin_1', undefined, { priority: 5 });
-    await engine.queueCommand('cmd_pri_20', 'TEST', 'test', 't2', {}, 'dev_1', 'admin_1', undefined, { priority: 20 });
-    await engine.queueCommand('cmd_pri_10', 'TEST', 'test', 't3', {}, 'dev_1', 'admin_1', undefined, { priority: 10 });
-    await engine.queueCommand('cmd_pri_5_second', 'TEST', 'test', 't4', {}, 'dev_1', 'admin_1', undefined, { priority: 5 });
+    await engine.queueCommand('cmd_pri_5_first', 'TEST', 'test', 't1', {}, 'dev_1', 'admin_test_session', undefined, { priority: 5 });
+    await engine.queueCommand('cmd_pri_20', 'TEST', 'test', 't2', {}, 'dev_1', 'admin_test_session', undefined, { priority: 20 });
+    await engine.queueCommand('cmd_pri_10', 'TEST', 'test', 't3', {}, 'dev_1', 'admin_test_session', undefined, { priority: 10 });
+    await engine.queueCommand('cmd_pri_5_second', 'TEST', 'test', 't4', {}, 'dev_1', 'admin_test_session', undefined, { priority: 5 });
 
     await engine.synchronize();
 
@@ -185,13 +185,13 @@ describe('Phase B.3: Real Dependency-Aware Outbox Scheduler + BLOCKED -> READY',
       'ord_join',
       { dayId: 'day_1', customerId: 'cust_1' },
       'dev_1',
-      'admin_1',
+      'admin_test_session',
       undefined,
       { dependencies: ['cmd_day', 'cmd_cust'] }
     );
 
-    await engine.queueCommand('cmd_day', 'CREATE_DAY', 'business_days', 'day_1', {}, 'dev_1', 'admin_1', undefined, { priority: 2 });
-    await engine.queueCommand('cmd_cust', 'CREATE_CUSTOMER', 'customers', 'cust_1', {}, 'dev_1', 'admin_1', undefined, { priority: 10 });
+    await engine.queueCommand('cmd_day', 'CREATE_DAY', 'business_days', 'day_1', {}, 'dev_1', 'admin_test_session', undefined, { priority: 2 });
+    await engine.queueCommand('cmd_cust', 'CREATE_CUSTOMER', 'customers', 'cust_1', {}, 'dev_1', 'admin_test_session', undefined, { priority: 10 });
 
     await engine.synchronize();
 
@@ -220,16 +220,16 @@ describe('Phase B.3: Real Dependency-Aware Outbox Scheduler + BLOCKED -> READY',
     const engine = new SyncEngine(transport);
 
     // Queue in reverse order: D -> C -> B -> A
-    await engine.queueCommand('cmd_D', 'ADD_ORDER_ITEM', 'order_items', 'it_1', {}, 'dev_1', 'admin_1', undefined, {
+    await engine.queueCommand('cmd_D', 'ADD_ORDER_ITEM', 'order_items', 'it_1', {}, 'dev_1', 'admin_test_session', undefined, {
       dependencyCommandId: 'cmd_C',
     });
-    await engine.queueCommand('cmd_C', 'CREATE_ORDER', 'orders', 'ord_1', {}, 'dev_1', 'admin_1', undefined, {
+    await engine.queueCommand('cmd_C', 'CREATE_ORDER', 'orders', 'ord_1', {}, 'dev_1', 'admin_test_session', undefined, {
       dependencyCommandId: 'cmd_B',
     });
-    await engine.queueCommand('cmd_B', 'CREATE_CUSTOMER', 'customers', 'cust_1', {}, 'dev_1', 'admin_1', undefined, {
+    await engine.queueCommand('cmd_B', 'CREATE_CUSTOMER', 'customers', 'cust_1', {}, 'dev_1', 'admin_test_session', undefined, {
       dependencyCommandId: 'cmd_A',
     });
-    await engine.queueCommand('cmd_A', 'CREATE_DAY', 'business_days', 'day_1', {}, 'dev_1', 'admin_1');
+    await engine.queueCommand('cmd_A', 'CREATE_DAY', 'business_days', 'day_1', {}, 'dev_1', 'admin_test_session');
 
     await engine.synchronize();
 
@@ -266,7 +266,7 @@ describe('Phase B.3: Real Dependency-Aware Outbox Scheduler + BLOCKED -> READY',
       'ord_lc',
       {},
       'dev_1',
-      'admin_1',
+      'admin_test_session',
       undefined,
       { dependencyCommandId: 'cmd_prereq_lifecycle' }
     );
@@ -279,7 +279,7 @@ describe('Phase B.3: Real Dependency-Aware Outbox Scheduler + BLOCKED -> READY',
       'day_lc',
       {},
       'dev_1',
-      'admin_1'
+      'admin_test_session'
     );
 
     await engine.synchronize();
@@ -348,7 +348,7 @@ describe('Phase B.3: Real Dependency-Aware Outbox Scheduler + BLOCKED -> READY',
       'ord_blk',
       {},
       'dev_1',
-      'admin_1',
+      'admin_test_session',
       undefined,
       { dependencyCommandId: 'cmd_prereq_fail' }
     );
@@ -360,7 +360,7 @@ describe('Phase B.3: Real Dependency-Aware Outbox Scheduler + BLOCKED -> READY',
       'day_fail',
       {},
       'dev_1',
-      'admin_1'
+      'admin_test_session'
     );
 
     const result = await engine.synchronize();
@@ -396,15 +396,15 @@ describe('Phase B.3: Real Dependency-Aware Outbox Scheduler + BLOCKED -> READY',
     const engine = new SyncEngine(transport);
 
     // Circular dependency: A -> B and B -> A
-    await engine.queueCommand('cmd_cycle_A', 'TYPE_A', 'type_a', 'a1', {}, 'dev_1', 'admin_1', undefined, {
+    await engine.queueCommand('cmd_cycle_A', 'TYPE_A', 'type_a', 'a1', {}, 'dev_1', 'admin_test_session', undefined, {
       dependencyCommandId: 'cmd_cycle_B',
     });
-    await engine.queueCommand('cmd_cycle_B', 'TYPE_B', 'type_b', 'b1', {}, 'dev_1', 'admin_1', undefined, {
+    await engine.queueCommand('cmd_cycle_B', 'TYPE_B', 'type_b', 'b1', {}, 'dev_1', 'admin_test_session', undefined, {
       dependencyCommandId: 'cmd_cycle_A',
     });
 
     // Also add an independent valid command to ensure it can still execute
-    await engine.queueCommand('cmd_independent', 'INDEPENDENT', 'ind', 'i1', {}, 'dev_1', 'admin_1');
+    await engine.queueCommand('cmd_independent', 'INDEPENDENT', 'ind', 'i1', {}, 'dev_1', 'admin_test_session');
 
     // Run synchronize: must complete cleanly without hanging
     const result = await engine.synchronize();
@@ -459,7 +459,7 @@ describe('Phase B.3: Real Dependency-Aware Outbox Scheduler + BLOCKED -> READY',
       'item_10',
       { orderId: 'ord_10', deviceTypeId: 'dev_10' },
       'dev_1',
-      'admin_1'
+      'admin_test_session'
     );
 
     await engine.queueCommand(
@@ -469,7 +469,7 @@ describe('Phase B.3: Real Dependency-Aware Outbox Scheduler + BLOCKED -> READY',
       'ord_10',
       { dayId: 'day_10', customerId: 'cust_10' },
       'dev_1',
-      'admin_1'
+      'admin_test_session'
     );
 
     await engine.queueCommand(
@@ -479,7 +479,7 @@ describe('Phase B.3: Real Dependency-Aware Outbox Scheduler + BLOCKED -> READY',
       'dev_10',
       { name: 'Screen' },
       'dev_1',
-      'admin_1'
+      'admin_test_session'
     );
 
     await engine.queueCommand(
@@ -489,7 +489,7 @@ describe('Phase B.3: Real Dependency-Aware Outbox Scheduler + BLOCKED -> READY',
       'cust_10',
       { name: 'Sara' },
       'dev_1',
-      'admin_1'
+      'admin_test_session'
     );
 
     await engine.queueCommand(
@@ -499,7 +499,7 @@ describe('Phase B.3: Real Dependency-Aware Outbox Scheduler + BLOCKED -> READY',
       'day_10',
       { date: '2026-10-10' },
       'dev_1',
-      'admin_1'
+      'admin_test_session'
     );
 
     const result = await engine.synchronize();
@@ -528,7 +528,7 @@ describe('Phase B.3: Real Dependency-Aware Outbox Scheduler + BLOCKED -> READY',
       payload: { id: dayId, date: '2026-10-01' },
       createdAt: new Date().toISOString(),
       deviceId: 'dev_1',
-      actorAdminId: 'admin_1',
+      actorAdminId: 'admin_test_session',
       status: 'accepted' as const,
       retryCount: 0,
     };
@@ -542,7 +542,7 @@ describe('Phase B.3: Real Dependency-Aware Outbox Scheduler + BLOCKED -> READY',
       payload: { id: 'ord_a', dayId, customerId: 'cust_a' },
       createdAt: new Date().toISOString(),
       deviceId: 'dev_1',
-      actorAdminId: 'admin_1',
+      actorAdminId: 'admin_test_session',
       status: 'pending' as const,
       retryCount: 0,
     };
@@ -569,7 +569,7 @@ describe('Phase B.3: Real Dependency-Aware Outbox Scheduler + BLOCKED -> READY',
       payload: { id: dayId, date: '2026-10-01' },
       createdAt: new Date().toISOString(),
       deviceId: 'dev_1',
-      actorAdminId: 'admin_1',
+      actorAdminId: 'admin_test_session',
       status: 'pending' as const,
       retryCount: 0,
     };
@@ -583,7 +583,7 @@ describe('Phase B.3: Real Dependency-Aware Outbox Scheduler + BLOCKED -> READY',
       payload: { id: 'ord_b', dayId, customerId: 'cust_b' },
       createdAt: new Date().toISOString(),
       deviceId: 'dev_1',
-      actorAdminId: 'admin_1',
+      actorAdminId: 'admin_test_session',
       status: 'pending' as const,
       retryCount: 0,
     };
@@ -625,7 +625,7 @@ describe('Phase B.3: Real Dependency-Aware Outbox Scheduler + BLOCKED -> READY',
       payload: { id: 'ord_c', dayId, customerId: 'cust_c' },
       createdAt: new Date().toISOString(),
       deviceId: 'dev_1',
-      actorAdminId: 'admin_1',
+      actorAdminId: 'admin_test_session',
       status: 'pending' as const,
       retryCount: 0,
     };
@@ -669,7 +669,7 @@ describe('Phase B.3: Real Dependency-Aware Outbox Scheduler + BLOCKED -> READY',
       payload: { id: 'ord_d', dayId, customerId: 'cust_d' },
       createdAt: new Date().toISOString(),
       deviceId: 'dev_1',
-      actorAdminId: 'admin_1',
+      actorAdminId: 'admin_test_session',
       status: 'pending' as const,
       retryCount: 0,
     };
@@ -699,7 +699,7 @@ describe('Phase B.3: Real Dependency-Aware Outbox Scheduler + BLOCKED -> READY',
       payload: { id: 'ord_e', dayId, customerId: 'cust_e' },
       createdAt: new Date().toISOString(),
       deviceId: 'dev_1',
-      actorAdminId: 'admin_1',
+      actorAdminId: 'admin_test_session',
       status: 'pending' as const,
       retryCount: 0,
     };
@@ -754,7 +754,7 @@ describe('Phase B.3: Real Dependency-Aware Outbox Scheduler + BLOCKED -> READY',
       dayId,
       { id: dayId, date: '2026-10-20' },
       'dev_1',
-      'admin_1'
+      'admin_test_session'
     );
 
     await engine.queueCommand(
@@ -764,7 +764,7 @@ describe('Phase B.3: Real Dependency-Aware Outbox Scheduler + BLOCKED -> READY',
       'ord_jwt_1',
       { id: 'ord_jwt_1', dayId, customerId: 'cust_jwt' },
       'dev_1',
-      'admin_1'
+      'admin_test_session'
     );
 
     // First synchronization: OPEN_DAY fails with 401
@@ -797,7 +797,7 @@ describe('Phase B.3: Real Dependency-Aware Outbox Scheduler + BLOCKED -> READY',
       payload: { id: dayId, date: '2026-10-01' },
       createdAt: new Date().toISOString(),
       deviceId: 'dev_1',
-      actorAdminId: 'admin_1',
+      actorAdminId: 'admin_test_session',
       status: 'pending' as const,
       retryCount: 0,
     };
@@ -810,7 +810,7 @@ describe('Phase B.3: Real Dependency-Aware Outbox Scheduler + BLOCKED -> READY',
       payload: { id: 'ord_unique_id', dayId, customerId: 'cust_g' },
       createdAt: new Date().toISOString(),
       deviceId: 'dev_1',
-      actorAdminId: 'admin_1',
+      actorAdminId: 'admin_test_session',
       status: 'pending' as const,
       retryCount: 0,
     };
@@ -838,7 +838,7 @@ describe('Phase B.3: Real Dependency-Aware Outbox Scheduler + BLOCKED -> READY',
       payload: { id: custId, name: 'Alice' },
       createdAt: new Date().toISOString(),
       deviceId: 'dev_1',
-      actorAdminId: 'admin_1',
+      actorAdminId: 'admin_test_session',
       status: 'pending' as 'pending' | 'accepted',
       retryCount: 0,
     };
@@ -864,7 +864,7 @@ describe('Phase B.3: Real Dependency-Aware Outbox Scheduler + BLOCKED -> READY',
       payload: { id: 'ord_h', dayId, customerId: custId },
       createdAt: new Date().toISOString(),
       deviceId: 'dev_1',
-      actorAdminId: 'admin_1',
+      actorAdminId: 'admin_test_session',
       status: 'pending' as const,
       retryCount: 0,
     };
