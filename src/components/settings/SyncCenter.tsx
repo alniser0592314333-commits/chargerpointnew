@@ -1023,8 +1023,11 @@ export const SyncCenter: React.FC = () => {
           )
           .map(item => item.commandId);
         if (binCommandIds.length > 0) {
-          handleProvideBinForCommands(binCommandIds);
           waitingForBin = true;
+          // The diagnostic pass is complete and paused only for user input.
+          // Release the guard so the post-BIN continuation can start immediately.
+          repairInProgressRef.current = false;
+          handleProvideBinForCommands(binCommandIds);
           break;
         }
 
