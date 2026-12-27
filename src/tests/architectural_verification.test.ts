@@ -121,7 +121,7 @@ describe('Architectural Verification: Restore & Reset Generation', () => {
 
   test('Verification Scenario 6: Stale command rejection', async () => {
     const cmdId = 'stale-1';
-    await localDb.saveOutbox({ commandId: cmdId, commandType: 'TEST', status: 'pending', resetGeneration: 1, actorAdminId: 'admin_test_session' } as any);
+    await localDb.saveOutbox({ commandId: cmdId, commandType: 'TEST', status: 'pending', resetGeneration: 0, actorAdminId: 'admin_test_session' } as any);
     jest.spyOn(transport, 'pushCommand').mockResolvedValue({ success: false, postgresSqlstate: 'P0002' });
     await syncEngine.synchronize();
     expect((await localDb.listOutbox())[0].status).toBe('rejected');
