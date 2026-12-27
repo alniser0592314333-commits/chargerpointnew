@@ -927,10 +927,16 @@ export const SyncCenter: React.FC = () => {
   const setPaymentProofRecoveryState = async (
     item: OutboxRecord,
     state: 'PAYMENT_PROOF_REQUIRED' | 'PAYMENT_ABSENCE_VERIFIED',
+    expectedAdminId: string,
     reason?: string
   ) => {
+    const session = await authService.getCurrentSession();
+    const activeAdminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
+    if (!expectedAdminId || activeAdminId !== expectedAdminId || item.actorAdminId !== expectedAdminId) {
+      throw new Error('ACCOUNT_CHANGED_DURING_SYNC_REPAIR');
+    }
     const latest = (await localDb.listOutbox()).find(command => command.commandId === item.commandId);
-    if (!latest || latest.actorAdminId !== item.actorAdminId || latest.status === 'accepted') return;
+    if (!latest || latest.actorAdminId !== expectedAdminId || latest.status === 'accepted') return;
     const originalError = String(latest.lastError || '')
       .replace(/^(?:PAYMENT_(?:PROOF_REQUIRED|ABSENCE_VERIFIED):\s*)+/i, '');
     const nextError = state + ': ' + (reason ? reason + ' | ' : '') +
@@ -938,6 +944,9 @@ export const SyncCenter: React.FC = () => {
     if (latest.lastError === nextError) return;
     const nextCommand = { ...latest, lastError: nextError };
     const history = await localDb.getHistoryByCommandId(item.commandId);
+    const writeSession = await authService.getCurrentSession();
+    const writeAdminId = String((writeSession as any)?.userId ?? (writeSession as any)?.id ?? '');
+    if (writeAdminId !== expectedAdminId) throw new Error('ACCOUNT_CHANGED_DURING_SYNC_REPAIR');
     await localDb.runTransaction(['outbox', 'syncHistory'], 'readwrite', tx => {
       localDb.saveOutboxWithTx(tx, nextCommand);
       if (history) {
@@ -1050,6 +1059,10 @@ export const SyncCenter: React.FC = () => {
               clearTransientBinCredential(item.commandId, currentAdminId);
               try {
                 const result = await reconcileAlreadyAppliedPayment(item.commandId, currentAdminId);
+                await assertRepairAccount();
+                if (result.reason === 'ACTIVE_ACCOUNT_CHANGED') {
+                  throw new Error('ACCOUNT_CHANGED_DURING_SYNC_REPAIR');
+                }
                 if (result.success) {
                   reconciledPayments++;
                   reconciledThisPass++;
@@ -1070,13 +1083,18 @@ export const SyncCenter: React.FC = () => {
                 ) {
                   // The server proved neither the processed-command row nor a payment
                   // row exists. Only now may this failed payment be exposed for fresh BIN.
-                  await setPaymentProofRecoveryState(item, 'PAYMENT_ABSENCE_VERIFIED');
+                  await setPaymentProofRecoveryState(item, 'PAYMENT_ABSENCE_VERIFIED', currentAdminId);
                 } else {
                   protectedPaymentIds.add(item.commandId);
                   unresolvedPayments++;
-                  await setPaymentProofRecoveryState(item, 'PAYMENT_PROOF_REQUIRED', result.reason);
+                  await setPaymentProofRecoveryState(item, 'PAYMENT_PROOF_REQUIRED', currentAdminId, result.reason);
                 }
               } catch (verificationError) {
+                const verificationMessage = String((verificationError as any)?.message || verificationError || '');
+                if (verificationMessage.includes('ACCOUNT_CHANGED_DURING_SYNC_REPAIR') || verificationMessage === 'ACTIVE_ACCOUNT_CHANGED') {
+                  throw verificationError;
+                }
+                await assertRepairAccount();
                 console.warn('Payment reconciliation was inconclusive; keeping the command protected:', verificationError);
                 protectedPaymentIds.add(item.commandId);
                 unresolvedPayments++;
