@@ -42,7 +42,7 @@ describe('Outbox Dependency Revalidation & Automated Unblocking (Phase 2)', () =
       'payment-1',
       { requiresBinAuthorization: true },
       'device-1',
-      'admin-1'
+      'admin_1'
     );
     const blockedPayment = await localDb.getOutbox('payment-proof-barrier');
     expect(blockedPayment).toBeTruthy();
@@ -50,7 +50,7 @@ describe('Outbox Dependency Revalidation & Automated Unblocking (Phase 2)', () =
       ...blockedPayment!,
       lastError: 'PAYMENT_PROOF_REQUIRED: SERVER_VERIFICATION_FAILED: HTTP 404',
     });
-    setTransientBinCredential('payment-proof-barrier', 'admin-1', '1234');
+    setTransientBinCredential('payment-proof-barrier', 'admin_1', '1234');
     await engine.synchronize();
     expect(pushed).toEqual([]);
 
@@ -60,7 +60,7 @@ describe('Outbox Dependency Revalidation & Automated Unblocking (Phase 2)', () =
     });
     await engine.synchronize();
     expect(pushed).toEqual(['payment-proof-barrier']);
-    clearTransientBinCredential('payment-proof-barrier', 'admin-1');
+    clearTransientBinCredential('payment-proof-barrier', 'admin_1');
   });
 
   it('proof-gates an interrupted syncing payment during background synchronize()', async () => {
@@ -83,13 +83,13 @@ describe('Outbox Dependency Revalidation & Automated Unblocking (Phase 2)', () =
       'payment-crashed',
       { requiresBinAuthorization: true },
       'device-1',
-      'admin-1'
+      'admin_1'
     );
     const outboxItem = await localDb.getOutbox('crashed-syncing-payment');
     const history = await localDb.getHistoryByCommandId('crashed-syncing-payment');
     await localDb.saveOutbox({ ...outboxItem!, status: 'syncing', retryCount: 1 });
     await localDb.saveHistory({ ...history!, attemptCount: 1, state: 'PENDING' });
-    setTransientBinCredential('crashed-syncing-payment', 'admin-1', '1234');
+    setTransientBinCredential('crashed-syncing-payment', 'admin_1', '1234');
 
     await engine.synchronize();
 
@@ -98,7 +98,7 @@ describe('Outbox Dependency Revalidation & Automated Unblocking (Phase 2)', () =
       status: 'pending',
       lastError: expect.stringMatching(/^PAYMENT_PROOF_REQUIRED:/),
     });
-    clearTransientBinCredential('crashed-syncing-payment', 'admin-1');
+    clearTransientBinCredential('crashed-syncing-payment', 'admin_1');
   });
 
   it('retries a proven-absent payment after fresh BIN even when the original error was BIN_REQUIRED', async () => {
@@ -121,7 +121,7 @@ describe('Outbox Dependency Revalidation & Automated Unblocking (Phase 2)', () =
       'payment-bin-required',
       { requiresBinAuthorization: true },
       'device-1',
-      'admin-1'
+      'admin_1'
     );
     const outboxItem = await localDb.getOutbox('payment-bin-required-after-proof');
     const history = await localDb.getHistoryByCommandId('payment-bin-required-after-proof');
@@ -132,12 +132,12 @@ describe('Outbox Dependency Revalidation & Automated Unblocking (Phase 2)', () =
       lastError: 'PAYMENT_ABSENCE_VERIFIED: BIN_REQUIRED',
     });
     await localDb.saveHistory({ ...history!, attemptCount: 1, state: 'PENDING' });
-    setTransientBinCredential('payment-bin-required-after-proof', 'admin-1', '1234');
+    setTransientBinCredential('payment-bin-required-after-proof', 'admin_1', '1234');
 
     await engine.synchronize();
 
     expect(pushed).toEqual(['payment-bin-required-after-proof']);
-    clearTransientBinCredential('payment-bin-required-after-proof', 'admin-1');
+    clearTransientBinCredential('payment-bin-required-after-proof', 'admin_1');
   });
 
   it('blocks an interrupted pending payment even when a stale transient BIN remains in memory', async () => {
@@ -160,7 +160,7 @@ describe('Outbox Dependency Revalidation & Automated Unblocking (Phase 2)', () =
       'payment-interrupted',
       { requiresBinAuthorization: true },
       'device-1',
-      'admin-1'
+      'admin_1'
     );
     const outboxItem = await localDb.getOutbox('interrupted-payment-with-stale-bin');
     const history = await localDb.getHistoryByCommandId('interrupted-payment-with-stale-bin');
@@ -168,7 +168,7 @@ describe('Outbox Dependency Revalidation & Automated Unblocking (Phase 2)', () =
     expect(history).toBeTruthy();
     await localDb.saveOutbox({ ...outboxItem!, status: 'pending', retryCount: 1 });
     await localDb.saveHistory({ ...history!, attemptCount: 1, state: 'PENDING' });
-    setTransientBinCredential('interrupted-payment-with-stale-bin', 'admin-1', '1234');
+    setTransientBinCredential('interrupted-payment-with-stale-bin', 'admin_1', '1234');
 
     await engine.synchronize();
 
@@ -177,7 +177,7 @@ describe('Outbox Dependency Revalidation & Automated Unblocking (Phase 2)', () =
       status: 'pending',
       retryCount: 1,
     });
-    clearTransientBinCredential('interrupted-payment-with-stale-bin', 'admin-1');
+    clearTransientBinCredential('interrupted-payment-with-stale-bin', 'admin_1');
   });
 
   it('automatically retries transient transport/authentication failures but not authorization denials', () => {
@@ -208,7 +208,7 @@ describe('Outbox Dependency Revalidation & Automated Unblocking (Phase 2)', () =
       'order-1',
       { id: 'order-1', orderId: 'order-1' },
       'device-1',
-      'admin-1'
+      'admin_1'
     );
     await engine.queueCommand(
       'newer-same-order',
@@ -217,7 +217,7 @@ describe('Outbox Dependency Revalidation & Automated Unblocking (Phase 2)', () =
       'order-1',
       { id: 'order-1', orderId: 'order-1', status: 'READY' },
       'device-1',
-      'admin-1'
+      'admin_1'
     );
     await engine.queueCommand(
       'independent-customer-update',
@@ -226,7 +226,7 @@ describe('Outbox Dependency Revalidation & Automated Unblocking (Phase 2)', () =
       'customer-2',
       { id: 'customer-2', name: 'Independent customer' },
       'device-1',
-      'admin-1'
+      'admin_1'
     );
 
     const orderedTimes = new Map([
@@ -247,7 +247,7 @@ describe('Outbox Dependency Revalidation & Automated Unblocking (Phase 2)', () =
 
     const retryBatch = getOldestFirstSafeRetryCommands(
       records,
-      'admin-1',
+      'admin_1',
       () => false,
       item => item.commandId === 'older-order-blocker'
     );
