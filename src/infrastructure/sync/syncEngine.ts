@@ -1090,12 +1090,23 @@ export class SyncEngine {
         // left in "syncing" is proof-gated before it can become a push candidate.
         await this.resumePendingOutbox();
         const outboxItems = await localDb.listOutbox();
+        const paymentHistoryByCommandId = new Map<string, SyncHistoryRecord | null>();
+        await Promise.all(outboxItems
+          .filter(item => item.commandType === 'CREATE_PAYMENT')
+          .map(async item => {
+            paymentHistoryByCommandId.set(
+              item.commandId,
+              await localDb.getHistoryByCommandId(item.commandId)
+            );
+          })
+        );
 
         // Any financial/security command requiring a fresh BIN must remain
         // outside the transport queue until it has been explicitly authorized.
         // This includes legacy CREATE_PAYMENT rows without the deferred marker.
         for (const item of outboxItems) {
           if (item.status === 'accepted' || !isBinRequiredOutboxCommand(item)) continue;
+          if (item.commandType === 'CREATE_PAYMENT' && isPaymentProofRequiredOutboxCommand(item, paymentHistoryByCommandId.get(item.commandId)?.attemptCount)) continue;
           if (item.status === 'blocked' && item.lastError === 'BIN_REQUIRED') continue;
           const paymentAbsenceVerified = item.commandType === 'CREATE_PAYMENT' &&
             /^PAYMENT_ABSENCE_VERIFIED:/i.test(String(item.lastError || ''));
@@ -1138,16 +1149,6 @@ export class SyncEngine {
           });
         }
 
-        const paymentHistoryByCommandId = new Map<string, SyncHistoryRecord | null>();
-        await Promise.all(outboxItems
-          .filter(item => item.commandType === 'CREATE_PAYMENT')
-          .map(async item => {
-            paymentHistoryByCommandId.set(
-              item.commandId,
-              await localDb.getHistoryByCommandId(item.commandId)
-            );
-          })
-        );
         const activePurchaseAdminId = getActiveAdminIdForPurchaseSync();
         const candidates = outboxItems.filter(
           i =>
