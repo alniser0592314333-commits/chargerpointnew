@@ -39,7 +39,7 @@ export function verifyAppliedPaymentEvidence(
 
   if (
     proof.commandId !== command.commandId ||
-    String(proof.paymentId || '') !== String(payload.id || command.commandId) ||
+    !String(proof.paymentId || '').trim() ||
     proof.customerId !== customerId ||
     Number(proof.amountMinor) !== amountMinor ||
     String(proof.paymentMethod || '').toUpperCase() !== paymentMethod ||
@@ -94,7 +94,29 @@ export async function reconcileAlreadyAppliedPayment(
   const evidence = verifyAppliedPaymentEvidence(command, proof, activeAdminId);
   if (!evidence.valid) return { success: false, reason: evidence.reason };
 
-  // Pull the canonical payment/ledger change rows before changing local command state.
+  // Re-check account and command before rolling back any optimistic local state.
+  const prePullSession = await authService.getCurrentSession();
+  const prePullActorId = String((prePullSession as any)?.userId ?? (prePullSession as any)?.id ?? '');
+  if (prePullActorId !== activeAdminId) return { success: false, reason: 'ACTIVE_ACCOUNT_CHANGED' };
+  const prePullCommand = (await localDb.listOutbox()).find(item => item.commandId === commandId);
+  if (
+    !prePullCommand ||
+    prePullCommand.actorAdminId !== activeAdminId ||
+    !['rejected', 'conflict'].includes(prePullCommand.status) ||
+    JSON.stringify(prePullCommand.payload) !== JSON.stringify(command.payload)
+  ) {
+    return { success: false, reason: 'LOCAL_COMMAND_CHANGED_BEFORE_RECONCILIATION' };
+  }
+
+  // Remove only this command's optimistic local mutation before the authoritative
+  // pull. If the pull fails, the command remains unresolved and can be retried;
+  // if it succeeds, the canonical payment/ledger rows repopulate the read model.
+  await localDb.runTransaction(['kvStore', 'mutationSnapshots', 'optimisticOverlays'], 'readwrite', tx => {
+    localDb.rollbackMutationSnapshotWithTx(tx, commandId);
+    localDb.removeOverlaysForCommandWithTx(tx, commandId);
+  });
+
+  // Pull the canonical payment/ledger rows before accepting the local Outbox command.
   const pull = await globalSyncBridge.requestLatestDataReload();
   if (pull.needsReconciliation) {
     return { success: false, reason: 'AUTHORITATIVE_SYNC_RECONCILIATION_REQUIRED' };
@@ -117,8 +139,14 @@ export async function reconcileAlreadyAppliedPayment(
 
   const now = new Date().toISOString();
   const completedAt = proof?.paymentCreatedAt || proof?.processedAt || now;
+  const nextPayload = {
+    ...((latestCommand.payload || {}) as Record<string, unknown>),
+    id: proof.paymentId,
+  };
   const nextCommand: OutboxRecord = {
     ...latestCommand,
+    aggregateId: proof.paymentId!,
+    payload: nextPayload,
     status: 'accepted',
     lastError: undefined,
     serverProcessedAt: proof?.processedAt || completedAt,
@@ -127,6 +155,7 @@ export async function reconcileAlreadyAppliedPayment(
   const nextHistory: SyncHistoryRecord = previousHistory
     ? {
         ...previousHistory,
+        entityId: proof.paymentId!,
         state: 'SUCCESS',
         completedAt,
         errorClass: undefined,
@@ -144,7 +173,7 @@ export async function reconcileAlreadyAppliedPayment(
         groupId: command.groupId,
         commandType: command.commandType,
         entityType: command.aggregateType,
-        entityId: command.aggregateId,
+        entityId: proof.paymentId!,
         state: 'SUCCESS',
         createdAt: command.createdAt || now,
         updatedAt: now,
