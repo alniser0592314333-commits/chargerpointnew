@@ -8,7 +8,7 @@ import { Modal } from '../ui/Modal';
 import { localDb, OutboxRecord, SyncHistoryRecord } from '../../infrastructure/localDb/localDb';
 import { isRetryableOutboxError, syncEventEmitter } from '../../infrastructure/sync/syncEngine';
 import { globalSyncBridge } from '../../infrastructure/sync/syncBridge';
-import { getOldestFirstSafeRetryCommands, isIsoBusinessDate, isPaymentReconciliationCandidate, reconcileAlreadyAppliedPayment } from '../../infrastructure/sync/syncRecovery';
+import { assessCustomerCreateRecovery, getOldestFirstSafeRetryCommands, isIsoBusinessDate, isPaymentReconciliationCandidate, reconcileAlreadyAppliedPayment } from '../../infrastructure/sync/syncRecovery';
 import { downloadSyncFailureBundle } from '../../infrastructure/sync/syncDiagnosticExport';
 import { clearSyncDiagnosticJournal } from '../../infrastructure/sync/syncDiagnosticJournal';
 import { authService } from '../../services/auth/authService';
@@ -406,6 +406,88 @@ export const SyncCenter: React.FC = () => {
       cursor = next;
     }
     throw new Error('تجاوزت قراءة الأيام الحد الآمن للصفحات.');
+  };
+
+
+  const readAuthoritativeCustomers = async (): Promise<any[]> => {
+    const unwrap = (value: any) => Array.isArray(value) ? value[0] : value;
+    const { data: manifestData, error: manifestError } = await invokeSupabaseRpc<any>('begin_sync_bootstrap', {});
+    if (manifestError) throw new Error('تعذر التحقق من العملاء على قاعدة البيانات الأصلية؛ أوقفنا إعادة إنشاء العملاء.');
+    const manifest = unwrap(manifestData);
+    if (Number(manifest?.schema_version) !== 2 || typeof manifest?.admin_id !== 'string' || !manifest.admin_id) {
+      throw new Error('استجابة تعريف الحساب من قاعدة البيانات الأصلية غير صالحة.');
+    }
+    const session = await authService.getCurrentSession();
+    const activeAdminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
+    if (!activeAdminId || activeAdminId !== manifest.admin_id) {
+      throw new Error('هوية الحساب لا تطابق قاعدة البيانات الأصلية؛ أوقفنا فحص العملاء.');
+    }
+
+    const rows: any[] = [];
+    let cursor: string | null = null;
+    for (let pageNo = 0; pageNo < 10000; pageNo++) {
+      const { data, error } = await invokeSupabaseRpc<any>('read_sync_bootstrap_page', {
+        p_entity_type: 'customers', p_after_id: cursor, p_limit: 500,
+      });
+      if (error) throw new Error('تعذرت قراءة العملاء من قاعدة البيانات الأصلية؛ لم نعد إرسال أوامر إنشاء العملاء.');
+      const page = unwrap(data);
+      if (!page || page.entity_type !== 'customers' || !Array.isArray(page.rows) || typeof page.has_more !== 'boolean') {
+        throw new Error('استجابة العملاء من قاعدة البيانات الأصلية غير مكتملة.');
+      }
+      rows.push(...page.rows);
+      if (!page.has_more) return rows;
+      const next = typeof page.next_cursor === 'string' ? page.next_cursor : null;
+      if (!next || next === cursor || page.rows.length !== 500) {
+        throw new Error('توقف ترقيم صفحات العملاء بشكل غير آمن؛ لم نعد إرسال أوامر إنشاء العملاء.');
+      }
+      cursor = next;
+    }
+    throw new Error('تجاوز فحص العملاء الحد الآمن للصفحات.');
+  };
+
+  const markCustomerCreateForManualReview = async (
+    item: OutboxRecord,
+    reason: string,
+    matchedCustomerIds: string[] = []
+  ) => {
+    const session = await authService.getCurrentSession();
+    const activeAdminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
+    if (!activeAdminId || activeAdminId !== item.actorAdminId) {
+      throw new Error('ACCOUNT_CHANGED_DURING_CUSTOMER_RECOVERY');
+    }
+    const latest = (await localDb.listOutbox()).find(command => command.commandId === item.commandId);
+    if (!latest || latest.actorAdminId !== activeAdminId || latest.status !== 'rejected') return;
+    const now = new Date().toISOString();
+    const nextError = 'CUSTOMER_RECOVERY_REVIEW_REQUIRED: ' + reason +
+      (matchedCustomerIds.length ? ' (matching server record(s): ' + matchedCustomerIds.join(', ') + ')' : '');
+    const nextItem: OutboxRecord = { ...latest, status: 'conflict', lastError: nextError, nextRetryAt: undefined };
+    const history = await localDb.getHistoryByCommandId(item.commandId);
+    const writeSession = await authService.getCurrentSession();
+    const writeAdminId = String((writeSession as any)?.userId ?? (writeSession as any)?.id ?? '');
+    if (writeAdminId !== activeAdminId) throw new Error('ACCOUNT_CHANGED_DURING_CUSTOMER_RECOVERY');
+    await localDb.runTransaction(['outbox', 'syncHistory'], 'readwrite', tx => {
+      localDb.saveOutboxWithTx(tx, nextItem);
+      if (history) {
+        localDb.saveHistoryWithTx(tx, {
+          ...history,
+          state: 'CONFLICT',
+          errorClass: 'CONFLICT',
+          errorMessage: nextError,
+          errorDetails: 'Customer creation was held because the authoritative server snapshot could not prove that this customer is new.',
+          failureStage: 'REMOTE_EXECUTION',
+          retryEligible: false,
+          updatedAt: now,
+        });
+      }
+    });
+    syncEventEmitter.emit({
+      type: 'command_status_changed',
+      commandId: item.commandId,
+      groupId: item.groupId,
+      newState: 'CONFLICT',
+      error: nextError,
+      timestamp: now,
+    });
   };
 
   const handleRecoverMissingBusinessDay = async (oldDayId: string) => {
@@ -882,14 +964,49 @@ export const SyncCenter: React.FC = () => {
         return;
       }
       setActiveAdminId(currentAdminId);
-      const outbox = await localDb.listOutbox();
+      let outbox = await localDb.listOutbox();
+      const customerCandidates = outbox.filter(item =>
+        item.actorAdminId === currentAdminId &&
+        item.commandType === 'CREATE_CUSTOMER' &&
+        item.status === 'rejected' &&
+        isRetryableOutboxError(item.lastError) &&
+        (!includeCommandIds || includeCommandIds.has(item.commandId))
+      );
+      const safeCustomerCommandIds = new Set<string>();
+      if (customerCandidates.length > 0) {
+        try {
+          const remoteCustomers = await readAuthoritativeCustomers();
+          const verifiedSession = await authService.getCurrentSession();
+          if (String((verifiedSession as any)?.userId ?? (verifiedSession as any)?.id ?? '') !== currentAdminId) {
+            throw new Error('ACCOUNT_CHANGED_DURING_CUSTOMER_RECOVERY');
+          }
+          for (const item of customerCandidates) {
+            const assessment = assessCustomerCreateRecovery(item, remoteCustomers, currentAdminId);
+            if (assessment.safeToRetry) {
+              safeCustomerCommandIds.add(item.commandId);
+            } else {
+              await markCustomerCreateForManualReview(
+                item,
+                assessment.reason,
+                assessment.matchedCustomerIds || []
+              );
+            }
+          }
+        } catch (customerPreflightError: any) {
+          if (String(customerPreflightError?.message || customerPreflightError).includes('ACCOUNT_CHANGED_DURING_CUSTOMER_RECOVERY')) {
+            throw customerPreflightError;
+          }
+          console.warn('Customer create recovery preflight failed; customer commands remain protected:', customerPreflightError);
+        }
+        outbox = await localDb.listOutbox();
+      }
       const failedCommands = getOldestFirstSafeRetryCommands(
         outbox,
         currentAdminId,
         isMissingBusinessDayRecoveryItem,
         isBinRequiredOutboxCommand,
         includeCommandIds
-      );
+      ).filter(item => item.commandType !== 'CREATE_CUSTOMER' || safeCustomerCommandIds.has(item.commandId));
 
       if (failedCommands.length === 0) {
         showToast(
