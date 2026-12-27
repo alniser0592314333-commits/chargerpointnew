@@ -277,7 +277,9 @@ export const SyncCenter: React.FC = () => {
   const failedCount = activeFailedCount;
   const safeRetryCount = ownedOutboxRecords.filter(
     (item) => item.status === 'rejected' && item.commandType !== 'CREATE_PAYMENT' &&
-      isRetryableOutboxError(item.lastError) && !isBinRequiredOutboxCommand(item)
+      isRetryableOutboxError(item.lastError) &&
+      !isMissingBusinessDayRecoveryItem(item) &&
+      !isBinRequiredOutboxCommand(item)
   ).length;
   const missingDayRecoveryCount = ownedOutboxRecords.filter(isMissingBusinessDayRecoveryItem).length;
 
