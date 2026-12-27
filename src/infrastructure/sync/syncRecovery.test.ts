@@ -127,6 +127,7 @@ describe('RPC retry classification', () => {
   it('does not retry missing RPCs, 404 endpoints, SQL validation or integrity errors', () => {
     expect(isRetryableOutboxError('RPC: HTTP 404 function not found')).toBe(false);
     expect(isRetryableOutboxError('RPC: PGRST202 function not found in schema cache')).toBe(false);
+    expect(isRetryableOutboxError('RPC: HTTP 400 bad request')).toBe(false);
     expect(isRetryableOutboxError('RPC: SQLSTATE 23505 duplicate key')).toBe(false);
     expect(isRetryableOutboxError('RPC: SQLSTATE 42883 undefined function')).toBe(false);
   });
@@ -139,6 +140,8 @@ describe('RPC retry classification', () => {
   });
 
   it('retries explicit transient server responses and timeouts', () => {
+    expect(isRetryableOutboxError('RPC: HTTP 408 request timeout')).toBe(true);
+    expect(isRetryableOutboxError('RPC: HTTP 429 rate limited')).toBe(true);
     expect(isRetryableOutboxError('RPC: HTTP 503 service unavailable')).toBe(true);
     expect(isRetryableOutboxError('SERVER: HTTP 504 gateway timeout')).toBe(true);
     expect(isRetryableOutboxError('RPC: statement timeout')).toBe(true);
