@@ -54,6 +54,16 @@ export class SupabaseSyncTransport implements ServerSyncTransport {
   async pushCommand(req: SyncCommandRequest): Promise<SyncCommandResponse> {
     try {
       const p = (req.payload || {}) as Record<string, any>;
+      if (!String(req.actorAdminId || '').trim()) {
+        return {
+          success: false,
+          error: 'EXPECTED_ACTOR_ADMIN_ID_REQUIRED',
+          code: 'EXPECTED_ACTOR_ADMIN_ID_REQUIRED',
+          errorClass: 'ACCOUNT_SCOPE',
+          failureStage: 'LOCAL',
+          rpcReached: false,
+        };
+      }
       const payloadHash = computePayloadHash(p);
 
       // 1. Primary Canonical Path: Server-Authoritative Semantic RPC
@@ -63,7 +73,12 @@ export class SupabaseSyncTransport implements ServerSyncTransport {
         p_command_type: req.commandType,
         p_aggregate_type: null,
         p_aggregate_id: null,
-        p_payload: { ...p, payloadHash, resetGeneration: req.resetGeneration !== undefined ? req.resetGeneration : null },
+        p_payload: {
+          ...p,
+          _expectedActorAdminId: req.actorAdminId,
+          payloadHash,
+          resetGeneration: req.resetGeneration !== undefined ? req.resetGeneration : null,
+        },
         p_expected_version: req.expectedVersion ?? null,
       });
 
@@ -123,6 +138,8 @@ export class SupabaseSyncTransport implements ServerSyncTransport {
           } catch {}
         }
 
+        const isAccountScopeErr = rpcError.includes('ACTIVE_ACCOUNT_CHANGED_DURING_SYNC') ||
+          rpcError.includes('INVALID_EXPECTED_ACTOR_ADMIN_ID');
         const isAuthErr =
           rpcError.includes('AUTH_TOKEN_MISSING') ||
           rpcError.includes('UNAUTHORIZED') ||
@@ -149,9 +166,9 @@ export class SupabaseSyncTransport implements ServerSyncTransport {
         return {
           success: false,
           error: rpcError,
-          code: isMissingBusinessDay ? 'MISSING_BUSINESS_DAY' : isAuthErr ? 'AUTH_REQUIRED' : isConflict ? (rpcError.includes('VERSION_CONFLICT') ? 'VERSION_CONFLICT' : 'IDEMPOTENCY_CONFLICT') : isConstraint ? 'DATABASE_CONSTRAINT' : undefined,
-          errorClass: transportFailure ? 'NETWORK' : isMissingBusinessDay ? 'MISSING_BUSINESS_DAY' : isAuthErr ? 'AUTHENTICATION' : isConflict ? 'CONFLICT' : isConstraint ? 'DATABASE_CONSTRAINT' : undefined,
-          failureStage: transportFailure ? 'TRANSPORT' : isMissingBusinessDay ? 'REMOTE_EXECUTION' : 'RPC',
+          code: isAccountScopeErr ? 'ACTIVE_ACCOUNT_CHANGED_DURING_SYNC' : isMissingBusinessDay ? 'MISSING_BUSINESS_DAY' : isAuthErr ? 'AUTH_REQUIRED' : isConflict ? (rpcError.includes('VERSION_CONFLICT') ? 'VERSION_CONFLICT' : 'IDEMPOTENCY_CONFLICT') : isConstraint ? 'DATABASE_CONSTRAINT' : undefined,
+          errorClass: transportFailure ? 'NETWORK' : isAccountScopeErr ? 'ACCOUNT_SCOPE' : isMissingBusinessDay ? 'MISSING_BUSINESS_DAY' : isAuthErr ? 'AUTHENTICATION' : isConflict ? 'CONFLICT' : isConstraint ? 'DATABASE_CONSTRAINT' : undefined,
+          failureStage: transportFailure ? 'TRANSPORT' : isAccountScopeErr ? 'LOCAL_GUARD' : isMissingBusinessDay ? 'REMOTE_EXECUTION' : 'RPC',
           rpcReached: !transportFailure,
           httpStatus,
           postgresSqlstate,
