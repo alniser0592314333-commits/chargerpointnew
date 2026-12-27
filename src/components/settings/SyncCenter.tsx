@@ -831,7 +831,7 @@ export const SyncCenter: React.FC = () => {
     const latest = (await localDb.listOutbox()).find(command => command.commandId === item.commandId);
     if (!latest || latest.actorAdminId !== item.actorAdminId || latest.status === 'accepted') return;
     const originalError = String(latest.lastError || '')
-      .replace(/^PAYMENT_(?:PROOF_REQUIRED|ABSENCE_VERIFIED):\s*/i, '');
+      .replace(/^(?:PAYMENT_(?:PROOF_REQUIRED|ABSENCE_VERIFIED):\s*)+/i, '');
     const nextError = state + ': ' + (originalError || 'Payment server proof is required before retry.');
     if (latest.lastError === nextError) return;
     const nextCommand = { ...latest, lastError: nextError };
@@ -920,7 +920,7 @@ export const SyncCenter: React.FC = () => {
                   continue;
                 }
                 const originalError = String(item.lastError || '')
-                  .replace(/^PAYMENT_(?:PROOF_REQUIRED|ABSENCE_VERIFIED):\s*/i, '');
+                  .replace(/^(?:PAYMENT_(?:PROOF_REQUIRED|ABSENCE_VERIFIED):\s*)+/i, '');
                 const explicitBinFailure = /BIN_REQUIRED|BIN is required|Authorization required:\s*BIN/i.test(originalError);
                 const wasInterruptedPending = ['pending', 'blocked'].includes(item.status) && (
                   Number(paymentHistoryByCommand.get(item.commandId)?.attemptCount || 0) > 0 ||
