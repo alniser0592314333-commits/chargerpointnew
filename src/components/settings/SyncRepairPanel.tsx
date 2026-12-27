@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { AlertTriangle, CheckCircle2, Lock, RefreshCw, ShieldAlert } from 'lucide-react';
 import { OutboxRecord, SyncHistoryRecord } from '../../infrastructure/localDb/localDb';
-import { isSafeTransportRetryError } from '../../infrastructure/sync/syncEngine';
+import { isRetryableOutboxError } from '../../infrastructure/sync/syncEngine';
 import { isBinRequiredOutboxCommand, isPaymentProofRequiredOutboxCommand } from '../../infrastructure/sync/binAuthorization';
 import { isPaymentReconciliationCandidate } from '../../infrastructure/sync/syncRecovery';
 import { Button } from '../ui/Button';
@@ -46,7 +46,7 @@ export function buildSyncRepairSummary(records: OutboxRecord[], adminId: string,
     /IDEMPOTENCY_CONFLICT|Idempotency Conflict|VERSION_CONFLICT/i.test(String(item.lastError || ''))
   );
   const transportRoots = owned.filter(item =>
-    item.status === 'rejected' && isSafeTransportRetryError(item.lastError) &&
+    item.status === 'rejected' && isRetryableOutboxError(item.lastError) &&
     !missingDay.includes(item) && !binRequired.includes(item) && !conflicts.includes(item)
   );
   const blocked = owned.filter(item => item.status === 'blocked' &&
