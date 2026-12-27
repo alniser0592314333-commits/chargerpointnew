@@ -30,3 +30,34 @@ describe('payload dependencies', () => {
     expect(result.ready.map(r => r.commandId)).toContain(item.commandId);
   });
 });
+
+
+describe('business-day dependency aliases', () => {
+  it.each(['dayId', 'day_id', 'businessDayId', 'business_day_id'])(
+    'blocks a command whose %s references a missing local day',
+    async field => {
+      const item = {
+        ...record({ [field]: 'missing-day' }),
+        commandType: 'CREATE_PAYMENT',
+        aggregateType: 'payments',
+      } as OutboxRecord;
+      const result = await new OutboxScheduler().schedule([item], [item]);
+      expect(result.ready).toHaveLength(0);
+      expect(result.blocked.get(item.commandId)?.unsatisfiedDependencies).toContain('missing-day');
+    }
+  );
+
+  it('allows a command with a business-day reference when that day already exists locally', async () => {
+    const { localDb } = await import('../localDb/localDb');
+    vi.mocked(localDb.get).mockImplementation(async (table: string) =>
+      table === 'businessDays' ? { id: 'day-1' } as never : null
+    );
+    const item = {
+      ...record({ businessDayId: 'day-1' }),
+      commandType: 'CREATE_PAYMENT',
+      aggregateType: 'payments',
+    } as OutboxRecord;
+    const result = await new OutboxScheduler().schedule([item], [item]);
+    expect(result.ready.map(command => command.commandId)).toContain(item.commandId);
+  });
+});
