@@ -10,7 +10,7 @@ CREATE OR REPLACE FUNCTION public.verify_processed_payment_for_sync_recovery(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path TO 'public', 'pg_temp'
+SET search_path TO ''
 AS $function$
 DECLARE
     v_actor_id UUID;
