@@ -54,7 +54,7 @@ describe('Phase 6.16: Online Create Day Forensic & Regression Suite', () => {
     await initializeCanonicalSyncState();
     setTestAppAuthSession();
     const activeSession = JSON.parse(localStorage.getItem('app_auth_session') || '{}');
-    localStorage.setItem('app_auth_session', JSON.stringify({ ...activeSession, userId: 'admin-1' }));
+    localStorage.setItem('app_auth_session', JSON.stringify({ ...activeSession, userId: 'admin_user_01' }));
     supabaseClient.clearStoredSupabaseAuthSession();
     supabaseClient.setSupabaseAuthToken(null);
     vi.spyOn(supabaseClient, 'invokeSupabaseRestGet').mockImplementation(async (table: string) => {
