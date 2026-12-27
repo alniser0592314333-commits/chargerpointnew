@@ -12,6 +12,7 @@ import {
   getTransientBinCredential,
   isBinRequiredOutboxCommand,
   redactAuthorizationSecretsFromPayload,
+  redactBinCredentialFromPayload,
 } from './binAuthorization';
 import {
   OutboxScheduler,
@@ -1343,7 +1344,12 @@ export class SyncEngine {
         }
 
         item.status = 'syncing';
-        await this.persistCommandState(item, history);
+        // Never persist a BIN, even while an RPC is in flight. Keep only a
+        // non-secret marker so an interrupted attempt asks for fresh authorization.
+        await this.persistCommandState({
+          ...item,
+          payload: redactBinCredentialFromPayload(item.payload),
+        }, history);
 
         syncEventEmitter.emit({
           type: 'command_attempt_started',
@@ -1478,9 +1484,7 @@ export class SyncEngine {
             item.lastError = missingBusinessDay
               ? `MISSING_BUSINESS_DAY: ${res.error || 'Referenced business day no longer exists'}`
               : `${classification.errorClass}: ${res.error || 'Remote command failed'}`;
-            if (classification.errorClass === 'AUTHORIZATION') {
-              item.payload = redactAuthorizationSecretsFromPayload(item.payload);
-            }
+            item.payload = redactBinCredentialFromPayload(item.payload);
             if (missingBusinessDay) {
               item.status = 'blocked';
               history.errorClass = 'MISSING_BUSINESS_DAY';
@@ -1546,6 +1550,7 @@ export class SyncEngine {
           item.status = rpcReachedForCommand ? 'conflict' : 'pending';
           item.retryCount = history.attemptCount;
           item.lastError = `${rpcReachedForCommand ? 'LOCAL' : 'NETWORK'}: ${errMsg}`;
+          item.payload = redactBinCredentialFromPayload(item.payload);
           await this.persistCommandState(item, history);
 
           syncEventEmitter.emit({
