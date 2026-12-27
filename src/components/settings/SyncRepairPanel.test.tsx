@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildSyncRepairSummary } from './SyncRepairPanel';
-import { OutboxRecord } from '../../infrastructure/localDb/localDb';
+import { OutboxRecord, SyncHistoryRecord } from '../../infrastructure/localDb/localDb';
 
 const command = (overrides: Partial<OutboxRecord>): OutboxRecord => ({
   commandId: 'command-1',
