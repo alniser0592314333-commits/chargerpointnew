@@ -38,9 +38,9 @@ BEGIN
   IF result->>'verified' <> 'false' OR result->>'reason' <> 'PAYMENT_DETAILS_MISMATCH' THEN
     RAISE EXCEPTION 'Mismatched amount must not verify, got %', result;
   END IF;
-END $;
+END $$;
 SELECT set_config('test.account_session_active', 'false', FALSE);
-DO $
+DO $$
 BEGIN
   PERFORM public.verify_processed_payment_for_sync_recovery(
     '33333333-3333-4333-8333-333333333333',
@@ -52,7 +52,7 @@ BEGIN
   RAISE EXCEPTION 'Inactive account session must be rejected';
 EXCEPTION WHEN SQLSTATE 'P0001' THEN
   IF SQLERRM <> 'Inactive account session' THEN RAISE; END IF;
-END $;
+END $$;
 SELECT set_config('test.account_session_active', 'true', FALSE);
 SELECT set_config('request.jwt.claim.sub', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', FALSE);
 DO $$
