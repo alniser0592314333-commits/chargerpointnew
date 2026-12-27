@@ -2,12 +2,16 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { localDb } from '../infrastructure/localDb/localDb';
 import { SyncCommandRequest, SyncCommandResponse, SyncEngine, SyncPullResponse } from '../infrastructure/sync/syncEngine';
 import { ensureStoreHydrated, reconcileAcceptedBusinessDay, resetStoreMemory } from '../components/pages/dayOrdersStore';
-import { initializeCanonicalSyncState } from './utils/testSetup';
+import { initializeCanonicalSyncState, setTestAppAuthSession } from './utils/testSetup';
 
 describe('canonical business-day ID reconciliation', () => {
   beforeEach(async () => {
     await localDb.clear();
     await initializeCanonicalSyncState();
+    setTestAppAuthSession();
+    const authFixture = JSON.parse(localStorage.getItem('app_auth_session') || '{}');
+    authFixture.userId = 'admin-1';
+    localStorage.setItem('app_auth_session', JSON.stringify(authFixture));
     await localDb.set('businessDays', 'local-day-id', {
       id: 'local-day-id',
       businessDate: '2026-12-26',
