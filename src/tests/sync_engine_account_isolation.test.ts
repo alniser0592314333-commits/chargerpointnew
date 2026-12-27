@@ -38,7 +38,7 @@ const makeHistory = (command: OutboxRecord): SyncHistoryRecord => ({
   attemptCount: 0,
 });
 
-describe('sync engine active-account isolation', () => {
+describe('sync engine active-account request scoping', () => {
   beforeEach(async () => {
     await localDb.clear();
     await initializeCanonicalSyncState();
@@ -90,7 +90,7 @@ describe('sync engine active-account isolation', () => {
     expect(await localDb.getOutbox('command-b')).toMatchObject({ status: 'accepted', actorAdminId: 'admin-b' });
   });
 
-  it('does not push or pull tenant data when there is no active admin session', async () => {
+  it('does not issue sync transport requests without an active admin session', async () => {
     const commandA = makeCommand('command-a', 'admin-a');
     await localDb.saveOutbox(commandA);
     await localDb.saveHistory(makeHistory(commandA));
