@@ -26,7 +26,7 @@ export function buildSyncRepairSummary(records: OutboxRecord[], adminId: string)
         (item.status === 'blocked' && Boolean(dayId) && error.includes(dayId) && /waiting for dependencies/i.test(error))
       ));
   });
-  const binRequired = owned.filter(isBinRequiredOutboxCommand);
+  const binRequired = owned.filter(item => item.status !== 'accepted' && isBinRequiredOutboxCommand(item));
   const conflicts = owned.filter(item =>
     item.status === 'conflict' || /IDEMPOTENCY_CONFLICT|Idempotency Conflict|VERSION_CONFLICT/i.test(String(item.lastError || ''))
   );
