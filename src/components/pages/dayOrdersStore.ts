@@ -7049,11 +7049,10 @@ export const restoreMissingBusinessDay = async (
   const existingByDate = originalLocalDay?.businessDate === dateStr ? originalLocalDay : undefined;
   const safeOriginalId = existingByDate?.id || (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(originalDayId)
     ? originalDayId : crypto.randomUUID());
-  // The local database may retain commands from multiple signed-in admins.
-  // Only reconcile queue records owned by the actor that opened this day.
-  const allOutboxRecords = (await localDb.listOutbox())
-    .filter(record => record.actorAdminId === command.actorAdminId);
-  const foreignDayReference = allOutboxRecords.some(command => {
+  // Check the complete queue for a cross-account ID collision before
+  // narrowing the day-creator search to the currently authenticated admin.
+  const rawOutboxRecords = await localDb.listOutbox();
+  const foreignDayReference = rawOutboxRecords.some(command => {
     if (command.actorAdminId === expectedAdminId) return false;
     const payload = (command.payload || {}) as any;
     const explicitDayReference = [
@@ -7073,6 +7072,7 @@ export const restoreMissingBusinessDay = async (
   if (foreignDayReference) {
     throw new Error('BUSINESS_DAY_ID_CROSSES_ACCOUNT_BOUNDARY');
   }
+  const allOutboxRecords = rawOutboxRecords.filter(command => command.actorAdminId === expectedAdminId);
   const dayCreatorsWithId = allOutboxRecords.filter((command) => {
     const payload = (command.payload || {}) as any;
     return ['OPEN_DAY', 'CREATE_BUSINESS_DAY'].includes(command.commandType) &&
