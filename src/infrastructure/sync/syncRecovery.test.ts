@@ -48,6 +48,20 @@ describe('business date validation', () => {
 });
 
 
+
+describe('customer identity conflict classification', () => {
+  it('classifies the server-side customer identity guard as a non-retryable conflict', () => {
+    const classification = classifySyncError({
+      error: 'CUSTOMER_PHONE_IDENTITY_REVIEW_REQUIRED [409]: phone is already assigned',
+      code: 'P0409',
+      postgresSqlstate: 'P0409',
+    });
+    expect(classification.errorClass).toBe('CONFLICT');
+    expect(classification.retryEligible).toBe(false);
+    expect(isRetryableOutboxError('CUSTOMER_PHONE_IDENTITY_REVIEW_REQUIRED [409]: phone is already assigned')).toBe(false);
+  });
+});
+
 describe('safe CREATE_CUSTOMER recovery preflight', () => {
   const customerCommand = {
     commandId: 'customer-create-command',
