@@ -1,8 +1,36 @@
 type BinRequiredOutboxItem = {
+  commandId?: string;
+  actorAdminId?: string;
   commandType: string;
   payload?: unknown;
   lastError?: string;
 };
+
+type TransientBinCredential = { actorAdminId: string; bin: string; expiresAt: number };
+const transientBinCredentials = new Map<string, TransientBinCredential>();
+
+/** Keep a just-entered BIN in memory only; it is never written into IndexedDB. */
+export function setTransientBinCredential(commandId: string, actorAdminId: string, bin: string): void {
+  if (!commandId || !actorAdminId || !/^\\d{4,}$/.test(bin)) {
+    throw new Error('INVALID_TRANSIENT_BIN_CREDENTIAL');
+  }
+  transientBinCredentials.set(commandId, { actorAdminId, bin, expiresAt: Date.now() + 2 * 60 * 1000 });
+}
+
+export function getTransientBinCredential(commandId: string, actorAdminId: string): string | null {
+  const credential = transientBinCredentials.get(commandId);
+  if (!credential) return null;
+  if (credential.actorAdminId !== actorAdminId || credential.expiresAt <= Date.now()) {
+    transientBinCredentials.delete(commandId);
+    return null;
+  }
+  return credential.bin;
+}
+
+export function clearTransientBinCredential(commandId: string, actorAdminId: string): void {
+  const credential = transientBinCredentials.get(commandId);
+  if (credential?.actorAdminId === actorAdminId) transientBinCredentials.delete(commandId);
+}
 
 /** True when an outbox financial/security command must be authorized with a fresh BIN. */
 export const isBinRequiredOutboxCommand = (item: BinRequiredOutboxItem): boolean => {
@@ -15,6 +43,7 @@ export const isBinRequiredOutboxCommand = (item: BinRequiredOutboxItem): boolean
   ]);
   if (!binCommands.has(item.commandType)) return false;
 
+  if (item.commandId && item.actorAdminId && getTransientBinCredential(item.commandId, item.actorAdminId)) return false;
   const payload = (item.payload || {}) as Record<string, unknown>;
   const bin = String(payload.bin || '').trim();
   if (bin.length >= 4 && payload.deferBinVerification !== true) return false;
@@ -25,17 +54,18 @@ export const isBinRequiredOutboxCommand = (item: BinRequiredOutboxItem): boolean
 
   const error = String(item.lastError || '');
   return (
+    payload.requiresBinAuthorization === true ||
     payload.deferBinVerification === true ||
     error === 'BIN_REQUIRED' ||
     /BIN is required/i.test(error) ||
-    /Authorization required:\\s*BIN/i.test(error)
+    /Authorization required:\s*BIN/i.test(error)
   );
 };
 
 
 const AUTHORIZATION_SECRET_KEYS = [
   'bin', 'adminBin', 'admin_bin', 'BIN', 'ADMIN_BIN', 'AdminBin',
-  'deferBinVerification', 'offlinePendingApproval',
+  'deferBinVerification', 'offlinePendingApproval', 'requiresBinAuthorization',
 ] as const;
 
 /** Remove BIN credentials and local-only authorization markers from persisted outbox payloads. */
