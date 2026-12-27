@@ -7,9 +7,9 @@ const command = {
   commandId: 'payment-command',
   commandType: 'CREATE_PAYMENT',
   aggregateType: 'payments',
-  aggregateId: 'payment-command',
+  aggregateId: 'payment-row-id',
   payload: {
-    id: 'payment-command',
+    id: 'payment-row-id',
     commandId: 'payment-command',
     customerId: 'customer-1',
     amountMinor: 1300,
@@ -25,7 +25,7 @@ const command = {
 const proof = {
   verified: true,
   commandId: 'payment-command',
-  paymentId: 'payment-command',
+  paymentId: 'payment-row-id',
   customerId: 'customer-1',
   amountMinor: 1300,
   paymentMethod: 'CASH',
@@ -38,6 +38,10 @@ const proof = {
 
 describe('authoritative applied-payment reconciliation evidence', () => {
   it('accepts only the exact server proof with one matching ledger entry', () => {
+    expect(verifyAppliedPaymentEvidence(command, proof, 'admin-1')).toEqual({ valid: true });
+  });
+
+  it('accepts a payment row ID that differs from the outbox command ID', () => {
     expect(verifyAppliedPaymentEvidence(command, proof, 'admin-1')).toEqual({ valid: true });
   });
 
