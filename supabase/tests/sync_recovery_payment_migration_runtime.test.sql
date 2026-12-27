@@ -174,7 +174,7 @@ VALUES (
 
 SET ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', FALSE);
-DO $
+DO $$
 DECLARE
   result JSONB;
 BEGIN
