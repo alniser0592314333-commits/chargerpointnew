@@ -277,7 +277,7 @@ export const SyncCenter: React.FC = () => {
   const failedCount = activeFailedCount;
   const safeTransportRetryCount = ownedOutboxRecords.filter(
     (item) => item.status === 'rejected' && item.commandType !== 'CREATE_PAYMENT' &&
-      isSafeTransportRetryError(item.lastError) && !isBinRequiredOutboxCommand(item)
+      isRetryableOutboxError(item.lastError) && !isBinRequiredOutboxCommand(item)
   ).length;
   const missingDayRecoveryCount = ownedOutboxRecords.filter(isMissingBusinessDayRecoveryItem).length;
 
@@ -480,7 +480,7 @@ export const SyncCenter: React.FC = () => {
       if (
         existingDayCreator &&
         existingDayCreator.status === 'rejected' &&
-        isSafeTransportRetryError(existingDayCreator.lastError) &&
+        isRetryableOutboxError(existingDayCreator.lastError) &&
         (!/^\\d{4}-\\d{2}-\\d{2}$/.test(creatorBusinessDate) || creatorBusinessDate !== businessDate)
       ) {
         showToast(
@@ -1175,7 +1175,7 @@ export const SyncCenter: React.FC = () => {
           (isPaymentReconciliationCandidate(item, finalHistoryByCommand.get(item.commandId)?.attemptCount) &&
             !attemptedPaymentIds.has(item.commandId)) ||
           (isMissingBusinessDayRecoveryItem(item) && Boolean(dayId) && !attemptedDayIds.has(dayId)) ||
-          (item.status === 'rejected' && isSafeTransportRetryError(item.lastError) &&
+          (item.status === 'rejected' && isRetryableOutboxError(item.lastError) &&
             !attemptedTransportIds.has(item.commandId))
         );
       });
