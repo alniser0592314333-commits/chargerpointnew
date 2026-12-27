@@ -93,6 +93,16 @@ export const SyncRepairPanel: React.FC<Props> = ({
     summary.binRequired.length + summary.conflicts.length + summary.permanent.length;
   const errorText = (item: OutboxRecord) => {
     const history = historyByCommand.get(item.commandId);
+    const payload = (item.payload || {}) as Record<string, unknown>;
+    const hasBusinessDayId = Boolean(
+      payload.dayId || payload.day_id || payload.businessDayId || payload.business_day_id
+    );
+    if (item.commandType === 'CREATE_ORDER' && !hasBusinessDayId &&
+      /MISSING_BUSINESS_DAY|business day not found or closed|orders_day_id_fkey|missing business day/i.test(String(item.lastError || ''))) {
+      return ar
+        ? 'الطلب يشير إلى يوم عمل مفقود، لكن معرّف اليوم غير موجود في بيانات العملية. أوقفنا الإصلاح التلقائي حتى لا نربطه بيوم خاطئ.'
+        : 'The order reports a missing business day, but its payload has no business-day ID. Automatic recovery is stopped to avoid attaching it to the wrong day.';
+    }
     const paymentProofPending = item.commandType === 'CREATE_PAYMENT' &&
       isPaymentReconciliationCandidate(item, history?.attemptCount) &&
       !/^PAYMENT_ABSENCE_VERIFIED:/i.test(String(item.lastError || ''));
