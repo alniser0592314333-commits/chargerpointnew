@@ -21,7 +21,7 @@ BEGIN
       id, name, phone, status, notes, debt_limit_minor, charger_fee_exempt, is_active
     ) VALUES (
       'bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb',
-      'Possible duplicate',
+      'Existing customer',
       '+970 59 521 2599',
       'ACTIVE',
       '',
@@ -43,6 +43,21 @@ BEGIN
   END IF;
 END;
 $$;
+
+-- A shared phone number for a different named customer is not treated as
+-- proof of duplicate identity by the database guard.
+INSERT INTO public.customers (
+  id, name, phone, status, notes, debt_limit_minor, charger_fee_exempt, is_active
+) VALUES (
+  'eeeeeeee-5555-4555-8555-eeeeeeeeeeee',
+  'Different household member',
+  '+970 59 521 2599',
+  'ACTIVE',
+  '',
+  0,
+  FALSE,
+  TRUE
+);
 
 -- Exact same-ID replay is allowed; it cannot create a second row.
 INSERT INTO public.customers (
