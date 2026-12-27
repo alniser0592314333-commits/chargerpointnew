@@ -163,6 +163,13 @@ describe('Multi-Device Same-Order-Item Concurrent Conflict Integration Suite', (
     serverTransport = new AuthoritativeConcurrentServerTransport();
     await localDb.clear();
     await initializeCanonicalSyncState();
+    await localDb.setSyncState({
+      table: 'global',
+      lastAppliedChangeSequence: 0,
+      lastPulledAt: '2026-12-26T06:00:00.000Z',
+      resetGeneration: 1,
+      status: 'READY',
+    });
     await localDb.set('orders', 'ord-100', {
       id: 'ord-100',
       customerId: 'cust-1',
