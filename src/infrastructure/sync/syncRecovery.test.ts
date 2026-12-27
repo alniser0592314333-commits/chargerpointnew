@@ -37,6 +37,16 @@ const proof = {
   ledgerTotalMinor: 1300,
 } as VerifyProcessedPaymentRecoveryResult;
 
+describe('business date validation', () => {
+  it('accepts real ISO calendar dates and rejects impossible dates', () => {
+    expect(isIsoBusinessDate('2024-02-29')).toBe(true);
+    expect(isIsoBusinessDate('2026-12-27')).toBe(true);
+    expect(isIsoBusinessDate('2026-02-31')).toBe(false);
+    expect(isIsoBusinessDate('2026-13-01')).toBe(false);
+    expect(isIsoBusinessDate('2026-2-01')).toBe(false);
+  });
+});
+
 describe('authoritative applied-payment reconciliation evidence', () => {
   it('does not offer replay for a payment intentionally removed with its deleted customer', () => {
     const deletedCustomerPayment = {
