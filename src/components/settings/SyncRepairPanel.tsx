@@ -114,6 +114,11 @@ export const SyncRepairPanel: React.FC<Props> = ({
         ? 'الخادم لديه سجل يؤكد أن أمر الدفعة عولج سابقاً، لكن سجل الدفعة المقابل غير موجود. أوقفنا إعادة الإرسال لأن تكرار الدفعة قد يسبب خللاً مالياً؛ الحالة تحتاج مطابقة مالية على الخادم.'
         : 'The server has an idempotency record showing this payment command was processed, but its payment row is missing. Replay is blocked because it could duplicate a financial operation; this requires server-side financial reconciliation.';
     }
+    if (/PAYMENT_PROOF_REQUIRED:.*PAYMENT_REMOVED_WITH_DELETED_CUSTOMER/i.test(paymentProofError)) {
+      return ar
+        ? 'سجل الخادم يثبت أن الدفعة كانت موجودة ثم حُذفت ضمن حذف العميل. أبقينا أمر منع التكرار محفوظاً، ولن نعيد إنشاء الدفعة أو قيدها المالي لعميل محذوف.'
+        : 'Server history confirms this payment existed and was later removed with its customer. The idempotency record is preserved; the payment and ledger entry will not be recreated for a deleted customer.';
+    }
     const paymentProofPending = isPaymentOutboxCommandType(item.commandType) &&
       isPaymentReconciliationCandidate(item, history?.attemptCount) &&
       !/^PAYMENT_ABSENCE_VERIFIED:/i.test(String(item.lastError || ''));
