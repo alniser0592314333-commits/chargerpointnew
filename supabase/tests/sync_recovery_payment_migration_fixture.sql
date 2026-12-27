@@ -64,6 +64,27 @@ AS $$
   );
 $$;
 
+CREATE OR REPLACE FUNCTION public.execute_canonical_sync_command_unlocked(
+  p_command_id UUID,
+  p_command_type TEXT,
+  p_payload JSONB,
+  p_payload_hash TEXT,
+  p_device_id TEXT,
+  p_actor_id UUID
+)
+RETURNS JSONB
+LANGUAGE sql
+AS $
+  SELECT jsonb_build_object(
+    'commandId', p_command_id,
+    'commandType', p_command_type,
+    'payload', p_payload,
+    'payloadHash', p_payload_hash,
+    'deviceId', p_device_id,
+    'actorId', p_actor_id
+  );
+$;
+
 -- Match the public RPC wrapper in production: the wrapper delegates to the
 -- session-guarded implementation after validating the current session.
 CREATE OR REPLACE FUNCTION public.execute_sync_command(
