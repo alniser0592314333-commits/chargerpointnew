@@ -17,9 +17,10 @@ export interface SyncRepairSummary {
 export function buildSyncRepairSummary(records: OutboxRecord[], adminId: string): SyncRepairSummary {
   const owned = records.filter(item => Boolean(adminId) && item.actorAdminId === adminId);
   const missingDay = owned.filter(item => {
+    if (item.status === 'accepted' || item.status === 'syncing') return false;
     const error = String(item.lastError || '');
     const payload = (item.payload || {}) as Record<string, unknown>;
-    const dayId = String(payload.dayId || payload.day_id || '');
+    const dayId = String(payload.dayId || payload.day_id || payload.businessDayId || payload.business_day_id || '');
     return error === 'MISSING_BUSINESS_DAY' || error.startsWith('MISSING_BUSINESS_DAY:') ||
       (item.commandType === 'CREATE_ORDER' && (
         /business day not found or closed|orders_day_id_fkey|missing business day/i.test(error) ||
@@ -69,7 +70,7 @@ export const SyncRepairPanel: React.FC<Props> = ({
     const groups = new Map<string, OutboxRecord[]>();
     for (const item of summary.missingDay) {
       const payload = (item.payload || {}) as Record<string, unknown>;
-      const dayId = String(payload.dayId || payload.day_id || '');
+      const dayId = String(payload.dayId || payload.day_id || payload.businessDayId || payload.business_day_id || '');
       if (dayId) groups.set(dayId, [...(groups.get(dayId) || []), item]);
     }
     return Array.from(groups.entries()).map(([dayId, items]) => ({ dayId, items }));
