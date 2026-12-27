@@ -892,9 +892,16 @@ export const SyncCenter: React.FC = () => {
 
         // Payment conflicts are only candidates. The actor-scoped server proof must
         // establish the exact payment and exactly one ledger entry before local acceptance.
+        const paymentHistory = await localDb.listHistory();
+        const paymentHistoryByCommand = new Map(
+          paymentHistory.map(history => [history.commandId, history])
+        );
         const paymentCandidates = outbox.filter(item =>
           item.actorAdminId === currentAdminId &&
-          isPaymentReconciliationCandidate(item) &&
+          isPaymentReconciliationCandidate(
+            item,
+            Number(paymentHistoryByCommand.get(item.commandId)?.attemptCount || 0)
+          ) &&
           !attemptedPaymentIds.has(item.commandId)
         );
         if (paymentCandidates.length > 0) {
@@ -913,9 +920,11 @@ export const SyncCenter: React.FC = () => {
                 const originalError = String(item.lastError || '')
                   .replace(/^PAYMENT_(?:PROOF_REQUIRED|ABSENCE_VERIFIED):\s*/i, '');
                 const explicitBinFailure = /BIN_REQUIRED|BIN is required|Authorization required:\s*BIN/i.test(originalError);
+                const wasInterruptedPending = item.status === 'pending' &&
+                  Number(paymentHistoryByCommand.get(item.commandId)?.attemptCount || 0) > 0;
                 if (
                   result.safeToRetry &&
-                  (isSafeTransportRetryError(originalError) || explicitBinFailure)
+                  (wasInterruptedPending || isSafeTransportRetryError(originalError) || explicitBinFailure)
                 ) {
                   // The server proved neither the processed-command row nor a payment
                   // row exists. Only now may this failed payment be exposed for fresh BIN.
