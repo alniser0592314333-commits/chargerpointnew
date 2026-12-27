@@ -1441,6 +1441,12 @@ export class SyncEngine {
           const outgoingPayload = transientBin
             ? { ...safeSemanticPayload, bin: transientBin, deferBinVerification: false }
             : safeSemanticPayload;
+          // Re-read the active account after all local awaits and immediately before
+          // the RPC starts. If the user switched accounts mid-cycle, keep the same
+          // command pending; never send it with another account's bearer token.
+          if (!activeAdminId || item.actorAdminId !== activeAdminId || getActiveAdminIdForSync() !== activeAdminId) {
+            throw new Error('ACTIVE_ACCOUNT_CHANGED_DURING_SYNC');
+          }
           const res = await this.transport.pushCommand({
             commandId: item.commandId,
             commandType: item.commandType,
