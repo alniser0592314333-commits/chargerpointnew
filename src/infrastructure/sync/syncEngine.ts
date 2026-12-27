@@ -648,7 +648,9 @@ export class SyncEngine {
         );
         const resumedError = requiresPaymentProof
           ? 'PAYMENT_PROOF_REQUIRED: ' + (item.lastError || 'An earlier payment attempt was interrupted; verify the server before retry.')
-          : undefined;
+          : absenceAlreadyVerified
+            ? item.lastError
+            : undefined;
         const nextItem: OutboxRecord = {
           ...item,
           status: 'pending',
