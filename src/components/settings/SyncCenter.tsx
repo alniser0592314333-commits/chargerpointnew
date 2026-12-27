@@ -262,7 +262,11 @@ export const SyncCenter: React.FC = () => {
 
   // Derived Metrics
   const pendingCount = ownedOutboxRecords.filter(
-    (i) => i.status === 'pending' || i.status === 'syncing'
+    (i) => i.status === 'pending' || i.status === 'syncing' || i.status === 'READY'
+  ).length;
+
+  const reconciliationRequiredCount = ownedOutboxRecords.filter(
+    item => item.status === 'PENDING_RECONCILIATION'
   ).length;
 
   const blockedCount = ownedOutboxRecords.filter((i) => i.status === 'blocked').length;
@@ -300,7 +304,7 @@ export const SyncCenter: React.FC = () => {
   const deriveMainState = (): MainSyncState => {
     if (!isOnline) return 'OFFLINE';
     if (isSyncing) return 'SYNCING';
-    if (blockedCount > 0 || missingDayRecoveryCount > 0) return 'BLOCKED';
+    if (blockedCount > 0 || missingDayRecoveryCount > 0 || reconciliationRequiredCount > 0) return 'BLOCKED';
     if (activeFailedCount > 0) return 'FAILED';
     if (pendingCount > 0) {
       const sortedHistory = [...ownedHistoryRecords].sort(
