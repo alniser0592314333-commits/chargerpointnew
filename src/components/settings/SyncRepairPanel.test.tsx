@@ -39,7 +39,10 @@ describe('sync repair diagnosis', () => {
     expect(result.missingDay.map(item => item.commandId)).toEqual(['day']);
     expect(result.blocked.map(item => item.commandId)).toEqual(['blocked']);
     expect(result.transportRoots.map(item => item.commandId)).toEqual(['root']);
-    expect(result.binRequired.map(item => item.commandId)).toEqual(['bin']);
+    // A blocked payment with unknown attempt history must be proven absent on
+    // the server before it can be exposed for BIN authorization.
+    expect(result.binRequired.map(item => item.commandId)).toEqual([]);
+    expect(result.conflicts.map(item => item.commandId)).toContain('bin');
 
     const dayLinked = buildSyncRepairSummary([
       command({
