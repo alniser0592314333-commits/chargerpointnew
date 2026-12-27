@@ -9,6 +9,14 @@ export interface AppliedPaymentEvidence {
   reason?: string;
 }
 
+/** A payment conflict is only a candidate for proof; it is never accepted without server evidence. */
+export function isPotentiallyAppliedPaymentConflict(command: OutboxRecord): boolean {
+  if (command.commandType !== 'CREATE_PAYMENT' || !['rejected', 'conflict'].includes(command.status)) return false;
+  const error = String(command.lastError || '');
+  return /^CONFLICT\s*:/i.test(error) ||
+    /IDEMPOTENCY_CONFLICT|Idempotency Conflict/i.test(error);
+}
+
 /**
  * Validate the narrow proof returned by the actor-scoped server RPC.
  * The server has already checked processed_commands, payments, and the single
@@ -62,11 +70,7 @@ export async function reconcileAlreadyAppliedPayment(
     return { success: false, reason: 'COMMAND_NOT_FOUND_FOR_ACTIVE_ACCOUNT' };
   }
   const conflictText = String(command.lastError || '');
-  if (
-    !['rejected', 'conflict'].includes(command.status) ||
-    command.commandType !== 'CREATE_PAYMENT' ||
-    !/IDEMPOTENCY_CONFLICT|Idempotency Conflict/i.test(conflictText)
-  ) {
+  if (!isPotentiallyAppliedPaymentConflict(command)) {
     return { success: false, reason: 'NOT_A_RECONCILABLE_PAYMENT_CONFLICT' };
   }
 
