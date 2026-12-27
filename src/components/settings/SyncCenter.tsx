@@ -453,7 +453,8 @@ export const SyncCenter: React.FC = () => {
     setIsSyncing(true);
     try {
       const remoteDays = await readAuthoritativeBusinessDays();
-      if (await authService.getCurrentAdminId() !== currentAdminId) {
+      const latestSession = await authService.getCurrentSession();
+      if (String((latestSession as any)?.userId ?? (latestSession as any)?.id ?? '') !== currentAdminId) {
         throw new Error('ACCOUNT_CHANGED_DURING_BUSINESS_DAY_RECOVERY');
       }
       const originalRemoteDay = remoteDays.find((day) => String(day.id) === oldDayId);
