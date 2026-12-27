@@ -1580,7 +1580,8 @@ export const reconcileAcceptedBusinessDay = async (
       return '';
     }
   };
-  if (!actorAdminId || getActiveActorId() !== actorAdminId) return;
+  if (!actorAdminId) throw new Error('OPEN_DAY_ACTOR_ID_MISSING');
+  if (getActiveActorId() !== actorAdminId) throw new Error('ACTIVE_ACCOUNT_CHANGED_DURING_DAY_RECONCILIATION');
   const payload = (command.payload || {}) as Record<string, any>;
   const result = (Array.isArray(response.result) ? response.result[0] : response.result) as Record<string, any> | undefined;
   const originalDayId = String(payload.id || payload.businessDayId || payload.business_day_id || command.aggregateId || '');
@@ -1889,7 +1890,7 @@ export const reconcileAcceptedBusinessDay = async (
     if (changed) mutationSnapshotsToUpdate.push(nextSnapshot);
   }
 
-  if (getActiveActorId() !== actorAdminId) return;
+  if (getActiveActorId() !== actorAdminId) throw new Error('ACTIVE_ACCOUNT_CHANGED_DURING_DAY_RECONCILIATION');
   await localDb.runTransaction(
     ['kvStore', 'outbox', 'optimisticOverlays', 'mutationSnapshots', 'syncHistory'],
     'readwrite',
