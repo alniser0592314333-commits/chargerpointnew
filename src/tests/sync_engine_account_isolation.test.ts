@@ -87,7 +87,7 @@ describe('sync engine active-account isolation', () => {
     await engine.synchronize();
 
     expect(sent).toEqual(['command-a', 'command-b']);
-    expect(await localDb.getOutbox('command-b')).toBeNull();
+    expect(await localDb.getOutbox('command-b')).toMatchObject({ status: 'accepted', actorAdminId: 'admin-b' });
   });
 
   it('does not push any saved-account command when there is no active admin session', async () => {
