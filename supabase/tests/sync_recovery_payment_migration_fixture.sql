@@ -34,7 +34,7 @@ CREATE OR REPLACE FUNCTION public.execute_canonical_sync_command(
 )
 RETURNS JSONB
 LANGUAGE sql
-AS $
+AS $$
   SELECT jsonb_build_object(
     'commandId', p_command_id,
     'commandType', p_command_type,
@@ -43,7 +43,7 @@ AS $
     'deviceId', p_device_id,
     'authUserId', p_actor_id
   );
-$;
+$$;
 
 CREATE TABLE public.processed_commands (
   command_id UUID PRIMARY KEY,
