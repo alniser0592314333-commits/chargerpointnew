@@ -1,7 +1,7 @@
 name: Sync recovery checks
 on:
   pull_request:
-    branches: [main]
+    branches: [main, fix/sync-recovery-network-retry]
     paths:
       - 'src/infrastructure/sync/**'
       - 'src/components/pages/dayOrdersStore.ts'
