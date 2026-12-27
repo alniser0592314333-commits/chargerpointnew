@@ -98,6 +98,43 @@ describe('canonical business-day ID reconciliation', () => {
     expect(await localDb.getMutationSnapshot('create-order-command')).toBeTruthy();
   });
 
+  it('repoints and releases a rejected order when its recorded failure proves the old day foreign key is missing', async () => {
+    const order = (await localDb.listOutbox()).find(item => item.commandId === 'create-order-command')!;
+    order.status = 'rejected';
+    order.lastError = 'DATABASE_CONSTRAINT: violates foreign key constraint "orders_day_id_fkey"';
+    await localDb.saveOutbox(order);
+    const history = await localDb.getHistoryByCommandId(order.commandId);
+    if (history) {
+      history.state = 'FAILED';
+      history.errorClass = 'DATABASE_CONSTRAINT';
+      history.errorMessage = order.lastError;
+      await localDb.saveHistory(history);
+    }
+
+    await reconcileAcceptedBusinessDay({
+      commandId: 'recovered-day-command',
+      commandType: 'OPEN_DAY',
+      aggregateType: 'business_days',
+      aggregateId: 'local-day-id',
+      payload: { id: 'local-day-id', businessDate: '2026-12-26' },
+      status: 'accepted',
+      createdAt: '2026-12-26T06:00:00.000Z',
+    } as any, {
+      success: true,
+      result: { businessDayId: 'server-day-id' },
+      rpcReached: true,
+    });
+
+    const repaired = await localDb.getOutbox('create-order-command');
+    expect(repaired).toMatchObject({
+      status: 'pending',
+      payload: { dayId: 'server-day-id' },
+      lastError: undefined,
+    });
+    expect((await localDb.getHistoryByCommandId('create-order-command'))?.state).toBe('PENDING');
+    expect(await localDb.get('orders', 'local-order-id')).toMatchObject({ dayId: 'server-day-id' });
+  });
+
   it('repoints a blocked order to the server day ID before the dependent command is sent', async () => {
     const localDay = await localDb.get('businessDays', 'local-day-id') as any;
     await localDb.set('businessDays', 'local-day-id', {
