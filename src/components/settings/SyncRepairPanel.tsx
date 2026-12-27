@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle2, Lock, RefreshCw, ShieldAlert } from 'lucid
 import { OutboxRecord, SyncHistoryRecord } from '../../infrastructure/localDb/localDb';
 import { isSafeTransportRetryError } from '../../infrastructure/sync/syncEngine';
 import { isBinRequiredOutboxCommand, isPaymentProofRequiredOutboxCommand } from '../../infrastructure/sync/binAuthorization';
+import { isPaymentReconciliationCandidate } from '../../infrastructure/sync/syncRecovery';
 import { Button } from '../ui/Button';
 
 export interface SyncRepairSummary {
@@ -14,8 +15,12 @@ export interface SyncRepairSummary {
   permanent: OutboxRecord[];
 }
 
-export function buildSyncRepairSummary(records: OutboxRecord[], adminId: string): SyncRepairSummary {
+export function buildSyncRepairSummary(records: OutboxRecord[], adminId: string, historyRecords: SyncHistoryRecord[] = []): SyncRepairSummary {
   const owned = records.filter(item => Boolean(adminId) && item.actorAdminId === adminId);
+  const historyByCommand = new Map(historyRecords.map(history => [history.commandId, history]));
+  const paymentProofRequired = owned.filter(item =>
+    isPaymentReconciliationCandidate(item, Number(historyByCommand.get(item.commandId)?.attemptCount || 0))
+  );
   const missingDay = owned.filter(item => {
     if (item.status === 'accepted' || item.status === 'syncing') return false;
     const error = String(item.lastError || '');
@@ -28,9 +33,12 @@ export function buildSyncRepairSummary(records: OutboxRecord[], adminId: string)
       ));
   });
   const binRequired = owned.filter(item =>
-    item.status !== 'accepted' && item.status !== 'syncing' && isBinRequiredOutboxCommand(item)
+    item.status !== 'accepted' && item.status !== 'syncing' &&
+    !paymentProofRequired.includes(item) &&
+    isBinRequiredOutboxCommand(item)
   );
   const conflicts = owned.filter(item =>
+    paymentProofRequired.includes(item) ||
     isPaymentProofRequiredOutboxCommand(item) ||
     item.status === 'conflict' ||
     /^CONFLICT\s*:/i.test(String(item.lastError || '')) ||
@@ -41,7 +49,7 @@ export function buildSyncRepairSummary(records: OutboxRecord[], adminId: string)
     !missingDay.includes(item) && !binRequired.includes(item) && !conflicts.includes(item)
   );
   const blocked = owned.filter(item => item.status === 'blocked' &&
-    !missingDay.includes(item) && !binRequired.includes(item));
+    !missingDay.includes(item) && !binRequired.includes(item) && !conflicts.includes(item));
   const permanent = owned.filter(item =>
     item.status === 'rejected' && !transportRoots.includes(item) &&
     !missingDay.includes(item) && !binRequired.includes(item) && !conflicts.includes(item)
@@ -66,7 +74,7 @@ export const SyncRepairPanel: React.FC<Props> = ({
   records, historyRecords, adminId, locale, online, busy, onRepairAll, onRecoverDay, onAuthorizeBin, onExportDiagnostics,
 }) => {
   const ar = locale === 'ar';
-  const summary = useMemo(() => buildSyncRepairSummary(records, adminId), [records, adminId]);
+  const summary = useMemo(() => buildSyncRepairSummary(records, adminId, historyRecords), [records, adminId, historyRecords]);
   const historyByCommand = useMemo(
     () => new Map<string, SyncHistoryRecord>(historyRecords.map(item => [item.commandId, item] as const)),
     [historyRecords]
