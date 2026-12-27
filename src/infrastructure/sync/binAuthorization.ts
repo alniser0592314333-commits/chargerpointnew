@@ -17,7 +17,7 @@ const transientBinCredentials = new Map<string, TransientBinCredential>();
 
 /** Keep a just-entered BIN in memory only; it is never written into IndexedDB. */
 export function setTransientBinCredential(commandId: string, actorAdminId: string, bin: string): void {
-  if (!commandId || !actorAdminId || !/^\\d{4,}$/.test(bin)) {
+  if (!commandId || !actorAdminId || !/^\d{4,}$/.test(bin)) {
     throw new Error('INVALID_TRANSIENT_BIN_CREDENTIAL');
   }
   transientBinCredentials.set(commandId, { actorAdminId, bin, expiresAt: Date.now() + 2 * 60 * 1000 });
@@ -114,7 +114,7 @@ export const isBinRequiredOutboxCommand = (item: BinRequiredOutboxItem): boolean
     payload.deferBinVerification === true ||
     error === 'BIN_REQUIRED' ||
     /BIN is required|Invalid BIN|BIN_INVALID/i.test(error) ||
-    /Authorization required:\\s*BIN/i.test(error)
+    /Authorization required:\s*BIN/i.test(error)
   );
 };
 
