@@ -1,6 +1,8 @@
 -- Runtime contract for the customer-create duplicate guard migration.
 BEGIN;
 
+SELECT pg_catalog.set_config('chargerpoint.sync_command_type', 'CREATE_CUSTOMER', TRUE);
+
 INSERT INTO public.customers (
   id, name, phone, status, notes, debt_limit_minor, charger_fee_exempt, is_active
 ) VALUES (
