@@ -36,7 +36,7 @@ const makeHistory = (command: OutboxRecord): SyncHistoryRecord => ({
   createdAt: command.createdAt,
   updatedAt: command.createdAt,
   attemptCount: 0,
-);
+});
 
 describe('sync engine active-account isolation', () => {
   beforeEach(async () => {
