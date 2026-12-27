@@ -113,7 +113,7 @@ BEGIN
   IF result->>'verified' <> 'false' OR result->>'reason' <> 'PAYMENT_AND_PROCESSED_COMMAND_NOT_FOUND' OR result->>'safeToRetry' <> 'true' THEN
     RAISE EXCEPTION 'Only proven absence of both records may be marked safe to retry, got %', result;
   END IF;
-END $;
+END $$;
 RESET ROLE;
 
 INSERT INTO public.financial_ledger (id, event_type, amount_minor, customer_id, actor_admin_id, reference_id)
@@ -128,7 +128,7 @@ VALUES (
 
 SET ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', FALSE);
-DO $$
+DO $$$
 DECLARE
   result JSONB;
 BEGIN
