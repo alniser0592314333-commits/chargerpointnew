@@ -453,6 +453,9 @@ export const SyncCenter: React.FC = () => {
     setIsSyncing(true);
     try {
       const remoteDays = await readAuthoritativeBusinessDays();
+      if (await authService.getCurrentAdminId() !== currentAdminId) {
+        throw new Error('ACCOUNT_CHANGED_DURING_BUSINESS_DAY_RECOVERY');
+      }
       const originalRemoteDay = remoteDays.find((day) => String(day.id) === oldDayId);
       const originalRemoteDayClosed = Boolean(
         originalRemoteDay && (
@@ -563,6 +566,9 @@ export const SyncCenter: React.FC = () => {
         const restored = await restoreMissingBusinessDay(businessDate, oldDayId, currentAdminId);
         targetDayId = restored.dayId;
         if (restored.created) createdDayCommandId = restored.commandId || targetDayId;
+      }
+      if (await authService.getCurrentAdminId() !== currentAdminId) {
+        throw new Error('ACCOUNT_CHANGED_DURING_BUSINESS_DAY_RECOVERY');
       }
       const recoveryCommand = {
         commandId: createdDayCommandId || '',
