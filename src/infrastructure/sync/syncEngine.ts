@@ -131,6 +131,7 @@ export function classifySyncError(response: Partial<SyncCommandResponse>): Struc
 
   if (
     sqlstate === 'P0409' ||
+    code === 'P0409' ||
     code === 'CUSTOMER_PHONE_IDENTITY_REVIEW_REQUIRED' ||
     code === 'CUSTOMER_IDENTITY_REVIEW_REQUIRED' ||
     err.includes('customer_phone_identity_review_required') ||
