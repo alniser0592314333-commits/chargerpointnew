@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { localDb } from '../infrastructure/localDb/localDb';
-import { setTransientBinCredential } from '../infrastructure/sync/binAuthorization';
+import { clearTransientBinCredential, setTransientBinCredential } from '../infrastructure/sync/binAuthorization';
 import { initializeCanonicalSyncState } from './utils/testSetup';
 import {
   SyncEngine,
@@ -14,6 +14,47 @@ import {
 } from '../infrastructure/sync/syncEngine';
 
 describe('Outbox Dependency Revalidation & Automated Unblocking (Phase 2)', () => {
+  it('does not send a failed payment until server proof clears the payment proof barrier', async () => {
+    const pushed: string[] = [];
+    const engine = new SyncEngine({
+      pushCommand: async (request: any): Promise<SyncCommandResponse> => {
+        pushed.push(request.commandId);
+        return { success: true, rpcReached: true };
+      },
+      pullChanges: async (cursor: number): Promise<SyncPullResponse> => ({
+        changes: [],
+        latestSequence: cursor,
+        serverResetGeneration: 1,
+      }),
+    });
+    await engine.queueCommand(
+      'payment-proof-barrier',
+      'CREATE_PAYMENT',
+      'payments',
+      'payment-1',
+      { requiresBinAuthorization: true },
+      'device-1',
+      'admin-1'
+    );
+    const blockedPayment = await localDb.getOutbox('payment-proof-barrier');
+    expect(blockedPayment).toBeTruthy();
+    await localDb.saveOutbox({
+      ...blockedPayment!,
+      lastError: 'PAYMENT_PROOF_REQUIRED: SERVER_VERIFICATION_FAILED: HTTP 404',
+    });
+    setTransientBinCredential('payment-proof-barrier', 'admin-1', '1234');
+    await engine.synchronize();
+    expect(pushed).toEqual([]);
+
+    await localDb.saveOutbox({
+      ...((await localDb.getOutbox('payment-proof-barrier'))!),
+      lastError: 'PAYMENT_ABSENCE_VERIFIED: NETWORK: Load failed',
+    });
+    await engine.synchronize();
+    expect(pushed).toEqual(['payment-proof-barrier']);
+    clearTransientBinCredential('payment-proof-barrier', 'admin-1');
+  });
+
   it('automatically retries transient transport/authentication failures but not authorization denials', () => {
     expect(isRetryableOutboxError('NETWORK: connection timeout')).toBe(true);
     expect(isRetryableOutboxError('AUTHENTICATION: access token expired')).toBe(true);
