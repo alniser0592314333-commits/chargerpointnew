@@ -63,6 +63,33 @@ describe('business-day dependency aliases', () => {
 });
 
 
+describe('legacy business-day creator dependencies', () => {
+  it('keeps CREATE_ORDER behind a pending legacy CREATE_BUSINESS_DAY command', async () => {
+    const creator = {
+      ...record({ id: 'day-legacy' }),
+      commandId: 'legacy-day-create',
+      commandType: 'CREATE_BUSINESS_DAY',
+      aggregateType: 'business_days',
+      aggregateId: 'day-legacy',
+      status: 'pending',
+      createdAt: '2026-12-01T09:00:00.000Z',
+    } as OutboxRecord;
+    const order = {
+      ...record({ dayId: 'day-legacy', customerId: 'customer-1' }),
+      commandId: 'order-waits-for-legacy-day',
+      commandType: 'CREATE_ORDER',
+      aggregateType: 'orders',
+      aggregateId: 'order-1',
+      status: 'pending',
+      createdAt: '2026-12-01T10:00:00.000Z',
+    } as OutboxRecord;
+
+    const result = await new OutboxScheduler().schedule([order], [creator, order]);
+    expect(result.ready).toHaveLength(0);
+    expect(result.blocked.get(order.commandId)?.unsatisfiedDependencies).toContain(creator.commandId);
+  });
+});
+
 describe('per-aggregate causal ordering', () => {
   it('keeps a later mutation blocked behind an earlier failed mutation of the same order', async () => {
     const earlier = {
