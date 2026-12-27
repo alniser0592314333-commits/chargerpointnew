@@ -68,7 +68,27 @@ const AUTHORIZATION_SECRET_KEYS = [
   'deferBinVerification', 'offlinePendingApproval', 'requiresBinAuthorization',
 ] as const;
 
-/** Remove BIN credentials and local-only authorization markers from persisted outbox payloads. */
+/**
+ * Remove credential material before persisting an in-flight/failed command while
+ * retaining a non-secret marker that a fresh BIN is required after interruption.
+ */
+export function redactBinCredentialFromPayload(payload: unknown): Record<string, unknown> {
+  const safePayload = payload && typeof payload === 'object' && !Array.isArray(payload)
+    ? { ...(payload as Record<string, unknown>) }
+    : {};
+  const requiresFreshBin = Boolean(
+    safePayload.bin || safePayload.adminBin || safePayload.admin_bin || safePayload.BIN ||
+    safePayload.ADMIN_BIN || safePayload.AdminBin || safePayload.deferBinVerification ||
+    safePayload.requiresBinAuthorization
+  );
+  for (const key of ['bin', 'adminBin', 'admin_bin', 'BIN', 'ADMIN_BIN', 'AdminBin', 'deferBinVerification', 'offlinePendingApproval']) {
+    delete safePayload[key];
+  }
+  if (requiresFreshBin) safePayload.requiresBinAuthorization = true;
+  return safePayload;
+}
+
+/** Remove BIN credentials and local-only authorization markers after acceptance. */
 export function redactAuthorizationSecretsFromPayload(payload: unknown): Record<string, unknown> {
   const safePayload = payload && typeof payload === 'object' && !Array.isArray(payload)
     ? { ...(payload as Record<string, unknown>) }
