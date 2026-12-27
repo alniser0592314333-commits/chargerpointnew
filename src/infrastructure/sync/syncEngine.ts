@@ -701,10 +701,8 @@ export class SyncEngine {
       if (!activeAdminId || getActiveAdminIdForSync() !== activeAdminId) {
         throw new Error('ACTIVE_ACCOUNT_CHANGED_DURING_SYNC');
       }
-      // When Supabase Auth is configured (production and connected deployments),
-      // verify the actual authenticated admin, not just the cached app session.
-      // Isolated unit tests without a Supabase client use their explicit local
-      // session fixture; no remote transport can be reached in that mode.
+      // In every non-test runtime, verify the actual authenticated admin, not
+      // just the cached app session. Unit tests use explicit local session fixtures.
       if (import.meta.env.MODE !== 'test') {
         const session = await authService.getCurrentSession();
         const authenticatedAdminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
@@ -713,6 +711,9 @@ export class SyncEngine {
         }
       }
     };
+    // This prevents a response from being applied after a local account switch.
+    // It does not partition the server change feed by tenant: that requires owner
+    // metadata on canonical entities and server-side filtering in pull_canonical_changes.
     const pullForActiveAccount = async (cursor: number, limit?: number): Promise<SyncPullResponse> => {
       await assertSyncAccount();
       const response = await this.transport.pullChanges(cursor, limit);
