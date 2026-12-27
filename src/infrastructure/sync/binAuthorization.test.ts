@@ -3,6 +3,7 @@ import {
   clearTransientBinCredential,
   getTransientBinCredential,
   isBinRequiredOutboxCommand,
+  isPaymentProofRequiredOutboxCommand,
   setTransientBinCredential,
   redactBinCredentialFromPayload,
   redactAuthorizationSecretsFromPayload,
@@ -119,5 +120,37 @@ describe('payment BIN retry gate', () => {
       lastError: 'PAYMENT_PROOF_REQUIRED: SERVER_VERIFICATION_FAILED: HTTP 404',
       payload: { requiresBinAuthorization: true },
     })).toBe(false);
+  });
+});
+
+
+describe('payment proof barrier', () => {
+  it('blocks sending while server proof is required without exposing a BIN prompt', () => {
+    const item = {
+      commandId: 'payment-1',
+      actorAdminId: 'admin-a',
+      commandType: 'CREATE_PAYMENT',
+      status: 'pending',
+      lastError: 'PAYMENT_PROOF_REQUIRED: SERVER_VERIFICATION_FAILED: HTTP 404',
+      payload: { requiresBinAuthorization: true },
+    };
+    expect(isPaymentProofRequiredOutboxCommand(item)).toBe(true);
+    expect(isBinRequiredOutboxCommand(item)).toBe(false);
+  });
+
+  it('allows sending only after absence proof and a fresh transient BIN', () => {
+    const item = {
+      commandId: 'payment-1',
+      actorAdminId: 'admin-a',
+      commandType: 'CREATE_PAYMENT',
+      status: 'pending',
+      lastError: 'PAYMENT_ABSENCE_VERIFIED: NETWORK: Load failed',
+      payload: { requiresBinAuthorization: true },
+    };
+    expect(isPaymentProofRequiredOutboxCommand(item)).toBe(false);
+    expect(isBinRequiredOutboxCommand(item)).toBe(true);
+    setTransientBinCredential(item.commandId, item.actorAdminId, '1234');
+    expect(isBinRequiredOutboxCommand(item)).toBe(false);
+    clearTransientBinCredential(item.commandId, item.actorAdminId);
   });
 });
