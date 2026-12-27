@@ -615,17 +615,24 @@ export class SyncEngine {
         ))
         )
       ) {
+        const requiresPaymentProof = item.commandType === 'CREATE_PAYMENT' && (
+          item.status === 'syncing' ||
+          ((item.status === 'rejected' || item.status === 'conflict') && isRetryableOutboxError(item.lastError))
+        );
+        const resumedError = requiresPaymentProof
+          ? 'PAYMENT_PROOF_REQUIRED: ' + (item.lastError || 'An earlier payment attempt was interrupted; verify the server before retry.')
+          : undefined;
         const nextItem: OutboxRecord = {
           ...item,
           status: 'pending',
-          lastError: undefined,
+          lastError: resumedError,
         };
         const history = await localDb.getHistoryByCommandId(item.commandId);
         const nextHistory = history ? {
           ...history,
           state: 'PENDING' as const,
           errorClass: undefined,
-          errorMessage: undefined,
+          errorMessage: resumedError,
           errorDetails: undefined,
           errorHint: undefined,
           failureStage: undefined,
