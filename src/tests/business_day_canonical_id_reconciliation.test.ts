@@ -167,6 +167,20 @@ describe('canonical business-day ID reconciliation', () => {
     });
     resetStoreMemory();
     await ensureStoreHydrated();
+    // Snapshot rekeying is account-scoped through its owning Outbox command.
+    // Seed that owner explicitly; orphan snapshots without an owner fail closed.
+    await localDb.saveOutbox({
+      commandId: 'update-order-command',
+      commandType: 'UPDATE_ORDER',
+      aggregateType: 'orders',
+      aggregateId: 'local-order-id',
+      payload: { id: 'local-order-id', dayId: 'local-day-id' },
+      actorAdminId: 'admin-1',
+      deviceId: 'device-1',
+      status: 'conflict',
+      retryCount: 0,
+      createdAt: '2026-12-26T06:06:00.000Z',
+    } as any);
     await localDb.saveMutationSnapshot({
       commandId: 'update-order-command',
       createdAt: '2026-12-26T06:06:00.000Z',
