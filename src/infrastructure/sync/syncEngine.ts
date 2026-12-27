@@ -37,6 +37,7 @@ export type SyncErrorClass =
   | 'DATABASE_CONSTRAINT'
   | 'NOT_FOUND'
   | 'MISSING_BUSINESS_DAY'
+  | 'ACCOUNT_SCOPE'
   | 'BUSINESS_RULE'
   | 'SERVER'
   | 'RPC'
@@ -46,6 +47,7 @@ export type FailureStage =
   | 'LOCAL'
   | 'OUTBOX'
   | 'TRANSPORT'
+  | 'LOCAL_GUARD'
   | 'RPC'
   | 'REMOTE_EXECUTION'
   | 'APPLY_REMOTE_CHANGE';
@@ -67,6 +69,7 @@ export function isRetryEligible(errorClass?: SyncErrorClass): boolean {
     case 'SERVER':
     case 'RPC':
       return true;
+    case 'ACCOUNT_SCOPE':
     case 'AUTHENTICATION':
     case 'AUTHORIZATION':
     case 'VALIDATION':
