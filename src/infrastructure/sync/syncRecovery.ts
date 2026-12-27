@@ -255,6 +255,12 @@ export async function reconcileAlreadyAppliedPayment(
  * order. Causal ordering is enforced by OutboxScheduler per aggregate, so an
  * unrelated permanent/BIN blocker must not stop independent commands.
  */
+/**
+ * Requeue every known-safe transient failure in oldest-first order.
+ * The dependency-aware scheduler enforces FIFO within order/customer aggregates
+ * and keeps descendants behind unresolved predecessors, while allowing unrelated
+ * operations to continue instead of globally stalling the queue.
+ */
 export function getOldestFirstSafeTransportRetries(
   commands: OutboxRecord[],
   activeAdminId: string,
@@ -268,7 +274,9 @@ export function getOldestFirstSafeTransportRetries(
       command.actorAdminId === activeAdminId &&
       command.status === 'rejected' &&
       command.commandType !== 'CREATE_PAYMENT' &&
-      (!includeCommandIds || includeCommandIds.has(command.commandId)) &&
+      (!includeCommandIds || includeCommandIds.has(command.commandId))
+    )
+    .filter(command =>
       isRetryableOutboxError(command.lastError) &&
       !isMissingBusinessDay(command) &&
       !isBinRequired(command) &&
