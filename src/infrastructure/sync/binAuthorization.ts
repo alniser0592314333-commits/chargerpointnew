@@ -103,8 +103,8 @@ export const isBinRequiredOutboxCommand = (item: BinRequiredOutboxItem): boolean
   // or is intentionally cleared. If an administrator explicitly requeues it,
   // its new pending state is checked for a fresh BIN before transport.
   const serverConflict = item.status === 'conflict' ||
-    /\\b(?:VERSION_CONFLICT|IDEMPOTENCY_CONFLICT)\\b/i.test(error) ||
-    /^CONFLICT\\s*:/i.test(error);
+    /\b(?:VERSION_CONFLICT|IDEMPOTENCY_CONFLICT)\b/i.test(error) ||
+    /^CONFLICT\s*:/i.test(error);
   if (serverConflict) return false;
 
   const persistedBin = String(payload.bin || '').trim();
