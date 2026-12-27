@@ -12,13 +12,14 @@ export interface AppliedPaymentEvidence {
 /** Every failed payment must be checked against the server before any retry. */
 export function isPaymentReconciliationCandidate(
   command: OutboxRecord,
-  historyAttemptCount = 0
+  historyAttemptCount?: number
 ): boolean {
   return command.commandType === 'CREATE_PAYMENT' && (
     ['rejected', 'conflict'].includes(command.status) ||
     (['pending', 'blocked'].includes(command.status) && (
       Number(command.retryCount) > 0 ||
-      historyAttemptCount > 0 ||
+      historyAttemptCount === undefined ||
+      Number(historyAttemptCount) > 0 ||
       /^PAYMENT_PROOF_REQUIRED:/i.test(String(command.lastError || ''))
     ))
   );
@@ -77,7 +78,7 @@ export async function reconcileAlreadyAppliedPayment(
     return { success: false, reason: 'COMMAND_NOT_FOUND_FOR_ACTIVE_ACCOUNT' };
   }
   const initialHistory = await localDb.getHistoryByCommandId(commandId);
-  if (!isPaymentReconciliationCandidate(command, Number(initialHistory?.attemptCount || 0))) {
+  if (!isPaymentReconciliationCandidate(command, initialHistory?.attemptCount)) {
     return { success: false, reason: 'NOT_A_RECONCILABLE_PAYMENT_ATTEMPT' };
   }
 
@@ -119,7 +120,7 @@ export async function reconcileAlreadyAppliedPayment(
   if (
     !prePullCommand ||
     prePullCommand.actorAdminId !== activeAdminId ||
-    !isPaymentReconciliationCandidate(prePullCommand, Number(prePullHistory?.attemptCount || 0)) ||
+    !isPaymentReconciliationCandidate(prePullCommand, prePullHistory?.attemptCount) ||
     JSON.stringify(prePullCommand.payload) !== JSON.stringify(command.payload)
   ) {
     return { success: false, reason: 'LOCAL_COMMAND_CHANGED_BEFORE_RECONCILIATION' };
@@ -182,7 +183,7 @@ export async function reconcileAlreadyAppliedPayment(
   if (
     !latestCommand ||
     latestCommand.actorAdminId !== activeAdminId ||
-    !isPaymentReconciliationCandidate(latestCommand, Number(latestHistory?.attemptCount || 0)) ||
+    !isPaymentReconciliationCandidate(latestCommand, latestHistory?.attemptCount) ||
     JSON.stringify(latestCommand.payload) !== JSON.stringify(command.payload)
   ) {
     return { success: false, reason: 'LOCAL_COMMAND_CHANGED_DURING_RECONCILIATION' };
