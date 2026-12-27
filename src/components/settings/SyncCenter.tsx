@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { isBinRequiredOutboxCommand } from '../../infrastructure/sync/binAuthorization';
+import { clearTransientBinCredential, isBinRequiredOutboxCommand, setTransientBinCredential } from '../../infrastructure/sync/binAuthorization';
 import { SyncRepairPanel } from './SyncRepairPanel';
 import { useI18n } from '../../i18n/i18nContext';
 import { useToast } from '../ui/Toast';
@@ -75,6 +75,16 @@ const isMissingBusinessDayRecoveryItem = (item: OutboxRecord): boolean => {
       (item.status === 'blocked' && Boolean(dayId) && error.includes(dayId) && /waiting for dependencies/i.test(error))
     )
   );
+};
+
+const redactAuthorizationSecretsForSyncCenter = (payload: unknown): Record<string, unknown> => {
+  const safe = payload && typeof payload === 'object' && !Array.isArray(payload)
+    ? { ...(payload as Record<string, unknown>) }
+    : {};
+  for (const key of ['bin', 'adminBin', 'admin_bin', 'BIN', 'ADMIN_BIN', 'AdminBin', 'deferBinVerification', 'offlinePendingApproval']) {
+    delete safe[key];
+  }
+  return safe;
 };
 
 const transitionOutboxToPending = async (item: OutboxRecord): Promise<OutboxRecord> => {
@@ -626,12 +636,24 @@ export const SyncCenter: React.FC = () => {
     setIsBinModalOpen(false);
 
     try {
+      const currentSession = await authService.getCurrentSession();
+      const currentAdminId = String((currentSession as any)?.userId ?? (currentSession as any)?.id ?? '');
+      if (!currentAdminId) throw new Error('ACTIVE_ACCOUNT_NOT_VERIFIED');
+
       const outbox = await localDb.listOutbox();
-      const selected = outbox.filter((o) => commandIds.includes(o.commandId) && isBinRequiredOutboxCommand(o));
+      const selected = outbox.filter((item) =>
+        commandIds.includes(item.commandId) &&
+        item.actorAdminId === currentAdminId &&
+        isBinRequiredOutboxCommand(item)
+      );
+      if (selected.length !== commandIds.length) {
+        throw new Error('BIN_BATCH_CHANGED_OR_ACCOUNT_MISMATCH');
+      }
 
       for (const target of selected) {
-        const payload = ((target.payload || {}) as any);
-        target.payload = { ...payload, bin: normalizedBin, deferBinVerification: false };
+        const payload = redactAuthorizationSecretsForSyncCenter(target.payload);
+        target.payload = { ...payload, requiresBinAuthorization: true };
+        setTransientBinCredential(target.commandId, currentAdminId, normalizedBin);
         await transitionOutboxToPending(target);
       }
 
@@ -640,6 +662,10 @@ export const SyncCenter: React.FC = () => {
       await refreshSyncData();
       await handleManualSync();
     } catch (err: any) {
+      for (const commandId of commandIds) {
+        const current = (await localDb.listOutbox().catch(() => [] as OutboxRecord[])).find(item => item.commandId === commandId);
+        if (current?.actorAdminId) clearTransientBinCredential(commandId, current.actorAdminId);
+      }
       showToast(
         err?.message ||
           (locale === 'ar' ? 'تعذر تجهيز العمليات للمزامنة' : 'Failed to authorize queued operations'),
