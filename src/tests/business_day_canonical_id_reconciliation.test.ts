@@ -712,4 +712,96 @@ describe('canonical business-day ID reconciliation', () => {
     expect((await localDb.getOutbox('open-other-day-command'))?.status).toBe('pending');
   });
 
+  it('does not rewrite another admin account queue, overlays, or snapshots', async () => {
+    const engine = new SyncEngine({
+      pushCommand: async (): Promise<SyncCommandResponse> => ({ success: true, rpcReached: true }),
+      pullChanges: async (cursor: number): Promise<SyncPullResponse> => ({
+        changes: [],
+        latestSequence: cursor,
+        serverResetGeneration: 1,
+      }),
+    });
+    await engine.queueCommand(
+      'open-day-command',
+      'OPEN_DAY',
+      'business_days',
+      'local-day-id',
+      { id: 'local-day-id', businessDate: '2026-12-26' },
+      'device-1',
+      'admin-1'
+    );
+    await engine.queueCommand(
+      'other-account-open-day-command',
+      'OPEN_DAY',
+      'business_days',
+      'local-day-id',
+      { id: 'local-day-id', businessDate: '2026-12-26' },
+      'device-2',
+      'admin-2'
+    );
+    await engine.queueCommand(
+      'other-account-order-command',
+      'CREATE_ORDER',
+      'orders',
+      'other-order-id',
+      { id: 'other-order-id', dayId: 'local-day-id', customerId: 'customer-2' },
+      'device-2',
+      'admin-2',
+      undefined,
+      { dependencyCommandId: 'other-account-open-day-command' }
+    );
+
+    const otherOrder = await localDb.getOutbox('other-account-order-command');
+    otherOrder!.status = 'blocked';
+    otherOrder!.lastError = 'MISSING_BUSINESS_DAY: local-day-id';
+    await localDb.saveOutbox(otherOrder!);
+    const otherHistory = await localDb.getHistoryByCommandId('other-account-order-command');
+    otherHistory!.state = 'BLOCKED';
+    otherHistory!.errorClass = 'MISSING_BUSINESS_DAY';
+    otherHistory!.errorMessage = otherOrder!.lastError;
+    await localDb.saveHistory(otherHistory!);
+
+    await localDb.saveOverlay({
+      commandId: 'other-account-order-command',
+      mutationKey: 'order:other-order-id',
+      entityType: 'orders',
+      entityId: 'other-order-id',
+      operation: 'CREATE',
+      entityPayload: { id: 'other-order-id', dayId: 'local-day-id', customerId: 'customer-2' },
+      sequence: await localDb.getNextSequence(),
+      createdAt: '2026-12-26T06:05:00.000Z',
+      status: 'PENDING',
+    });
+    await localDb.saveMutationSnapshot({
+      commandId: 'other-account-order-command',
+      createdAt: '2026-12-26T06:05:00.000Z',
+      records: [{
+        table: 'orders',
+        id: 'other-order-id',
+        existed: false,
+        data: { id: 'other-order-id', dayId: 'local-day-id' },
+      }],
+    });
+
+    const openDay = await localDb.getOutbox('open-day-command');
+    await reconcileAcceptedBusinessDay(openDay!, {
+      success: true,
+      result: { businessDayId: 'server-day-id' },
+      rpcReached: true,
+    });
+
+    expect(await localDb.getOutbox('other-account-order-command')).toMatchObject({
+      actorAdminId: 'admin-2',
+      status: 'blocked',
+      lastError: 'MISSING_BUSINESS_DAY: local-day-id',
+      payload: { dayId: 'local-day-id' },
+      dependencyCommandId: 'other-account-open-day-command',
+    });
+    expect(await localDb.getOverlay('other-account-order-command')).toMatchObject({
+      entityPayload: { dayId: 'local-day-id' },
+    });
+    expect((await localDb.getMutationSnapshot('other-account-order-command'))?.records?.[0].data)
+      .toMatchObject({ dayId: 'local-day-id' });
+  });
+
 });
