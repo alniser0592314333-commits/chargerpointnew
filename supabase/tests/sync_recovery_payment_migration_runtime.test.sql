@@ -204,6 +204,12 @@ VALUES (
   '{"paymentId":"fefefefe-8888-4888-8888-888888888888"}'::jsonb,
   '2026-12-01T13:47:48Z'
 );
+INSERT INTO public.change_log (entity_type, entity_id, action, payload, changed_at)
+VALUES
+  ('payments', 'fefefefe-8888-4888-8888-888888888888', 'DELETE',
+   '{"customer_id":"44444444-4444-4444-8444-444444444444"}'::jsonb, '2026-12-02T10:00:00Z'),
+  ('customers', '44444444-4444-4444-8444-444444444444', 'DELETE',
+   '{}'::jsonb, '2026-12-02T10:00:00Z');
 
 SET ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', FALSE);
@@ -220,11 +226,11 @@ BEGIN
     'legacy missing row'
   );
   IF result->>'verified' <> 'false'
-     OR result->>'reason' <> 'PROCESSED_COMMAND_WITHOUT_PAYMENT'
+     OR result->>'reason' <> 'PAYMENT_REMOVED_WITH_DELETED_CUSTOMER'
      OR result->>'paymentRowCount' <> '0'
      OR result->>'ledgerEntryCount' <> '0'
      OR result ? 'safeToRetry' THEN
-    RAISE EXCEPTION 'A processed command without payment/ledger rows must remain protected, got %', result;
+    RAISE EXCEPTION 'A payment removed with its deleted customer must remain protected, got %', result;
   END IF;
 END $$;
 RESET ROLE;
