@@ -313,11 +313,10 @@ export function isRetryableOutboxError(error?: string): boolean {
         return /HTTP\s*401|\b401\b|SQLSTATE\s*28000|jwt.*expired|token.*expired|session.*expired|auth_token_missing|refresh token/i.test(lower);
       }
       if (errorClass === 'SERVER' || errorClass === 'RPC') {
-        // Never auto-retry a missing endpoint, missing RPC, SQL validation,
-        // permission, or integrity failure. Only explicit transient server
-        // responses and transport/time-out signatures are retryable.
+        // Missing endpoints, invalid requests, authorization, SQL validation,
+        // and integrity failures are permanent until code/data is corrected.
         if (
-          /HTTP\s*4\d{2}|STATUS\s*4\d{2}|\b404\b|PGRST202|PGRST204|42883|SQLSTATE\s*(?:22|23|28|42)\d{3}|\b(?:401|403)\b/i.test(lower)
+          /HTTP\s*(?:400|401|403|404|405|409|410|413|415|422|424|451)|STATUS\s*(?:400|401|403|404|405|409|410|413|415|422|424|451)|\b(?:400|401|403|404|405|409|410|413|415|422|424|451)\b|PGRST202|PGRST204|42883|SQLSTATE\s*(?:22|23|28|42)\d{3}/i.test(lower)
         ) return false;
         return /HTTP\s*(?:408|429|500|502|503|504)|STATUS\s*(?:408|429|500|502|503|504)|\b(?:408|429|500|502|503|504)\b|SQLSTATE\s*(?:40001|40P01)|statement timeout|query timeout|temporarily unavailable|internal server error|connection reset|server closed connection|load failed|failed to fetch|network|timeout/i.test(lower);
       }
