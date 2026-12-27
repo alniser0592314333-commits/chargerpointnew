@@ -81,13 +81,13 @@ export function assessCustomerCreateRecovery(
   const phone = normalizeCustomerPhoneForRecovery(payload.phone);
   if (!phone) return { safeToRetry: false, reason: 'CUSTOMER_PHONE_MISSING' };
 
-  const activeRows = remoteCustomers.filter(row => String(row.status ?? 'ACTIVE').toUpperCase() !== 'DELETED');
-  const sameId = activeRows.find(row => String(row.id ?? '') === customerId);
+  const sameId = remoteCustomers.find(row => String(row.id ?? '') === customerId);
   if (sameId) {
     return { safeToRetry: false, reason: 'CUSTOMER_ID_ALREADY_EXISTS', matchedCustomerIds: [customerId] };
   }
 
-  const phoneMatches = activeRows
+  const phoneMatches = remoteCustomers
+    .filter(row => String(row.status ?? 'ACTIVE').toUpperCase() !== 'DELETED')
     .filter(row => normalizeCustomerPhoneForRecovery(row.phone) === phone)
     .map(row => String(row.id ?? '').trim())
     .filter(Boolean);
