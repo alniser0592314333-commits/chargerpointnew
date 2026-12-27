@@ -141,6 +141,17 @@ export async function reconcileAlreadyAppliedPayment(
 
   // A successful cursor pull is not enough by itself: verify that the canonical
   // payment and its single linked ledger row are now present in this local read model.
+  const requestedPaymentId = String(payload.id || '');
+  if (requestedPaymentId && requestedPaymentId !== proof.paymentId) {
+    const staleLocalPayment = await localDb.get<Record<string, unknown>>('payments', requestedPaymentId);
+    if (
+      staleLocalPayment &&
+      staleLocalPayment.commandId === commandId &&
+      staleLocalPayment.actorAdminId === activeAdminId
+    ) {
+      return { success: false, reason: 'STALE_LOCAL_PAYMENT_ID_REMAINS_AFTER_ROLLBACK' };
+    }
+  }
   const canonicalPayment = await localDb.get<Record<string, unknown>>('payments', proof.paymentId);
   const canonicalPaymentMatches = Boolean(
     canonicalPayment &&
