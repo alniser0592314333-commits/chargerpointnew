@@ -597,6 +597,20 @@ export const SyncCenter: React.FC = () => {
     try {
       const outbox = await localDb.listOutbox();
       const target = outbox.find((o) => o.commandId === commandId);
+      if (!target || !['blocked', 'rejected', 'conflict'].includes(target.status)) return;
+      const targetHistory = await localDb.getHistoryByCommandId(commandId);
+      const paymentNeedsProof = isPaymentReconciliationCandidate(
+        target,
+        Number(targetHistory?.attemptCount || 0)
+      );
+      const paymentAbsenceVerified = /^PAYMENT_ABSENCE_VERIFIED:/i.test(String(target.lastError || ''));
+      if (paymentNeedsProof && !paymentAbsenceVerified) {
+        showToast(locale === 'ar'
+          ? 'هذه الدفعة لا يجوز تحريرها مباشرة. افحصها من زر إصلاح المزامنة أولاً للتأكد من عدم وجودها على الخادم.'
+          : 'This payment cannot be unblocked directly. Run Sync Repair first to verify it is absent from the server.',
+          'error');
+        return;
+      }
       if (target && isMissingBusinessDayRecoveryItem(target)) {
         showToast(locale === 'ar'
           ? 'هذه العملية تحتاج استعادة اليوم المرتبط بها، وليس إعادة المحاولة العادية. بياناتها ما زالت محفوظة.'
@@ -713,10 +727,12 @@ export const SyncCenter: React.FC = () => {
   const handleRemoveSingleOutbox = async (commandId: string) => {
     try {
       const current = (await localDb.listOutbox()).find((item) => item.commandId === commandId);
-      if (current && isMissingBusinessDayRecoveryItem(current)) {
+      if (!current) return;
+      if (current.status !== 'accepted') {
         showToast(locale === 'ar'
-          ? 'لن نحذف هذا الطلب من طابور المزامنة حتى لا تضيع بياناته. استخدم استعادة اليوم.'
-          : 'This order cannot be removed from the sync queue because its data must be preserved. Use day recovery.', 'error');
+          ? 'لن نحذف عملية غير محسومة من طابور المزامنة حتى لا تضيع بياناتها. استخدم مسار الإصلاح المناسب.'
+          : 'An unresolved command cannot be deleted from the sync queue; use its safe recovery path instead.',
+          'error');
         return;
       }
       await localDb.deleteOutbox(commandId);
@@ -740,7 +756,8 @@ export const SyncCenter: React.FC = () => {
         if (
           item.status === 'blocked' &&
           !isMissingBusinessDayRecoveryItem(item) &&
-          !isBinRequiredOutboxCommand(item)
+          !isBinRequiredOutboxCommand(item) &&
+          !isPaymentProofRequiredOutboxCommand(item)
         ) {
           await transitionOutboxToPending(item);
           count++;
