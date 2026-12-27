@@ -37,16 +37,15 @@ const proof = {
 } as VerifyProcessedPaymentRecoveryResult;
 
 describe('authoritative applied-payment reconciliation evidence', () => {
-  it('accepts only the exact server proof with one matching ledger entry', () => {
-    expect(verifyAppliedPaymentEvidence(command, proof, 'admin-1')).toEqual({ valid: true });
-  });
-
-  it('accepts a payment row ID that differs from the outbox command ID', () => {
+  it('accepts the exact server proof when the payment row ID differs from the outbox command ID', () => {
     expect(verifyAppliedPaymentEvidence(command, proof, 'admin-1')).toEqual({ valid: true });
   });
 
   it('uses the command ID as the payment ID only for legacy payloads without an explicit row ID', () => {
-    const legacyCommand = { ...command, payload: { ...command.payload, id: undefined } } as OutboxRecord;
+    const legacyCommand = {
+      ...command,
+      payload: { ...(command.payload as Record<string, unknown>), id: undefined },
+    } as OutboxRecord;
     const legacyProof = { ...proof, paymentId: command.commandId };
     expect(verifyAppliedPaymentEvidence(legacyCommand, legacyProof, 'admin-1')).toEqual({ valid: true });
   });
