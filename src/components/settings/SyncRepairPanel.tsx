@@ -31,6 +31,7 @@ export function buildSyncRepairSummary(records: OutboxRecord[], adminId: string)
     item.status !== 'accepted' && item.status !== 'syncing' && isBinRequiredOutboxCommand(item)
   );
   const conflicts = owned.filter(item =>
+    isPaymentProofRequiredOutboxCommand(item) ||
     item.status === 'conflict' ||
     /^CONFLICT\s*:/i.test(String(item.lastError || '')) ||
     /IDEMPOTENCY_CONFLICT|Idempotency Conflict|VERSION_CONFLICT/i.test(String(item.lastError || ''))
@@ -42,11 +43,8 @@ export function buildSyncRepairSummary(records: OutboxRecord[], adminId: string)
   const blocked = owned.filter(item => item.status === 'blocked' &&
     !missingDay.includes(item) && !binRequired.includes(item));
   const permanent = owned.filter(item =>
-    isPaymentProofRequiredOutboxCommand(item) ||
-    (
-      item.status === 'rejected' && !transportRoots.includes(item) &&
-      !missingDay.includes(item) && !binRequired.includes(item) && !conflicts.includes(item)
-    )
+    item.status === 'rejected' && !transportRoots.includes(item) &&
+    !missingDay.includes(item) && !binRequired.includes(item) && !conflicts.includes(item)
   );
   return { transportRoots, blocked, missingDay, binRequired, conflicts, permanent };
 }
