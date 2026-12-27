@@ -8,7 +8,7 @@ import { Modal } from '../ui/Modal';
 import { localDb, OutboxRecord, SyncHistoryRecord } from '../../infrastructure/localDb/localDb';
 import { isSafeTransportRetryError, syncEventEmitter } from '../../infrastructure/sync/syncEngine';
 import { globalSyncBridge } from '../../infrastructure/sync/syncBridge';
-import { getOldestFirstSafeTransportRetryPrefix, isPotentiallyAppliedPaymentConflict, reconcileAlreadyAppliedPayment } from '../../infrastructure/sync/syncRecovery';
+import { getOldestFirstSafeTransportRetries, isPotentiallyAppliedPaymentConflict, reconcileAlreadyAppliedPayment } from '../../infrastructure/sync/syncRecovery';
 import { downloadSyncFailureBundle } from '../../infrastructure/sync/syncDiagnosticExport';
 import { clearSyncDiagnosticJournal } from '../../infrastructure/sync/syncDiagnosticJournal';
 import { authService } from '../../services/auth/authService';
@@ -752,7 +752,7 @@ export const SyncCenter: React.FC = () => {
 
   // Retry only known transport failures. Never bulk-replay conflicts, validation
   // failures, or unknown RPC outcomes; those require authoritative reconciliation.
-  const handleRetryFailedOldestFirst = async () => {
+  const handleRetryFailedOldestFirst = async (includeCommandIds?: Set<string>) => {
     if (!isOnline) {
       showToast(locale === 'ar' ? 'لا يوجد اتصال بالإنترنت' : 'You are offline', 'error');
       return;
@@ -767,11 +767,12 @@ export const SyncCenter: React.FC = () => {
       }
       setActiveAdminId(currentAdminId);
       const outbox = await localDb.listOutbox();
-      const failedCommands = getOldestFirstSafeTransportRetryPrefix(
+      const failedCommands = getOldestFirstSafeTransportRetries(
         outbox,
         currentAdminId,
         isMissingBusinessDayRecoveryItem,
-        isBinRequiredOutboxCommand
+        isBinRequiredOutboxCommand,
+        includeCommandIds
       );
 
       if (failedCommands.length === 0) {
@@ -787,12 +788,8 @@ export const SyncCenter: React.FC = () => {
       setIsSyncing(true);
       let requeued = 0;
       for (const item of failedCommands) {
-        // Keep the retry batch FIFO. If a later item needs explicit authorization
-        // or is stale, leave it and all newer items untouched for a separate action.
-        if (isBinRequiredOutboxCommand(item) || String(item.lastError || '').includes('RESET_GENERATION_MISMATCH')) {
-          break;
-        }
-
+        // Causal FIFO is enforced per order/customer by OutboxScheduler;
+        // unrelated commands remain eligible when another aggregate is blocked.
         await transitionOutboxToPending(item);
         requeued++;
       }
