@@ -455,7 +455,7 @@ export const SyncCenter: React.FC = () => {
     );
     let businessDate = isIsoBusinessDate(explicitDate)
       ? explicitDate
-      : createdAt && Number.isFinite(Date.parse(createdAt))
+      : !explicitDate && createdAt && Number.isFinite(Date.parse(createdAt))
         ? getLocalBusinessDateStr(new Date(createdAt)) : '';
     if (!isIsoBusinessDate(businessDate)) {
       const manualDate = window.prompt(locale === 'ar'
