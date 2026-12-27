@@ -664,6 +664,7 @@ export const SyncCenter: React.FC = () => {
 
     if (commandIds.length === 0) {
       setIsBinModalOpen(false);
+      setBinInput('');
       showToast(locale === 'ar' ? 'حدد عملية واحدة على الأقل' : 'Select at least one operation', 'error');
       return;
     }
@@ -674,6 +675,7 @@ export const SyncCenter: React.FC = () => {
     }
 
     setIsBinModalOpen(false);
+    setBinInput('');
 
     try {
       const currentSession = await authService.getCurrentSession();
@@ -714,6 +716,8 @@ export const SyncCenter: React.FC = () => {
       // Resume the same diagnosis/recovery cycle after the user supplies fresh BIN.
       await handleRepairAll(true);
     } catch (err: any) {
+      setBinInput('');
+      setSelectedBinCommandIds([]);
       for (const commandId of commandIds) {
         const current = (await localDb.listOutbox().catch(() => [] as OutboxRecord[])).find(item => item.commandId === commandId);
         if (current?.actorAdminId) clearTransientBinCredential(commandId, current.actorAdminId);
