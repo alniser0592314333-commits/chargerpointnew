@@ -17,7 +17,7 @@ const transientBinCredentials = new Map<string, TransientBinCredential>();
 
 /** Keep a just-entered BIN in memory only; it is never written into IndexedDB. */
 export function setTransientBinCredential(commandId: string, actorAdminId: string, bin: string): void {
-  if (!commandId || !actorAdminId || !/^\d{4,}$/.test(bin)) {
+  if (!commandId || !actorAdminId || !/^\\d{4,}$/.test(bin)) {
     throw new Error('INVALID_TRANSIENT_BIN_CREDENTIAL');
   }
   transientBinCredentials.set(commandId, { actorAdminId, bin, expiresAt: Date.now() + 2 * 60 * 1000 });
@@ -97,6 +97,13 @@ export const isBinRequiredOutboxCommand = (item: BinRequiredOutboxItem): boolean
     return item.status === 'pending' || item.status === 'blocked' || !item.status;
   }
 
+  // A command already rejected by the server as a conflict has consumed its
+  // authorization attempt. Preserve the conflict for explicit reconciliation;
+  // do not overwrite it with BIN_REQUIRED after the transient credential expires
+  // or is intentionally cleared. If an administrator explicitly requeues it,
+  // its new pending state is checked for a fresh BIN before transport.
+  if (item.status === 'conflict') return false;
+
   const persistedBin = String(payload.bin || '').trim();
   // A credential found in IndexedDB is legacy persisted secret material, not a
   // fresh authorization. Require the user to re-enter it into memory instead.
@@ -107,7 +114,7 @@ export const isBinRequiredOutboxCommand = (item: BinRequiredOutboxItem): boolean
     payload.deferBinVerification === true ||
     error === 'BIN_REQUIRED' ||
     /BIN is required|Invalid BIN|BIN_INVALID/i.test(error) ||
-    /Authorization required:\s*BIN/i.test(error)
+    /Authorization required:\\s*BIN/i.test(error)
   );
 };
 
