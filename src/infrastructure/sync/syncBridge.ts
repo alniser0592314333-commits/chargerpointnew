@@ -131,18 +131,21 @@ export class SyncBridge {
         const activeAdminId = String((initialSession as any)?.userId ?? (initialSession as any)?.id ?? '');
         if (!activeAdminId) return { pulled: 0 };
 
-        const assertActiveAccount = async () => {
-          const session = await authService.getCurrentSession();
-          const currentAdminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
-          if (currentAdminId !== activeAdminId) {
-            throw new Error('ACTIVE_ACCOUNT_CHANGED_DURING_PULL_ONLY_RELOAD');
-          }
+        const assertStoredAccount = () => {
           const storage = (globalThis as any).localStorage;
           const raw = storage?.getItem?.('app_auth_session') ?? null;
           const stored = raw ? JSON.parse(raw) : null;
           if (String(stored?.userId || '') !== activeAdminId) {
             throw new Error('ACTIVE_ACCOUNT_CHANGED_DURING_PULL_ONLY_RELOAD');
           }
+        };
+        const assertActiveAccount = async () => {
+          const session = await authService.getCurrentSession();
+          const currentAdminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
+          if (currentAdminId !== activeAdminId) {
+            throw new Error('ACTIVE_ACCOUNT_CHANGED_DURING_PULL_ONLY_RELOAD');
+          }
+          assertStoredAccount();
         };
 
         // 1. Get current sequence cursor
@@ -208,12 +211,12 @@ export class SyncBridge {
           if (sortedChanges.length > 0) {
             await localDb.runTransaction(['kvStore', 'syncState'], 'readwrite', async (tx) => {
               for (const change of sortedChanges) {
-                await assertActiveAccount();
+                assertStoredAccount();
                 if (globalSyncEngine.onDeltaApplied) await globalSyncEngine.onDeltaApplied(change, tx);
                 else await applyRemoteChange(change, tx);
-                await assertActiveAccount();
+                assertStoredAccount();
               }
-              await assertActiveAccount();
+              assertStoredAccount();
               localDb.setSyncStateWithTx(tx, nextState);
             });
           } else {
@@ -221,12 +224,7 @@ export class SyncBridge {
             // changes. Commit its scan cursor so later visible changes aren't starved.
             await assertActiveAccount();
             await localDb.runTransaction(['syncState'], 'readwrite', (tx) => {
-              const storage = (globalThis as any).localStorage;
-              const raw = storage?.getItem?.('app_auth_session') ?? null;
-              const stored = raw ? JSON.parse(raw) : null;
-              if (String(stored?.userId || '') !== activeAdminId) {
-                throw new Error('ACTIVE_ACCOUNT_CHANGED_DURING_PULL_ONLY_RELOAD');
-              }
+              assertStoredAccount();
               localDb.setSyncStateWithTx(tx, nextState);
             });
           }
