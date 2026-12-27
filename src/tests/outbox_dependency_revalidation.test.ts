@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { localDb } from '../infrastructure/localDb/localDb';
 import { clearTransientBinCredential, setTransientBinCredential } from '../infrastructure/sync/binAuthorization';
 import { initializeCanonicalSyncState } from './utils/testSetup';
+import { getOldestFirstSafeTransportRetries } from '../infrastructure/sync/syncRecovery';
 import {
   SyncEngine,
   ServerSyncTransport,
@@ -65,6 +66,86 @@ describe('Outbox Dependency Revalidation & Automated Unblocking (Phase 2)', () =
   beforeEach(async () => {
     await localDb.clear();
     await initializeCanonicalSyncState();
+  });
+
+  it('retries independent failures while the scheduler keeps same-order descendants behind an older blocker', async () => {
+    const engine = new SyncEngine({
+      pushCommand: async (): Promise<SyncCommandResponse> => ({ success: true, rpcReached: true }),
+      pullChanges: async (cursor: number): Promise<SyncPullResponse> => ({
+        changes: [],
+        latestSequence: cursor,
+        serverResetGeneration: 1,
+      }),
+    });
+    await engine.queueCommand(
+      'older-order-blocker',
+      'UPDATE_ORDER',
+      'orders',
+      'order-1',
+      { id: 'order-1', orderId: 'order-1' },
+      'device-1',
+      'admin-1'
+    );
+    await engine.queueCommand(
+      'newer-same-order',
+      'UPDATE_ORDER',
+      'orders',
+      'order-1',
+      { id: 'order-1', orderId: 'order-1', status: 'READY' },
+      'device-1',
+      'admin-1'
+    );
+    await engine.queueCommand(
+      'independent-customer-update',
+      'UPDATE_CUSTOMER',
+      'customers',
+      'customer-2',
+      { id: 'customer-2', name: 'Independent customer' },
+      'device-1',
+      'admin-1'
+    );
+
+    const orderedTimes = new Map([
+      ['older-order-blocker', '2026-12-26T09:00:00.000Z'],
+      ['newer-same-order', '2026-12-26T10:00:00.000Z'],
+      ['independent-customer-update', '2026-12-26T11:00:00.000Z'],
+    ]);
+    let records = await localDb.listOutbox();
+    for (const record of records) {
+      record.createdAt = orderedTimes.get(record.commandId) || record.createdAt;
+      record.status = 'rejected';
+      record.lastError = record.commandId === 'older-order-blocker'
+        ? 'BIN_REQUIRED'
+        : 'NETWORK: Load failed';
+      await localDb.saveOutbox(record);
+    }
+    records = await localDb.listOutbox();
+
+    const retryBatch = getOldestFirstSafeTransportRetries(
+      records,
+      'admin-1',
+      () => false,
+      item => item.commandId === 'older-order-blocker'
+    );
+    expect(retryBatch.map(item => item.commandId)).toEqual([
+      'newer-same-order',
+      'independent-customer-update',
+    ]);
+
+    for (const record of retryBatch) {
+      await localDb.saveOutbox({ ...record, status: 'pending' });
+    }
+    const requeued = await localDb.listOutbox();
+    const scheduler = new OutboxScheduler();
+    const result = await scheduler.schedule(
+      requeued,
+      requeued,
+      async commandId => localDb.getHistoryByCommandId(commandId)
+    );
+
+    expect(result.ready.map(item => item.commandId)).toContain('independent-customer-update');
+    expect(result.blocked.has('newer-same-order')).toBe(true);
+    expect(result.ready.map(item => item.commandId)).not.toContain('newer-same-order');
   });
 
   // Test A — Basic cold-start rehydration
