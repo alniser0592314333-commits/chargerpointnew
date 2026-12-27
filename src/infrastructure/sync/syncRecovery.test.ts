@@ -41,6 +41,10 @@ describe('authoritative applied-payment reconciliation evidence', () => {
     expect(verifyAppliedPaymentEvidence(command, proof, 'admin-1')).toEqual({ valid: true });
   });
 
+  it('compares payment method without case sensitivity', () => {
+    expect(verifyAppliedPaymentEvidence(command, { ...proof, paymentMethod: 'cash' }, 'admin-1')).toEqual({ valid: true });
+  });
+
   it('rejects a proof that points to a different payment row', () => {
     expect(verifyAppliedPaymentEvidence(command, { ...proof, paymentId: 'another-payment-row' }, 'admin-1').valid).toBe(false);
   });
