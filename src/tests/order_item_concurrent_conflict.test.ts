@@ -248,7 +248,7 @@ describe('Multi-Device Same-Order-Item Concurrent Conflict Integration Suite', (
     expect(serverTransport.serverLedger).toHaveLength(1);
   });
 
-  it('CANCEL wins; stale DELIVER is blocked before push without creating a ledger entry', async () => {
+  it('CANCEL wins; stale DELIVER is rejected by server version check without creating a ledger entry', async () => {
     const targetItemId = 'item-555';
     const initialExpectedVersion = 5;
     const cmdCancelId = 'cmd-devB-cancel-win';
@@ -286,8 +286,11 @@ describe('Multi-Device Same-Order-Item Concurrent Conflict Integration Suite', (
     const syncResA = await engineA.synchronize();
     expect(syncResA.pushed).toBe(0);
     const deliverRecordA = await localDb.getOutbox(cmdDeliverId);
-    expect(deliverRecordA?.status).toBe('blocked');
-    expect(serverTransport.processedCommands.has(cmdDeliverId)).toBe(false);
+    expect(deliverRecordA?.status).toBe('conflict');
+    expect(deliverRecordA?.lastError).toContain('VERSION_CONFLICT');
+    // The server receives the stale command, rejects it by expectedVersion,
+    // and caches the rejection under the same idempotency key. No ledger write occurs.
+    expect(serverTransport.processedCommands.has(cmdDeliverId)).toBe(true);
 
     expect(serverTransport.changeLog).toHaveLength(1);
     expect(serverTransport.changeLog[0].payload).toMatchObject({ status: 'cancelled', version: 6 });
