@@ -4,6 +4,7 @@ import {
   getTransientBinCredential,
   isBinRequiredOutboxCommand,
   setTransientBinCredential,
+  redactBinCredentialFromPayload,
 } from './binAuthorization';
 
 afterEach(() => {
@@ -42,5 +43,23 @@ describe('transient BIN authorization', () => {
       commandType: 'DELIVER_ORDER_ITEM',
       payload: { requiresBinAuthorization: true },
     })).toBe(true);
+  });
+});
+
+
+describe('persisted BIN redaction', () => {
+  it('removes the credential but preserves a non-secret reauthorization marker', () => {
+    expect(redactBinCredentialFromPayload({
+      bin: '1234',
+      deferBinVerification: false,
+      paymentId: 'payment-1',
+    })).toEqual({
+      paymentId: 'payment-1',
+      requiresBinAuthorization: true,
+    });
+  });
+
+  it('does not invent a BIN requirement for ordinary commands', () => {
+    expect(redactBinCredentialFromPayload({ note: 'ordinary' })).toEqual({ note: 'ordinary' });
   });
 });
