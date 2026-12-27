@@ -253,6 +253,7 @@ describe('Multi-Device Same-Order-Item Concurrent Conflict Integration Suite', (
     const initialExpectedVersion = 5;
     const cmdCancelId = 'cmd-devB-cancel-win';
 
+    setTransientBinCredential(cmdCancelId, 'admin_2', '1234');
     await engineB.queueCommand(
       cmdCancelId,
       'CANCEL_ORDER_ITEM',
@@ -263,7 +264,6 @@ describe('Multi-Device Same-Order-Item Concurrent Conflict Integration Suite', (
       'admin_2',
       initialExpectedVersion
     );
-    setTransientBinCredential(cmdCancelId, 'admin_2', '1234');
 
     const syncResB = await engineB.synchronize();
     expect(syncResB.pushed).toBe(1);
