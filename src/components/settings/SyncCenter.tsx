@@ -1461,7 +1461,7 @@ export const SyncCenter: React.FC = () => {
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={handleRetryFailedOldestFirst}
+                onClick={() => handleRetryFailedOldestFirst()}
                 disabled={isSyncing || !isOnline || safeTransportRetryCount === 0}
                 className="text-xs h-8 px-3 cursor-pointer border-gray-300 dark:border-[#31554e] text-gray-700 dark:text-[#c1d5c8] hover:bg-gray-100 dark:hover:bg-[#0c2823] rounded-md"
               >
