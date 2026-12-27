@@ -296,6 +296,9 @@ export function isAuthOrNetworkError(error?: string): boolean {
 export function isRetryableOutboxError(error?: string): boolean {
   if (!error) return false;
   const lower = error.trim().toLowerCase();
+  if (
+    /HTTP\\s*(?:400|403|404|405|409|410|413|415|422|424|451)|STATUS\\s*(?:400|403|404|405|409|410|413|415|422|424|451)|\\b(?:400|403|404|405|409|410|413|415|422|424|451)\\b|PGRST202|PGRST204|42883|SQLSTATE\\s*(?:22|23|42)\\d{3}|forbidden|permission denied|insufficient privileges|row.level security|\\bRLS\\b/i.test(lower)
+  ) return false;
   const separator = lower.indexOf(':');
   if (separator > 0) {
     const errorClass = lower.slice(0, separator).trim().toUpperCase();
@@ -325,20 +328,22 @@ export function isRetryableOutboxError(error?: string): boolean {
   }
   return (
     lower.includes('auth_token_missing') ||
-    lower.includes('unauthorized') ||
-    lower.includes('authentication') ||
     lower.includes('auth_required') ||
-    lower.includes('jwt') ||
-    lower.includes('401') ||
+    lower.includes('unauthorized') ||
+    /\\b401\\b|jwt.*expired|token.*expired|session.*expired|refresh token/i.test(lower) ||
     lower.includes('network') ||
     lower.includes('load failed') ||
     lower.includes('failed to fetch') ||
+    lower.includes('connection reset') ||
+    lower.includes('temporarily unavailable') ||
+    lower.includes('service unavailable') ||
+    lower.includes('server error') ||
     lower.includes('timeout')
   );
 }
 
 /**
- * Only transport-level failures are eligible for the one-click safe recovery action.
+ * Only transport-level failures are eligible for transport-only recovery paths.
  * Legacy builds stored Safari's generic "Load failed" without a class; keep that
  * exact legacy signature recoverable while never replaying idempotency conflicts,
  * validation failures, authorization failures, or unknown local/RPC outcomes.
