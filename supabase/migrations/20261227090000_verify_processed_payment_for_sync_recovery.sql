@@ -17,8 +17,10 @@ DECLARE
     v_processed_result JSONB;
     v_processed_at TIMESTAMPTZ;
     v_payment RECORD;
+    v_payment_count BIGINT;
     v_ledger_count BIGINT;
     v_ledger_total BIGINT;
+    v_ledger_rows_valid BOOLEAN;
 BEGIN
     IF auth.uid() IS NULL THEN
         RAISE EXCEPTION 'Authentication required'
@@ -53,6 +55,15 @@ BEGIN
         RETURN jsonb_build_object('verified', FALSE, 'reason', 'PROCESSED_COMMAND_NOT_FOUND');
     END IF;
 
+    SELECT COUNT(*) INTO v_payment_count
+      FROM public.payments p
+     WHERE p.command_id = p_command_id
+       AND p.actor_admin_id = v_actor_id;
+
+    IF v_payment_count <> 1 THEN
+        RETURN jsonb_build_object('verified', FALSE, 'reason', 'PAYMENT_ROW_NOT_UNIQUE');
+    END IF;
+
     SELECT p.id, p.command_id, p.customer_id, p.amount_minor,
            p.payment_method, p.reference, p.actor_admin_id, p.created_at
       INTO v_payment
@@ -73,13 +84,18 @@ BEGIN
         RETURN jsonb_build_object('verified', FALSE, 'reason', 'PAYMENT_DETAILS_MISMATCH');
     END IF;
 
-    SELECT COUNT(*), COALESCE(SUM(l.amount_minor), 0)
-      INTO v_ledger_count, v_ledger_total
+    SELECT COUNT(*), COALESCE(SUM(l.amount_minor), 0),
+           COALESCE(BOOL_AND(
+               l.actor_admin_id = v_actor_id
+               AND l.customer_id = p_customer_id
+               AND l.amount_minor = p_amount_minor
+           ), FALSE)
+      INTO v_ledger_count, v_ledger_total, v_ledger_rows_valid
       FROM public.financial_ledger l
      WHERE l.event_type = 'PAYMENT'
        AND l.reference_id = v_payment.id;
 
-    IF v_ledger_count <> 1 OR v_ledger_total <> p_amount_minor THEN
+    IF v_ledger_count <> 1 OR v_ledger_total <> p_amount_minor OR NOT v_ledger_rows_valid THEN
         RETURN jsonb_build_object(
             'verified', FALSE,
             'reason', 'PAYMENT_LEDGER_NOT_EXACTLY_ONCE',
