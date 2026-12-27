@@ -217,11 +217,13 @@ describe('payment conflict candidate classification', () => {
   });
 
   it('fails closed and requires proof when a pending payment has no attempt-history record', () => {
-    expect(isPaymentReconciliationCandidate({
+    const pending = {
       ...command,
       status: 'pending',
       retryCount: 0,
-    } as OutboxRecord)).toBe(true);
+    } as OutboxRecord;
+    expect(isPaymentReconciliationCandidate(pending)).toBe(true);
+    expect(isPaymentReconciliationCandidate(pending, null)).toBe(true);
   });
 
   it('requires proof for a pending payment explicitly marked after an interrupted attempt', () => {
