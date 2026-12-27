@@ -5,6 +5,7 @@ type BinRequiredOutboxItem = {
   status?: string;
   payload?: unknown;
   lastError?: string;
+  retryCount?: number;
 };
 
 type TransientBinCredential = { actorAdminId: string; bin: string; expiresAt: number };
@@ -33,10 +34,28 @@ export function clearTransientBinCredential(commandId: string, actorAdminId: str
   if (credential?.actorAdminId === actorAdminId) transientBinCredentials.delete(commandId);
 }
 
-/** A failed payment must remain unsendable until its server-side proof is conclusive. */
-export const isPaymentProofRequiredOutboxCommand = (item: BinRequiredOutboxItem): boolean =>
-  item.commandType === 'CREATE_PAYMENT' &&
-  /^PAYMENT_PROOF_REQUIRED:/i.test(String(item.lastError || ''));
+/**
+ * A payment with any prior/uncertain attempt must not be replayed until server
+ * proof is complete. History is supplied by callers that can read it; a missing
+ * history value is treated as unknown, never as proof that no attempt occurred.
+ */
+export const isPaymentProofRequiredOutboxCommand = (
+  item: BinRequiredOutboxItem,
+  historyAttemptCount?: number | null
+): boolean => {
+  if (item.commandType !== 'CREATE_PAYMENT' || item.status === 'accepted' || item.status === 'syncing') return false;
+  const error = String(item.lastError || '');
+  if (/^PAYMENT_PROOF_REQUIRED:/i.test(error)) return true;
+  if (/^PAYMENT_ABSENCE_VERIFIED:/i.test(error)) return false;
+  if (item.status === 'rejected' || item.status === 'conflict') return true;
+  if (item.status === 'pending' || item.status === 'blocked') {
+    return Number(item.retryCount || 0) > 0 ||
+      historyAttemptCount === undefined ||
+      historyAttemptCount === null ||
+      Number(historyAttemptCount) > 0;
+  }
+  return false;
+};
 
 /** True when an outbox financial/security command must be authorized with a fresh BIN. */
 export const isBinRequiredOutboxCommand = (item: BinRequiredOutboxItem): boolean => {
@@ -50,10 +69,10 @@ export const isBinRequiredOutboxCommand = (item: BinRequiredOutboxItem): boolean
   if (!binCommands.has(item.commandType)) return false;
 
   if (item.status === 'accepted' || item.status === 'syncing') return false;
-  if (item.commandId && item.actorAdminId && getTransientBinCredential(item.commandId, item.actorAdminId)) return false;
   const payload = (item.payload || {}) as Record<string, unknown>;
   const error = String(item.lastError || '');
-  if (/^PAYMENT_PROOF_REQUIRED:/i.test(error)) return false;
+  if (item.commandType === 'CREATE_PAYMENT' && /^PAYMENT_PROOF_REQUIRED:/i.test(error)) return false;
+  if (item.commandId && item.actorAdminId && getTransientBinCredential(item.commandId, item.actorAdminId)) return false;
 
   if (item.commandType === 'CREATE_PAYMENT') {
     // Failed payments are never exposed for direct BIN retry until the repair
