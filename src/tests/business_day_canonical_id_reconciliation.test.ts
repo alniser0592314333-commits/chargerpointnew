@@ -130,6 +130,7 @@ describe('canonical business-day ID reconciliation', () => {
 
     await reconcileAcceptedBusinessDay({
       commandId: 'recovered-day-command',
+      actorAdminId: 'admin-1',
       commandType: 'OPEN_DAY',
       aggregateType: 'business_days',
       aggregateId: 'local-day-id',
@@ -367,6 +368,7 @@ describe('canonical business-day ID reconciliation', () => {
 
     await reconcileAcceptedBusinessDay({
       commandId: '',
+      actorAdminId: 'admin-1',
       commandType: 'OPEN_DAY',
       aggregateType: 'business_days',
       aggregateId: 'local-day-id',
@@ -629,6 +631,7 @@ describe('canonical business-day ID reconciliation', () => {
 
     await reconcileAcceptedBusinessDay({
       commandId: 'open-original-day-command',
+      actorAdminId: 'admin-1',
       commandType: 'OPEN_DAY',
       aggregateType: 'business_days',
       aggregateId: 'local-day-id',
