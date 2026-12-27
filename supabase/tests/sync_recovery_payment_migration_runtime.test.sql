@@ -183,8 +183,8 @@ BEGIN
   END IF;
 
   result := public.verify_processed_payment_for_sync_recovery(
-    'aaaaaaaa-9999-4999-8999-999999999999',
-    'aaaaaaaa-8888-4888-8888-888888888888',
+    'dddddddd-9999-4999-8999-999999999999',
+    'dddddddd-8888-4888-8888-888888888888',
     '44444444-4444-4444-8444-444444444444',
     1300,
     'CASH',
