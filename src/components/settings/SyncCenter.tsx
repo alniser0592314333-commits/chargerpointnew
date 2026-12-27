@@ -275,7 +275,7 @@ export const SyncCenter: React.FC = () => {
   ).length;
 
   const failedCount = activeFailedCount;
-  const safeTransportRetryCount = ownedOutboxRecords.filter(
+  const safeRetryCount = ownedOutboxRecords.filter(
     (item) => item.status === 'rejected' && item.commandType !== 'CREATE_PAYMENT' &&
       isRetryableOutboxError(item.lastError) && !isBinRequiredOutboxCommand(item)
   ).length;
@@ -1647,11 +1647,11 @@ export const SyncCenter: React.FC = () => {
                 variant="outline"
                 size="sm"
                 onClick={() => handleRetryFailedOldestFirst()}
-                disabled={isSyncing || !isOnline || safeTransportRetryCount === 0}
+                disabled={isSyncing || !isOnline || safeRetryCount === 0}
                 className="text-xs h-8 px-3 cursor-pointer border-gray-300 dark:border-[#31554e] text-gray-700 dark:text-[#c1d5c8] hover:bg-gray-100 dark:hover:bg-[#0c2823] rounded-md"
               >
                 <Play className={`w-3.5 h-3.5 ${isRTL ? 'ml-1.5' : 'mr-1.5'}`} />
-                <span>{locale === 'ar' ? `إعادة محاولة أخطاء الاتصال الآمنة (${safeTransportRetryCount})` : `Retry Safe Network Failures (${safeTransportRetryCount})`}</span>
+                <span>{locale === 'ar' ? `إعادة محاولة الأخطاء المؤقتة الآمنة (${safeRetryCount})` : `Retry Safe Transient Failures (${safeRetryCount})`}</span>
               </Button>
 
               <Button
