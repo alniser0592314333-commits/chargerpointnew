@@ -1,0 +1,70 @@
+name: Sync recovery checks
+on:
+  pull_request:
+    branches: [main, fix/sync-recovery-network-retry]
+    paths:
+      - 'src/infrastructure/sync/**'
+      - 'src/components/pages/dayOrdersStore.ts'
+      - 'src/components/settings/SyncCenter.tsx'
+      - 'src/components/settings/SyncRepairPanel.tsx'
+      - 'src/components/settings/SyncRepairPanel.test.tsx'
+      - 'src/infrastructure/sync/syncRecovery.ts'
+      - 'src/infrastructure/sync/syncRecovery.test.ts'
+      - 'src/services/supabase/client.ts'
+      - 'supabase/migrations/20261227090000_verify_processed_payment_for_sync_recovery.sql'
+      - 'src/tests/sync.test.ts'
+      - 'src/tests/outbox_dependency_revalidation.test.ts'
+      - 'src/tests/phase6_16_online_create_day_pipeline.test.ts'
+      - 'src/tests/fifo_payment_status_allocation.test.ts'
+      - 'src/tests/business_day_canonical_id_reconciliation.test.ts'
+      - 'src/infrastructure/localDb/localDb.ts'
+      - '.github/workflows/sync-recovery-check.yml'
+  push:
+    branches: [fix/sync-recovery-network-retry, feat/one-click-sync-recovery]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - run: npm ci
+      - run: npm run lint
+      - name: Prepare isolated payment recovery proof fixture
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN;"
+          createdb -h localhost -U postgres sync_recovery_payment_test
+          psql -h localhost -U postgres -d sync_recovery_payment_test -v ON_ERROR_STOP=1 -f supabase/tests/sync_recovery_payment_migration_fixture.sql
+      - name: Apply actor-scoped payment recovery proof migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d sync_recovery_payment_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261227090000_verify_processed_payment_for_sync_recovery.sql
+      - name: Verify payment recovery proof account isolation and exactly-once ledger guard
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d sync_recovery_payment_test -v ON_ERROR_STOP=1 -f supabase/tests/sync_recovery_payment_migration_runtime.test.sql
+      - run: npx vitest run --no-file-parallelism src/infrastructure/sync/outboxScheduler.test.ts src/tests/sync.test.ts src/tests/outbox_dependency_revalidation.test.ts src/tests/phase6_16_online_create_day_pipeline.test.ts src/tests/phaseB2_sync_history_and_classification.test.ts src/tests/phase6_15_auth_token_and_outbox_resume.test.ts src/tests/fifo_payment_status_allocation.test.ts src/tests/business_day_canonical_id_reconciliation.test.ts src/tests/localDb_mutation_snapshot_hydration.test.ts src/components/settings/SyncRepairPanel.test.tsx src/infrastructure/sync/syncRecovery.test.ts src/infrastructure/sync/binAuthorization.test.ts
+      - run: npm run build:admin
+      - run: npm run build:customer

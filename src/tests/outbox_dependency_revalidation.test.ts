@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { localDb } from '../infrastructure/localDb/localDb';
+import { clearTransientBinCredential, setTransientBinCredential } from '../infrastructure/sync/binAuthorization';
 import { initializeCanonicalSyncState } from './utils/testSetup';
+import { getOldestFirstSafeRetryCommands } from '../infrastructure/sync/syncRecovery';
 import {
   SyncEngine,
   ServerSyncTransport,
@@ -9,12 +11,258 @@ import {
   SyncCommandResponse,
   SyncPullResponse,
   OutboxScheduler,
+  isRetryableOutboxError,
 } from '../infrastructure/sync/syncEngine';
 
 describe('Outbox Dependency Revalidation & Automated Unblocking (Phase 2)', () => {
+  it('does not send a failed payment until server proof clears the payment proof barrier', async () => {
+    const pushed: string[] = [];
+    const engine = new SyncEngine({
+      pushCommand: async (request: any): Promise<SyncCommandResponse> => {
+        pushed.push(request.commandId);
+        return { success: true, rpcReached: true };
+      },
+      pullChanges: async (cursor: number): Promise<SyncPullResponse> => ({
+        changes: [],
+        latestSequence: cursor,
+        serverResetGeneration: 1,
+      }),
+    });
+    await engine.queueCommand(
+      'payment-proof-barrier',
+      'CREATE_PAYMENT',
+      'payments',
+      'payment-1',
+      { requiresBinAuthorization: true },
+      'device-1',
+      'admin-1'
+    );
+    const blockedPayment = await localDb.getOutbox('payment-proof-barrier');
+    expect(blockedPayment).toBeTruthy();
+    await localDb.saveOutbox({
+      ...blockedPayment!,
+      lastError: 'PAYMENT_PROOF_REQUIRED: SERVER_VERIFICATION_FAILED: HTTP 404',
+    });
+    setTransientBinCredential('payment-proof-barrier', 'admin-1', '1234');
+    await engine.synchronize();
+    expect(pushed).toEqual([]);
+
+    await localDb.saveOutbox({
+      ...((await localDb.getOutbox('payment-proof-barrier'))!),
+      lastError: 'PAYMENT_ABSENCE_VERIFIED: NETWORK: Load failed',
+    });
+    await engine.synchronize();
+    expect(pushed).toEqual(['payment-proof-barrier']);
+    clearTransientBinCredential('payment-proof-barrier', 'admin-1');
+  });
+
+  it('proof-gates an interrupted syncing payment during background synchronize()', async () => {
+    const pushed: string[] = [];
+    const engine = new SyncEngine({
+      pushCommand: async (request): Promise<SyncCommandResponse> => {
+        pushed.push(request.commandId);
+        return { success: true, rpcReached: true };
+      },
+      pullChanges: async (cursor: number): Promise<SyncPullResponse> => ({
+        changes: [],
+        latestSequence: cursor,
+        serverResetGeneration: 1,
+      }),
+    });
+    await engine.queueCommand(
+      'crashed-syncing-payment',
+      'CREATE_PAYMENT',
+      'payments',
+      'payment-crashed',
+      { requiresBinAuthorization: true },
+      'device-1',
+      'admin-1'
+    );
+    const outboxItem = await localDb.getOutbox('crashed-syncing-payment');
+    const history = await localDb.getHistoryByCommandId('crashed-syncing-payment');
+    await localDb.saveOutbox({ ...outboxItem!, status: 'syncing', retryCount: 1 });
+    await localDb.saveHistory({ ...history!, attemptCount: 1, state: 'PENDING' });
+    setTransientBinCredential('crashed-syncing-payment', 'admin-1', '1234');
+
+    await engine.synchronize();
+
+    expect(pushed).toEqual([]);
+    expect(await localDb.getOutbox('crashed-syncing-payment')).toMatchObject({
+      status: 'pending',
+      lastError: expect.stringMatching(/^PAYMENT_PROOF_REQUIRED:/),
+    });
+    clearTransientBinCredential('crashed-syncing-payment', 'admin-1');
+  });
+
+  it('retries a proven-absent payment after fresh BIN even when the original error was BIN_REQUIRED', async () => {
+    const pushed: string[] = [];
+    const engine = new SyncEngine({
+      pushCommand: async (request): Promise<SyncCommandResponse> => {
+        pushed.push(request.commandId);
+        return { success: true, rpcReached: true };
+      },
+      pullChanges: async (cursor: number): Promise<SyncPullResponse> => ({
+        changes: [],
+        latestSequence: cursor,
+        serverResetGeneration: 1,
+      }),
+    });
+    await engine.queueCommand(
+      'payment-bin-required-after-proof',
+      'CREATE_PAYMENT',
+      'payments',
+      'payment-bin-required',
+      { requiresBinAuthorization: true },
+      'device-1',
+      'admin-1'
+    );
+    const outboxItem = await localDb.getOutbox('payment-bin-required-after-proof');
+    const history = await localDb.getHistoryByCommandId('payment-bin-required-after-proof');
+    await localDb.saveOutbox({
+      ...outboxItem!,
+      status: 'rejected',
+      retryCount: 1,
+      lastError: 'PAYMENT_ABSENCE_VERIFIED: BIN_REQUIRED',
+    });
+    await localDb.saveHistory({ ...history!, attemptCount: 1, state: 'PENDING' });
+    setTransientBinCredential('payment-bin-required-after-proof', 'admin-1', '1234');
+
+    await engine.synchronize();
+
+    expect(pushed).toEqual(['payment-bin-required-after-proof']);
+    clearTransientBinCredential('payment-bin-required-after-proof', 'admin-1');
+  });
+
+  it('blocks an interrupted pending payment even when a stale transient BIN remains in memory', async () => {
+    const pushed: string[] = [];
+    const engine = new SyncEngine({
+      pushCommand: async (request): Promise<SyncCommandResponse> => {
+        pushed.push(request.commandId);
+        return { success: true, rpcReached: true };
+      },
+      pullChanges: async (cursor: number): Promise<SyncPullResponse> => ({
+        changes: [],
+        latestSequence: cursor,
+        serverResetGeneration: 1,
+      }),
+    });
+    await engine.queueCommand(
+      'interrupted-payment-with-stale-bin',
+      'CREATE_PAYMENT',
+      'payments',
+      'payment-interrupted',
+      { requiresBinAuthorization: true },
+      'device-1',
+      'admin-1'
+    );
+    const outboxItem = await localDb.getOutbox('interrupted-payment-with-stale-bin');
+    const history = await localDb.getHistoryByCommandId('interrupted-payment-with-stale-bin');
+    expect(outboxItem).toBeTruthy();
+    expect(history).toBeTruthy();
+    await localDb.saveOutbox({ ...outboxItem!, status: 'pending', retryCount: 1 });
+    await localDb.saveHistory({ ...history!, attemptCount: 1, state: 'PENDING' });
+    setTransientBinCredential('interrupted-payment-with-stale-bin', 'admin-1', '1234');
+
+    await engine.synchronize();
+
+    expect(pushed).toEqual([]);
+    expect(await localDb.getOutbox('interrupted-payment-with-stale-bin')).toMatchObject({
+      status: 'pending',
+      retryCount: 1,
+    });
+    clearTransientBinCredential('interrupted-payment-with-stale-bin', 'admin-1');
+  });
+
+  it('automatically retries transient transport/authentication failures but not authorization denials', () => {
+    expect(isRetryableOutboxError('NETWORK: connection timeout')).toBe(true);
+    expect(isRetryableOutboxError('AUTHENTICATION: access token expired')).toBe(true);
+    expect(isRetryableOutboxError('AUTHORIZATION: Forbidden 403')).toBe(false);
+    expect(isRetryableOutboxError('CONFLICT: version mismatch')).toBe(false);
+  });
+
   beforeEach(async () => {
     await localDb.clear();
     await initializeCanonicalSyncState();
+  });
+
+  it('retries independent failures while the scheduler keeps same-order descendants behind an older blocker', async () => {
+    const engine = new SyncEngine({
+      pushCommand: async (): Promise<SyncCommandResponse> => ({ success: true, rpcReached: true }),
+      pullChanges: async (cursor: number): Promise<SyncPullResponse> => ({
+        changes: [],
+        latestSequence: cursor,
+        serverResetGeneration: 1,
+      }),
+    });
+    await engine.queueCommand(
+      'older-order-blocker',
+      'UPDATE_ORDER',
+      'orders',
+      'order-1',
+      { id: 'order-1', orderId: 'order-1' },
+      'device-1',
+      'admin-1'
+    );
+    await engine.queueCommand(
+      'newer-same-order',
+      'UPDATE_ORDER',
+      'orders',
+      'order-1',
+      { id: 'order-1', orderId: 'order-1', status: 'READY' },
+      'device-1',
+      'admin-1'
+    );
+    await engine.queueCommand(
+      'independent-customer-update',
+      'UPDATE_CUSTOMER',
+      'customers',
+      'customer-2',
+      { id: 'customer-2', name: 'Independent customer' },
+      'device-1',
+      'admin-1'
+    );
+
+    const orderedTimes = new Map([
+      ['older-order-blocker', '2026-12-26T09:00:00.000Z'],
+      ['newer-same-order', '2026-12-26T10:00:00.000Z'],
+      ['independent-customer-update', '2026-12-26T11:00:00.000Z'],
+    ]);
+    let records = await localDb.listOutbox();
+    for (const record of records) {
+      record.createdAt = orderedTimes.get(record.commandId) || record.createdAt;
+      record.status = 'rejected';
+      record.lastError = record.commandId === 'older-order-blocker'
+        ? 'BIN_REQUIRED'
+        : 'NETWORK: Load failed';
+      await localDb.saveOutbox(record);
+    }
+    records = await localDb.listOutbox();
+
+    const retryBatch = getOldestFirstSafeRetryCommands(
+      records,
+      'admin-1',
+      () => false,
+      item => item.commandId === 'older-order-blocker'
+    );
+    expect(retryBatch.map(item => item.commandId)).toEqual([
+      'newer-same-order',
+      'independent-customer-update',
+    ]);
+
+    for (const record of retryBatch) {
+      await localDb.saveOutbox({ ...record, status: 'pending' });
+    }
+    const requeued = await localDb.listOutbox();
+    const scheduler = new OutboxScheduler();
+    const result = await scheduler.schedule(
+      requeued,
+      requeued,
+      async commandId => localDb.getHistoryByCommandId(commandId)
+    );
+
+    expect(result.ready.map(item => item.commandId)).toContain('independent-customer-update');
+    expect(result.blocked.has('newer-same-order')).toBe(true);
+    expect(result.ready.map(item => item.commandId)).not.toContain('newer-same-order');
   });
 
   // Test A — Basic cold-start rehydration
@@ -164,12 +412,26 @@ describe('Outbox Dependency Revalidation & Automated Unblocking (Phase 2)', () =
     await engine1.synchronize();
     expect(executed).toEqual([]);
 
-    // Resolve conflict by allowing success on retry
+    // A semantic conflict is not auto-replayed. Resolve it explicitly, then
+    // requeue the same command ID so the dependency chain can proceed safely.
     hasConflict = false;
     const engine2 = new SyncEngine(transport);
     await engine2.resumePendingOutbox();
-    await engine2.synchronize();
+    expect((await localDb.getOutbox('cmd_parent'))?.status).toBe('conflict');
 
+    const parent = await localDb.getOutbox('cmd_parent');
+    expect(parent).toBeTruthy();
+    parent!.status = 'pending';
+    parent!.lastError = undefined;
+    await localDb.saveOutbox(parent!);
+    const parentHistory = await localDb.getHistoryByCommandId('cmd_parent');
+    expect(parentHistory).toBeTruthy();
+    parentHistory!.state = 'PENDING';
+    parentHistory!.errorClass = undefined;
+    parentHistory!.errorMessage = undefined;
+    await localDb.saveHistory(parentHistory!);
+
+    await engine2.synchronize();
     expect(executed).toEqual(['cmd_parent', 'cmd_child']);
   });
 
@@ -241,15 +503,17 @@ describe('Outbox Dependency Revalidation & Automated Unblocking (Phase 2)', () =
     await engine.queueCommand('cmd_2', 'ADD_ORDER_ITEM', 'order_items', 'item_1', { orderId: 'ord_1' }, 'dev_1', 'admin_1', undefined, {
       dependencyCommandId: 'cmd_1',
     });
-    await engine.queueCommand('cmd_3', 'CREATE_PAYMENT', 'payments', 'pay_1', { orderId: 'ord_1', bin: '1234' }, 'dev_1', 'admin_1', undefined, {
+    await engine.queueCommand('cmd_3', 'CREATE_PAYMENT', 'payments', 'pay_1', { orderId: 'ord_1', requiresBinAuthorization: true }, 'dev_1', 'admin_1', undefined, {
       dependencyCommandId: 'cmd_2',
     });
     await engine.queueCommand('cmd_4', 'PAYMENT_ALLOCATION', 'payment_allocations', 'alloc_1', { paymentId: 'pay_1' }, 'dev_1', 'admin_1', undefined, {
       dependencyCommandId: 'cmd_3',
     });
 
+    setTransientBinCredential('cmd_3', 'admin_1', '1234');
     await engine.synchronize();
     expect(executed).toEqual(['cmd_1', 'cmd_2', 'cmd_3', 'cmd_4']);
+    expect((await localDb.getOutbox('cmd_3'))?.payload).not.toHaveProperty('bin');
   });
 
   it('does not block goal updates when the referenced goal already exists locally', async () => {
@@ -346,7 +610,7 @@ describe('Outbox Dependency Revalidation & Automated Unblocking (Phase 2)', () =
 
     // 3. Go offline again, queue more
     isOnline = false;
-    await engine.queueCommand('cmd_x3', 'CREATE_PAYMENT', 'payments', 'pay_x', { bin: '1234' }, 'dev_1', 'admin_1', undefined, {
+    await engine.queueCommand('cmd_x3', 'CREATE_PAYMENT', 'payments', 'pay_x', { requiresBinAuthorization: true }, 'dev_1', 'admin_1', undefined, {
       dependencyCommandId: 'cmd_x2',
     });
     await engine.synchronize();
@@ -355,6 +619,7 @@ describe('Outbox Dependency Revalidation & Automated Unblocking (Phase 2)', () =
     isOnline = true;
     const engine3 = new SyncEngine(transport);
     await engine3.resumePendingOutbox();
+    setTransientBinCredential('cmd_x3', 'admin_1', '1234');
     await engine3.synchronize();
 
     expect(executed).toEqual(['cmd_x1', 'cmd_x2', 'cmd_x3']);

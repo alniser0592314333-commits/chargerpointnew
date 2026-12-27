@@ -494,12 +494,14 @@ export class IndexedDBLocalDatabase {
       });
     }
 
-    // Reconcile orphaned mutation snapshots against active outbox commands
+    // Outbox status alone does not prove that rollback/reconciliation is complete.
+    // Keep a mutation snapshot for every command that still exists in the Outbox:
+    // blocked commands may be repaired, and accepted commands retain their
+    // snapshot until the final authoritative pull commits. Completion/rollback
+    // paths explicitly delete snapshots when they have finished using them.
     const activeOutboxIds = new Set<ID>();
     for (const cmd of this.memoryOutbox.values()) {
-      if (cmd.status === 'pending' || cmd.status === 'syncing' || cmd.status === 'PENDING_RECONCILIATION' || cmd.status === 'READY') {
-        activeOutboxIds.add(cmd.commandId);
-      }
+      if (cmd?.commandId) activeOutboxIds.add(cmd.commandId);
     }
     for (const [cmdId] of this.memoryMutationSnapshots.entries()) {
       if (!activeOutboxIds.has(cmdId)) {
@@ -660,6 +662,7 @@ export class IndexedDBLocalDatabase {
     const preservedRows: Array<{ table: string; id: ID; item: any }> = [];
     const preservedHistory: SyncHistoryRecord[] = [];
     const preservedSnapshots: MutationSnapshotRecord[] = [];
+    const preservedOverlays: OptimisticOverlayRecord[] = [];
 
     if (options?.preservePendingMutations) {
       const protectedStatuses = new Set<OutboxRecord['status']>([
@@ -717,6 +720,11 @@ export class IndexedDBLocalDatabase {
         if (history) preservedHistory.push(cloneForRollback(history));
         const snapshot = this.memoryMutationSnapshots.get(outbox.commandId);
         if (snapshot) preservedSnapshots.push(cloneForRollback(snapshot));
+        for (const overlay of this.memoryOverlays.values()) {
+          if (overlay.commandId === outbox.commandId || overlay.commandId.startsWith(`${outbox.commandId}:`)) {
+            preservedOverlays.push(cloneForRollback(overlay));
+          }
+        }
       }
     }
 
@@ -784,6 +792,9 @@ export class IndexedDBLocalDatabase {
       }
       for (const snapshot of preservedSnapshots) {
         await this.saveMutationSnapshot(snapshot);
+      }
+      for (const overlay of preservedOverlays) {
+        await this.saveOverlay(overlay);
       }
     }
   }

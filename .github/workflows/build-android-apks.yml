@@ -11,6 +11,7 @@ on:
     branches:
       - feature/customer-admin-android-builds-2026-10-20
       - feature/purchase-book-local-first
+      - fix/sync-recovery-network-retry
   pull_request:
     paths:
       - 'package.json'

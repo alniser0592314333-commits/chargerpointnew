@@ -24,6 +24,28 @@ export function computePayloadHash(payload: unknown): string {
   }
 }
 
+/**
+ * Supabase JS can return browser transport failures through its { error } result
+ * instead of throwing. Without an HTTP status or PostgreSQL SQLSTATE, these
+ * messages do not prove that the RPC reached Postgres.
+ */
+export function isSupabaseTransportFailure(
+  error: string,
+  httpStatus?: number,
+  postgresSqlstate?: string
+): boolean {
+  if (httpStatus !== undefined || postgresSqlstate) return false;
+  const normalized = String(error || '').trim().toLowerCase();
+  return normalized === 'load failed' ||
+    normalized.includes('failed to fetch') ||
+    normalized.includes('network request failed') ||
+    normalized.includes('network error') ||
+    normalized.includes('connection reset') ||
+    normalized.includes('connection lost') ||
+    normalized.includes('econnrefused') ||
+    normalized.includes('timeout');
+}
+
 export const SYNC_PULL_BATCH_SIZE = 500;
 
 export class SupabaseSyncTransport implements ServerSyncTransport {
@@ -123,12 +145,14 @@ export class SupabaseSyncTransport implements ServerSyncTransport {
           rpcError.includes('violates foreign key') ||
           rpcError.includes('is not present in table');
 
+        const transportFailure = isSupabaseTransportFailure(rpcError, httpStatus, postgresSqlstate);
         return {
           success: false,
           error: rpcError,
           code: isMissingBusinessDay ? 'MISSING_BUSINESS_DAY' : isAuthErr ? 'AUTH_REQUIRED' : isConflict ? (rpcError.includes('VERSION_CONFLICT') ? 'VERSION_CONFLICT' : 'IDEMPOTENCY_CONFLICT') : isConstraint ? 'DATABASE_CONSTRAINT' : undefined,
-          errorClass: isMissingBusinessDay ? 'MISSING_BUSINESS_DAY' : isAuthErr ? 'AUTHENTICATION' : isConflict ? 'CONFLICT' : isConstraint ? 'DATABASE_CONSTRAINT' : undefined,
-          rpcReached: true,
+          errorClass: transportFailure ? 'NETWORK' : isMissingBusinessDay ? 'MISSING_BUSINESS_DAY' : isAuthErr ? 'AUTHENTICATION' : isConflict ? 'CONFLICT' : isConstraint ? 'DATABASE_CONSTRAINT' : undefined,
+          failureStage: transportFailure ? 'TRANSPORT' : isMissingBusinessDay ? 'REMOTE_EXECUTION' : 'RPC',
+          rpcReached: !transportFailure,
           httpStatus,
           postgresSqlstate,
           constraintName,

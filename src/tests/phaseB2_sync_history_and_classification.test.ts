@@ -13,6 +13,13 @@ describe('Phase B.2: Real Sync History Lifecycle + Structured Error Classificati
   beforeEach(async () => {
     await localDb.clear();
     await initializeCanonicalSyncState();
+    await localDb.setSyncState({
+      table: 'global',
+      lastAppliedChangeSequence: 0,
+      lastPulledAt: '2026-12-26T06:00:00.000Z',
+      resetGeneration: 1,
+      status: 'READY',
+    });
   });
 
   // TEST 1 — SUCCESS HISTORY
