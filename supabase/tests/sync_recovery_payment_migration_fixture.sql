@@ -70,6 +70,14 @@ CREATE TABLE public.financial_ledger (
   actor_admin_id UUID NOT NULL,
   reference_id UUID NOT NULL
 );
+CREATE TABLE public.payment_allocations (
+  id UUID PRIMARY KEY,
+  payment_id UUID NOT NULL,
+  order_item_id UUID,
+  order_id UUID,
+  allocated_amount_minor BIGINT NOT NULL,
+  created_at TIMESTAMPTZ
+);
 
 ALTER TABLE public.processed_commands ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.payments ENABLE ROW LEVEL SECURITY;
