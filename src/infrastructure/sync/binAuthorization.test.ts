@@ -49,6 +49,22 @@ describe('transient BIN authorization', () => {
       payload: { requiresBinAuthorization: true },
     })).toBe(true);
   });
+
+  it('preserves a server-rejected conflict after its one-time BIN credential is consumed', () => {
+    const item = {
+      commandId: 'deliver-conflict',
+      actorAdminId: 'admin-a',
+      commandType: 'DELIVER_ORDER_ITEM',
+      status: 'conflict',
+      lastError: 'CONFLICT: VERSION_CONFLICT [409]',
+      payload: { requiresBinAuthorization: true },
+    };
+    setTransientBinCredential(item.commandId, item.actorAdminId, '1234');
+    expect(isBinRequiredOutboxCommand(item)).toBe(false);
+    clearTransientBinCredential(item.commandId, item.actorAdminId);
+    expect(isBinRequiredOutboxCommand(item)).toBe(false);
+    expect(item.status).toBe('conflict');
+  });
 });
 
 
