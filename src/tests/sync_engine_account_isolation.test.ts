@@ -251,7 +251,7 @@ describe('sync engine active-account isolation', () => {
     expect(requestCount).toBe(2);
     expect(executionCount).toBe(1);
     const reconciled = await localDb.getOutbox(command.commandId);
-    expect(reconciled === null || reconciled?.status === 'accepted').toBe(true);
+    expect(!reconciled || reconciled.status === 'accepted').toBe(true);
   });
 
 });
