@@ -1206,6 +1206,13 @@ export const SyncCenter: React.FC = () => {
         if (!didWork) break;
       }
 
+      // Finish with one guarded scheduler pass so every operation proven safe
+      // during diagnosis is actually released. Payment-proof and reconciliation
+      // blockers remain excluded by SyncEngine; BIN work pauses above.
+      if (!waitingForBin && online) {
+        await runSchedulerPass();
+      }
+
       await assertRepairAccount();
       const latestOutbox = await localDb.listOutbox();
       const latestHistoryByCommand = new Map<string, SyncHistoryRecord>((await localDb.listHistory()).map(history => [history.commandId, history]));
