@@ -1001,7 +1001,7 @@ export const SyncCenter: React.FC = () => {
             locale === 'ar'
               ? 'تعذر فحص العملاء من الخادم؛ أوقفنا إعادة إنشاء العملاء لحين اكتمال التحقق.'
               : 'Could not verify customers on the server; customer creation retries were held safely.',
-            'warning'
+            'info'
           );
         }
         outbox = await localDb.listOutbox();
