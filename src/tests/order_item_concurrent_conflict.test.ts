@@ -7,6 +7,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { localDb } from '../infrastructure/localDb/localDb';
 import { SyncEngine, ServerSyncTransport, SyncCommandRequest, SyncCommandResponse, SyncPullResponse, ChangeLogEntry } from '../infrastructure/sync/syncEngine';
 import { initializeCanonicalSyncState } from './utils/testSetup';
+import { setTransientBinCredential } from '../infrastructure/sync/binAuthorization';
 
 interface ServerOrderItem {
   id: string;
@@ -202,6 +203,7 @@ describe('Multi-Device Same-Order-Item Concurrent Conflict Integration Suite', (
       'admin_1',
       initialExpectedVersion
     );
+    setTransientBinCredential(cmdDeliverId, 'admin_1', '1234');
 
     const syncResA = await engineA.synchronize();
     expect(syncResA.pushed).toBe(1);
@@ -223,6 +225,7 @@ describe('Multi-Device Same-Order-Item Concurrent Conflict Integration Suite', (
       'admin_2',
       initialExpectedVersion
     );
+    setTransientBinCredential(cmdCancelId, 'admin_2', '1234');
     const syncResB = await engineB.synchronize();
     expect(syncResB.pushed).toBe(0);
     const cancelRecordB = await localDb.getOutbox(cmdCancelId);
@@ -253,6 +256,7 @@ describe('Multi-Device Same-Order-Item Concurrent Conflict Integration Suite', (
       'admin_2',
       initialExpectedVersion
     );
+    setTransientBinCredential(cmdCancelId, 'admin_2', '1234');
 
     const syncResB = await engineB.synchronize();
     expect(syncResB.pushed).toBe(1);
@@ -271,6 +275,7 @@ describe('Multi-Device Same-Order-Item Concurrent Conflict Integration Suite', (
       'admin_1',
       initialExpectedVersion
     );
+    setTransientBinCredential(cmdDeliverId, 'admin_1', '9999');
     const syncResA = await engineA.synchronize();
     expect(syncResA.pushed).toBe(0);
     const deliverRecordA = await localDb.getOutbox(cmdDeliverId);
