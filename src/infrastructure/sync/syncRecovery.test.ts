@@ -105,7 +105,7 @@ describe('safe CREATE_CUSTOMER recovery preflight', () => {
   it('blocks an already-existing entity ID even when the phone is different', () => {
     expect(assessCustomerCreateRecovery(customerCommand, [
       { id: 'new-customer-id', phone: '0590000000', status: 'ACTIVE' },
-    ], 'admin-1').reason).toBe('CUSTOMER_ID_ALREADY_EXISTS');
+    ], 'admin-1')).toMatchObject({ safeToRetry: false, reason: 'CUSTOMER_ID_ALREADY_EXISTS' });
   });
 
   it('does not treat deleted customers as active duplicate candidates', () => {
@@ -118,8 +118,8 @@ describe('safe CREATE_CUSTOMER recovery preflight', () => {
     expect(assessCustomerCreateRecovery({
       ...customerCommand,
       payload: { id: 'new-customer-id', name: 'Customer' },
-    } as OutboxRecord, [], 'admin-1').reason).toBe('CUSTOMER_PHONE_MISSING');
-    expect(assessCustomerCreateRecovery(customerCommand, [], 'admin-2').reason).toBe('ACCOUNT_MISMATCH');
+    } as OutboxRecord, [], 'admin-1')).toMatchObject({ safeToRetry: false, reason: 'CUSTOMER_PHONE_MISSING' });
+    expect(assessCustomerCreateRecovery(customerCommand, [], 'admin-2')).toMatchObject({ safeToRetry: false, reason: 'ACCOUNT_MISMATCH' });
   });
 
   it('normalizes common local and international Palestinian mobile formats', () => {
