@@ -25,7 +25,14 @@ CREATE TABLE public.admins (
   is_active BOOLEAN NOT NULL DEFAULT TRUE
 );
 CREATE TABLE public.customers (
-  id UUID PRIMARY KEY
+  id UUID PRIMARY KEY,
+  name TEXT NOT NULL DEFAULT '',
+  phone TEXT,
+  status TEXT NOT NULL DEFAULT 'ACTIVE',
+  notes TEXT NOT NULL DEFAULT '',
+  debt_limit_minor BIGINT NOT NULL DEFAULT 0,
+  charger_fee_exempt BOOLEAN NOT NULL DEFAULT FALSE,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE
 );
 CREATE TABLE public.change_log (
   sequence_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
