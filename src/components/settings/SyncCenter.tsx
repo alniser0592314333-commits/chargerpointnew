@@ -1114,6 +1114,8 @@ export const SyncCenter: React.FC = () => {
       </div>
 
       {/* Flat synchronization status section */}
+      <SyncRepairPanel records={outboxRecords} historyRecords={historyRecords} adminId={activeAdminId} locale={locale} online={isOnline} busy={isSyncing} onRepairTransport={handleRetryFailedOldestFirst} />
+
       <div className="py-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           
@@ -1245,8 +1247,6 @@ export const SyncCenter: React.FC = () => {
               </Button>
             </div>
           </div>
-
-          <SyncRepairPanel records={outboxRecords} historyRecords={historyRecords} adminId={activeAdminId} locale={locale} online={isOnline} busy={isSyncing} onRepairTransport={handleRetryFailedOldestFirst} />
 
           {missingDayGroups.length > 0 && (
             <section className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/20 p-3 space-y-3">
