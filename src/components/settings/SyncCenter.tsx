@@ -1209,6 +1209,11 @@ export const SyncCenter: React.FC = () => {
       }
     } catch (err: any) {
       console.error('One-click sync repair failed:', err);
+      if (String(err?.message || '').includes('ACCOUNT_CHANGED_DURING_SYNC_REPAIR')) {
+        setIsBinModalOpen(false);
+        setBinInput('');
+        setSelectedBinCommandIds([]);
+      }
       showToast(err?.message || (locale === 'ar' ? 'تعذر إكمال إصلاح المزامنة.' : 'Sync repair could not be completed.'), 'error');
     } finally {
       await refreshSyncData();
