@@ -52,6 +52,15 @@ describe('sync repair diagnosis', () => {
     expect(dayLinked.missingDay.map(item => item.commandId)).toEqual(['day-linked-order']);
   });
 
+  it('does not report accepted or in-flight commands as missing-day repair work', () => {
+    const result = buildSyncRepairSummary([
+      command({ commandId: 'accepted-day', status: 'accepted', lastError: 'MISSING_BUSINESS_DAY', payload: { dayId: 'day-1' } }),
+      command({ commandId: 'syncing-day', status: 'syncing', lastError: 'MISSING_BUSINESS_DAY', payload: { dayId: 'day-1' } }),
+      command({ commandId: 'rejected-day', status: 'rejected', lastError: 'MISSING_BUSINESS_DAY', payload: { businessDayId: 'day-1' } }),
+    ], 'admin-a');
+    expect(result.missingDay.map(item => item.commandId)).toEqual(['rejected-day']);
+  });
+
   it('does not show accepted commands as pending BIN work', () => {
     const result = buildSyncRepairSummary([
       command({ commandId: 'accepted-payment', commandType: 'CREATE_PAYMENT', status: 'accepted', payload: {} }),
