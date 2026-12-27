@@ -99,7 +99,7 @@ VALUES (
 
 SET ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', FALSE);
-DO $
+DO $$
 DECLARE
   result JSONB;
 BEGIN
@@ -114,7 +114,7 @@ BEGIN
   IF result->>'verified' <> 'false' OR result->>'reason' <> 'PAYMENT_COMMAND_ID_NOT_VERIFIABLE' OR result ? 'safeToRetry' THEN
     RAISE EXCEPTION 'A command ID owned by another account must not be marked safe to retry, got %', result;
   END IF;
-END $;
+END $$;
 RESET ROLE;
 
 -- An existing payment row without its idempotency record must never be treated
