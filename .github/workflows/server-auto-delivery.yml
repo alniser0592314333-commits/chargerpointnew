@@ -5,6 +5,9 @@ on:
       - "supabase/functions/auto-deliver-pending/**"
       - "supabase/migrations/*server_auto_delivery*"
       - ".github/workflows/server-auto-delivery.yml"
+      - "supabase/migrations/20261226090000_serialize_order_item_delivery.sql"
+      - "supabase/tests/order_item_delivery_serialization_fixture.sql"
+      - "supabase/tests/order_item_delivery_serialization.test.sql"
   push:
     branches: ["main", "feature/server-auto-delivery-5pm-2026-10-19"]
     paths:
@@ -167,3 +170,51 @@ jobs:
           grep -q "cron.unschedule(v_job_id)" supabase/migrations/20261019170000_supabase_native_auto_delivery_schedule.sql
           grep -q '"chargerpoint:auto-delivery:v1:" + generation + ":" + item.id + ":" + item.version' supabase/functions/auto-deliver-pending/index.ts
           ! grep -Eq "^[[:space:]]*schedule:" .github/workflows/server-auto-delivery.yml
+
+  verify_delivery_lock:
+    name: Verify per-item delivery lock in isolated PostgreSQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+
+      - name: Prepare isolated canonical command fixture
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -f supabase/tests/order_item_delivery_serialization_fixture.sql
+
+      - name: Apply delivery serialization migration
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -f supabase/migrations/20261226090000_serialize_order_item_delivery.sql
+
+      - name: Assert parent-first delivery/cancellation locks and cancelled-item guard
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -f supabase/tests/order_item_delivery_serialization.test.sql
