@@ -100,10 +100,21 @@ export async function reconcileAlreadyAppliedPayment(
   const finalActorId = String((finalSession as any)?.userId ?? (finalSession as any)?.id ?? '');
   if (finalActorId !== activeAdminId) return { success: false, reason: 'ACTIVE_ACCOUNT_CHANGED' };
 
+  const latestCommand = (await localDb.listOutbox()).find(item => item.commandId === commandId);
+  if (
+    !latestCommand ||
+    latestCommand.actorAdminId !== activeAdminId ||
+    !['rejected', 'conflict'].includes(latestCommand.status) ||
+    JSON.stringify(latestCommand.payload) !== JSON.stringify(command.payload) ||
+    !/IDEMPOTENCY_CONFLICT|Idempotency Conflict/i.test(String(latestCommand.lastError || ''))
+  ) {
+    return { success: false, reason: 'LOCAL_COMMAND_CHANGED_DURING_RECONCILIATION' };
+  }
+
   const now = new Date().toISOString();
   const completedAt = proof?.paymentCreatedAt || proof?.processedAt || now;
   const nextCommand: OutboxRecord = {
-    ...command,
+    ...latestCommand,
     status: 'accepted',
     lastError: undefined,
     serverProcessedAt: proof?.processedAt || completedAt,
