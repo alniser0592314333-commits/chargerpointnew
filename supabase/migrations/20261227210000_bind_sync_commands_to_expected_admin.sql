@@ -1,5 +1,5 @@
 -- Bind each canonical sync RPC to the admin account that owns the local Outbox command.
--- Older clients may omit the expected actor field; updated clients always send it.
+-- Updated clients must send the expected actor field. Older clients fail closed until upgraded.
 CREATE OR REPLACE FUNCTION public.execute_sync_command__session_guarded_impl(
     p_command_id uuid,
     p_command_type text,
