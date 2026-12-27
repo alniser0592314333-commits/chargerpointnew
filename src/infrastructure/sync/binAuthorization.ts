@@ -33,6 +33,11 @@ export function clearTransientBinCredential(commandId: string, actorAdminId: str
   if (credential?.actorAdminId === actorAdminId) transientBinCredentials.delete(commandId);
 }
 
+/** A failed payment must remain unsendable until its server-side proof is conclusive. */
+export const isPaymentProofRequiredOutboxCommand = (item: BinRequiredOutboxItem): boolean =>
+  item.commandType === 'CREATE_PAYMENT' &&
+  /^PAYMENT_PROOF_REQUIRED:/i.test(String(item.lastError || ''));
+
 /** True when an outbox financial/security command must be authorized with a fresh BIN. */
 export const isBinRequiredOutboxCommand = (item: BinRequiredOutboxItem): boolean => {
   const binCommands = new Set([
