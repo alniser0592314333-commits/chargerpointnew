@@ -142,6 +142,19 @@ describe('payment conflict candidate classification', () => {
     } as OutboxRecord)).toBe(true);
   });
 
+  it('requires proof for a pending payment that had already entered a sync attempt', () => {
+    expect(isPaymentReconciliationCandidate({
+      ...command,
+      status: 'pending',
+      retryCount: 0,
+    } as OutboxRecord, 1)).toBe(true);
+    expect(isPaymentReconciliationCandidate({
+      ...command,
+      status: 'pending',
+      retryCount: 0,
+    } as OutboxRecord, 0)).toBe(false);
+  });
+
   it('does not classify a non-payment command as a payment reconciliation candidate', () => {
     expect(isPaymentReconciliationCandidate({
       ...command,
