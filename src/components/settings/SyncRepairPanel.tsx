@@ -82,7 +82,7 @@ export const SyncRepairPanel: React.FC<Props> = ({
   };
   const renderCommandList = (items: OutboxRecord[]) => (
     <div className="max-h-32 overflow-auto space-y-1">
-      {items.slice(0, 8).map(item => (
+      {items.map(item => (
         <div key={item.commandId} className="text-[10px] text-gray-500 dark:text-gray-400 border-t border-gray-100 dark:border-[#24483f] pt-1">
           <div className="font-semibold" dir="ltr">{item.commandType} · {item.commandId}</div>
           <div dir="auto">{errorText(item)}</div>
@@ -91,7 +91,6 @@ export const SyncRepairPanel: React.FC<Props> = ({
           )}
         </div>
       ))}
-      {items.length > 8 && <p className="text-[10px] text-gray-500">{ar ? 'و' + (items.length - 8) + ' عمليات أخرى' : (items.length - 8) + ' more operations'}</p>}
     </div>
   );
 
