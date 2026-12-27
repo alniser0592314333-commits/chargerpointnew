@@ -142,6 +142,15 @@ describe('payment conflict candidate classification', () => {
     } as OutboxRecord)).toBe(true);
   });
 
+  it('requires proof for a pending payment explicitly marked after an interrupted attempt', () => {
+    expect(isPaymentReconciliationCandidate({
+      ...command,
+      status: 'pending',
+      retryCount: 0,
+      lastError: 'PAYMENT_PROOF_REQUIRED: interrupted payment attempt',
+    } as OutboxRecord, 0)).toBe(true);
+  });
+
   it('requires proof for a pending payment that had already entered a sync attempt', () => {
     expect(isPaymentReconciliationCandidate({
       ...command,
