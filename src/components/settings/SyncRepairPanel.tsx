@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { AlertTriangle, CheckCircle2, Lock, RefreshCw, ShieldAlert } from 'lucide-react';
 import { OutboxRecord, SyncHistoryRecord } from '../../infrastructure/localDb/localDb';
 import { isRetryableOutboxError } from '../../infrastructure/sync/syncEngine';
-import { isBinRequiredOutboxCommand, isPaymentProofRequiredOutboxCommand } from '../../infrastructure/sync/binAuthorization';
+import { isBinRequiredOutboxCommand, isPaymentProofRequiredOutboxCommand, isPaymentOutboxCommandType } from '../../infrastructure/sync/binAuthorization';
 import { isPaymentReconciliationCandidate } from '../../infrastructure/sync/syncRecovery';
 import { Button } from '../ui/Button';
 
@@ -103,7 +103,7 @@ export const SyncRepairPanel: React.FC<Props> = ({
         ? 'الطلب يشير إلى يوم عمل مفقود، لكن معرّف اليوم غير موجود في بيانات العملية. أوقفنا الإصلاح التلقائي حتى لا نربطه بيوم خاطئ.'
         : 'The order reports a missing business day, but its payload has no business-day ID. Automatic recovery is stopped to avoid attaching it to the wrong day.';
     }
-    const paymentProofPending = item.commandType === 'CREATE_PAYMENT' &&
+    const paymentProofPending = isPaymentOutboxCommandType(item.commandType) &&
       isPaymentReconciliationCandidate(item, history?.attemptCount) &&
       !/^PAYMENT_ABSENCE_VERIFIED:/i.test(String(item.lastError || ''));
     if (paymentProofPending && !item.lastError && !history?.errorMessage && !history?.errorDetails) {
@@ -239,7 +239,7 @@ export const SyncRepairPanel: React.FC<Props> = ({
             <span>{ar ? summary.conflicts.length + ' تعارضات أو مفاتيح Idempotency؛ لن نعيد إرسالها عشوائياً. تعارضات الدفع تُفحص عبر الخادم وتُسوّى محلياً فقط إذا ثبت وجود الدفعة وقيدها مرة واحدة.' : summary.conflicts.length + ' idempotency or version conflicts are never replayed blindly. Payment conflicts are checked against server payment and exactly-once ledger evidence before local reconciliation.'}</span>
           </div>
           {renderCommandList(summary.conflicts)}
-          {summary.conflicts.some(item => item.commandType !== 'CREATE_PAYMENT') && (
+          {summary.conflicts.some(item => !isPaymentOutboxCommandType(item.commandType)) && (
             <div className="flex justify-end">
               <Button type="button" size="sm" variant="outline" onClick={onExportDiagnostics}>
                 {ar ? 'تصدير التعارضات للمراجعة' : 'Export conflicts for review'}
