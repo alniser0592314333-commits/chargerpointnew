@@ -7,6 +7,7 @@ import { isPaymentReconciliationCandidate } from '../../infrastructure/sync/sync
 import { Button } from '../ui/Button';
 
 export interface SyncRepairSummary {
+  reconciliationRequired: OutboxRecord[];
   transportRoots: OutboxRecord[];
   blocked: OutboxRecord[];
   missingDay: OutboxRecord[];
@@ -18,6 +19,7 @@ export interface SyncRepairSummary {
 export function buildSyncRepairSummary(records: OutboxRecord[], adminId: string, historyRecords: SyncHistoryRecord[] = []): SyncRepairSummary {
   const owned = records.filter(item => Boolean(adminId) && item.actorAdminId === adminId);
   const historyByCommand = new Map(historyRecords.map(history => [history.commandId, history]));
+  const reconciliationRequired = owned.filter(item => item.status === 'PENDING_RECONCILIATION');
   const paymentProofRequired = owned.filter(item =>
     isPaymentReconciliationCandidate(item, historyByCommand.get(item.commandId)?.attemptCount) &&
     !/^PAYMENT_ABSENCE_VERIFIED:/i.test(String(item.lastError || ''))
@@ -55,7 +57,7 @@ export function buildSyncRepairSummary(records: OutboxRecord[], adminId: string,
     item.status === 'rejected' && !transportRoots.includes(item) &&
     !missingDay.includes(item) && !binRequired.includes(item) && !conflicts.includes(item)
   );
-  return { transportRoots, blocked, missingDay, binRequired, conflicts, permanent };
+  return { reconciliationRequired, transportRoots, blocked, missingDay, binRequired, conflicts, permanent };
 }
 
 interface Props {
@@ -89,8 +91,9 @@ export const SyncRepairPanel: React.FC<Props> = ({
     }
     return Array.from(groups.entries()).map(([dayId, items]) => ({ dayId, items }));
   }, [summary.missingDay]);
-  const total = summary.transportRoots.length + summary.blocked.length + summary.missingDay.length +
+  const total = summary.reconciliationRequired.length + summary.transportRoots.length + summary.blocked.length + summary.missingDay.length +
     summary.binRequired.length + summary.conflicts.length + summary.permanent.length;
+  const repairableTotal = total - summary.reconciliationRequired.length;
   const errorText = (item: OutboxRecord) => {
     const history = historyByCommand.get(item.commandId);
     const payload = (item.payload || {}) as Record<string, unknown>;
@@ -116,6 +119,8 @@ export const SyncRepairPanel: React.FC<Props> = ({
   const statusText = (status: OutboxRecord['status']) => {
     const labels: Record<string, { ar: string; en: string }> = {
       pending: { ar: 'بانتظار المزامنة', en: 'Pending' },
+      READY: { ar: 'جاهزة للإرسال', en: 'Ready to send' },
+      PENDING_RECONCILIATION: { ar: 'بانتظار مطابقة البيانات', en: 'Pending reconciliation' },
       syncing: { ar: 'قيد المزامنة', en: 'Syncing' },
       blocked: { ar: 'محجوبة بانتظار الاعتماديات', en: 'Blocked by dependencies' },
       rejected: { ar: 'مرفوضة / فشلت', en: 'Rejected / failed' },
@@ -166,7 +171,19 @@ export const SyncRepairPanel: React.FC<Props> = ({
         </div>
       </div>
 
-      {total > 0 && (
+      {summary.reconciliationRequired.length > 0 && (
+        <div className="space-y-1 border-y border-amber-300 dark:border-amber-800 py-3">
+          <div className="flex items-start gap-2 text-xs text-amber-800 dark:text-amber-300">
+            <Lock className="w-4 h-4 shrink-0" />
+            <span>{ar
+              ? summary.reconciliationRequired.length + ' عملية محفوظة بانتظار مطابقة البيانات المحلية مع الخادم بعد إعادة ضبط سابقة. لن نرسلها أو نحررها تلقائياً؛ يلزم إجراء Local → Online reconciliation صريح.'
+              : summary.reconciliationRequired.length + ' commands are held pending local-to-server reconciliation after a prior cloud reset. They will not be uploaded or released automatically; an explicit Local → Online reconciliation is required.'}</span>
+          </div>
+          {renderCommandList(summary.reconciliationRequired)}
+        </div>
+      )}
+
+      {repairableTotal > 0 && (
         <div className="flex justify-end">
           <Button type="button" size="sm" onClick={onRepairAll} disabled={!online || busy}>
             <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
