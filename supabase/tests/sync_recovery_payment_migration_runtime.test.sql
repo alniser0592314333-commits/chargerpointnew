@@ -13,6 +13,37 @@ END $$;
 
 SET ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', FALSE);
+
+-- Legacy POST_PAYMENT is a valid canonical payment command alias.
+INSERT INTO public.processed_commands (command_id, command_type, actor_admin_id, result_payload, processed_at)
+VALUES (
+  'eeeeeeee-9999-4999-8999-999999999999',
+  'POST_PAYMENT',
+  '11111111-1111-4111-8111-111111111111',
+  '{"paymentId":"eeeeeeee-8888-4888-8888-888888888888","totalAmountMinor":2100}'::jsonb,
+  '2026-12-01T13:48:48Z'
+);
+INSERT INTO public.payments (id, command_id, customer_id, amount_minor, payment_method, reference, actor_admin_id, created_at)
+VALUES (
+  'eeeeeeee-8888-4888-8888-888888888888',
+  'eeeeeeee-9999-4999-8999-999999999999',
+  '44444444-4444-4444-8444-444444444444',
+  2100,
+  'CASH',
+  'legacy post payment',
+  '11111111-1111-4111-8111-111111111111',
+  '2026-12-01T13:48:47Z'
+);
+INSERT INTO public.financial_ledger (id, event_type, amount_minor, customer_id, actor_admin_id, reference_id)
+VALUES (
+  'eeeeeeee-7777-4777-8777-777777777777',
+  'PAYMENT',
+  2100,
+  '44444444-4444-4444-8444-444444444444',
+  '11111111-1111-4111-8111-111111111111',
+  'eeeeeeee-8888-4888-8888-888888888888'
+);
+
 DO $$
 DECLARE
   result JSONB;
@@ -27,6 +58,18 @@ BEGIN
   );
   IF result->>'verified' <> 'true' OR (result->>'ledgerEntryCount')::BIGINT <> 1 THEN
     RAISE EXCEPTION 'Expected exact own payment and ledger evidence, got %', result;
+  END IF;
+
+  result := public.verify_processed_payment_for_sync_recovery(
+    'eeeeeeee-9999-4999-8999-999999999999',
+    'eeeeeeee-8888-4888-8888-888888888888',
+    '44444444-4444-4444-8444-444444444444',
+    2100,
+    'CASH',
+    'legacy post payment'
+  );
+  IF result->>'verified' <> 'true' OR result->>'paymentId' <> 'eeeeeeee-8888-4888-8888-888888888888' OR (result->>'ledgerEntryCount')::BIGINT <> 1 THEN
+    RAISE EXCEPTION 'Legacy POST_PAYMENT must verify exactly once, got %', result;
   END IF;
 
   result := public.verify_processed_payment_for_sync_recovery(
