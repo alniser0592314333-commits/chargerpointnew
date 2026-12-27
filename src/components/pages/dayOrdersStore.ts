@@ -1573,7 +1573,14 @@ export const reconcileAcceptedBusinessDay = async (
 ): Promise<void> => {
   if (command.commandType !== 'OPEN_DAY' && command.commandType !== 'CREATE_BUSINESS_DAY') return;
   const actorAdminId = String(command.actorAdminId || '');
-  if (!actorAdminId || getAuthorizedAdminContext().requireAuth().id !== actorAdminId) return;
+  const getActiveActorId = () => {
+    try {
+      return getAuthorizedAdminContext().requireAuth().id;
+    } catch {
+      return '';
+    }
+  };
+  if (!actorAdminId || getActiveActorId() !== actorAdminId) return;
   const payload = (command.payload || {}) as Record<string, any>;
   const result = (Array.isArray(response.result) ? response.result[0] : response.result) as Record<string, any> | undefined;
   const originalDayId = String(payload.id || payload.businessDayId || payload.business_day_id || command.aggregateId || '');
@@ -1881,7 +1888,7 @@ export const reconcileAcceptedBusinessDay = async (
     if (changed) mutationSnapshotsToUpdate.push(nextSnapshot);
   }
 
-  if (getAuthorizedAdminContext().requireAuth().id !== actorAdminId) return;
+  if (getActiveActorId() !== actorAdminId) return;
   await localDb.runTransaction(
     ['kvStore', 'outbox', 'optimisticOverlays', 'mutationSnapshots', 'syncHistory'],
     'readwrite',
