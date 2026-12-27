@@ -1740,7 +1740,7 @@ export class SyncEngine {
           finalCursor = pageCursor;
           finalState = nextFinalState;
 
-          finalPull = await this.transport.pullChanges(finalCursor);
+          finalPull = await pullForActiveAccount(finalCursor);
           if (
             finalPull.serverResetGeneration === undefined ||
             finalPull.serverResetGeneration !== expectedGeneration
