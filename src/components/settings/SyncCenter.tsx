@@ -68,7 +68,7 @@ const isMissingBusinessDayRecoveryItem = (item: OutboxRecord): boolean => {
   if (item.status === 'accepted' || item.status === 'syncing') return false;
   const error = String(item.lastError || '');
   const payload = (item.payload || {}) as any;
-  const dayId = String(payload.dayId || payload.day_id || '');
+  const dayId = String(payload.dayId || payload.day_id || payload.businessDayId || payload.business_day_id || '');
   return error === 'MISSING_BUSINESS_DAY' || error.startsWith('MISSING_BUSINESS_DAY:') || (
     item.commandType === 'CREATE_ORDER' && (
       /business day not found or closed|orders_day_id_fkey|business_days.*day_id|foreign key.*day_id/i.test(error) ||
@@ -159,7 +159,7 @@ export const SyncCenter: React.FC = () => {
     for (const item of outboxRecords) {
       if (!activeAdminId || item.actorAdminId !== activeAdminId || !isMissingBusinessDayRecoveryItem(item)) continue;
       const payload = (item.payload || {}) as any;
-      const dayId = String(payload.dayId || payload.day_id || '');
+      const dayId = String(payload.dayId || payload.day_id || payload.businessDayId || payload.business_day_id || '');
       if (dayId) groups.set(dayId, [...(groups.get(dayId) || []), item]);
     }
     return Array.from(groups.entries()).map(([dayId, commands]) => ({ dayId, commands }));
