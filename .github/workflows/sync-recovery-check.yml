@@ -17,7 +17,7 @@ on:
       - 'src/infrastructure/localDb/localDb.ts'
       - '.github/workflows/sync-recovery-check.yml'
   push:
-    branches: [fix/sync-recovery-network-retry]
+    branches: [fix/sync-recovery-network-retry, feat/one-click-sync-recovery]
   workflow_dispatch:
 permissions:
   contents: read
