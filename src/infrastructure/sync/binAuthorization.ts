@@ -8,6 +8,10 @@ type BinRequiredOutboxItem = {
   retryCount?: number;
 };
 
+/** Canonical and legacy payment command names accepted by the server dispatcher. */
+export const isPaymentOutboxCommandType = (commandType: string): boolean =>
+  commandType === 'CREATE_PAYMENT' || commandType === 'POST_PAYMENT';
+
 type TransientBinCredential = { actorAdminId: string; bin: string; expiresAt: number };
 const transientBinCredentials = new Map<string, TransientBinCredential>();
 
@@ -43,7 +47,7 @@ export const isPaymentProofRequiredOutboxCommand = (
   item: BinRequiredOutboxItem,
   historyAttemptCount?: number | null
 ): boolean => {
-  if (item.commandType !== 'CREATE_PAYMENT' || item.status === 'accepted' || item.status === 'syncing') return false;
+  if (!isPaymentOutboxCommandType(item.commandType) || item.status === 'accepted' || item.status === 'syncing') return false;
   const error = String(item.lastError || '');
   if (/^PAYMENT_PROOF_REQUIRED:/i.test(error)) return true;
   if (/^PAYMENT_ABSENCE_VERIFIED:/i.test(error)) return false;
@@ -59,7 +63,7 @@ export const isPaymentProofRequiredOutboxCommand = (
 
 /** A payment may leave the rejected state only after server absence proof and a fresh in-memory BIN. */
 export const hasVerifiedPaymentRetryAuthorization = (item: BinRequiredOutboxItem): boolean =>
-  item.commandType === 'CREATE_PAYMENT' &&
+  isPaymentOutboxCommandType(item.commandType) &&
   /^PAYMENT_ABSENCE_VERIFIED:/i.test(String(item.lastError || '')) &&
   Boolean(item.commandId && item.actorAdminId && getTransientBinCredential(item.commandId, item.actorAdminId));
 
@@ -71,16 +75,17 @@ export const isBinRequiredOutboxCommand = (item: BinRequiredOutboxItem): boolean
     'CANCEL_ORDER_ITEM',
     'CREATE_CUSTOMER_CREDIT',
     'CREATE_PAYMENT',
+    'POST_PAYMENT',
   ]);
   if (!binCommands.has(item.commandType)) return false;
 
   if (item.status === 'accepted' || item.status === 'syncing') return false;
   const payload = (item.payload || {}) as Record<string, unknown>;
   const error = String(item.lastError || '');
-  if (item.commandType === 'CREATE_PAYMENT' && /^PAYMENT_PROOF_REQUIRED:/i.test(error)) return false;
+  if (isPaymentOutboxCommandType(item.commandType) && /^PAYMENT_PROOF_REQUIRED:/i.test(error)) return false;
   if (item.commandId && item.actorAdminId && getTransientBinCredential(item.commandId, item.actorAdminId)) return false;
 
-  if (item.commandType === 'CREATE_PAYMENT') {
+  if (isPaymentOutboxCommandType(item.commandType)) {
     // Failed payments are never exposed for direct BIN retry until the repair
     // flow proves both the processed-command record and payment row are absent.
     if (item.status === 'rejected' || item.status === 'conflict') {
