@@ -270,7 +270,7 @@ export const SyncCenter: React.FC = () => {
   const activeHistoryByCommand = new Map(historyRecords.map(history => [history.commandId, history]));
   const activeFailedCount = ownedOutboxRecords.filter(
     (item) => isPaymentProofRequiredOutboxCommand(item) ||
-      isPaymentReconciliationCandidate(item, Number(activeHistoryByCommand.get(item.commandId)?.attemptCount || 0)) ||
+      isPaymentReconciliationCandidate(item, activeHistoryByCommand.get(item.commandId)?.attemptCount) ||
       ((item.status === 'rejected' || item.status === 'conflict') && !isMissingBusinessDayRecoveryItem(item))
   ).length;
 
@@ -683,7 +683,7 @@ export const SyncCenter: React.FC = () => {
         ) return false;
         const needsPaymentProof = isPaymentReconciliationCandidate(
           item,
-          Number(historyByCommand.get(item.commandId)?.attemptCount || 0)
+          historyByCommand.get(item.commandId)?.attemptCount
         );
         const absenceVerified = /^PAYMENT_ABSENCE_VERIFIED:/i.test(String(item.lastError || ''));
         return item.commandType !== 'CREATE_PAYMENT' || !needsPaymentProof || absenceVerified;
@@ -942,7 +942,7 @@ export const SyncCenter: React.FC = () => {
           item.actorAdminId === currentAdminId &&
           isPaymentReconciliationCandidate(
             item,
-            Number(paymentHistoryByCommand.get(item.commandId)?.attemptCount || 0)
+            paymentHistoryByCommand.get(item.commandId)?.attemptCount
           ) &&
           !attemptedPaymentIds.has(item.commandId)
         );
@@ -962,8 +962,10 @@ export const SyncCenter: React.FC = () => {
                 const originalError = String(item.lastError || '')
                   .replace(/^(?:PAYMENT_(?:PROOF_REQUIRED|ABSENCE_VERIFIED):\s*)+/i, '');
                 const explicitBinFailure = /BIN_REQUIRED|BIN is required|Invalid BIN|BIN_INVALID|Authorization required:\s*BIN/i.test(originalError);
+                const paymentHistoryEntry = paymentHistoryByCommand.get(item.commandId);
                 const wasInterruptedPending = ['pending', 'blocked'].includes(item.status) && (
-                  Number(paymentHistoryByCommand.get(item.commandId)?.attemptCount || 0) > 0 ||
+                  !paymentHistoryEntry ||
+                  Number(paymentHistoryEntry.attemptCount || 0) > 0 ||
                   /^PAYMENT_PROOF_REQUIRED:/i.test(String(item.lastError || ''))
                 );
                 if (
@@ -1147,7 +1149,7 @@ export const SyncCenter: React.FC = () => {
         const payload = (item.payload || {}) as Record<string, unknown>;
         const dayId = String(payload.dayId || payload.day_id || payload.businessDayId || payload.business_day_id || '');
         return (
-          (isPaymentReconciliationCandidate(item, Number(finalHistoryByCommand.get(item.commandId)?.attemptCount || 0)) &&
+          (isPaymentReconciliationCandidate(item, finalHistoryByCommand.get(item.commandId)?.attemptCount) &&
             !attemptedPaymentIds.has(item.commandId)) ||
           (isMissingBusinessDayRecoveryItem(item) && Boolean(dayId) && !attemptedDayIds.has(dayId)) ||
           (item.status === 'rejected' && isSafeTransportRetryError(item.lastError) &&
