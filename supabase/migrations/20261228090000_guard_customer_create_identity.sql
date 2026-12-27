@@ -143,8 +143,7 @@ BEGIN
       ''
     );
 
-    IF v_bin IS NULL OR v_bin !~ '^[0-9]{4,}
- THEN
+    IF v_bin IS NULL OR v_bin !~ '^[0-9]{4,}$' THEN
       RAISE EXCEPTION 'Authorization required: BIN is required for %', p_command_type
         USING ERRCODE = 'P4004';
     END IF;
