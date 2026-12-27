@@ -991,7 +991,7 @@ export const SyncCenter: React.FC = () => {
                 );
                 if (
                   result.safeToRetry &&
-                  (wasInterruptedPending || isSafeTransportRetryError(originalError) || explicitBinFailure)
+                  (wasInterruptedPending || isRetryableOutboxError(originalError) || explicitBinFailure)
                 ) {
                   // The server proved neither the processed-command row nor a payment
                   // row exists. Only now may this failed payment be exposed for fresh BIN.
