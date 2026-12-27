@@ -100,11 +100,11 @@ describe('per-aggregate causal ordering', () => {
       createdAt: '2026-12-01T09:00:00.000Z',
     } as OutboxRecord;
     const independent = {
-      ...record({ orderId: 'order-2', itemId: 'item-2' }),
+      ...record({ id: 'order-2' }),
       commandId: 'independent-order-2',
-      commandType: 'DELIVER_ORDER_ITEM',
-      aggregateType: 'order_items',
-      aggregateId: 'item-2',
+      commandType: 'UPDATE_ORDER',
+      aggregateType: 'orders',
+      aggregateId: 'order-2',
       status: 'pending',
       createdAt: '2026-12-01T10:00:00.000Z',
     } as OutboxRecord;
