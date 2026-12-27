@@ -194,7 +194,22 @@ describe('Phase 6.16: Online Create Day Forensic & Regression Suite', () => {
   });
 
   it('3. RPC failure does NOT mark command completed and retains last error', async () => {
-    supabaseClient.setSupabaseAuthToken('valid_token');
+    const mockToken = 'mock_valid_jwt_access_token_123';
+    supabaseClient.setSupabaseAuthToken(mockToken);
+    supabaseClient.saveStoredSupabaseAuthSession({
+      access_token: mockToken,
+      user: { id: 'admin-1', email: 'admin@system.local' },
+    });
+    const authFixture = JSON.parse(localStorage.getItem('app_auth_session') || '{}');
+    authFixture.userId = 'admin-1';
+    localStorage.setItem('app_auth_session', JSON.stringify(authFixture));
+    await localDb.setSyncState({
+      table: 'global',
+      lastAppliedChangeSequence: 0,
+      lastPulledAt: '2026-12-26T06:00:00.000Z',
+      resetGeneration: 1,
+      status: 'READY',
+    });
 
     vi.spyOn(supabaseClient, 'invokeSupabaseRpc').mockImplementation(async (fnName, payload: any) => {
       if (fnName === 'pull_canonical_changes') {
