@@ -99,6 +99,23 @@ describe('canonical business-day ID reconciliation', () => {
   });
 
   it('repoints and releases a rejected order when its recorded failure proves the old day foreign key is missing', async () => {
+    const engine = new SyncEngine({
+      pushCommand: async (): Promise<SyncCommandResponse> => ({ success: true, rpcReached: true }),
+      pullChanges: async (cursor: number): Promise<SyncPullResponse> => ({
+        changes: [],
+        latestSequence: cursor,
+        serverResetGeneration: 1,
+      }),
+    });
+    await engine.queueCommand(
+      'create-order-command',
+      'CREATE_ORDER',
+      'orders',
+      'local-order-id',
+      { id: 'local-order-id', dayId: 'local-day-id', customerId: 'customer-1' },
+      'device-1',
+      'admin-1'
+    );
     const order = (await localDb.listOutbox()).find(item => item.commandId === 'create-order-command')!;
     order.status = 'rejected';
     order.lastError = 'DATABASE_CONSTRAINT: violates foreign key constraint "orders_day_id_fkey"';
