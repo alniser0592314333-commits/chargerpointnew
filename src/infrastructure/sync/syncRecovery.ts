@@ -11,6 +11,23 @@ export function isIsoBusinessDate(value: unknown): value is string {
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
 
+export function isCanonicalPaymentLedgerRow(
+  row: Record<string, unknown>,
+  paymentId: string,
+  customerId: string,
+  amountMinor: number,
+  activeAdminId: string
+): boolean {
+  return Boolean(
+    activeAdminId &&
+    row.eventType === 'PAYMENT' &&
+    row.referenceId === paymentId &&
+    row.customerId === customerId &&
+    Number(row.amountMinor) === amountMinor &&
+    row.actorAdminId === activeAdminId
+  );
+}
+
 export interface AppliedPaymentEvidence {
   valid: boolean;
   reason?: string;
@@ -173,11 +190,7 @@ export async function reconcileAlreadyAppliedPayment(
     String(canonicalPayment.reference || '').trim() === String(payload.reference || '').trim()
   );
   const canonicalLedgerRows = (await localDb.list<Record<string, unknown>>('financialLedger')).filter(row =>
-    row.eventType === 'PAYMENT' &&
-    row.referenceId === proof.paymentId &&
-    row.customerId === customerId &&
-    Number(row.amountMinor) === amountMinor &&
-    (!row.actorAdminId || row.actorAdminId === activeAdminId)
+    isCanonicalPaymentLedgerRow(row, proof.paymentId!, customerId, amountMinor, activeAdminId)
   );
   if (!canonicalPaymentMatches || canonicalLedgerRows.length !== 1) {
     return { success: false, reason: 'CANONICAL_PAYMENT_OR_LEDGER_NOT_PRESENT_LOCALLY' };
