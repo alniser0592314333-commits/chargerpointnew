@@ -120,4 +120,19 @@ describe('sync repair diagnosis', () => {
     const result = buildSyncRepairSummary([command({ actorAdminId: undefined })], '');
     expect(result.transportRoots).toHaveLength(0);
   });
+  it('surfaces reset-generation commands as reconciliation work, never as a clean queue', () => {
+    const result = buildSyncRepairSummary([
+      command({
+        commandId: 'held-after-cloud-reset',
+        status: 'PENDING_RECONCILIATION',
+        lastError: undefined,
+      }),
+    ], 'admin-a');
+
+    expect(result.reconciliationRequired.map(item => item.commandId)).toEqual(['held-after-cloud-reset']);
+    expect(result.transportRoots).toHaveLength(0);
+    expect(result.blocked).toHaveLength(0);
+    expect(result.permanent).toHaveLength(0);
+  });
+
 });
