@@ -261,7 +261,7 @@ export async function reconcileAlreadyAppliedPayment(
  * and keeps descendants behind unresolved predecessors, while allowing unrelated
  * operations to continue instead of globally stalling the queue.
  */
-export function getOldestFirstSafeTransportRetries(
+export function getOldestFirstSafeRetryCommands(
   commands: OutboxRecord[],
   activeAdminId: string,
   isMissingBusinessDay: (command: OutboxRecord) => boolean,
