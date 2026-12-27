@@ -62,7 +62,8 @@ describe('sync repair diagnosis', () => {
         payload: { requiresBinAuthorization: true },
       }),
     ], 'admin-a');
-    expect(result.permanent.map(item => item.commandId)).toEqual(['payment-proof-required']);
+    expect(result.conflicts.map(item => item.commandId)).toEqual(['payment-proof-required']);
+    expect(result.permanent).toHaveLength(0);
     expect(result.binRequired).toHaveLength(0);
   });
 
