@@ -607,13 +607,16 @@ export const SyncCenter: React.FC = () => {
   // Unblock & Retry single outbox item
   const handleUnblockSingle = async (commandId: string) => {
     try {
+      const session = await authService.getCurrentSession();
+      const currentAdminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
+      if (!currentAdminId) return;
       const outbox = await localDb.listOutbox();
       const target = outbox.find((o) => o.commandId === commandId);
-      if (!target || target.status !== 'blocked') return;
+      if (!target || target.actorAdminId !== currentAdminId || target.status !== 'blocked') return;
       const targetHistory = await localDb.getHistoryByCommandId(commandId);
       const paymentNeedsProof = isPaymentReconciliationCandidate(
         target,
-        Number(targetHistory?.attemptCount || 0)
+        targetHistory?.attemptCount
       );
       const paymentAbsenceVerified = /^PAYMENT_ABSENCE_VERIFIED:/i.test(String(target.lastError || ''));
       if (paymentNeedsProof && !paymentAbsenceVerified) {
@@ -635,6 +638,8 @@ export const SyncCenter: React.FC = () => {
           : 'This command requires BIN authorization first.', 'error');
         return;
       }
+      const latestSession = await authService.getCurrentSession();
+      if (String((latestSession as any)?.userId ?? (latestSession as any)?.id ?? '') !== currentAdminId) return;
       if (target) {
         await transitionOutboxToPending(target);
         await refreshSyncData();
@@ -742,7 +747,12 @@ export const SyncCenter: React.FC = () => {
   // Remove single outbox item from queue
   const handleRemoveSingleOutbox = async (commandId: string) => {
     try {
-      const current = (await localDb.listOutbox()).find((item) => item.commandId === commandId);
+      const session = await authService.getCurrentSession();
+      const currentAdminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
+      if (!currentAdminId) return;
+      const current = (await localDb.listOutbox()).find((item) =>
+        item.commandId === commandId && item.actorAdminId === currentAdminId
+      );
       if (!current) return;
       if (current.status !== 'accepted') {
         showToast(locale === 'ar'
@@ -766,15 +776,25 @@ export const SyncCenter: React.FC = () => {
   const handleUnblockAll = async () => {
     try {
       setIsSyncing(true);
+      const session = await authService.getCurrentSession();
+      const currentAdminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
+      if (!currentAdminId) {
+        setIsSyncing(false);
+        showToast(locale === 'ar' ? 'تعذر التحقق من الحساب الحالي' : 'Could not verify the active account', 'error');
+        return;
+      }
       const outbox = await localDb.listOutbox();
       let count = 0;
       for (const item of outbox) {
         if (
+          item.actorAdminId === currentAdminId &&
           item.status === 'blocked' &&
           !isMissingBusinessDayRecoveryItem(item) &&
           !isBinRequiredOutboxCommand(item) &&
           !isPaymentProofRequiredOutboxCommand(item)
         ) {
+          const latestSession = await authService.getCurrentSession();
+          if (String((latestSession as any)?.userId ?? (latestSession as any)?.id ?? '') !== currentAdminId) break;
           await transitionOutboxToPending(item);
           count++;
         }
