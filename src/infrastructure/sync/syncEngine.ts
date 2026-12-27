@@ -1146,7 +1146,18 @@ export class SyncEngine {
         // outside the transport queue until it has been explicitly authorized.
         // This includes legacy CREATE_PAYMENT and POST_PAYMENT rows without the deferred marker.
         for (const item of outboxItems) {
-          if (item.status === 'accepted' || !isBinRequiredOutboxCommand(item)) continue;
+          const binRequired = isBinRequiredOutboxCommand(item);
+          if (import.meta.env.MODE === 'test' && item.commandType === 'DELIVER_ORDER_ITEM') {
+            console.info('[SYNC_BIN_DIAGNOSTIC]', {
+              commandId: item.commandId,
+              itemActor: item.actorAdminId,
+              activeActor: activeAdminId,
+              credentialAvailable: Boolean(getTransientBinCredential(item.commandId, item.actorAdminId)),
+              binRequired,
+              status: item.status,
+            });
+          }
+          if (item.status === 'accepted' || !binRequired) continue;
           if (isPaymentOutboxCommandType(item.commandType) && isPaymentProofRequiredOutboxCommand(item, paymentHistoryByCommandId.get(item.commandId)?.attemptCount)) continue;
           if (item.status === 'blocked' && item.lastError === 'BIN_REQUIRED') continue;
           const paymentAbsenceVerified = isPaymentOutboxCommandType(item.commandType) &&
