@@ -267,14 +267,16 @@ export const SyncCenter: React.FC = () => {
 
   const blockedCount = ownedOutboxRecords.filter((i) => i.status === 'blocked').length;
 
+  const activeHistoryByCommand = new Map(historyRecords.map(history => [history.commandId, history]));
   const activeFailedCount = ownedOutboxRecords.filter(
-    (i) => isPaymentProofRequiredOutboxCommand(i) ||
-      ((i.status === 'rejected' || i.status === 'conflict') && !isMissingBusinessDayRecoveryItem(i))
+    (item) => isPaymentProofRequiredOutboxCommand(item) ||
+      isPaymentReconciliationCandidate(item, Number(activeHistoryByCommand.get(item.commandId)?.attemptCount || 0)) ||
+      ((item.status === 'rejected' || item.status === 'conflict') && !isMissingBusinessDayRecoveryItem(item))
   ).length;
 
   const failedCount = activeFailedCount;
   const safeTransportRetryCount = ownedOutboxRecords.filter(
-    (item) => item.status === 'rejected' &&
+    (item) => item.status === 'rejected' && item.commandType !== 'CREATE_PAYMENT' &&
       isSafeTransportRetryError(item.lastError) && !isBinRequiredOutboxCommand(item)
   ).length;
   const missingDayRecoveryCount = ownedOutboxRecords.filter(isMissingBusinessDayRecoveryItem).length;
@@ -657,11 +659,21 @@ export const SyncCenter: React.FC = () => {
       if (!currentAdminId) throw new Error('ACTIVE_ACCOUNT_NOT_VERIFIED');
 
       const outbox = await localDb.listOutbox();
-      const selected = outbox.filter((item) =>
-        commandIds.includes(item.commandId) &&
-        item.actorAdminId === currentAdminId &&
-        isBinRequiredOutboxCommand(item)
-      );
+      const history = await localDb.listHistory();
+      const historyByCommand = new Map(history.map(record => [record.commandId, record]));
+      const selected = outbox.filter((item) => {
+        if (
+          !commandIds.includes(item.commandId) ||
+          item.actorAdminId !== currentAdminId ||
+          !isBinRequiredOutboxCommand(item)
+        ) return false;
+        const needsPaymentProof = isPaymentReconciliationCandidate(
+          item,
+          Number(historyByCommand.get(item.commandId)?.attemptCount || 0)
+        );
+        const absenceVerified = /^PAYMENT_ABSENCE_VERIFIED:/i.test(String(item.lastError || ''));
+        return item.commandType !== 'CREATE_PAYMENT' || !needsPaymentProof || absenceVerified;
+      });
       if (selected.length !== commandIds.length) {
         throw new Error('BIN_BATCH_CHANGED_OR_ACCOUNT_MISMATCH');
       }
