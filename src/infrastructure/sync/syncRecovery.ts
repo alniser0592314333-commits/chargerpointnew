@@ -91,6 +91,7 @@ export async function reconcileAlreadyAppliedPayment(
 
   const { data: proof, error } = await rpcVerifyProcessedPaymentForSyncRecovery({
     commandId: command.commandId,
+    paymentId: String(payload.id ?? ''),
     customerId,
     amountMinor,
     paymentMethod,
