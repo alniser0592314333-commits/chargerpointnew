@@ -56,6 +56,45 @@ describe('Outbox Dependency Revalidation & Automated Unblocking (Phase 2)', () =
     clearTransientBinCredential('payment-proof-barrier', 'admin-1');
   });
 
+  it('retries a proven-absent payment after fresh BIN even when the original error was BIN_REQUIRED', async () => {
+    const pushed: string[] = [];
+    const engine = new SyncEngine({
+      pushCommand: async (request): Promise<SyncCommandResponse> => {
+        pushed.push(request.commandId);
+        return { success: true, rpcReached: true };
+      },
+      pullChanges: async (cursor: number): Promise<SyncPullResponse> => ({
+        changes: [],
+        latestSequence: cursor,
+        serverResetGeneration: 1,
+      }),
+    });
+    await engine.queueCommand(
+      'payment-bin-required-after-proof',
+      'CREATE_PAYMENT',
+      'payments',
+      'payment-bin-required',
+      { requiresBinAuthorization: true },
+      'device-1',
+      'admin-1'
+    );
+    const outboxItem = await localDb.getOutbox('payment-bin-required-after-proof');
+    const history = await localDb.getHistoryByCommandId('payment-bin-required-after-proof');
+    await localDb.saveOutbox({
+      ...outboxItem!,
+      status: 'rejected',
+      retryCount: 1,
+      lastError: 'PAYMENT_ABSENCE_VERIFIED: BIN_REQUIRED',
+    });
+    await localDb.saveHistory({ ...history!, attemptCount: 1, state: 'PENDING' });
+    setTransientBinCredential('payment-bin-required-after-proof', 'admin-1', '1234');
+
+    await engine.synchronize();
+
+    expect(pushed).toEqual(['payment-bin-required-after-proof']);
+    clearTransientBinCredential('payment-bin-required-after-proof', 'admin-1');
+  });
+
   it('blocks an interrupted pending payment even when a stale transient BIN remains in memory', async () => {
     const pushed: string[] = [];
     const engine = new SyncEngine({
