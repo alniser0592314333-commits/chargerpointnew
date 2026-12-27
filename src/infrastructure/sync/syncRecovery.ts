@@ -31,11 +31,11 @@ export function verifyAppliedPaymentEvidence(
 
   if (
     proof.commandId !== command.commandId ||
-    proof.paymentId !== command.commandId ||
+    String(proof.paymentId || '') !== String(payload.id || command.commandId) ||
     proof.customerId !== customerId ||
     Number(proof.amountMinor) !== amountMinor ||
     String(proof.paymentMethod || '').toUpperCase() !== paymentMethod ||
-    (reference && String(proof.reference || '').trim() !== reference) ||
+    String(proof.reference || '').trim() !== reference ||
     Number(proof.ledgerEntryCount) !== 1 ||
     Number(proof.ledgerTotalMinor) !== amountMinor
   ) {
