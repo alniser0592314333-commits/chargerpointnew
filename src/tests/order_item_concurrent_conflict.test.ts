@@ -7,7 +7,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { localDb } from '../infrastructure/localDb/localDb';
 import { SyncEngine, ServerSyncTransport, SyncCommandRequest, SyncCommandResponse, SyncPullResponse, ChangeLogEntry } from '../infrastructure/sync/syncEngine';
 import { initializeCanonicalSyncState, setTestAppAuthSession } from './utils/testSetup';
-import { setTransientBinCredential } from '../infrastructure/sync/binAuthorization';
+import { getTransientBinCredential, setTransientBinCredential } from '../infrastructure/sync/binAuthorization';
 import { authService } from '../services/auth/authService';
 
 interface ServerOrderItem {
@@ -294,17 +294,21 @@ describe('Multi-Device Same-Order-Item Concurrent Conflict Integration Suite', (
     setTestAppAuthSession();
     const activeSessionadmin_1 = JSON.parse(localStorage.getItem('app_auth_session') || '{}');
     localStorage.setItem('app_auth_session', JSON.stringify({ ...activeSessionadmin_1, userId: 'admin_1' }));
-    setTransientBinCredential(cmdDeliverId, 'admin_1', '9999');
     await engineA.queueCommand(
       cmdDeliverId,
       'DELIVER_ORDER_ITEM',
       'order_items',
       targetItemId,
-      { orderItemId: targetItemId, orderId: 'ord-100', bin: '9999', resetGeneration: 1 },
+      { orderItemId: targetItemId, orderId: 'ord-100', requiresBinAuthorization: true, resetGeneration: 1 },
       'device_A_phone',
       'admin_1',
       initialExpectedVersion
     );
+    setTransientBinCredential(cmdDeliverId, 'admin_1', '9999');
+    expect(getTransientBinCredential(cmdDeliverId, 'admin_1')).toBe('9999');
+    const queuedDeliver = await localDb.getOutbox(cmdDeliverId);
+    expect(queuedDeliver?.payload).not.toHaveProperty('bin');
+    expect(queuedDeliver?.payload).toMatchObject({ requiresBinAuthorization: true });
     const syncResA = await engineA.synchronize();
     expect(syncResA.pushed).toBe(0);
     const deliverRecordA = await localDb.getOutbox(cmdDeliverId);
