@@ -866,7 +866,7 @@ export const SyncCenter: React.FC = () => {
     const attemptedTransportIds = new Set<string>();
     let reconciledPayments = 0;
     let unresolvedPayments = 0;
-    let schedulerPassUsed = false;
+    const schedulerPassSignatures = new Set<string>();
     let waitingForBin = false;
 
     let schedulerPassError: string | null = null;
@@ -1005,14 +1005,22 @@ export const SyncCenter: React.FC = () => {
         }
 
         outbox = await localDb.listOutbox();
-        const hasUnclassifiedBlocked = outbox.some(item =>
-          item.actorAdminId === currentAdminId &&
-          item.status === 'blocked' &&
-          !isMissingBusinessDayRecoveryItem(item) &&
-          !isBinRequiredOutboxCommand(item)
-        );
-        if (hasUnclassifiedBlocked && !schedulerPassUsed) {
-          schedulerPassUsed = true;
+        const unclassifiedBlocked = outbox
+          .filter(item =>
+            item.actorAdminId === currentAdminId &&
+            item.status === 'blocked' &&
+            !isMissingBusinessDayRecoveryItem(item) &&
+            !isBinRequiredOutboxCommand(item) &&
+            !isPaymentProofRequiredOutboxCommand(item)
+          )
+          .sort((a, b) => a.commandId.localeCompare(b.commandId));
+        const blockedSignature = JSON.stringify(unclassifiedBlocked.map(item => [
+          item.commandId,
+          item.status,
+          String(item.lastError || ''),
+        ]));
+        if (unclassifiedBlocked.length > 0 && !schedulerPassSignatures.has(blockedSignature)) {
+          schedulerPassSignatures.add(blockedSignature);
           await runSchedulerPass();
           didWork = true;
           continue;
