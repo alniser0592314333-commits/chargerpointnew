@@ -9,7 +9,7 @@ DECLARE
   result JSONB;
 BEGIN
   BEGIN
-    PERFORM public.execute_sync_command__session_guarded_impl(
+    PERFORM public.execute_sync_command(
       'aaaaaaaa-1111-4111-8111-111111111111',
       'CREATE_CUSTOMER',
       NULL,
@@ -25,7 +25,7 @@ BEGIN
   END;
 
   BEGIN
-    PERFORM public.execute_sync_command__session_guarded_impl(
+    PERFORM public.execute_sync_command(
       'aaaaaaaa-3333-4333-8333-333333333333',
       'CREATE_CUSTOMER',
       NULL,
@@ -40,7 +40,7 @@ BEGIN
     END IF;
   END;
 
-  result := public.execute_sync_command__session_guarded_impl(
+  result := public.execute_sync_command(
     'aaaaaaaa-2222-4222-8222-222222222222',
     'CREATE_CUSTOMER',
     NULL,
