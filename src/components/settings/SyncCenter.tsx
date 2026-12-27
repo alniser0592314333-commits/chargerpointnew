@@ -1209,7 +1209,7 @@ export const SyncCenter: React.FC = () => {
       // Finish with one guarded scheduler pass so every operation proven safe
       // during diagnosis is actually released. Payment-proof and reconciliation
       // blockers remain excluded by SyncEngine; BIN work pauses above.
-      if (!waitingForBin && online) {
+      if (!waitingForBin && isOnline) {
         await runSchedulerPass();
       }
 
