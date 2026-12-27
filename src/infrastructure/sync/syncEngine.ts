@@ -996,6 +996,12 @@ export class SyncEngine {
         }
       }
 
+      // Normalize interrupted commands once at the start of this sync cycle.
+      // Running this inside the scheduler loop would immediately re-queue a
+      // command that just failed and erase its failure evidence before the UI
+      // or repair flow can inspect it.
+      await this.resumePendingOutbox();
+
       // 1. Dependency-aware execution of Outbox commands
       const scheduler = new OutboxScheduler();
       const previouslyBlocked = new Set<ID>();
@@ -1085,10 +1091,6 @@ export class SyncEngine {
           }
         }
 
-        // Background sync can enter synchronize() without going through the
-        // manual bridge. Normalize interrupted commands here as well, so a payment
-        // left in "syncing" is proof-gated before it can become a push candidate.
-        await this.resumePendingOutbox();
         const outboxItems = await localDb.listOutbox();
         const paymentHistoryByCommandId = new Map<string, SyncHistoryRecord | null>();
         await Promise.all(outboxItems
