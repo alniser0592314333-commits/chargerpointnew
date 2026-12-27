@@ -195,8 +195,8 @@ export const SyncRepairPanel: React.FC<Props> = ({
           <div className="flex items-start gap-2 text-xs text-amber-800 dark:text-amber-300">
             <Lock className="w-4 h-4 shrink-0" />
             <span>{ar
-              ? summary.reconciliationRequired.length + ' عملية محفوظة بانتظار مطابقة البيانات المحلية مع الخادم بعد إعادة ضبط سابقة. لن نرسلها أو نحررها تلقائياً؛ يلزم إجراء Local → Online reconciliation صريح.'
-              : summary.reconciliationRequired.length + ' commands are held pending local-to-server reconciliation after a prior cloud reset. They will not be uploaded or released automatically; an explicit Local → Online reconciliation is required.'}</span>
+              ? summary.reconciliationRequired.length + ' عملية محفوظة بانتظار تأكيد جيل الخادم ومطابقة نسخ السجلات المحلية. لن يعيد المحرك إرسالها عشوائياً؛ يحرر فقط ما يجتاز التحقق، وتبقى العمليات المتعارضة محجوبة. إذا كانت إعادة ضبط سحابي مقصودة، يلزم أولاً إجراء Local → Online reconciliation الصريح.'
+              : summary.reconciliationRequired.length + ' commands are held until the server reset generation is confirmed and local aggregate versions are checked. The engine releases only commands that pass validation; conflicts remain held. If an intentional cloud reset is pending, an explicit Local → Online reconciliation must happen first.'}</span>
           </div>
           {renderCommandList(summary.reconciliationRequired)}
         </div>
