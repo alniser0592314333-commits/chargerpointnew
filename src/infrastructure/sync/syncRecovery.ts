@@ -69,7 +69,6 @@ export async function reconcileAlreadyAppliedPayment(
   if (!command || command.actorAdminId !== activeAdminId) {
     return { success: false, reason: 'COMMAND_NOT_FOUND_FOR_ACTIVE_ACCOUNT' };
   }
-  const conflictText = String(command.lastError || '');
   if (!isPotentiallyAppliedPaymentConflict(command)) {
     return { success: false, reason: 'NOT_A_RECONCILABLE_PAYMENT_CONFLICT' };
   }
@@ -130,9 +129,8 @@ export async function reconcileAlreadyAppliedPayment(
   if (
     !latestCommand ||
     latestCommand.actorAdminId !== activeAdminId ||
-    !['rejected', 'conflict'].includes(latestCommand.status) ||
-    JSON.stringify(latestCommand.payload) !== JSON.stringify(command.payload) ||
-    !/IDEMPOTENCY_CONFLICT|Idempotency Conflict/i.test(String(latestCommand.lastError || ''))
+    !isPotentiallyAppliedPaymentConflict(latestCommand) ||
+    JSON.stringify(latestCommand.payload) !== JSON.stringify(command.payload)
   ) {
     return { success: false, reason: 'LOCAL_COMMAND_CHANGED_DURING_RECONCILIATION' };
   }
