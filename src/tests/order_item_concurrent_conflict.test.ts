@@ -279,6 +279,8 @@ describe('Multi-Device Same-Order-Item Concurrent Conflict Integration Suite', (
     expect(serverTransport.serverLedger).toHaveLength(0);
 
     const cmdDeliverId = 'cmd-devA-deliver-lose';
+    const activeSessionadmin_1 = JSON.parse(localStorage.getItem('app_auth_session') || '{}');
+    localStorage.setItem('app_auth_session', JSON.stringify({ ...activeSessionadmin_1, userId: 'admin_1' }));
     setTransientBinCredential(cmdDeliverId, 'admin_1', '9999');
     await engineA.queueCommand(
       cmdDeliverId,
@@ -290,8 +292,6 @@ describe('Multi-Device Same-Order-Item Concurrent Conflict Integration Suite', (
       'admin_1',
       initialExpectedVersion
     );
-    const activeSessionadmin_1 = JSON.parse(localStorage.getItem('app_auth_session') || '{}');
-    localStorage.setItem('app_auth_session', JSON.stringify({ ...activeSessionadmin_1, userId: 'admin_1' }));
     const syncResA = await engineA.synchronize();
     expect(syncResA.pushed).toBe(0);
     const deliverRecordA = await localDb.getOutbox(cmdDeliverId);
