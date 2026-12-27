@@ -360,10 +360,6 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d sync_recovery_payment_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261227090000_verify_processed_payment_for_sync_recovery.sql
-      - name: Verify payment recovery proof account isolation and exactly-once ledger guard
-        env:
-          PGPASSWORD: postgres
-        run: psql -h localhost -U postgres -d sync_recovery_payment_test -v ON_ERROR_STOP=1 -f supabase/tests/sync_recovery_payment_migration_runtime.test.sql
       - name: Apply processed-payment deletion classification and no-replay safeguards
         env:
           PGPASSWORD: postgres
@@ -376,6 +372,10 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d sync_recovery_payment_test -v ON_ERROR_STOP=1 -f supabase/tests/sync_command_expected_actor_guard_runtime.test.sql
+      - name: Verify payment recovery proof account isolation and exactly-once ledger guard
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d sync_recovery_payment_test -v ON_ERROR_STOP=1 -f supabase/tests/sync_recovery_payment_migration_runtime.test.sql
       - name: Verify single active administrator session and bounded login history
         env:
           PGPASSWORD: postgres
