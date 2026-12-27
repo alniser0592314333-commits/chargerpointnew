@@ -131,6 +131,13 @@ describe('RPC retry classification', () => {
     expect(isRetryableOutboxError('RPC: SQLSTATE 42883 undefined function')).toBe(false);
   });
 
+  it('retries expired sessions but never retries permission denials', () => {
+    expect(isRetryableOutboxError('AUTHENTICATION: SQLSTATE 28000 session expired')).toBe(true);
+    expect(isRetryableOutboxError('AUTHENTICATION: HTTP 401 JWT expired')).toBe(true);
+    expect(isRetryableOutboxError('AUTHENTICATION: HTTP 403 permission denied')).toBe(false);
+    expect(isRetryableOutboxError('AUTHENTICATION: SQLSTATE 42501 insufficient privileges')).toBe(false);
+  });
+
   it('retries explicit transient server responses and timeouts', () => {
     expect(isRetryableOutboxError('RPC: HTTP 503 service unavailable')).toBe(true);
     expect(isRetryableOutboxError('SERVER: HTTP 504 gateway timeout')).toBe(true);
