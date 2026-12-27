@@ -922,7 +922,7 @@ export const SyncCenter: React.FC = () => {
                 }
                 const originalError = String(item.lastError || '')
                   .replace(/^(?:PAYMENT_(?:PROOF_REQUIRED|ABSENCE_VERIFIED):\s*)+/i, '');
-                const explicitBinFailure = /BIN_REQUIRED|BIN is required|Authorization required:\s*BIN/i.test(originalError);
+                const explicitBinFailure = /BIN_REQUIRED|BIN is required|Invalid BIN|BIN_INVALID|Authorization required:\s*BIN/i.test(originalError);
                 const wasInterruptedPending = ['pending', 'blocked'].includes(item.status) && (
                   Number(paymentHistoryByCommand.get(item.commandId)?.attemptCount || 0) > 0 ||
                   /^PAYMENT_PROOF_REQUIRED:/i.test(String(item.lastError || ''))
