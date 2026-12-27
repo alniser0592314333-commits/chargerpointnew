@@ -16,7 +16,7 @@ export function isPaymentReconciliationCandidate(
 ): boolean {
   return command.commandType === 'CREATE_PAYMENT' && (
     ['rejected', 'conflict'].includes(command.status) ||
-    (command.status === 'pending' && (
+    (['pending', 'blocked'].includes(command.status) && (
       Number(command.retryCount) > 0 ||
       historyAttemptCount > 0 ||
       /^PAYMENT_PROOF_REQUIRED:/i.test(String(command.lastError || ''))
