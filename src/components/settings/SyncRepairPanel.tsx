@@ -108,6 +108,12 @@ export const SyncRepairPanel: React.FC<Props> = ({
         ? 'الطلب يشير إلى يوم عمل مفقود، لكن معرّف اليوم غير موجود في بيانات العملية. أوقفنا الإصلاح التلقائي حتى لا نربطه بيوم خاطئ.'
         : 'The order reports a missing business day, but its payload has no business-day ID. Automatic recovery is stopped to avoid attaching it to the wrong day.';
     }
+    const paymentProofError = String(item.lastError || history?.errorMessage || '');
+    if (/PAYMENT_PROOF_REQUIRED:.*PROCESSED_COMMAND_WITHOUT_PAYMENT/i.test(paymentProofError)) {
+      return ar
+        ? 'الخادم لديه سجل يؤكد أن أمر الدفعة عولج سابقاً، لكن سجل الدفعة المقابل غير موجود. أوقفنا إعادة الإرسال لأن تكرار الدفعة قد يسبب خللاً مالياً؛ الحالة تحتاج مطابقة مالية على الخادم.'
+        : 'The server has an idempotency record showing this payment command was processed, but its payment row is missing. Replay is blocked because it could duplicate a financial operation; this requires server-side financial reconciliation.';
+    }
     const paymentProofPending = isPaymentOutboxCommandType(item.commandType) &&
       isPaymentReconciliationCandidate(item, history?.attemptCount) &&
       !/^PAYMENT_ABSENCE_VERIFIED:/i.test(String(item.lastError || ''));
