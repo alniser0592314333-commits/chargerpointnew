@@ -1,5 +1,6 @@
 import { globalSyncEngine, applyRemoteChange, resetCanonicalReadModelsForReplay, setTransactionCommittedHook } from '../../components/pages/dayOrdersStore';
 import { localDb } from '../localDb/localDb';
+import { authService } from '../../services/auth/authService';
 
 export class SyncBridge {
   private isSyncing = false;
@@ -126,6 +127,24 @@ export class SyncBridge {
       let pulledCount = 0;
 
       try {
+        const initialSession = await authService.getCurrentSession();
+        const activeAdminId = String((initialSession as any)?.userId ?? (initialSession as any)?.id ?? '');
+        if (!activeAdminId) return { pulled: 0 };
+
+        const assertActiveAccount = async () => {
+          const session = await authService.getCurrentSession();
+          const currentAdminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
+          if (currentAdminId !== activeAdminId) {
+            throw new Error('ACTIVE_ACCOUNT_CHANGED_DURING_PULL_ONLY_RELOAD');
+          }
+          const storage = (globalThis as any).localStorage;
+          const raw = storage?.getItem?.('app_auth_session') ?? null;
+          const stored = raw ? JSON.parse(raw) : null;
+          if (String(stored?.userId || '') !== activeAdminId) {
+            throw new Error('ACTIVE_ACCOUNT_CHANGED_DURING_PULL_ONLY_RELOAD');
+          }
+        };
+
         // 1. Get current sequence cursor
         const syncState = (await localDb.getSyncState('global')) || {
           table: 'global',
@@ -142,7 +161,10 @@ export class SyncBridge {
 
         // A reset must use the authoritative reconciliation flow before any deltas apply.
         while (true) {
+          await assertActiveAccount();
           const pullRes = await (globalSyncEngine as any).transport.pullChanges(cursor, 500);
+          // A response fetched under a different account must never be applied locally.
+          await assertActiveAccount();
 
           if (
             syncState.status === 'RECONCILIATION_REQUIRED' ||
@@ -186,15 +208,25 @@ export class SyncBridge {
           if (sortedChanges.length > 0) {
             await localDb.runTransaction(['kvStore', 'syncState'], 'readwrite', async (tx) => {
               for (const change of sortedChanges) {
+                await assertActiveAccount();
                 if (globalSyncEngine.onDeltaApplied) await globalSyncEngine.onDeltaApplied(change, tx);
                 else await applyRemoteChange(change, tx);
+                await assertActiveAccount();
               }
+              await assertActiveAccount();
               localDb.setSyncStateWithTx(tx, nextState);
             });
           } else {
             // The server scanned a page containing only other admins' purchase
             // changes. Commit its scan cursor so later visible changes aren't starved.
+            await assertActiveAccount();
             await localDb.runTransaction(['syncState'], 'readwrite', (tx) => {
+              const storage = (globalThis as any).localStorage;
+              const raw = storage?.getItem?.('app_auth_session') ?? null;
+              const stored = raw ? JSON.parse(raw) : null;
+              if (String(stored?.userId || '') !== activeAdminId) {
+                throw new Error('ACTIVE_ACCOUNT_CHANGED_DURING_PULL_ONLY_RELOAD');
+              }
               localDb.setSyncStateWithTx(tx, nextState);
             });
           }
