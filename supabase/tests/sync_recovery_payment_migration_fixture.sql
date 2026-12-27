@@ -10,13 +10,13 @@ GRANT USAGE ON SCHEMA auth TO authenticated;
 GRANT EXECUTE ON FUNCTION auth.uid() TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.assert_my_account_session_active()
-RETURNS VOID LANGUAGE plpgsql AS $
+RETURNS VOID LANGUAGE plpgsql AS $$
 BEGIN
   IF current_setting('test.account_session_active', TRUE) = 'false' THEN
     RAISE EXCEPTION 'Inactive account session' USING ERRCODE = 'P0001';
   END IF;
 END;
-$;
+$$;
 
 CREATE TABLE public.admins (
   id UUID PRIMARY KEY,
