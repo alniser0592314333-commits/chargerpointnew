@@ -10,6 +10,8 @@ on:
       - 'src/components/settings/SyncRepairPanel.test.tsx'
       - 'src/infrastructure/sync/syncRecovery.ts'
       - 'src/infrastructure/sync/syncRecovery.test.ts'
+      - 'src/services/supabase/client.ts'
+      - 'supabase/migrations/20261227090000_verify_processed_payment_for_sync_recovery.sql'
       - 'src/tests/sync.test.ts'
       - 'src/tests/outbox_dependency_revalidation.test.ts'
       - 'src/tests/phase6_16_online_create_day_pipeline.test.ts'
