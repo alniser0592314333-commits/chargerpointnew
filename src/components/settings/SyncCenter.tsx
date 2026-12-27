@@ -869,10 +869,15 @@ export const SyncCenter: React.FC = () => {
     let schedulerPassUsed = false;
     let waitingForBin = false;
 
+    let schedulerPassError: string | null = null;
     const runSchedulerPass = async () => {
       setIsSyncing(true);
       try {
         await globalSyncBridge.requestManualSync();
+        schedulerPassError = null;
+      } catch (error: any) {
+        schedulerPassError = String(error?.message || error || 'SYNC_PASS_FAILED');
+        console.warn('Repair scheduler pass failed; continuing diagnosis:', error);
       } finally {
         await refreshSyncData();
         setIsSyncing(false);
@@ -1103,6 +1108,14 @@ export const SyncCenter: React.FC = () => {
             ? 'وصلنا حد جولات الإصلاح الآمن؛ بقيت عمليات لم تُجرّب بعد، ويمكن متابعة الإصلاح.'
             : 'The safe repair pass limit was reached; some commands remain for a later repair run.',
           'info'
+        );
+      }
+      if (schedulerPassError) {
+        showToast(
+          locale === 'ar'
+            ? 'تعذر إكمال إحدى دورات المزامنة: ' + schedulerPassError + '. بقيت العمليات محفوظة ويمكن متابعة التشخيص.'
+            : 'A sync pass could not complete: ' + schedulerPassError + '. Commands remain preserved for diagnosis.',
+          'error'
         );
       }
       if (waitingForBin) {
