@@ -7,6 +7,7 @@ import { installSyncDiagnosticGlobalHandlers, recordSyncDiagnosticEvent } from '
 
 installSyncDiagnosticGlobalHandlers();
 import { localDb, OutboxRecord, SyncHistoryRecord } from '../localDb/localDb';
+import { authService } from '../../services/auth/authService';
 import {
   clearTransientBinCredential,
   getTransientBinCredential,
@@ -693,16 +694,21 @@ export class SyncEngine {
 
     this.isSyncing = true;
     const activeAdminId = getActiveAdminIdForSync();
-    const assertSyncAccount = () => {
+    const assertSyncAccount = async () => {
       if (!activeAdminId || getActiveAdminIdForSync() !== activeAdminId) {
+        throw new Error('ACTIVE_ACCOUNT_CHANGED_DURING_SYNC');
+      }
+      const session = await authService.getCurrentSession();
+      const authenticatedAdminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
+      if (authenticatedAdminId !== activeAdminId || getActiveAdminIdForSync() !== activeAdminId) {
         throw new Error('ACTIVE_ACCOUNT_CHANGED_DURING_SYNC');
       }
     };
     const pullForActiveAccount = async (cursor: number, limit?: number): Promise<SyncPullResponse> => {
-      assertSyncAccount();
+      await assertSyncAccount();
       const response = await this.transport.pullChanges(cursor, limit);
       // Do not apply a page fetched while the signed-in account changed in flight.
-      assertSyncAccount();
+      await assertSyncAccount();
       return response;
     };
     syncEventEmitter.emit({ type: 'sync_started', timestamp: new Date().toISOString() });
@@ -1464,9 +1470,10 @@ export class SyncEngine {
           // Re-read the active account after all local awaits and immediately before
           // the RPC starts. If the user switched accounts mid-cycle, keep the same
           // command pending; never send it with another account's bearer token.
-          if (!activeAdminId || item.actorAdminId !== activeAdminId || getActiveAdminIdForSync() !== activeAdminId) {
+          if (!activeAdminId || item.actorAdminId !== activeAdminId) {
             throw new Error('ACTIVE_ACCOUNT_CHANGED_DURING_SYNC');
           }
+          await assertSyncAccount();
           const res = await this.transport.pushCommand({
             commandId: item.commandId,
             commandType: item.commandType,
@@ -1526,6 +1533,9 @@ export class SyncEngine {
               timestamp: new Date().toISOString(),
             });
           } else {
+            if (res.code === 'ACTIVE_ACCOUNT_CHANGED_DURING_SYNC') {
+              throw new Error('ACTIVE_ACCOUNT_CHANGED_DURING_SYNC');
+            }
             const classification = classifySyncError(res);
             history.state = classification.errorClass === 'CONFLICT' ? 'CONFLICT' : 'FAILED';
             history.failureStage = classification.failureStage;
@@ -1622,7 +1632,30 @@ export class SyncEngine {
           }
         } catch (err: any) {
           const errMsg = err?.message || 'Network error';
-          if (rpcReachedForCommand && errMsg === 'ACTIVE_ACCOUNT_CHANGED_DURING_DAY_RECONCILIATION') {
+          if (errMsg === 'ACTIVE_ACCOUNT_CHANGED_DURING_SYNC') {
+            // The server-side actor guard refused dispatch, or the local account
+            // changed before the request started. Keep the original command pending.
+            history.rpcReached = rpcReachedForCommand;
+            history.failureStage = rpcReachedForCommand ? 'LOCAL_GUARD' : 'LOCAL';
+            history.errorClass = 'ACCOUNT_SCOPE';
+            history.retryEligible = true;
+            history.state = 'PENDING';
+            history.errorMessage = errMsg;
+            history.updatedAt = new Date().toISOString();
+            item.status = 'pending';
+            item.retryCount = history.attemptCount;
+            item.lastError = `ACCOUNT_CHANGED_BEFORE_SERVER_EXECUTION: ${errMsg}`;
+            item.payload = redactBinCredentialFromPayload(item.payload);
+            await this.persistCommandState(item, history);
+            syncEventEmitter.emit({
+              type: 'command_status_changed',
+              commandId: item.commandId,
+              groupId: item.groupId,
+              newState: 'PENDING',
+              error: item.lastError,
+              timestamp: new Date().toISOString(),
+            });
+          } else if (rpcReachedForCommand && errMsg === 'ACTIVE_ACCOUNT_CHANGED_DURING_DAY_RECONCILIATION') {
             // The server accepted the command, but the account changed before its
             // canonical local IDs could be reconciled. Keep the exact idempotency
             // key and optimistic state pending; the owning account can replay the
