@@ -1572,6 +1572,14 @@ export const reconcileAcceptedBusinessDay = async (
   response: SyncCommandResponse
 ): Promise<void> => {
   if (command.commandType !== 'OPEN_DAY' && command.commandType !== 'CREATE_BUSINESS_DAY') return;
+  const actorAdminId = String(command.actorAdminId || '');
+  let activeActorId = '';
+  try {
+    activeActorId = getAuthorizedAdminContext().requireAuth().id;
+  } catch {
+    return;
+  }
+  if (!actorAdminId || activeActorId !== actorAdminId) return;
   const payload = (command.payload || {}) as Record<string, any>;
   const result = (Array.isArray(response.result) ? response.result[0] : response.result) as Record<string, any> | undefined;
   const originalDayId = String(payload.id || payload.businessDayId || payload.business_day_id || command.aggregateId || '');
