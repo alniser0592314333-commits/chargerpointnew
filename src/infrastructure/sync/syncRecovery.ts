@@ -28,6 +28,80 @@ export function isCanonicalPaymentLedgerRow(
   );
 }
 
+
+export interface CustomerCreateRecoveryRow {
+  id?: unknown;
+  phone?: unknown;
+  status?: unknown;
+}
+
+export type CustomerCreateRecoveryAssessment =
+  | { safeToRetry: true }
+  | { safeToRetry: false; reason: 'ACCOUNT_MISMATCH' | 'NOT_A_RETRYABLE_CUSTOMER_CREATE' | 'CUSTOMER_ID_MISSING' | 'CUSTOMER_PHONE_MISSING' | 'CUSTOMER_ID_ALREADY_EXISTS' | 'CUSTOMER_PHONE_MATCH_REQUIRES_REVIEW'; matchedCustomerIds?: string[] };
+
+/**
+ * Normalize only unambiguous Palestinian mobile formats for duplicate screening.
+ * This is a safety preflight, not a customer-identity merge rule.
+ */
+export function normalizeCustomerPhoneForRecovery(value: unknown): string {
+  let digits = String(value ?? '').replace(/\\D/g, '');
+  if (digits.startsWith('00970')) digits = digits.slice(5);
+  else if (digits.startsWith('970')) digits = digits.slice(3);
+  if (digits.length === 9 && digits.startsWith('5')) digits = '0' + digits;
+  return digits;
+}
+
+/**
+ * A failed CREATE_CUSTOMER may be replayed only when the authoritative customer
+ * snapshot proves both its entity ID and normalized phone are absent. Existing
+ * matches are never auto-merged because shared phone numbers are legitimate.
+ */
+export function assessCustomerCreateRecovery(
+  command: OutboxRecord,
+  remoteCustomers: CustomerCreateRecoveryRow[],
+  activeAdminId: string
+): CustomerCreateRecoveryAssessment {
+  if (!activeAdminId || command.actorAdminId !== activeAdminId) {
+    return { safeToRetry: false, reason: 'ACCOUNT_MISMATCH' };
+  }
+  if (
+    command.commandType !== 'CREATE_CUSTOMER' ||
+    command.status !== 'rejected' ||
+    !isRetryableOutboxError(command.lastError)
+  ) {
+    return { safeToRetry: false, reason: 'NOT_A_RETRYABLE_CUSTOMER_CREATE' };
+  }
+
+  const payload = command.payload && typeof command.payload === 'object' && !Array.isArray(command.payload)
+    ? command.payload as Record<string, unknown>
+    : {};
+  const customerId = String(payload.id ?? command.aggregateId ?? '').trim();
+  if (!customerId) return { safeToRetry: false, reason: 'CUSTOMER_ID_MISSING' };
+
+  const phone = normalizeCustomerPhoneForRecovery(payload.phone);
+  if (!phone) return { safeToRetry: false, reason: 'CUSTOMER_PHONE_MISSING' };
+
+  const activeRows = remoteCustomers.filter(row => String(row.status ?? 'ACTIVE').toUpperCase() !== 'DELETED');
+  const sameId = activeRows.find(row => String(row.id ?? '') === customerId);
+  if (sameId) {
+    return { safeToRetry: false, reason: 'CUSTOMER_ID_ALREADY_EXISTS', matchedCustomerIds: [customerId] };
+  }
+
+  const phoneMatches = activeRows
+    .filter(row => normalizeCustomerPhoneForRecovery(row.phone) === phone)
+    .map(row => String(row.id ?? '').trim())
+    .filter(Boolean);
+  if (phoneMatches.length > 0) {
+    return {
+      safeToRetry: false,
+      reason: 'CUSTOMER_PHONE_MATCH_REQUIRES_REVIEW',
+      matchedCustomerIds: phoneMatches,
+    };
+  }
+
+  return { safeToRetry: true };
+}
+
 export interface AppliedPaymentEvidence {
   valid: boolean;
   reason?: string;
