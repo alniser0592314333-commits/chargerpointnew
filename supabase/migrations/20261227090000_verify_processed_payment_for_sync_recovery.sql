@@ -61,6 +61,25 @@ BEGIN
     IF NOT FOUND THEN
         -- A missing idempotency record alone is not enough to prove the payment
         -- is absent. Check the actor-scoped payment row before allowing any retry.
+        -- A globally reused command ID owned by another account is not proof
+        -- of absence. Keep it protected rather than authorizing a colliding replay.
+        IF EXISTS (
+            SELECT 1
+              FROM public.processed_commands pc
+             WHERE pc.command_id = p_command_id
+               AND pc.actor_admin_id <> v_actor_id
+        ) OR EXISTS (
+            SELECT 1
+              FROM public.payments p
+             WHERE p.command_id = p_command_id
+               AND p.actor_admin_id <> v_actor_id
+        ) THEN
+            RETURN jsonb_build_object(
+                'verified', FALSE,
+                'reason', 'COMMAND_ID_OWNED_BY_DIFFERENT_ACCOUNT'
+            );
+        END IF;
+
         SELECT COUNT(*) INTO v_payment_count
           FROM public.payments p
          WHERE p.command_id = p_command_id
