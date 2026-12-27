@@ -7,7 +7,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { localDb } from '../infrastructure/localDb/localDb';
 import { SyncEngine, ServerSyncTransport, SyncCommandRequest, SyncCommandResponse, SyncPullResponse, ChangeLogEntry } from '../infrastructure/sync/syncEngine';
 import { initializeCanonicalSyncState, setTestAppAuthSession } from './utils/testSetup';
-import { getTransientBinCredential, setTransientBinCredential } from '../infrastructure/sync/binAuthorization';
+import { getTransientBinCredential, isBinRequiredOutboxCommand, setTransientBinCredential } from '../infrastructure/sync/binAuthorization';
 import { authService } from '../services/auth/authService';
 
 interface ServerOrderItem {
@@ -307,8 +307,11 @@ describe('Multi-Device Same-Order-Item Concurrent Conflict Integration Suite', (
     setTransientBinCredential(cmdDeliverId, 'admin_1', '9999');
     expect(getTransientBinCredential(cmdDeliverId, 'admin_1')).toBe('9999');
     const queuedDeliver = await localDb.getOutbox(cmdDeliverId);
+    expect(queuedDeliver?.actorAdminId).toBe('admin_1');
     expect(queuedDeliver?.payload).not.toHaveProperty('bin');
     expect(queuedDeliver?.payload).toMatchObject({ requiresBinAuthorization: true });
+    expect(getTransientBinCredential(queuedDeliver!.commandId, queuedDeliver!.actorAdminId)).toBe('9999');
+    expect(isBinRequiredOutboxCommand(queuedDeliver!)).toBe(false);
     const syncResA = await engineA.synchronize();
     expect(syncResA.pushed).toBe(0);
     const deliverRecordA = await localDb.getOutbox(cmdDeliverId);
