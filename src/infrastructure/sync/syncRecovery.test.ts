@@ -38,6 +38,11 @@ const proof = {
 } as VerifyProcessedPaymentRecoveryResult;
 
 describe('authoritative applied-payment reconciliation evidence', () => {
+  it('accepts the exact server proof for legacy POST_PAYMENT commands', () => {
+    const legacyPostPayment = { ...command, commandType: 'POST_PAYMENT' } as OutboxRecord;
+    expect(verifyAppliedPaymentEvidence(legacyPostPayment, proof, 'admin-1')).toEqual({ valid: true });
+  });
+
   it('accepts the exact server proof when the payment row ID differs from the outbox command ID', () => {
     expect(verifyAppliedPaymentEvidence(command, proof, 'admin-1')).toEqual({ valid: true });
   });
@@ -138,17 +143,17 @@ describe('oldest-first safe transport retry ordering', () => {
     ).map(item => item.commandId)).toEqual(['server-503']);
   });
 
-  it('never puts failed payments into the generic transport retry batch', () => {
-    const payment = {
+  it('never puts failed CREATE_PAYMENT or POST_PAYMENT commands into the generic retry batch', () => {
+    const payments = ['CREATE_PAYMENT', 'POST_PAYMENT'].map(commandType => ({
       ...command,
-      commandId: 'payment-transport-failure',
-      commandType: 'CREATE_PAYMENT',
+      commandId: 'payment-transport-failure-' + commandType,
+      commandType,
       actorAdminId: 'admin-1',
       status: 'rejected',
       lastError: 'Load failed',
-    } as OutboxRecord;
+    } as OutboxRecord));
     expect(getOldestFirstSafeRetryCommands(
-      [payment],
+      payments,
       'admin-1',
       () => false,
       () => false
@@ -204,6 +209,15 @@ describe('RPC retry classification', () => {
 
 
 describe('payment conflict candidate classification', () => {
+  it('requires server proof for legacy POST_PAYMENT commands too', () => {
+    expect(isPaymentReconciliationCandidate({
+      ...command,
+      commandType: 'POST_PAYMENT',
+      status: 'rejected',
+      lastError: 'NETWORK: Load failed',
+    } as OutboxRecord)).toBe(true);
+  });
+
   it('requires server proof for every rejected or conflicting payment before retry', () => {
     expect(isPaymentReconciliationCandidate({
       ...command,
