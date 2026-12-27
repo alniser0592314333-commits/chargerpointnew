@@ -4,6 +4,7 @@ import {
   getTransientBinCredential,
   isBinRequiredOutboxCommand,
   isPaymentProofRequiredOutboxCommand,
+  hasVerifiedPaymentRetryAuthorization,
   setTransientBinCredential,
   redactBinCredentialFromPayload,
   redactAuthorizationSecretsFromPayload,
@@ -186,6 +187,22 @@ describe('payment proof barrier', () => {
     };
     expect(isPaymentProofRequiredOutboxCommand(item)).toBe(true);
     expect(isBinRequiredOutboxCommand(item)).toBe(false);
+  });
+
+  it('requires both an absence-proof marker and a fresh BIN for retry authorization', () => {
+    const item = {
+      commandId: 'payment-authorized-retry',
+      actorAdminId: 'admin-a',
+      commandType: 'CREATE_PAYMENT',
+      status: 'rejected',
+      lastError: 'PAYMENT_ABSENCE_VERIFIED: BIN_REQUIRED',
+      payload: { requiresBinAuthorization: true },
+    };
+    expect(hasVerifiedPaymentRetryAuthorization(item)).toBe(false);
+    setTransientBinCredential(item.commandId, item.actorAdminId, '1234');
+    expect(hasVerifiedPaymentRetryAuthorization(item)).toBe(true);
+    clearTransientBinCredential(item.commandId, item.actorAdminId);
+    expect(hasVerifiedPaymentRetryAuthorization(item)).toBe(false);
   });
 
   it('allows sending only after absence proof and a fresh transient BIN', () => {
