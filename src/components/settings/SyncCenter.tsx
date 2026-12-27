@@ -838,9 +838,14 @@ export const SyncCenter: React.FC = () => {
         setIsSyncing(true);
         try {
           for (const item of paymentConflicts) {
-            const result = await reconcileAlreadyAppliedPayment(item.commandId, currentAdminId);
-            if (result.success) reconciledPayments++;
-            else unresolvedPayments++;
+            try {
+              const result = await reconcileAlreadyAppliedPayment(item.commandId, currentAdminId);
+              if (result.success) reconciledPayments++;
+              else unresolvedPayments++;
+            } catch (verificationError) {
+              console.warn('Payment reconciliation was inconclusive; keeping the command protected:', verificationError);
+              unresolvedPayments++;
+            }
           }
         } finally {
           await refreshSyncData();
