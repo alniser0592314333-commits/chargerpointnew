@@ -489,7 +489,7 @@ export class MockServerSyncTransport implements ServerSyncTransport {
   }
 }
 
-const getActiveAdminIdForPurchaseSync = (): string | undefined => {
+const getActiveAdminIdForSync = (): string | undefined => {
   try {
     const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('app_auth_session') : null;
     const session = raw ? JSON.parse(raw) : null;
@@ -619,8 +619,9 @@ export class SyncEngine {
     });
   }
 
-  async resumePendingOutbox(): Promise<number> {
-    const outboxItems = await localDb.listOutbox();
+  async resumePendingOutbox(activeAdminId: string | undefined = getActiveAdminIdForSync()): Promise<number> {
+    if (!activeAdminId) return 0;
+    const outboxItems = (await localDb.listOutbox()).filter(item => item.actorAdminId === activeAdminId);
     let count = 0;
     for (const item of outboxItems) {
       const history = await localDb.getHistoryByCommandId(item.commandId);
@@ -690,6 +691,7 @@ export class SyncEngine {
     }
 
     this.isSyncing = true;
+    const activeAdminId = getActiveAdminIdForSync();
     syncEventEmitter.emit({ type: 'sync_started', timestamp: new Date().toISOString() });
     let pushedCount = 0;
     let pulledCount = 0;
@@ -768,7 +770,7 @@ export class SyncEngine {
         await localDb.setSyncState(syncState);
 
         // Atomic Promotion of PENDING_RECONCILIATION commands and Quarantine of stale generation commands
-        const allOutbox = await localDb.listOutbox();
+        const allOutbox = (await localDb.listOutbox()).filter(item => Boolean(activeAdminId) && item.actorAdminId === activeAdminId);
 
         // 1. Quarantine any stale generation commands
         const staleCommands = allOutbox.filter(
@@ -1001,7 +1003,7 @@ export class SyncEngine {
       // Running this inside the scheduler loop would immediately re-queue a
       // command that just failed and erase its failure evidence before the UI
       // or repair flow can inspect it.
-      await this.resumePendingOutbox();
+      await this.resumePendingOutbox(activeAdminId);
 
       // 1. Dependency-aware execution of Outbox commands
       const scheduler = new OutboxScheduler();
@@ -1012,7 +1014,7 @@ export class SyncEngine {
         const currentSyncState = await localDb.getSyncState('global');
         const activeServerGen = currentSyncState?.resetGeneration !== undefined ? currentSyncState.resetGeneration : -1;
 
-        const rawOutboxItems = await localDb.listOutbox();
+        const rawOutboxItems = (await localDb.listOutbox()).filter(item => Boolean(activeAdminId) && item.actorAdminId === activeAdminId);
         for (const item of rawOutboxItems) {
           if (
             item.status === 'pending' ||
@@ -1092,7 +1094,7 @@ export class SyncEngine {
           }
         }
 
-        const outboxItems = await localDb.listOutbox();
+        const outboxItems = (await localDb.listOutbox()).filter(item => Boolean(activeAdminId) && item.actorAdminId === activeAdminId);
         const paymentHistoryByCommandId = new Map<string, SyncHistoryRecord | null>();
         await Promise.all(outboxItems
           .filter(item => isPaymentOutboxCommandType(item.commandType))
@@ -1152,10 +1154,9 @@ export class SyncEngine {
           });
         }
 
-        const activePurchaseAdminId = getActiveAdminIdForPurchaseSync();
         const candidates = outboxItems.filter(
           i =>
-            (!isPurchaseOutboxCommand(i.commandType) || Boolean(activePurchaseAdminId && i.actorAdminId === activePurchaseAdminId)) &&
+            Boolean(activeAdminId) && i.actorAdminId === activeAdminId &&
             !processedInCycle.has(i.commandId) &&
             !isBinRequiredOutboxCommand(i) &&
             !isPaymentProofRequiredOutboxCommand(i, paymentHistoryByCommandId.get(i.commandId)?.attemptCount) &&
@@ -1366,7 +1367,12 @@ export class SyncEngine {
           });
         }
 
-        // E. Dispatch command execution
+        // E. Dispatch command execution. The account is checked again immediately
+        // before the command leaves the device; commands from another saved account
+        // must never be replayed under the currently active Supabase session.
+        if (!activeAdminId || item.actorAdminId !== activeAdminId || getActiveAdminIdForSync() !== activeAdminId) {
+          throw new Error('ACTIVE_ACCOUNT_CHANGED_DURING_SYNC');
+        }
         processedInCycle.add(item.commandId);
 
         let history = await localDb.getHistoryByCommandId(item.commandId);
@@ -1720,7 +1726,7 @@ export class SyncEngine {
         // The authoritative pull has now committed every available delta page.
         // Only now may accepted commands lose their optimistic overlays; if this pull
         // fails, the overlays remain visible and the next sync cycle retries hydration.
-        const acceptedOutbox = (await localDb.listOutbox()).filter((entry) => entry.status === 'accepted');
+        const acceptedOutbox = (await localDb.listOutbox()).filter((entry) => Boolean(activeAdminId) && entry.actorAdminId === activeAdminId && entry.status === 'accepted');
         if (acceptedOutbox.length > 0) {
           await localDb.runTransaction(['kvStore', 'mutationSnapshots', 'optimisticOverlays'], 'readwrite', (tx) => {
             for (const entry of acceptedOutbox) {
