@@ -180,7 +180,7 @@ describe('canonical business-day ID reconciliation', () => {
       'admin-1'
     );
     const acceptedUpdate = await localDb.getOutbox('update-order-command');
-    acceptedUpdate!.status = 'accepted';
+    acceptedUpdate!.status = 'conflict';
     await localDb.saveOutbox(acceptedUpdate!);
     engine.onCommandAccepted = reconcileAcceptedBusinessDay;
 
