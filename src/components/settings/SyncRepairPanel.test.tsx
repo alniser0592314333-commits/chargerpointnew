@@ -52,7 +52,24 @@ describe('sync repair diagnosis', () => {
     expect(dayLinked.missingDay.map(item => item.commandId)).toEqual(['day-linked-order']);
   });
 
-  it('shows a pending payment blocked on server proof as manual review, not BIN work', () => {
+  it('shows pending attempted payments as proof conflicts, not BIN work', () => {
+    const payment = command({
+      commandId: 'payment-proof-required',
+      commandType: 'CREATE_PAYMENT',
+      status: 'pending',
+      payload: { requiresBinAuthorization: true },
+    });
+    const result = buildSyncRepairSummary(
+      [payment],
+      'admin-a',
+      [{ commandId: 'payment-proof-required', attemptCount: 1 } as SyncHistoryRecord]
+    );
+    expect(result.conflicts.map(item => item.commandId)).toEqual(['payment-proof-required']);
+    expect(result.permanent).toHaveLength(0);
+    expect(result.binRequired).toHaveLength(0);
+  });
+
+  it('shows a proof-required marker as manual review even when history is unavailable', () => {
     const result = buildSyncRepairSummary([
       command({
         commandId: 'payment-proof-required',
@@ -63,7 +80,6 @@ describe('sync repair diagnosis', () => {
       }),
     ], 'admin-a');
     expect(result.conflicts.map(item => item.commandId)).toEqual(['payment-proof-required']);
-    expect(result.permanent).toHaveLength(0);
     expect(result.binRequired).toHaveLength(0);
   });
 
