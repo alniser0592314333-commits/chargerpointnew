@@ -1,9 +1,9 @@
 DO $$
 BEGIN
-  IF has_function_privilege('authenticated', 'public.verify_processed_payment_for_sync_recovery(uuid,uuid,bigint,text,text)', 'EXECUTE') IS NOT TRUE THEN
+  IF has_function_privilege('authenticated', 'public.verify_processed_payment_for_sync_recovery(uuid,text,uuid,bigint,text,text)', 'EXECUTE') IS NOT TRUE THEN
     RAISE EXCEPTION 'authenticated must be able to execute the proof RPC';
   END IF;
-  IF has_function_privilege('anon', 'public.verify_processed_payment_for_sync_recovery(uuid,uuid,bigint,text,text)', 'EXECUTE') IS TRUE THEN
+  IF has_function_privilege('anon', 'public.verify_processed_payment_for_sync_recovery(uuid,text,uuid,bigint,text,text)', 'EXECUTE') IS TRUE THEN
     RAISE EXCEPTION 'anon must not be able to execute the proof RPC';
   END IF;
   IF has_table_privilege('authenticated', 'public.processed_commands', 'SELECT') IS TRUE THEN
@@ -19,6 +19,7 @@ DECLARE
 BEGIN
   result := public.verify_processed_payment_for_sync_recovery(
     '33333333-3333-4333-8333-333333333333',
+    '77777777-7777-4777-8777-777777777777',
     '44444444-4444-4444-8444-444444444444',
     1300,
     'CASH',
@@ -30,6 +31,7 @@ BEGIN
 
   result := public.verify_processed_payment_for_sync_recovery(
     '33333333-3333-4333-8333-333333333333',
+    '77777777-7777-4777-8777-777777777777',
     '44444444-4444-4444-8444-444444444444',
     1299,
     'CASH',
@@ -44,6 +46,7 @@ DO $$
 BEGIN
   PERFORM public.verify_processed_payment_for_sync_recovery(
     '33333333-3333-4333-8333-333333333333',
+    '77777777-7777-4777-8777-777777777777',
     '44444444-4444-4444-8444-444444444444',
     1300,
     'CASH',
@@ -61,6 +64,7 @@ DECLARE
 BEGIN
   result := public.verify_processed_payment_for_sync_recovery(
     '33333333-3333-4333-8333-333333333333',
+    'bbbbbbbb-9999-4999-8999-999999999999',
     '44444444-4444-4444-8444-444444444444',
     1300,
     'CASH',
@@ -94,6 +98,7 @@ DECLARE
 BEGIN
   result := public.verify_processed_payment_for_sync_recovery(
     '99999999-9999-4999-8999-999999999999',
+    '88888888-8888-4888-8888-888888888888',
     '44444444-4444-4444-8444-444444444444',
     1300,
     'CASH',
@@ -105,6 +110,7 @@ BEGIN
 
   result := public.verify_processed_payment_for_sync_recovery(
     'aaaaaaaa-9999-4999-8999-999999999999',
+    'aaaaaaaa-8888-4888-8888-888888888888',
     '44444444-4444-4444-8444-444444444444',
     1300,
     'CASH',
@@ -112,6 +118,18 @@ BEGIN
   );
   IF result->>'verified' <> 'false' OR result->>'reason' <> 'PAYMENT_AND_PROCESSED_COMMAND_NOT_FOUND' OR result->>'safeToRetry' <> 'true' THEN
     RAISE EXCEPTION 'Only proven absence of both records may be marked safe to retry, got %', result;
+  END IF;
+
+  result := public.verify_processed_payment_for_sync_recovery(
+    'bbbbbbbb-9999-4999-8999-999999999999',
+    '77777777-7777-4777-8777-777777777777',
+    '44444444-4444-4444-8444-444444444444',
+    1300,
+    'CASH',
+    'cash received'
+  );
+  IF result->>'verified' <> 'false' OR result->>'reason' <> 'PAYMENT_ID_COLLISION' THEN
+    RAISE EXCEPTION 'An existing payment ID collision must not be considered safe absence, got %', result;
   END IF;
 END $$;
 RESET ROLE;
@@ -134,6 +152,7 @@ DECLARE
 BEGIN
   result := public.verify_processed_payment_for_sync_recovery(
     '33333333-3333-4333-8333-333333333333',
+    '77777777-7777-4777-8777-777777777777',
     '44444444-4444-4444-8444-444444444444',
     1300,
     'CASH',
