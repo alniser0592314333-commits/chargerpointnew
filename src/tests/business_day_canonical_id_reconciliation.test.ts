@@ -181,18 +181,6 @@ describe('canonical business-day ID reconciliation', () => {
       retryCount: 0,
       createdAt: '2026-12-26T06:06:00.000Z',
     } as any);
-    await engine.queueCommand(
-      'update-order-command',
-      'UPDATE_ORDER',
-      'orders',
-      'local-order-id',
-      { id: 'local-order-id', dayId: 'local-day-id' },
-      'device-1',
-      'admin-1'
-    );
-    const acceptedUpdate = await localDb.getOutbox('update-order-command');
-    acceptedUpdate!.status = 'accepted';
-    await localDb.saveOutbox(acceptedUpdate!);
     await localDb.saveMutationSnapshot({
       commandId: 'update-order-command',
       createdAt: '2026-12-26T06:06:00.000Z',
@@ -251,6 +239,18 @@ describe('canonical business-day ID reconciliation', () => {
       }),
     };
     const engine = new SyncEngine(transport);
+    await engine.queueCommand(
+      'update-order-command',
+      'UPDATE_ORDER',
+      'orders',
+      'local-order-id',
+      { id: 'local-order-id', dayId: 'local-day-id' },
+      'device-1',
+      'admin-1'
+    );
+    const acceptedUpdate = await localDb.getOutbox('update-order-command');
+    acceptedUpdate!.status = 'accepted';
+    await localDb.saveOutbox(acceptedUpdate!);
     engine.onCommandAccepted = reconcileAcceptedBusinessDay;
 
     await engine.queueCommand(
