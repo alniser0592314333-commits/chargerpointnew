@@ -92,6 +92,7 @@ export async function reconcileAlreadyAppliedPayment(
 
   const evidence = verifyAppliedPaymentEvidence(command, proof, activeAdminId);
   if (!evidence.valid) return { success: false, reason: evidence.reason };
+  if (!proof?.paymentId) return { success: false, reason: 'SERVER_PROOF_MISSING_PAYMENT_ID' };
 
   // Re-check account and command before rolling back any optimistic local state.
   const prePullSession = await authService.getCurrentSession();
