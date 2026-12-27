@@ -170,30 +170,27 @@ export async function reconcileAlreadyAppliedPayment(
 
 
 /**
- * Preserve strict oldest-first ordering for rejected commands belonging to the
- * active account. Retry only the uninterrupted prefix of known-safe transport
- * failures; an older credential, missing-day, reset-generation, or permanent
- * failure must be resolved before a newer rejected command can be replayed.
+ * Return every safe transport failure for the active account in oldest-first
+ * order. Causal ordering is enforced by OutboxScheduler per aggregate, so an
+ * unrelated permanent/BIN blocker must not stop independent commands.
  */
-export function getOldestFirstSafeTransportRetryPrefix(
+export function getOldestFirstSafeTransportRetries(
   commands: OutboxRecord[],
   activeAdminId: string,
   isMissingBusinessDay: (command: OutboxRecord) => boolean,
-  isBinRequired: (command: OutboxRecord) => boolean
+  isBinRequired: (command: OutboxRecord) => boolean,
+  includeCommandIds?: Set<string>
 ): OutboxRecord[] {
   if (!activeAdminId) return [];
-  const rejected = commands
-    .filter(command => command.actorAdminId === activeAdminId && command.status === 'rejected')
-    .sort((a, b) => new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime());
-
-  const retryablePrefix: OutboxRecord[] = [];
-  for (const command of rejected) {
-    const isSafe = isSafeTransportRetryError(command.lastError) &&
+  return commands
+    .filter(command =>
+      command.actorAdminId === activeAdminId &&
+      command.status === 'rejected' &&
+      (!includeCommandIds || includeCommandIds.has(command.commandId)) &&
+      isSafeTransportRetryError(command.lastError) &&
       !isMissingBusinessDay(command) &&
       !isBinRequired(command) &&
-      !String(command.lastError || '').includes('RESET_GENERATION_MISMATCH');
-    if (!isSafe) break;
-    retryablePrefix.push(command);
-  }
-  return retryablePrefix;
+      !String(command.lastError || '').includes('RESET_GENERATION_MISMATCH')
+    )
+    .sort((a, b) => new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime());
 }
