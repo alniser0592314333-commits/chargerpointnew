@@ -602,6 +602,44 @@ export async function invokeSupabaseRpc<T>(
   }
 }
 
+export interface VerifyProcessedPaymentRecoveryResult {
+  verified: boolean;
+  reason?: string;
+  commandId?: string;
+  paymentId?: string;
+  customerId?: string;
+  amountMinor?: number;
+  paymentMethod?: string;
+  reference?: string | null;
+  processedAt?: string;
+  paymentCreatedAt?: string;
+  ledgerEntryCount?: number;
+  ledgerTotalMinor?: number;
+}
+
+/**
+ * Read-only server proof for reconciling a payment idempotency conflict.
+ * The RPC scopes the lookup to auth.uid() and returns no raw processed-command payload.
+ */
+export async function rpcVerifyProcessedPaymentForSyncRecovery(params: {
+  commandId: string;
+  customerId: string;
+  amountMinor: number;
+  paymentMethod: string;
+  reference?: string;
+}): Promise<{ data: VerifyProcessedPaymentRecoveryResult | null; error: string | null }> {
+  return invokeSupabaseRpc<VerifyProcessedPaymentRecoveryResult>(
+    'verify_processed_payment_for_sync_recovery',
+    {
+      p_command_id: params.commandId,
+      p_customer_id: params.customerId,
+      p_amount_minor: params.amountMinor,
+      p_payment_method: params.paymentMethod,
+      p_reference: params.reference || null,
+    }
+  );
+}
+
 /**
  * Generic caller for Supabase REST GET endpoints using authenticated bearer token or anon key.
  */
