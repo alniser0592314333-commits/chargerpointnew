@@ -5,6 +5,7 @@ import { SyncEngine, MockServerSyncTransport } from '../infrastructure/sync/sync
 import { FinalUseCases } from '../application/useCases';
 import { AuthorizationContext } from '../application/authContext';
 import { ID } from '../types/common';
+import { initializeCanonicalSyncState, setTestAppAuthSession } from './utils/testSetup';
 
 describe('Architectural Verification: Restore & Reset Generation', () => {
   let syncEngine: SyncEngine;
@@ -12,7 +13,7 @@ describe('Architectural Verification: Restore & Reset Generation', () => {
   let useCases: any;
   const adminAuth = new AuthorizationContext(
     { 
-      id: 'admin-1', 
+      id: 'admin_test_session', 
       username: 'admin', 
       fullName: 'Admin User',
       role: 'SUPER_ADMIN', 
@@ -25,6 +26,8 @@ describe('Architectural Verification: Restore & Reset Generation', () => {
   beforeEach(async () => {
     await localDb.init();
     await localDb.clear();
+    setTestAppAuthSession();
+    await initializeCanonicalSyncState();
     transport = new MockServerSyncTransport();
     syncEngine = new SyncEngine(transport);
     
@@ -49,7 +52,7 @@ describe('Architectural Verification: Restore & Reset Generation', () => {
              expectedVersion,
              createdAt: new Date().toISOString(),
              deviceId: 'device-1',
-             actorAdminId: 'admin-1',
+             actorAdminId: 'admin_test_session',
              status: gen === -1 ? 'PENDING_RECONCILIATION' : 'pending',
              retryCount: 0,
              resetGeneration: gen,
@@ -118,7 +121,7 @@ describe('Architectural Verification: Restore & Reset Generation', () => {
 
   test('Verification Scenario 6: Stale command rejection', async () => {
     const cmdId = 'stale-1';
-    await localDb.saveOutbox({ commandId: cmdId, commandType: 'TEST', status: 'pending', resetGeneration: 1 } as any);
+    await localDb.saveOutbox({ commandId: cmdId, commandType: 'TEST', status: 'pending', resetGeneration: 0, actorAdminId: 'admin_test_session' } as any);
     jest.spyOn(transport, 'pushCommand').mockResolvedValue({ success: false, postgresSqlstate: 'P0002' });
     await syncEngine.synchronize();
     expect((await localDb.listOutbox())[0].status).toBe('rejected');

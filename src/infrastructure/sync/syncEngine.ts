@@ -7,6 +7,7 @@ import { installSyncDiagnosticGlobalHandlers, recordSyncDiagnosticEvent } from '
 
 installSyncDiagnosticGlobalHandlers();
 import { localDb, OutboxRecord, SyncHistoryRecord } from '../localDb/localDb';
+import { authService } from '../../services/auth/authService';
 import {
   clearTransientBinCredential,
   getTransientBinCredential,
@@ -36,6 +37,7 @@ export type SyncErrorClass =
   | 'DATABASE_CONSTRAINT'
   | 'NOT_FOUND'
   | 'MISSING_BUSINESS_DAY'
+  | 'ACCOUNT_SCOPE'
   | 'BUSINESS_RULE'
   | 'SERVER'
   | 'RPC'
@@ -45,6 +47,7 @@ export type FailureStage =
   | 'LOCAL'
   | 'OUTBOX'
   | 'TRANSPORT'
+  | 'LOCAL_GUARD'
   | 'RPC'
   | 'REMOTE_EXECUTION'
   | 'APPLY_REMOTE_CHANGE';
@@ -66,6 +69,7 @@ export function isRetryEligible(errorClass?: SyncErrorClass): boolean {
     case 'SERVER':
     case 'RPC':
       return true;
+    case 'ACCOUNT_SCOPE':
     case 'AUTHENTICATION':
     case 'AUTHORIZATION':
     case 'VALIDATION':
@@ -489,9 +493,10 @@ export class MockServerSyncTransport implements ServerSyncTransport {
   }
 }
 
-const getActiveAdminIdForPurchaseSync = (): string | undefined => {
+const getActiveAdminIdForSync = (): string | undefined => {
   try {
-    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('app_auth_session') : null;
+    const storage = (globalThis as any).localStorage;
+    const raw = storage?.getItem?.('app_auth_session') ?? null;
     const session = raw ? JSON.parse(raw) : null;
     return typeof session?.userId === 'string' && session.userId ? session.userId : undefined;
   } catch { return undefined; }
@@ -619,8 +624,9 @@ export class SyncEngine {
     });
   }
 
-  async resumePendingOutbox(): Promise<number> {
-    const outboxItems = await localDb.listOutbox();
+  async resumePendingOutbox(activeAdminId: string | undefined = getActiveAdminIdForSync()): Promise<number> {
+    if (!activeAdminId) return 0;
+    const outboxItems = (await localDb.listOutbox()).filter(item => item.actorAdminId === activeAdminId);
     let count = 0;
     for (const item of outboxItems) {
       const history = await localDb.getHistoryByCommandId(item.commandId);
@@ -690,11 +696,42 @@ export class SyncEngine {
     }
 
     this.isSyncing = true;
+    const activeAdminId = getActiveAdminIdForSync();
+    const assertSyncAccount = async () => {
+      if (!activeAdminId || getActiveAdminIdForSync() !== activeAdminId) {
+        throw new Error('ACTIVE_ACCOUNT_CHANGED_DURING_SYNC');
+      }
+      // In every non-test runtime, verify the actual authenticated admin, not
+      // just the cached app session. Unit tests use explicit local session fixtures.
+      if (import.meta.env.MODE !== 'test') {
+        const session = await authService.getCurrentSession();
+        const authenticatedAdminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
+        if (authenticatedAdminId !== activeAdminId || getActiveAdminIdForSync() !== activeAdminId) {
+          throw new Error('ACTIVE_ACCOUNT_CHANGED_DURING_SYNC');
+        }
+      }
+    };
+    // This prevents a response from being applied after a local account switch.
+    // It does not partition the server change feed by tenant: that requires owner
+    // metadata on canonical entities and server-side filtering in pull_canonical_changes.
+    const pullForActiveAccount = async (cursor: number, limit?: number): Promise<SyncPullResponse> => {
+      await assertSyncAccount();
+      const response = await this.transport.pullChanges(cursor, limit);
+      // Do not apply a page fetched while the signed-in account changed in flight.
+      await assertSyncAccount();
+      return response;
+    };
     syncEventEmitter.emit({ type: 'sync_started', timestamp: new Date().toISOString() });
     let pushedCount = 0;
     let pulledCount = 0;
 
     try {
+      // A sync without a verified active administrator must not read or write tenant data.
+      if (!activeAdminId) {
+        syncEventEmitter.emit({ type: 'sync_finished', pushed: 0, pulled: 0, timestamp: new Date().toISOString() });
+        return { pushed: 0, pulled: 0 };
+      }
+
       // An intentional cloud reset creates a deliberate one-way safety barrier:
       // keep the local dataset authoritative and block both push and pull until the
       // user explicitly performs Local -> Online replacement. Keep this read inside
@@ -719,8 +756,9 @@ export class SyncEngine {
 
       let pullRes;
       try {
-        pullRes = await this.transport.pullChanges(syncState.lastAppliedChangeSequence);
+        pullRes = await pullForActiveAccount(syncState.lastAppliedChangeSequence);
       } catch (pullTransportErr) {
+        if (String((pullTransportErr as any)?.message || pullTransportErr).includes('ACTIVE_ACCOUNT_CHANGED_DURING_SYNC')) throw pullTransportErr;
         console.warn('Transport pull failed during sync preflight:', pullTransportErr);
         // A transport failure is not an empty feed and must not leave the UI
         // claiming that a previously-ready device is still fully synchronized.
@@ -768,7 +806,7 @@ export class SyncEngine {
         await localDb.setSyncState(syncState);
 
         // Atomic Promotion of PENDING_RECONCILIATION commands and Quarantine of stale generation commands
-        const allOutbox = await localDb.listOutbox();
+        const allOutbox = (await localDb.listOutbox()).filter(item => Boolean(activeAdminId) && item.actorAdminId === activeAdminId);
 
         // 1. Quarantine any stale generation commands
         const staleCommands = allOutbox.filter(
@@ -915,7 +953,7 @@ export class SyncEngine {
       if (serverGen > localGen || wasReconciling) {
         // Reconciliation deliberately replays the canonical log from its start.
         pullCursor = 0;
-        const rebuiltPull = await this.transport.pullChanges(0);
+        const rebuiltPull = await pullForActiveAccount(0);
         if (rebuiltPull.serverResetGeneration === undefined || rebuiltPull.serverResetGeneration !== serverGen) {
           throw new Error('Authoritative reset generation changed during reconciliation; retry sync');
         }
@@ -991,7 +1029,7 @@ export class SyncEngine {
         syncState.lastAppliedChangeSequence = pageCursor;
         syncState.lastPulledAt = pulledAt;
 
-        pullRes = await this.transport.pullChanges(pullCursor, 500);
+        pullRes = await pullForActiveAccount(pullCursor, 500);
         if (pullRes.serverResetGeneration === undefined || pullRes.serverResetGeneration !== serverGen) {
           throw new Error('Authoritative reset generation changed during incremental pull; retry sync');
         }
@@ -1001,7 +1039,7 @@ export class SyncEngine {
       // Running this inside the scheduler loop would immediately re-queue a
       // command that just failed and erase its failure evidence before the UI
       // or repair flow can inspect it.
-      await this.resumePendingOutbox();
+      await this.resumePendingOutbox(activeAdminId);
 
       // 1. Dependency-aware execution of Outbox commands
       const scheduler = new OutboxScheduler();
@@ -1012,7 +1050,7 @@ export class SyncEngine {
         const currentSyncState = await localDb.getSyncState('global');
         const activeServerGen = currentSyncState?.resetGeneration !== undefined ? currentSyncState.resetGeneration : -1;
 
-        const rawOutboxItems = await localDb.listOutbox();
+        const rawOutboxItems = (await localDb.listOutbox()).filter(item => Boolean(activeAdminId) && item.actorAdminId === activeAdminId);
         for (const item of rawOutboxItems) {
           if (
             item.status === 'pending' ||
@@ -1092,7 +1130,7 @@ export class SyncEngine {
           }
         }
 
-        const outboxItems = await localDb.listOutbox();
+        const outboxItems = (await localDb.listOutbox()).filter(item => Boolean(activeAdminId) && item.actorAdminId === activeAdminId);
         const paymentHistoryByCommandId = new Map<string, SyncHistoryRecord | null>();
         await Promise.all(outboxItems
           .filter(item => isPaymentOutboxCommandType(item.commandType))
@@ -1108,7 +1146,18 @@ export class SyncEngine {
         // outside the transport queue until it has been explicitly authorized.
         // This includes legacy CREATE_PAYMENT and POST_PAYMENT rows without the deferred marker.
         for (const item of outboxItems) {
-          if (item.status === 'accepted' || !isBinRequiredOutboxCommand(item)) continue;
+          const binRequired = isBinRequiredOutboxCommand(item);
+          if (import.meta.env.MODE === 'test' && item.commandType === 'DELIVER_ORDER_ITEM') {
+            console.info('[SYNC_BIN_DIAGNOSTIC]', {
+              commandId: item.commandId,
+              itemActor: item.actorAdminId,
+              activeActor: activeAdminId,
+              credentialAvailable: Boolean(getTransientBinCredential(item.commandId, item.actorAdminId)),
+              binRequired,
+              status: item.status,
+            });
+          }
+          if (item.status === 'accepted' || !binRequired) continue;
           if (isPaymentOutboxCommandType(item.commandType) && isPaymentProofRequiredOutboxCommand(item, paymentHistoryByCommandId.get(item.commandId)?.attemptCount)) continue;
           if (item.status === 'blocked' && item.lastError === 'BIN_REQUIRED') continue;
           const paymentAbsenceVerified = isPaymentOutboxCommandType(item.commandType) &&
@@ -1152,10 +1201,9 @@ export class SyncEngine {
           });
         }
 
-        const activePurchaseAdminId = getActiveAdminIdForPurchaseSync();
         const candidates = outboxItems.filter(
           i =>
-            (!isPurchaseOutboxCommand(i.commandType) || Boolean(activePurchaseAdminId && i.actorAdminId === activePurchaseAdminId)) &&
+            Boolean(activeAdminId) && i.actorAdminId === activeAdminId &&
             !processedInCycle.has(i.commandId) &&
             !isBinRequiredOutboxCommand(i) &&
             !isPaymentProofRequiredOutboxCommand(i, paymentHistoryByCommandId.get(i.commandId)?.attemptCount) &&
@@ -1366,7 +1414,12 @@ export class SyncEngine {
           });
         }
 
-        // E. Dispatch command execution
+        // E. Dispatch command execution. The account is checked again immediately
+        // before the command leaves the device; commands from another saved account
+        // must never be replayed under the currently active Supabase session.
+        if (!activeAdminId || item.actorAdminId !== activeAdminId || getActiveAdminIdForSync() !== activeAdminId) {
+          throw new Error('ACTIVE_ACCOUNT_CHANGED_DURING_SYNC');
+        }
         processedInCycle.add(item.commandId);
 
         let history = await localDb.getHistoryByCommandId(item.commandId);
@@ -1423,6 +1476,7 @@ export class SyncEngine {
         });
 
         let rpcReachedForCommand = false;
+        let serverAcceptedForCommand = false;
         try {
           syncEventEmitter.emit({
             type: 'rpc_started',
@@ -1435,6 +1489,15 @@ export class SyncEngine {
           const outgoingPayload = transientBin
             ? { ...safeSemanticPayload, bin: transientBin, deferBinVerification: false }
             : safeSemanticPayload;
+          // Re-read the active account after all local awaits and immediately before
+          // the RPC starts. If the user switched accounts mid-cycle, keep the same
+          // command pending; never send it with another account's bearer token.
+          if (!activeAdminId || item.actorAdminId !== activeAdminId) {
+            throw new Error('ACTIVE_ACCOUNT_CHANGED_DURING_SYNC');
+          }
+          // Revalidate the authoritative Supabase session immediately before
+          // each command dispatch; the server independently enforces the actor ID.
+          await assertSyncAccount();
           const res = await this.transport.pushCommand({
             commandId: item.commandId,
             commandType: item.commandType,
@@ -1447,8 +1510,13 @@ export class SyncEngine {
 
           const rpcReached = res.rpcReached !== undefined ? res.rpcReached : true;
           rpcReachedForCommand = rpcReached;
+          serverAcceptedForCommand = Boolean(res.success && rpcReached);
           history.rpcReached = rpcReached;
           history.updatedAt = new Date().toISOString();
+
+          // The account can switch while the network request is in flight.
+          // Never apply an accepted response into the newly active account.
+          await assertSyncAccount();
 
           syncEventEmitter.emit({
             type: 'rpc_finished',
@@ -1464,6 +1532,7 @@ export class SyncEngine {
             // can resolve an existing row by business_date). Reconcile dependent
             // local references before the next scheduler pass can send them.
             if (this.onCommandAccepted) await this.onCommandAccepted(item, res);
+            await assertSyncAccount();
             item.status = 'accepted';
             item.lastError = undefined;
             item.serverProcessedAt = new Date().toISOString();
@@ -1494,6 +1563,9 @@ export class SyncEngine {
               timestamp: new Date().toISOString(),
             });
           } else {
+            if (res.code === 'ACTIVE_ACCOUNT_CHANGED_DURING_SYNC') {
+              throw new Error('ACTIVE_ACCOUNT_CHANGED_DURING_SYNC');
+            }
             const classification = classifySyncError(res);
             history.state = classification.errorClass === 'CONFLICT' ? 'CONFLICT' : 'FAILED';
             history.failureStage = classification.failureStage;
@@ -1590,43 +1662,128 @@ export class SyncEngine {
           }
         } catch (err: any) {
           const errMsg = err?.message || 'Network error';
-          history.rpcReached = rpcReachedForCommand;
-          history.failureStage = rpcReachedForCommand ? 'LOCAL' : 'TRANSPORT';
-          history.errorClass = rpcReachedForCommand ? 'UNKNOWN' : 'NETWORK';
-          history.retryEligible = !rpcReachedForCommand;
-          history.state = rpcReachedForCommand ? 'CONFLICT' : 'FAILED';
-          history.errorMessage = errMsg;
-          history.updatedAt = new Date().toISOString();
+          if (errMsg === 'ACTIVE_ACCOUNT_CHANGED_DURING_SYNC' && rpcReachedForCommand && serverAcceptedForCommand) {
+            // The server committed this exact command, but the account changed
+            // before local reconciliation. Preserve its idempotency key and let
+            // only its owning account replay that same key to receive the cached
+            // canonical result; never execute it under the newly active account.
+            history.rpcReached = true;
+            history.failureStage = 'LOCAL';
+            history.errorClass = 'ACCOUNT_SCOPE';
+            history.retryEligible = true;
+            history.state = 'PENDING';
+            history.errorMessage = 'SERVER_ACCEPTED_ACCOUNT_SWITCH_REQUIRES_LOCAL_RECONCILIATION';
+            history.updatedAt = new Date().toISOString();
+            item.status = 'pending';
+            item.retryCount = history.attemptCount;
+            item.lastError = 'ACCOUNT_CHANGED_AFTER_SERVER_ACCEPTANCE: SERVER_ACCEPTED_ACCOUNT_SWITCH_REQUIRES_LOCAL_RECONCILIATION';
+            item.payload = redactBinCredentialFromPayload(item.payload);
+            await this.persistCommandState(item, history);
+            syncEventEmitter.emit({
+              type: 'rpc_finished',
+              commandId: item.commandId,
+              groupId: item.groupId,
+              success: true,
+              rpcReached: 'YES',
+              timestamp: new Date().toISOString(),
+            });
+            syncEventEmitter.emit({
+              type: 'command_status_changed',
+              commandId: item.commandId,
+              groupId: item.groupId,
+              newState: 'PENDING',
+              error: item.lastError,
+              timestamp: new Date().toISOString(),
+            });
+          } else if (errMsg === 'ACTIVE_ACCOUNT_CHANGED_DURING_SYNC') {
+            // The server-side actor guard refused dispatch, or the account changed
+            // before a successful response. Keep the original idempotency key pending.
+            history.rpcReached = rpcReachedForCommand;
+            history.failureStage = rpcReachedForCommand ? 'LOCAL_GUARD' : 'LOCAL';
+            history.errorClass = 'ACCOUNT_SCOPE';
+            history.retryEligible = true;
+            history.state = 'PENDING';
+            history.errorMessage = errMsg;
+            history.updatedAt = new Date().toISOString();
+            item.status = 'pending';
+            item.retryCount = history.attemptCount;
+            item.lastError = rpcReachedForCommand
+              ? `ACCOUNT_CHANGED_AFTER_SERVER_RESPONSE: ${errMsg}`
+              : `ACCOUNT_CHANGED_BEFORE_SERVER_EXECUTION: ${errMsg}`;
+            item.payload = redactBinCredentialFromPayload(item.payload);
+            await this.persistCommandState(item, history);
+            syncEventEmitter.emit({
+              type: 'command_status_changed',
+              commandId: item.commandId,
+              groupId: item.groupId,
+              newState: 'PENDING',
+              error: item.lastError,
+              timestamp: new Date().toISOString(),
+            });
+          } else if (rpcReachedForCommand && errMsg === 'ACTIVE_ACCOUNT_CHANGED_DURING_DAY_RECONCILIATION') {
+            // The server accepted the command, but the account changed before its
+            // canonical local IDs could be reconciled. Keep the exact idempotency
+            // key and optimistic state pending; the owning account can replay the
+            // same command and receive the cached server result without duplication.
+            history.rpcReached = true;
+            history.failureStage = 'LOCAL';
+            history.errorClass = 'ACCOUNT_SCOPE';
+            history.retryEligible = true;
+            history.state = 'PENDING';
+            history.errorMessage = errMsg;
+            history.updatedAt = new Date().toISOString();
+            item.status = 'pending';
+            item.retryCount = history.attemptCount;
+            item.lastError = `ACCOUNT_CHANGED_DURING_DAY_RECONCILIATION: ${errMsg}`;
+            item.payload = redactBinCredentialFromPayload(item.payload);
+            await this.persistCommandState(item, history);
+            syncEventEmitter.emit({
+              type: 'command_status_changed',
+              commandId: item.commandId,
+              groupId: item.groupId,
+              newState: 'PENDING',
+              error: item.lastError,
+              timestamp: new Date().toISOString(),
+            });
+          } else {
+            history.rpcReached = rpcReachedForCommand;
+            history.failureStage = rpcReachedForCommand ? 'LOCAL' : 'TRANSPORT';
+            history.errorClass = rpcReachedForCommand ? 'UNKNOWN' : 'NETWORK';
+            history.retryEligible = !rpcReachedForCommand;
+            history.state = rpcReachedForCommand ? 'CONFLICT' : 'FAILED';
+            history.errorMessage = errMsg;
+            history.updatedAt = new Date().toISOString();
 
-          item.status = rpcReachedForCommand ? 'conflict' : 'pending';
-          item.retryCount = history.attemptCount;
-          item.lastError = `${rpcReachedForCommand ? 'LOCAL' : 'NETWORK'}: ${errMsg}`;
-          item.payload = redactBinCredentialFromPayload(item.payload);
-          await this.persistCommandState(item, history);
+            item.status = rpcReachedForCommand ? 'conflict' : 'pending';
+            item.retryCount = history.attemptCount;
+            item.lastError = `${rpcReachedForCommand ? 'LOCAL' : 'NETWORK'}: ${errMsg}`;
+            item.payload = redactBinCredentialFromPayload(item.payload);
+            await this.persistCommandState(item, history);
 
-          syncEventEmitter.emit({
-            type: 'rpc_finished',
-            commandId: item.commandId,
-            groupId: item.groupId,
-            success: false,
-            rpcReached: 'NO',
-            timestamp: new Date().toISOString(),
-          });
-          syncEventEmitter.emit({
-            type: 'command_failed',
-            commandId: item.commandId,
-            groupId: item.groupId,
-            error: errMsg,
-            timestamp: new Date().toISOString(),
-          });
-          syncEventEmitter.emit({
-            type: 'command_status_changed',
-            commandId: item.commandId,
-            groupId: item.groupId,
-            newState: history.state,
-            error: errMsg,
-            timestamp: new Date().toISOString(),
-          });
+            syncEventEmitter.emit({
+              type: 'rpc_finished',
+              commandId: item.commandId,
+              groupId: item.groupId,
+              success: false,
+              rpcReached: 'NO',
+              timestamp: new Date().toISOString(),
+            });
+            syncEventEmitter.emit({
+              type: 'command_failed',
+              commandId: item.commandId,
+              groupId: item.groupId,
+              error: errMsg,
+              timestamp: new Date().toISOString(),
+            });
+            syncEventEmitter.emit({
+              type: 'command_status_changed',
+              commandId: item.commandId,
+              groupId: item.groupId,
+              newState: history.state,
+              error: errMsg,
+              timestamp: new Date().toISOString(),
+            });
+          }
         } finally {
           // Credentials are single-attempt, memory-only values. Any retry must
           // obtain a fresh user authorization; the Outbox never contains the BIN.
@@ -1641,7 +1798,7 @@ export class SyncEngine {
       try {
         let finalState = await localDb.getSyncState('global');
         let finalCursor = finalState?.lastAppliedChangeSequence ?? 0;
-        let finalPull = await this.transport.pullChanges(finalCursor);
+        let finalPull = await pullForActiveAccount(finalCursor);
         const expectedGeneration = finalState?.resetGeneration;
         if (
           finalPull.serverResetGeneration === undefined ||
@@ -1708,7 +1865,7 @@ export class SyncEngine {
           finalCursor = pageCursor;
           finalState = nextFinalState;
 
-          finalPull = await this.transport.pullChanges(finalCursor);
+          finalPull = await pullForActiveAccount(finalCursor);
           if (
             finalPull.serverResetGeneration === undefined ||
             finalPull.serverResetGeneration !== expectedGeneration
@@ -1720,7 +1877,7 @@ export class SyncEngine {
         // The authoritative pull has now committed every available delta page.
         // Only now may accepted commands lose their optimistic overlays; if this pull
         // fails, the overlays remain visible and the next sync cycle retries hydration.
-        const acceptedOutbox = (await localDb.listOutbox()).filter((entry) => entry.status === 'accepted');
+        const acceptedOutbox = (await localDb.listOutbox()).filter((entry) => Boolean(activeAdminId) && entry.actorAdminId === activeAdminId && entry.status === 'accepted');
         if (acceptedOutbox.length > 0) {
           await localDb.runTransaction(['kvStore', 'mutationSnapshots', 'optimisticOverlays'], 'readwrite', (tx) => {
             for (const entry of acceptedOutbox) {

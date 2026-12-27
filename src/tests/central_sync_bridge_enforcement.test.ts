@@ -8,16 +8,25 @@ import {
   refreshStoreFromRemote,
 } from '../components/pages/dayOrdersStore';
 import { localDb } from '../infrastructure/localDb/localDb';
+import { authService } from '../services/auth/authService';
+import { setTestAppAuthSession } from './utils/testSetup';
 import * as fs from 'fs';
 import * as path from 'path';
 
 describe('CENTRAL SYNC BRIDGE ENFORCEMENT & COALESCING AUDIT', () => {
   beforeEach(async () => {
     if (typeof localStorage !== 'undefined') localStorage.clear();
+    await authService.logout();
+    setTestAppAuthSession();
     await clearAllOperationalData();
     await localDb.clearLocalResetMarker();
     resetStoreMemory();
     vi.restoreAllMocks();
+    vi.spyOn(authService, 'getCurrentSession').mockResolvedValue({
+      userId: 'admin_test_session',
+      role: 'ADMIN',
+      permissions: ['orders:view'],
+    } as any);
   });
 
   // A. Startup + Online event concurrently -> Bridge coalesces without concurrent SyncEngine execution

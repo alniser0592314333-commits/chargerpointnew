@@ -360,6 +360,18 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d sync_recovery_payment_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261227090000_verify_processed_payment_for_sync_recovery.sql
+      - name: Apply processed-payment deletion classification and no-replay safeguards
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d sync_recovery_payment_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261227190000_classify_processed_payment_without_row.sql
+      - name: Apply server-enforced sync command administrator ownership
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d sync_recovery_payment_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261227210000_bind_sync_commands_to_expected_admin.sql
+      - name: Verify public sync RPC rejects missing and mismatched administrator ownership
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d sync_recovery_payment_test -v ON_ERROR_STOP=1 -f supabase/tests/sync_command_expected_actor_guard_runtime.test.sql
       - name: Verify payment recovery proof account isolation and exactly-once ledger guard
         env:
           PGPASSWORD: postgres

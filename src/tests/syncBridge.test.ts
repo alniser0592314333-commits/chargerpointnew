@@ -157,6 +157,36 @@ describe('CENTRAL SYNC BRIDGE + CUSTOMERS PILOT TESTS', () => {
     expect(syncSpy).not.toHaveBeenCalled();
   });
 
+  it('does not apply an in-flight pull page after the active account changes', async () => {
+    await localDb.setSyncState({
+      table: 'global',
+      lastAppliedChangeSequence: 0,
+      lastPulledAt: '',
+      resetGeneration: 1,
+      status: 'READY',
+    });
+    vi.spyOn((globalSyncEngine as any).transport, 'pullChanges').mockImplementationOnce(async () => {
+      const session = JSON.parse(localStorage.getItem('app_auth_session') || '{}');
+      localStorage.setItem('app_auth_session', JSON.stringify({ ...session, userId: 'admin-switched' }));
+      return {
+        changes: [{
+          sequenceId: 1,
+          entityType: 'customers',
+          entityId: 'must-not-apply-after-account-switch',
+          action: 'INSERT',
+          payload: { id: 'must-not-apply-after-account-switch', name: 'Foreign account row', phone: '' },
+          changedAt: new Date().toISOString(),
+        }],
+        latestSequence: 1,
+        serverResetGeneration: 1,
+      };
+    });
+
+    await expect(globalSyncBridge.requestLatestDataReload()).rejects.toThrow('ACTIVE_ACCOUNT_CHANGED_DURING_PULL_ONLY_RELOAD');
+    expect(await localDb.get('customers', 'must-not-apply-after-account-switch')).toBeNull();
+    expect((await localDb.getSyncState('global'))?.lastAppliedChangeSequence).toBe(0);
+  });
+
   it('advances pull-only cursor across pages with no visible tenant changes', async () => {
     await localDb.setSyncState({
       table: 'global',

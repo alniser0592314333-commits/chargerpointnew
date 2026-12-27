@@ -3,6 +3,7 @@
  */
 
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
+import { setTestAppAuthSession } from './utils/testSetup';
 import * as supabaseClient from '../services/supabase/client';
 import { SyncEngine, MockServerSyncTransport } from '../infrastructure/sync/syncEngine';
 import { SupabaseSyncTransport } from '../infrastructure/sync/SupabaseSyncTransport';
@@ -21,6 +22,10 @@ const localStorageMock = {
 describe('Phase 6.15: Auth Token Resolution & Outbox Resume Security Suite', () => {
   beforeEach(async () => {
     storageMap.clear();
+    setTestAppAuthSession();
+    const activeSession = JSON.parse(localStorage.getItem('app_auth_session') || '{}');
+    localStorage.setItem('app_auth_session', JSON.stringify({ ...activeSession, userId: 'admin-1' }));
+
     await localDb.clear();
     await initializeCanonicalSyncState();
     supabaseClient.clearStoredSupabaseAuthSession();

@@ -27,7 +27,8 @@ describe('transient BIN authorization', () => {
     expect(getTransientBinCredential(item.commandId, item.actorAdminId)).toBe('1234');
     expect(isBinRequiredOutboxCommand(item)).toBe(false);
     expect(getTransientBinCredential(item.commandId, 'admin-b')).toBeNull();
-    expect(isBinRequiredOutboxCommand(item)).toBe(true);
+    expect(getTransientBinCredential(item.commandId, 'admin-a')).toBe('1234');
+    expect(isBinRequiredOutboxCommand(item)).toBe(false);
     clearTransientBinCredential(item.commandId, item.actorAdminId);
     expect(isBinRequiredOutboxCommand(item)).toBe(true);
   });
@@ -47,6 +48,33 @@ describe('transient BIN authorization', () => {
       commandType: 'DELIVER_ORDER_ITEM',
       payload: { requiresBinAuthorization: true },
     })).toBe(true);
+  });
+
+  it('preserves a server-rejected conflict after its one-time BIN credential is consumed', () => {
+    const item = {
+      commandId: 'deliver-conflict',
+      actorAdminId: 'admin-a',
+      commandType: 'DELIVER_ORDER_ITEM',
+      status: 'conflict',
+      lastError: 'CONFLICT: VERSION_CONFLICT [409]',
+      payload: { requiresBinAuthorization: true },
+    };
+    setTransientBinCredential(item.commandId, item.actorAdminId, '1234');
+    expect(isBinRequiredOutboxCommand(item)).toBe(false);
+    clearTransientBinCredential(item.commandId, item.actorAdminId);
+    expect(isBinRequiredOutboxCommand(item)).toBe(false);
+    expect(item.status).toBe('conflict');
+
+    // IDEMPOTENCY_CONFLICT is stored as rejected by the engine for legacy
+    // compatibility, but history still classifies it as a server conflict.
+    expect(isBinRequiredOutboxCommand({
+      commandId: 'idempotency-conflict',
+      actorAdminId: 'admin-a',
+      commandType: 'DELIVER_ORDER_ITEM',
+      status: 'rejected',
+      lastError: 'CONFLICT: IDEMPOTENCY_CONFLICT [409]',
+      payload: { requiresBinAuthorization: true },
+    })).toBe(false);
   });
 });
 

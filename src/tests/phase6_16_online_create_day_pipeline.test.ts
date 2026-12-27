@@ -182,7 +182,7 @@ describe('Phase 6.16: Online Create Day Forensic & Regression Suite', () => {
       'day-2099-08-01',
       { businessDate: '2099-08-01', isClosed: false },
       'laptop-device',
-      'admin-1'
+      'admin_test_session'
     );
 
     const syncRes = await engine.synchronize();
@@ -267,7 +267,7 @@ describe('Phase 6.16: Online Create Day Forensic & Regression Suite', () => {
       'day-2099-10-01',
       { businessDate: '2099-10-01' },
       'laptop-device',
-      'admin-1'
+      'admin_test_session'
     );
 
     // First push -> successful

@@ -26,10 +26,13 @@ export function setTransientBinCredential(commandId: string, actorAdminId: strin
 export function getTransientBinCredential(commandId: string, actorAdminId: string): string | null {
   const credential = transientBinCredentials.get(commandId);
   if (!credential) return null;
-  if (credential.actorAdminId !== actorAdminId || credential.expiresAt <= Date.now()) {
+  if (credential.expiresAt <= Date.now()) {
     transientBinCredentials.delete(commandId);
     return null;
   }
+  // A different account may inspect the same local command ID, but must not
+  // consume or invalidate the owning account's still-live in-memory credential.
+  if (credential.actorAdminId !== actorAdminId) return null;
   return credential.bin;
 }
 
@@ -93,6 +96,16 @@ export const isBinRequiredOutboxCommand = (item: BinRequiredOutboxItem): boolean
     }
     return item.status === 'pending' || item.status === 'blocked' || !item.status;
   }
+
+  // A command already rejected by the server as a conflict has consumed its
+  // authorization attempt. Preserve the conflict for explicit reconciliation;
+  // do not overwrite it with BIN_REQUIRED after the transient credential expires
+  // or is intentionally cleared. If an administrator explicitly requeues it,
+  // its new pending state is checked for a fresh BIN before transport.
+  const serverConflict = item.status === 'conflict' ||
+    /\b(?:VERSION_CONFLICT|IDEMPOTENCY_CONFLICT)\b/i.test(error) ||
+    /^CONFLICT\s*:/i.test(error);
+  if (serverConflict) return false;
 
   const persistedBin = String(payload.bin || '').trim();
   // A credential found in IndexedDB is legacy persisted secret material, not a

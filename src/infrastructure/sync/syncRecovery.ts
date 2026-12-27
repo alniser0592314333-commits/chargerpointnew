@@ -5,6 +5,29 @@ import { rpcVerifyProcessedPaymentForSyncRecovery, VerifyProcessedPaymentRecover
 import { authService } from '../../services/auth/authService';
 import { isPaymentOutboxCommandType } from './binAuthorization';
 
+export function isIsoBusinessDate(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(value + 'T00:00:00.000Z');
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+export function isCanonicalPaymentLedgerRow(
+  row: Record<string, unknown>,
+  paymentId: string,
+  customerId: string,
+  amountMinor: number,
+  activeAdminId: string
+): boolean {
+  return Boolean(
+    activeAdminId &&
+    row.eventType === 'PAYMENT' &&
+    row.referenceId === paymentId &&
+    row.customerId === customerId &&
+    Number(row.amountMinor) === amountMinor &&
+    row.actorAdminId === activeAdminId
+  );
+}
+
 export interface AppliedPaymentEvidence {
   valid: boolean;
   reason?: string;
@@ -15,6 +38,7 @@ export function isPaymentReconciliationCandidate(
   command: OutboxRecord,
   historyAttemptCount?: number | null
 ): boolean {
+  if (/PAYMENT_PROOF_REQUIRED:.*PAYMENT_REMOVED_WITH_DELETED_CUSTOMER/i.test(String(command.lastError || ''))) return false;
   return isPaymentOutboxCommandType(command.commandType) && (
     ['rejected', 'conflict'].includes(command.status) ||
     (['pending', 'blocked'].includes(command.status) && (
@@ -166,11 +190,7 @@ export async function reconcileAlreadyAppliedPayment(
     String(canonicalPayment.reference || '').trim() === String(payload.reference || '').trim()
   );
   const canonicalLedgerRows = (await localDb.list<Record<string, unknown>>('financialLedger')).filter(row =>
-    row.eventType === 'PAYMENT' &&
-    row.referenceId === proof.paymentId &&
-    row.customerId === customerId &&
-    Number(row.amountMinor) === amountMinor &&
-    (!row.actorAdminId || row.actorAdminId === activeAdminId)
+    isCanonicalPaymentLedgerRow(row, proof.paymentId!, customerId, amountMinor, activeAdminId)
   );
   if (!canonicalPaymentMatches || canonicalLedgerRows.length !== 1) {
     return { success: false, reason: 'CANONICAL_PAYMENT_OR_LEDGER_NOT_PRESENT_LOCALLY' };

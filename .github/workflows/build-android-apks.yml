@@ -38,6 +38,9 @@ on:
       - 'src/services/auth/authService.ts'
       - 'src/services/auth/accountSessionService.ts'
       - 'src/services/supabase/client.ts'
+      - 'src/infrastructure/sync/syncRecovery.ts'
+      - 'src/infrastructure/sync/syncRecovery.test.ts'
+      - '.github/workflows/build-android-apks.yml'
       - 'src/components/pages/LoginPage.tsx'
       - 'src/components/pages/SettingsPage.tsx'
       - 'src/components/settings/AccountSessionsManager.tsx'
@@ -170,7 +173,6 @@ jobs:
         run: npm test
 
   build-apk:
-    if: github.event_name != 'pull_request'
     needs: verify-native-notifications
     name: Build ${{ matrix.variant }} APK
     runs-on: ubuntu-latest

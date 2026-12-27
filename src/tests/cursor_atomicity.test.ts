@@ -7,7 +7,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { localDb } from '../infrastructure/localDb/localDb';
 import { SyncEngine, ServerSyncTransport, SyncCommandRequest, SyncCommandResponse, SyncPullResponse } from '../infrastructure/sync/syncEngine';
 import { applyRemoteChange, resetStoreMemory, ensureStoreHydrated } from '../components/pages/dayOrdersStore';
-import { initializeCanonicalSyncState } from './utils/testSetup';
+import { initializeCanonicalSyncState, setTestAppAuthSession } from './utils/testSetup';
 
 class TestSyncTransport implements ServerSyncTransport {
   public changesToReturn: any[] = [];
@@ -46,6 +46,7 @@ describe('Cursor Atomicity & Transaction Boundary Tests', () => {
     // so an unavailable fake Supabase endpoint cannot mask the cursor assertions.
     await localDb.setInitialHydrationCompleted(true);
     await initializeCanonicalSyncState();
+    setTestAppAuthSession();
     await ensureStoreHydrated();
     transport = new TestSyncTransport();
     engine = new SyncEngine(transport);

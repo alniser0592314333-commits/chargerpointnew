@@ -8,7 +8,7 @@ import { Modal } from '../ui/Modal';
 import { localDb, OutboxRecord, SyncHistoryRecord } from '../../infrastructure/localDb/localDb';
 import { isRetryableOutboxError, syncEventEmitter } from '../../infrastructure/sync/syncEngine';
 import { globalSyncBridge } from '../../infrastructure/sync/syncBridge';
-import { getOldestFirstSafeRetryCommands, isPaymentReconciliationCandidate, reconcileAlreadyAppliedPayment } from '../../infrastructure/sync/syncRecovery';
+import { getOldestFirstSafeRetryCommands, isIsoBusinessDate, isPaymentReconciliationCandidate, reconcileAlreadyAppliedPayment } from '../../infrastructure/sync/syncRecovery';
 import { downloadSyncFailureBundle } from '../../infrastructure/sync/syncDiagnosticExport';
 import { clearSyncDiagnosticJournal } from '../../infrastructure/sync/syncDiagnosticJournal';
 import { authService } from '../../services/auth/authService';
@@ -262,7 +262,15 @@ export const SyncCenter: React.FC = () => {
 
   // Derived Metrics
   const pendingCount = ownedOutboxRecords.filter(
-    (i) => i.status === 'pending' || i.status === 'syncing'
+    (i) => i.status === 'pending' || i.status === 'syncing' || i.status === 'READY'
+  ).length;
+
+  const reconciliationRequiredCount = ownedOutboxRecords.filter(
+    item => item.status === 'PENDING_RECONCILIATION'
+  ).length;
+
+  const unassignedOutboxCount = outboxRecords.filter(
+    item => !String(item.actorAdminId || '').trim()
   ).length;
 
   const blockedCount = ownedOutboxRecords.filter((i) => i.status === 'blocked').length;
@@ -300,7 +308,7 @@ export const SyncCenter: React.FC = () => {
   const deriveMainState = (): MainSyncState => {
     if (!isOnline) return 'OFFLINE';
     if (isSyncing) return 'SYNCING';
-    if (blockedCount > 0 || missingDayRecoveryCount > 0) return 'BLOCKED';
+    if (blockedCount > 0 || missingDayRecoveryCount > 0 || reconciliationRequiredCount > 0 || unassignedOutboxCount > 0) return 'BLOCKED';
     if (activeFailedCount > 0) return 'FAILED';
     if (pendingCount > 0) {
       const sortedHistory = [...ownedHistoryRecords].sort(
@@ -445,15 +453,18 @@ export const SyncCenter: React.FC = () => {
       localDay?.createdAt || localDay?.created_at ||
       creatorPayload.createdAt || creatorPayload.created_at || ''
     );
-    let businessDate = /^\d{4}-\d{2}-\d{2}$/.test(explicitDate)
+    let businessDate = isIsoBusinessDate(explicitDate)
       ? explicitDate
-      : createdAt && Number.isFinite(Date.parse(createdAt))
+      : !explicitDate && createdAt && Number.isFinite(Date.parse(createdAt))
         ? getLocalBusinessDateStr(new Date(createdAt)) : '';
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(businessDate)) {
+    if (!isIsoBusinessDate(businessDate)) {
       const manualDate = window.prompt(locale === 'ar'
         ? 'لم نستطع تحديد التاريخ تلقائياً. أدخل تاريخ اليوم الأصلي بصيغة YYYY-MM-DD:'
         : 'The date could not be inferred. Enter the original business date as YYYY-MM-DD:');
-      if (!manualDate || !/^\d{4}-\d{2}-\d{2}$/.test(manualDate.trim())) return;
+      if (!manualDate || !isIsoBusinessDate(manualDate.trim())) {
+        showToast(locale === 'ar' ? 'التاريخ غير صحيح؛ استخدم تاريخاً فعلياً بصيغة YYYY-MM-DD.' : 'Invalid calendar date. Enter a real date in YYYY-MM-DD format.', 'error');
+        return;
+      }
       businessDate = manualDate.trim();
     }
     setIsSyncing(true);
@@ -487,7 +498,7 @@ export const SyncCenter: React.FC = () => {
         existingDayCreator &&
         existingDayCreator.status === 'rejected' &&
         isRetryableOutboxError(existingDayCreator.lastError) &&
-        (!/^\\d{4}-\\d{2}-\\d{2}$/.test(creatorBusinessDate) || creatorBusinessDate !== businessDate)
+        (!isIsoBusinessDate(creatorBusinessDate) || creatorBusinessDate !== businessDate)
       ) {
         showToast(
           locale === 'ar'
@@ -1178,6 +1189,7 @@ export const SyncCenter: React.FC = () => {
             item.status !== 'accepted' &&
             item.status !== 'syncing' &&
             !protectedPaymentIds.has(item.commandId) &&
+            !isPaymentProofRequiredOutboxCommand(item) &&
             isBinRequiredOutboxCommand(item)
           )
           .map(item => item.commandId);
@@ -1192,6 +1204,13 @@ export const SyncCenter: React.FC = () => {
         }
 
         if (!didWork) break;
+      }
+
+      // Finish with one guarded scheduler pass so every operation proven safe
+      // during diagnosis is actually released. Payment-proof and reconciliation
+      // blockers remain excluded by SyncEngine; BIN work pauses above.
+      if (!waitingForBin && isOnline) {
+        await runSchedulerPass();
       }
 
       await assertRepairAccount();

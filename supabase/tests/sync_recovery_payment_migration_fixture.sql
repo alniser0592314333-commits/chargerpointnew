@@ -1,3 +1,4 @@
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
 CREATE SCHEMA IF NOT EXISTS auth;
 CREATE OR REPLACE FUNCTION auth.uid()
 RETURNS UUID
@@ -23,6 +24,60 @@ CREATE TABLE public.admins (
   auth_user_id UUID UNIQUE NOT NULL,
   is_active BOOLEAN NOT NULL DEFAULT TRUE
 );
+CREATE TABLE public.customers (
+  id UUID PRIMARY KEY
+);
+CREATE TABLE public.change_log (
+  sequence_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  entity_type TEXT NOT NULL,
+  entity_id UUID NOT NULL,
+  action TEXT NOT NULL,
+  payload JSONB NOT NULL DEFAULT '{}'::JSONB,
+  version INTEGER,
+  changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE OR REPLACE FUNCTION public.execute_canonical_sync_command(
+  p_command_id UUID,
+  p_command_type TEXT,
+  p_payload JSONB,
+  p_payload_hash TEXT,
+  p_device_id TEXT,
+  p_actor_id UUID
+)
+RETURNS JSONB
+LANGUAGE sql
+AS $$
+  SELECT jsonb_build_object(
+    'commandId', p_command_id,
+    'commandType', p_command_type,
+    'payload', p_payload,
+    'payloadHash', p_payload_hash,
+    'deviceId', p_device_id,
+    'authUserId', p_actor_id
+  );
+$$;
+
+-- Match the public RPC wrapper in production: the wrapper delegates to the
+-- session-guarded implementation after validating the current session.
+CREATE OR REPLACE FUNCTION public.execute_sync_command(
+  p_command_id UUID,
+  p_command_type TEXT,
+  p_aggregate_type TEXT DEFAULT NULL,
+  p_aggregate_id UUID DEFAULT NULL,
+  p_payload JSONB DEFAULT '{}'::JSONB,
+  p_expected_version INTEGER DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public', 'pg_temp'
+AS $$
+BEGIN
+  PERFORM public.assert_my_account_session_active();
+  RETURN public.execute_sync_command__session_guarded_impl($1, $2, $3, $4, $5, $6);
+END;
+$$;
+
 CREATE TABLE public.processed_commands (
   command_id UUID PRIMARY KEY,
   command_type TEXT NOT NULL,
@@ -47,6 +102,14 @@ CREATE TABLE public.financial_ledger (
   customer_id UUID NOT NULL,
   actor_admin_id UUID NOT NULL,
   reference_id UUID NOT NULL
+);
+CREATE TABLE public.payment_allocations (
+  id UUID PRIMARY KEY,
+  payment_id UUID NOT NULL,
+  order_item_id UUID,
+  order_id UUID,
+  allocated_amount_minor BIGINT NOT NULL,
+  created_at TIMESTAMPTZ
 );
 
 ALTER TABLE public.processed_commands ENABLE ROW LEVEL SECURITY;

@@ -159,7 +159,8 @@ describe('Purchase book local-first architecture contract', () => {
     expect(service).toContain('currentPurchaseAdminId');
     expect(service).toContain('adminId, name:cleanName');
     expect(service).toContain('purchase-month:${adminId}:');
-    expect(syncEngine).toContain('i.actorAdminId === activePurchaseAdminId');
+    expect(syncEngine).toContain('item.actorAdminId === activeAdminId');
+    expect(syncEngine).toContain('pullForActiveAccount');
     expect(syncTransport).toContain('response.latestSequence');
     expect(syncTransport).toContain('CHANGE_LOG_PULL_INVALID_LATEST_SEQUENCE');
     expect(store).toContain('row?.adminId === activePurchaseAdminId');

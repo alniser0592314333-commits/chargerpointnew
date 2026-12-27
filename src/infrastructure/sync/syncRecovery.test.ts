@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { OutboxRecord } from '../localDb/localDb';
 import { VerifyProcessedPaymentRecoveryResult } from '../../services/supabase/client';
-import { getOldestFirstSafeRetryCommands, isPaymentReconciliationCandidate, verifyAppliedPaymentEvidence } from './syncRecovery';
+import { getOldestFirstSafeRetryCommands, isCanonicalPaymentLedgerRow, isIsoBusinessDate, isPaymentReconciliationCandidate, verifyAppliedPaymentEvidence } from './syncRecovery';
 import { classifySyncError, isRetryableOutboxError } from './syncEngine';
 
 const command = {
@@ -37,7 +37,42 @@ const proof = {
   ledgerTotalMinor: 1300,
 } as VerifyProcessedPaymentRecoveryResult;
 
+describe('business date validation', () => {
+  it('accepts real ISO calendar dates and rejects impossible dates', () => {
+    expect(isIsoBusinessDate('2024-02-29')).toBe(true);
+    expect(isIsoBusinessDate('2026-12-27')).toBe(true);
+    expect(isIsoBusinessDate('2026-02-31')).toBe(false);
+    expect(isIsoBusinessDate('2026-13-01')).toBe(false);
+    expect(isIsoBusinessDate('2026-2-01')).toBe(false);
+  });
+});
+
+describe('canonical payment ledger ownership', () => {
+  const ledgerRow = {
+    eventType: 'PAYMENT',
+    referenceId: 'payment-row-id',
+    customerId: 'customer-1',
+    amountMinor: 1300,
+    actorAdminId: 'admin-1',
+  };
+
+  it('requires an explicit matching actor on the canonical ledger row', () => {
+    expect(isCanonicalPaymentLedgerRow(ledgerRow, 'payment-row-id', 'customer-1', 1300, 'admin-1')).toBe(true);
+    expect(isCanonicalPaymentLedgerRow({ ...ledgerRow, actorAdminId: undefined }, 'payment-row-id', 'customer-1', 1300, 'admin-1')).toBe(false);
+    expect(isCanonicalPaymentLedgerRow({ ...ledgerRow, actorAdminId: 'admin-2' }, 'payment-row-id', 'customer-1', 1300, 'admin-1')).toBe(false);
+  });
+});
+
 describe('authoritative applied-payment reconciliation evidence', () => {
+  it('does not offer replay for a payment intentionally removed with its deleted customer', () => {
+    const deletedCustomerPayment = {
+      ...command,
+      status: 'rejected',
+      lastError: 'PAYMENT_PROOF_REQUIRED: PAYMENT_REMOVED_WITH_DELETED_CUSTOMER',
+    } as OutboxRecord;
+    expect(isPaymentReconciliationCandidate(deletedCustomerPayment, 2)).toBe(false);
+  });
+
   it('accepts the exact server proof for legacy POST_PAYMENT commands', () => {
     const legacyPostPayment = { ...command, commandType: 'POST_PAYMENT' } as OutboxRecord;
     expect(verifyAppliedPaymentEvidence(legacyPostPayment, proof, 'admin-1')).toEqual({ valid: true });
@@ -277,3 +312,19 @@ describe('payment conflict candidate classification', () => {
 });
 
 
+
+
+describe('business-day recovery date validation', () => {
+  it('accepts a real ISO calendar date', () => {
+    expect(isIsoBusinessDate('2026-12-27')).toBe(true);
+  });
+
+  it('rejects malformed and impossible calendar dates', () => {
+    expect(isIsoBusinessDate('27-12-2026')).toBe(false);
+    expect(isIsoBusinessDate('2026-2-07')).toBe(false);
+    expect(isIsoBusinessDate('2026-02-30')).toBe(false);
+    expect(isIsoBusinessDate('2026-13-01')).toBe(false);
+    expect(isIsoBusinessDate('')).toBe(false);
+    expect(isIsoBusinessDate(null)).toBe(false);
+  });
+});

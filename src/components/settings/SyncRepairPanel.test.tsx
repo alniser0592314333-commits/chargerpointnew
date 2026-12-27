@@ -86,6 +86,20 @@ describe('sync repair diagnosis', () => {
     expect(result.conflicts).toHaveLength(0);
   });
 
+  it('never exposes a payment removed with its deleted customer as BIN work', () => {
+    const result = buildSyncRepairSummary([
+      command({
+        commandId: 'deleted-customer-payment',
+        commandType: 'CREATE_PAYMENT',
+        status: 'blocked',
+        lastError: 'PAYMENT_PROOF_REQUIRED: PAYMENT_REMOVED_WITH_DELETED_CUSTOMER',
+        payload: { requiresBinAuthorization: true },
+      }),
+    ], 'admin-a');
+    expect(result.conflicts.map(item => item.commandId)).toEqual(['deleted-customer-payment']);
+    expect(result.binRequired).toHaveLength(0);
+  });
+
   it('shows a proof-required marker as manual review even when history is unavailable', () => {
     const result = buildSyncRepairSummary([
       command({
@@ -120,4 +134,29 @@ describe('sync repair diagnosis', () => {
     const result = buildSyncRepairSummary([command({ actorAdminId: undefined })], '');
     expect(result.transportRoots).toHaveLength(0);
   });
+  it('surfaces reset-generation commands as reconciliation work, never as a clean queue', () => {
+    const result = buildSyncRepairSummary([
+      command({
+        commandId: 'held-after-cloud-reset',
+        status: 'PENDING_RECONCILIATION',
+        lastError: undefined,
+      }),
+    ], 'admin-a');
+
+    expect(result.reconciliationRequired.map(item => item.commandId)).toEqual(['held-after-cloud-reset']);
+    expect(result.transportRoots).toHaveLength(0);
+    expect(result.blocked).toHaveLength(0);
+    expect(result.permanent).toHaveLength(0);
+  });
+
+  it('surfaces commands without an owner account and never classifies them as retryable', () => {
+    const result = buildSyncRepairSummary([
+      command({ commandId: 'ownerless-command', actorAdminId: undefined, lastError: 'Load failed' }),
+    ], 'admin-a');
+
+    expect(result.unassigned.map(item => item.commandId)).toEqual(['ownerless-command']);
+    expect(result.transportRoots).toHaveLength(0);
+    expect(result.permanent).toHaveLength(0);
+  });
+
 });

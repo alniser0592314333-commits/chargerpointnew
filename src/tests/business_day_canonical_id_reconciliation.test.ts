@@ -825,4 +825,28 @@ describe('canonical business-day ID reconciliation', () => {
       .toMatchObject({ dayId: 'local-day-id' });
   });
 
+  it('does not mark a server-accepted day as reconciled when the active account changes', async () => {
+    const session = JSON.parse(localStorage.getItem('app_auth_session') || '{}');
+    localStorage.setItem('app_auth_session', JSON.stringify({ ...session, userId: 'admin-2' }));
+
+    await expect(reconcileAcceptedBusinessDay({
+      commandId: 'open-day-command',
+      actorAdminId: 'admin-1',
+      commandType: 'OPEN_DAY',
+      aggregateType: 'business_days',
+      aggregateId: 'local-day-id',
+      payload: { id: 'local-day-id', businessDate: '2026-12-26' },
+      status: 'syncing',
+      createdAt: '2026-12-26T06:00:00.000Z',
+    } as any, {
+      success: true,
+      result: { businessDayId: 'server-day-id' },
+      rpcReached: true,
+    })).rejects.toThrow('ACTIVE_ACCOUNT_CHANGED_DURING_DAY_RECONCILIATION');
+
+    expect(await localDb.get('businessDays', 'local-day-id')).toBeTruthy();
+    expect(await localDb.get('businessDays', 'server-day-id')).toBeNull();
+    expect(await localDb.get('orders', 'local-order-id')).toMatchObject({ dayId: 'local-day-id' });
+  });
+
 });

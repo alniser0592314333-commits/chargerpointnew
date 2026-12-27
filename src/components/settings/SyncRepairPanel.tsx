@@ -7,6 +7,8 @@ import { isPaymentReconciliationCandidate } from '../../infrastructure/sync/sync
 import { Button } from '../ui/Button';
 
 export interface SyncRepairSummary {
+  unassigned: OutboxRecord[];
+  reconciliationRequired: OutboxRecord[];
   transportRoots: OutboxRecord[];
   blocked: OutboxRecord[];
   missingDay: OutboxRecord[];
@@ -16,8 +18,10 @@ export interface SyncRepairSummary {
 }
 
 export function buildSyncRepairSummary(records: OutboxRecord[], adminId: string, historyRecords: SyncHistoryRecord[] = []): SyncRepairSummary {
+  const unassigned = records.filter(item => !String(item.actorAdminId || '').trim());
   const owned = records.filter(item => Boolean(adminId) && item.actorAdminId === adminId);
   const historyByCommand = new Map(historyRecords.map(history => [history.commandId, history]));
+  const reconciliationRequired = owned.filter(item => item.status === 'PENDING_RECONCILIATION');
   const paymentProofRequired = owned.filter(item =>
     isPaymentReconciliationCandidate(item, historyByCommand.get(item.commandId)?.attemptCount) &&
     !/^PAYMENT_ABSENCE_VERIFIED:/i.test(String(item.lastError || ''))
@@ -36,6 +40,7 @@ export function buildSyncRepairSummary(records: OutboxRecord[], adminId: string,
   const binRequired = owned.filter(item =>
     item.status !== 'accepted' && item.status !== 'syncing' &&
     !paymentProofRequired.includes(item) &&
+    !isPaymentProofRequiredOutboxCommand(item, historyByCommand.get(item.commandId)?.attemptCount) &&
     isBinRequiredOutboxCommand(item)
   );
   const conflicts = owned.filter(item =>
@@ -55,7 +60,7 @@ export function buildSyncRepairSummary(records: OutboxRecord[], adminId: string,
     item.status === 'rejected' && !transportRoots.includes(item) &&
     !missingDay.includes(item) && !binRequired.includes(item) && !conflicts.includes(item)
   );
-  return { transportRoots, blocked, missingDay, binRequired, conflicts, permanent };
+  return { unassigned, reconciliationRequired, transportRoots, blocked, missingDay, binRequired, conflicts, permanent };
 }
 
 interface Props {
@@ -89,8 +94,9 @@ export const SyncRepairPanel: React.FC<Props> = ({
     }
     return Array.from(groups.entries()).map(([dayId, items]) => ({ dayId, items }));
   }, [summary.missingDay]);
-  const total = summary.transportRoots.length + summary.blocked.length + summary.missingDay.length +
+  const total = summary.unassigned.length + summary.reconciliationRequired.length + summary.transportRoots.length + summary.blocked.length + summary.missingDay.length +
     summary.binRequired.length + summary.conflicts.length + summary.permanent.length;
+  const repairableTotal = total - summary.reconciliationRequired.length - summary.unassigned.length;
   const errorText = (item: OutboxRecord) => {
     const history = historyByCommand.get(item.commandId);
     const payload = (item.payload || {}) as Record<string, unknown>;
@@ -102,6 +108,17 @@ export const SyncRepairPanel: React.FC<Props> = ({
       return ar
         ? 'الطلب يشير إلى يوم عمل مفقود، لكن معرّف اليوم غير موجود في بيانات العملية. أوقفنا الإصلاح التلقائي حتى لا نربطه بيوم خاطئ.'
         : 'The order reports a missing business day, but its payload has no business-day ID. Automatic recovery is stopped to avoid attaching it to the wrong day.';
+    }
+    const paymentProofError = String(item.lastError || history?.errorMessage || '');
+    if (/PAYMENT_PROOF_REQUIRED:.*PROCESSED_COMMAND_WITHOUT_PAYMENT/i.test(paymentProofError)) {
+      return ar
+        ? 'الخادم لديه سجل يؤكد أن أمر الدفعة عولج سابقاً، لكن سجل الدفعة المقابل غير موجود. أوقفنا إعادة الإرسال لأن تكرار الدفعة قد يسبب خللاً مالياً؛ الحالة تحتاج مطابقة مالية على الخادم.'
+        : 'The server has an idempotency record showing this payment command was processed, but its payment row is missing. Replay is blocked because it could duplicate a financial operation; this requires server-side financial reconciliation.';
+    }
+    if (/PAYMENT_PROOF_REQUIRED:.*PAYMENT_REMOVED_WITH_DELETED_CUSTOMER/i.test(paymentProofError)) {
+      return ar
+        ? 'سجل الخادم يثبت أن الدفعة كانت موجودة ثم حُذفت ضمن حذف العميل. أبقينا أمر منع التكرار محفوظاً، ولن نعيد إنشاء الدفعة أو قيدها المالي لعميل محذوف.'
+        : 'Server history confirms this payment existed and was later removed with its customer. The idempotency record is preserved; the payment and ledger entry will not be recreated for a deleted customer.';
     }
     const paymentProofPending = isPaymentOutboxCommandType(item.commandType) &&
       isPaymentReconciliationCandidate(item, history?.attemptCount) &&
@@ -116,6 +133,8 @@ export const SyncRepairPanel: React.FC<Props> = ({
   const statusText = (status: OutboxRecord['status']) => {
     const labels: Record<string, { ar: string; en: string }> = {
       pending: { ar: 'بانتظار المزامنة', en: 'Pending' },
+      READY: { ar: 'جاهزة للإرسال', en: 'Ready to send' },
+      PENDING_RECONCILIATION: { ar: 'بانتظار مطابقة البيانات', en: 'Pending reconciliation' },
       syncing: { ar: 'قيد المزامنة', en: 'Syncing' },
       blocked: { ar: 'محجوبة بانتظار الاعتماديات', en: 'Blocked by dependencies' },
       rejected: { ar: 'مرفوضة / فشلت', en: 'Rejected / failed' },
@@ -166,7 +185,36 @@ export const SyncRepairPanel: React.FC<Props> = ({
         </div>
       </div>
 
-      {total > 0 && (
+      {summary.unassigned.length > 0 && (
+        <div className="space-y-1 border-y border-rose-300 dark:border-rose-900 py-3">
+          <div className="flex items-start gap-2 text-xs text-rose-800 dark:text-rose-300">
+            <ShieldAlert className="w-4 h-4 shrink-0" />
+            <span>{ar
+              ? summary.unassigned.length + ' أوامر قديمة بلا حساب مالك مسجل. لن نرسلها تحت أي حساب؛ تحتاج مراجعة وتحديد صاحبها أولاً.'
+              : summary.unassigned.length + ' commands have no recorded owner account. They will never be sent under another account and require manual ownership review.'}</span>
+          </div>
+          {renderCommandList(summary.unassigned)}
+          <div className="flex justify-end">
+            <Button type="button" size="sm" variant="outline" onClick={onExportDiagnostics}>
+              {ar ? 'تصدير الأوامر بلا مالك' : 'Export unassigned commands'}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {summary.reconciliationRequired.length > 0 && (
+        <div className="space-y-1 border-y border-amber-300 dark:border-amber-800 py-3">
+          <div className="flex items-start gap-2 text-xs text-amber-800 dark:text-amber-300">
+            <Lock className="w-4 h-4 shrink-0" />
+            <span>{ar
+              ? summary.reconciliationRequired.length + ' عملية محفوظة بانتظار تأكيد جيل الخادم ومطابقة نسخ السجلات المحلية. لن يعيد المحرك إرسالها عشوائياً؛ يحرر فقط ما يجتاز التحقق، وتبقى العمليات المتعارضة محجوبة. إذا كانت إعادة ضبط سحابي مقصودة، يلزم أولاً إجراء Local → Online reconciliation الصريح.'
+              : summary.reconciliationRequired.length + ' commands are held until the server reset generation is confirmed and local aggregate versions are checked. The engine releases only commands that pass validation; conflicts remain held. If an intentional cloud reset is pending, an explicit Local → Online reconciliation must happen first.'}</span>
+          </div>
+          {renderCommandList(summary.reconciliationRequired)}
+        </div>
+      )}
+
+      {repairableTotal > 0 && (
         <div className="flex justify-end">
           <Button type="button" size="sm" onClick={onRepairAll} disabled={!online || busy}>
             <RefreshCw className="w-3.5 h-3.5 mr-1.5" />

@@ -114,7 +114,7 @@ export function extractCommandDependencies(item: OutboxRecord, allOutbox: Outbox
     // CREATE_ORDER depends on CREATE_DAY / OPEN_DAY (dayId) and CREATE_CUSTOMER (customerId)
     if (item.commandType === 'CREATE_ORDER') {
       const businessDayId = payload.dayId || payload.day_id || payload.businessDayId || payload.business_day_id;
-      if (businessDayId) checkCandidate(businessDayId, ['CREATE_DAY', 'OPEN_DAY', 'business_days'], true);
+      if (businessDayId) checkCandidate(businessDayId, ['CREATE_DAY', 'OPEN_DAY', 'CREATE_BUSINESS_DAY', 'business_days'], true);
       if (payload.customerId) checkCandidate(payload.customerId, ['CREATE_CUSTOMER', 'customers'], false);
 
     }
@@ -135,7 +135,7 @@ export function extractCommandDependencies(item: OutboxRecord, allOutbox: Outbox
     // If no CREATE_DAY/OPEN_DAY command is pending, the day is assumed to already
     // exist remotely; a historical failed renumber must not block a newer attempt.
     else if (item.commandType === 'RENUMBER_DAY_ORDERS') {
-      if (payload.dayId) checkCandidate(payload.dayId, ['CREATE_DAY', 'OPEN_DAY'], false);
+      if (payload.dayId) checkCandidate(payload.dayId, ['CREATE_DAY', 'OPEN_DAY', 'CREATE_BUSINESS_DAY'], false);
     }
     // Item commands (DELIVER_ORDER_ITEM, CANCEL_ORDER_ITEM, etc.) depend on ADD_ORDER_ITEM (itemId / orderItemId)
     else if (item.commandType === 'DELIVER_ORDER_ITEM' || item.commandType === 'CANCEL_ORDER_ITEM' || payload.itemId || payload.orderItemId) {
@@ -173,7 +173,7 @@ export function extractCommandDependencies(item: OutboxRecord, allOutbox: Outbox
       if (payload.orderId) checkCandidate(payload.orderId, ['CREATE_ORDER', 'orders'], true);
       if (payload.customerId) checkCandidate(payload.customerId, ['CREATE_CUSTOMER', 'customers'], false);
       const businessDayId = payload.dayId || payload.day_id || payload.businessDayId || payload.business_day_id;
-      if (businessDayId) checkCandidate(businessDayId, ['CREATE_DAY', 'OPEN_DAY', 'business_days'], true);
+      if (businessDayId) checkCandidate(businessDayId, ['CREATE_DAY', 'OPEN_DAY', 'CREATE_BUSINESS_DAY', 'business_days'], true);
       if (payload.deviceTypeId) checkCandidate(payload.deviceTypeId, ['CREATE_DEVICE_TYPE', 'device_types'], false);
     }
   }

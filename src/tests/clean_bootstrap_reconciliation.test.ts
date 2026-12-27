@@ -11,11 +11,12 @@ import {
   setRuntimeBinVerifier,
 } from '../components/pages/dayOrdersStore';
 import { SyncEngine, ServerSyncTransport, SyncCommandRequest, SyncCommandResponse } from '../infrastructure/sync/syncEngine';
-import { initializeCanonicalSyncState } from './utils/testSetup';
+import { initializeCanonicalSyncState, setTestAppAuthSession } from './utils/testSetup';
 
 describe('Clean Bootstrap Reset Generation & Reconciliation Suite', () => {
   beforeEach(async () => {
     await localDb.clear();
+    setTestAppAuthSession();
     resetStoreMemory();
     setRuntimeBinVerifier((bin) => bin === '1234');
   });

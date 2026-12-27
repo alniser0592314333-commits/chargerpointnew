@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
+import { setTestAppAuthSession } from './utils/testSetup';
 import { localDb } from '../infrastructure/localDb/localDb';
 import { initializeCanonicalSyncState } from './utils/testSetup';
 import {
@@ -11,6 +12,10 @@ import {
 
 describe('Phase B.2: Real Sync History Lifecycle + Structured Error Classification', () => {
   beforeEach(async () => {
+    setTestAppAuthSession();
+    const activeSession = JSON.parse(localStorage.getItem('app_auth_session') || '{}');
+    localStorage.setItem('app_auth_session', JSON.stringify({ ...activeSession, userId: 'admin_1' }));
+
     await localDb.clear();
     await initializeCanonicalSyncState();
     await localDb.setSyncState({
