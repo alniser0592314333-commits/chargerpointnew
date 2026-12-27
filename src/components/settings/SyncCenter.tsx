@@ -8,7 +8,7 @@ import { Modal } from '../ui/Modal';
 import { localDb, OutboxRecord, SyncHistoryRecord } from '../../infrastructure/localDb/localDb';
 import { isSafeTransportRetryError, syncEventEmitter } from '../../infrastructure/sync/syncEngine';
 import { globalSyncBridge } from '../../infrastructure/sync/syncBridge';
-import { getOldestFirstSafeTransportRetries, isPotentiallyAppliedPaymentConflict, reconcileAlreadyAppliedPayment } from '../../infrastructure/sync/syncRecovery';
+import { getOldestFirstSafeTransportRetries, isPaymentReconciliationCandidate, reconcileAlreadyAppliedPayment } from '../../infrastructure/sync/syncRecovery';
 import { downloadSyncFailureBundle } from '../../infrastructure/sync/syncDiagnosticExport';
 import { clearSyncDiagnosticJournal } from '../../infrastructure/sync/syncDiagnosticJournal';
 import { authService } from '../../services/auth/authService';
@@ -869,7 +869,7 @@ export const SyncCenter: React.FC = () => {
         // establish the exact payment and exactly one ledger entry before local acceptance.
         const paymentConflicts = outbox.filter(item =>
           item.actorAdminId === currentAdminId &&
-          isPotentiallyAppliedPaymentConflict(item) &&
+          isPaymentReconciliationCandidate(item) &&
           !attemptedPaymentIds.has(item.commandId)
         );
         if (paymentConflicts.length > 0) {
