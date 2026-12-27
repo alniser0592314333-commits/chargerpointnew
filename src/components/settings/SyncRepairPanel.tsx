@@ -18,8 +18,13 @@ export function buildSyncRepairSummary(records: OutboxRecord[], adminId: string)
   const owned = records.filter(item => Boolean(adminId) && item.actorAdminId === adminId);
   const missingDay = owned.filter(item => {
     const error = String(item.lastError || '');
+    const payload = (item.payload || {}) as Record<string, unknown>;
+    const dayId = String(payload.dayId || payload.day_id || '');
     return error === 'MISSING_BUSINESS_DAY' || error.startsWith('MISSING_BUSINESS_DAY:') ||
-      (item.commandType === 'CREATE_ORDER' && /business day not found or closed|orders_day_id_fkey|missing business day/i.test(error));
+      (item.commandType === 'CREATE_ORDER' && (
+        /business day not found or closed|orders_day_id_fkey|missing business day/i.test(error) ||
+        (item.status === 'blocked' && Boolean(dayId) && error.includes(dayId) && /waiting for dependencies/i.test(error))
+      ));
   });
   const binRequired = owned.filter(isBinRequiredOutboxCommand);
   const conflicts = owned.filter(item =>
