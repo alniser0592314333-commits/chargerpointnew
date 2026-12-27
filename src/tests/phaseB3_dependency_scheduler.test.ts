@@ -12,11 +12,12 @@ import {
   detectCycles,
   sortReadyCommands,
 } from '../infrastructure/sync/syncEngine';
-import { initializeCanonicalSyncState } from './utils/testSetup';
+import { initializeCanonicalSyncState, setTestAppAuthSession } from './utils/testSetup';
 
 describe('Phase B.3: Real Dependency-Aware Outbox Scheduler + BLOCKED -> READY', () => {
   beforeEach(async () => {
     await localDb.clear();
+    setTestAppAuthSession();
     await initializeCanonicalSyncState();
   });
 
