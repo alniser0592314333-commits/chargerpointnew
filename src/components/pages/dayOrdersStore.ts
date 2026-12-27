@@ -1834,6 +1834,7 @@ export const reconcileAcceptedBusinessDay = async (
     let changed = false;
     const nextSnapshot: MutationSnapshotRecord = { ...snapshot };
     const snapshotCommand = outboxByCommandId.get(snapshot.commandId);
+    if (!snapshotCommand) continue;
     const isBusinessDayMutation = Boolean(
       snapshotCommand &&
       ['business_days', 'businessdays'].includes(String(snapshotCommand.aggregateType || '').toLowerCase()) &&
@@ -7048,7 +7049,10 @@ export const restoreMissingBusinessDay = async (
   const existingByDate = originalLocalDay?.businessDate === dateStr ? originalLocalDay : undefined;
   const safeOriginalId = existingByDate?.id || (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(originalDayId)
     ? originalDayId : crypto.randomUUID());
-  const allOutboxRecords = await localDb.listOutbox();
+  // The local database may retain commands from multiple signed-in admins.
+  // Only reconcile queue records owned by the actor that opened this day.
+  const allOutboxRecords = (await localDb.listOutbox())
+    .filter(record => record.actorAdminId === command.actorAdminId);
   const foreignDayReference = allOutboxRecords.some(command => {
     if (command.actorAdminId === expectedAdminId) return false;
     const payload = (command.payload || {}) as any;
