@@ -25,6 +25,7 @@ import { SyncEngine, MockServerSyncTransport } from '../infrastructure/sync/sync
 import { computePayloadHash } from '../infrastructure/sync/SupabaseSyncTransport';
 import { localDb, OutboxRecord } from '../infrastructure/localDb/localDb';
 import { backupService } from '../services/backup/backupService';
+import { setTestAppAuthSession } from './utils/testSetup';
 import {
   CustomerEntity,
   DeviceTypeEntity,
@@ -39,6 +40,7 @@ describe('Canonical Architecture Foundation (Phase 1)', () => {
     // Clean memory and local DB state before each test
     await localDb.clearOperationalTables();
     await localDb.clearSyncHistory();
+    setTestAppAuthSession();
   });
 
   // =======================================================================
