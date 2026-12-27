@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { OutboxRecord } from '../localDb/localDb';
 import { VerifyProcessedPaymentRecoveryResult } from '../../services/supabase/client';
 import { getOldestFirstSafeTransportRetries, isPaymentReconciliationCandidate, verifyAppliedPaymentEvidence } from './syncRecovery';
+import { isRetryableOutboxError } from './syncEngine';
 
 const command = {
   commandId: 'payment-command',
