@@ -113,7 +113,8 @@ export function extractCommandDependencies(item: OutboxRecord, allOutbox: Outbox
 
     // CREATE_ORDER depends on CREATE_DAY / OPEN_DAY (dayId) and CREATE_CUSTOMER (customerId)
     if (item.commandType === 'CREATE_ORDER') {
-      if (payload.dayId) checkCandidate(payload.dayId, ['CREATE_DAY', 'OPEN_DAY', 'business_days'], true);
+      const businessDayId = payload.dayId || payload.day_id || payload.businessDayId || payload.business_day_id;
+      if (businessDayId) checkCandidate(businessDayId, ['CREATE_DAY', 'OPEN_DAY', 'business_days'], true);
       if (payload.customerId) checkCandidate(payload.customerId, ['CREATE_CUSTOMER', 'customers'], false);
 
     }
@@ -171,7 +172,8 @@ export function extractCommandDependencies(item: OutboxRecord, allOutbox: Outbox
       // depend on each other and creates a permanent cycle.
       if (payload.orderId) checkCandidate(payload.orderId, ['CREATE_ORDER', 'orders'], true);
       if (payload.customerId) checkCandidate(payload.customerId, ['CREATE_CUSTOMER', 'customers'], false);
-      if (payload.dayId) checkCandidate(payload.dayId, ['CREATE_DAY', 'OPEN_DAY', 'business_days'], true);
+      const businessDayId = payload.dayId || payload.day_id || payload.businessDayId || payload.business_day_id;
+      if (businessDayId) checkCandidate(businessDayId, ['CREATE_DAY', 'OPEN_DAY', 'business_days'], true);
       if (payload.deviceTypeId) checkCandidate(payload.deviceTypeId, ['CREATE_DEVICE_TYPE', 'device_types'], false);
     }
   }
@@ -460,9 +462,10 @@ export class OutboxScheduler {
               // Day-wide operations such as RENUMBER_DAY_ORDERS target an existing day;
               // a historical failed command on that day must not masquerade as a missing
               // day-creation prerequisite.
-              const isDayDep =
-                candidate.commandType === 'CREATE_ORDER' &&
-                (candidate.payload as any)?.dayId === depId;
+              const candidatePayload = (candidate.payload || {}) as any;
+              const referencedBusinessDayId = candidatePayload.dayId || candidatePayload.day_id ||
+                candidatePayload.businessDayId || candidatePayload.business_day_id;
+              const isDayDep = typeof referencedBusinessDayId === 'string' && referencedBusinessDayId === depId;
               const isOrderDep =
                 (candidate.commandType === 'ADD_ORDER_ITEM' || candidate.aggregateType === 'order_items') &&
                 (candidate.payload as any)?.orderId === depId;
