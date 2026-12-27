@@ -7048,14 +7048,32 @@ export const restoreMissingBusinessDay = async (
   const existingByDate = originalLocalDay?.businessDate === dateStr ? originalLocalDay : undefined;
   const safeOriginalId = existingByDate?.id || (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(originalDayId)
     ? originalDayId : crypto.randomUUID());
-  const dayCreatorsWithId = (await localDb.listOutbox()).filter((command) => {
+  const allOutboxRecords = await localDb.listOutbox();
+  const foreignDayReference = allOutboxRecords.some(command => {
+    if (command.actorAdminId === expectedAdminId) return false;
+    const payload = (command.payload || {}) as any;
+    const explicitDayReference = [
+      payload.dayId,
+      payload.day_id,
+      payload.businessDayId,
+      payload.business_day_id,
+    ].some(value => String(value || '') === safeOriginalId);
+    const isDayCommand = ['OPEN_DAY', 'CREATE_BUSINESS_DAY', 'CLOSE_DAY', 'CLOSE_BUSINESS_DAY', 'UPDATE_BUSINESS_DAY'].includes(command.commandType);
+    const aggregateType = String(command.aggregateType || '').toLowerCase();
+    const aggregateReference = (isDayCommand || ['business_days', 'businessdays'].includes(aggregateType)) &&
+      String(command.aggregateId || '') === safeOriginalId;
+    const payloadIdReference = isDayCommand &&
+      String(payload.id || payload.businessDayId || payload.business_day_id || '') === safeOriginalId;
+    return explicitDayReference || aggregateReference || payloadIdReference;
+  });
+  if (foreignDayReference) {
+    throw new Error('BUSINESS_DAY_ID_CROSSES_ACCOUNT_BOUNDARY');
+  }
+  const dayCreatorsWithId = allOutboxRecords.filter((command) => {
     const payload = (command.payload || {}) as any;
     return ['OPEN_DAY', 'CREATE_BUSINESS_DAY'].includes(command.commandType) &&
       String(payload.id || payload.businessDayId || payload.business_day_id || command.aggregateId || '') === safeOriginalId;
   });
-  if (dayCreatorsWithId.some(command => command.actorAdminId !== expectedAdminId)) {
-    throw new Error('BUSINESS_DAY_ID_CROSSES_ACCOUNT_BOUNDARY');
-  }
   const mismatchedDayCreator = dayCreatorsWithId.find(command => {
     const payload = (command.payload || {}) as any;
     return String(payload.businessDate || payload.business_date || payload.date || '') !== dateStr;
