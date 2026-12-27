@@ -602,7 +602,8 @@ export class SyncEngine {
     let count = 0;
     for (const item of outboxItems) {
       if (
-        !isBinRequiredOutboxCommand(item) && (
+        !isBinRequiredOutboxCommand(item) &&
+        !isPaymentProofRequiredOutboxCommand(item) && (
         item.status === 'syncing' ||
         // Dependency and structural blocks are explicitly re-queued so the
         // scheduler can re-evaluate them against the latest parent state.
