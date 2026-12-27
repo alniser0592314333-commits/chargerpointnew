@@ -3,6 +3,7 @@ import { isRetryableOutboxError, syncEventEmitter } from './syncEngine';
 import { globalSyncBridge } from './syncBridge';
 import { rpcVerifyProcessedPaymentForSyncRecovery, VerifyProcessedPaymentRecoveryResult } from '../../services/supabase/client';
 import { authService } from '../../services/auth/authService';
+import { isPaymentOutboxCommandType } from './binAuthorization';
 
 export interface AppliedPaymentEvidence {
   valid: boolean;
@@ -14,7 +15,7 @@ export function isPaymentReconciliationCandidate(
   command: OutboxRecord,
   historyAttemptCount?: number | null
 ): boolean {
-  return command.commandType === 'CREATE_PAYMENT' && (
+  return isPaymentOutboxCommandType(command.commandType) && (
     ['rejected', 'conflict'].includes(command.status) ||
     (['pending', 'blocked'].includes(command.status) && (
       Number(command.retryCount) > 0 ||
@@ -36,7 +37,7 @@ export function verifyAppliedPaymentEvidence(
   proof: VerifyProcessedPaymentRecoveryResult | null,
   activeAdminId: string
 ): AppliedPaymentEvidence {
-  if (command.commandType !== 'CREATE_PAYMENT') return { valid: false, reason: 'NOT_A_PAYMENT_COMMAND' };
+  if (!isPaymentOutboxCommandType(command.commandType)) return { valid: false, reason: 'NOT_A_PAYMENT_COMMAND' };
   if (!activeAdminId || command.actorAdminId !== activeAdminId) return { valid: false, reason: 'ACCOUNT_MISMATCH' };
   if (!proof?.verified) return { valid: false, reason: proof?.reason || 'SERVER_DID_NOT_CONFIRM_PAYMENT' };
 
@@ -274,7 +275,7 @@ export function getOldestFirstSafeRetryCommands(
     .filter(command =>
       command.actorAdminId === activeAdminId &&
       command.status === 'rejected' &&
-      command.commandType !== 'CREATE_PAYMENT' &&
+      !isPaymentOutboxCommandType(command.commandType) &&
       (!includeCommandIds || includeCommandIds.has(command.commandId))
     )
     .filter(command =>
