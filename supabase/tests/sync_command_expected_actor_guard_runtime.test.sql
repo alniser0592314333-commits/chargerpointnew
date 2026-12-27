@@ -24,6 +24,22 @@ BEGIN
     END IF;
   END;
 
+  BEGIN
+    PERFORM public.execute_sync_command__session_guarded_impl(
+      'aaaaaaaa-3333-4333-8333-333333333333',
+      'CREATE_CUSTOMER',
+      NULL,
+      NULL,
+      '{"deviceId":"legacy-client-without-owner","payloadHash":"legacy-compatible-hash"}'::jsonb,
+      NULL
+    );
+    RAISE EXCEPTION 'Expected a missing owner identity to be rejected before canonical dispatch';
+  EXCEPTION WHEN SQLSTATE 'P0001' THEN
+    IF SQLERRM <> 'EXPECTED_ACTOR_ADMIN_ID_REQUIRED' THEN
+      RAISE;
+    END IF;
+  END;
+
   result := public.execute_sync_command__session_guarded_impl(
     'aaaaaaaa-2222-4222-8222-222222222222',
     'CREATE_CUSTOMER',
