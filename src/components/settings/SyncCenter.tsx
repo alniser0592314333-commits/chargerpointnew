@@ -6,7 +6,7 @@ import { useToast } from '../ui/Toast';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
 import { localDb, OutboxRecord, SyncHistoryRecord } from '../../infrastructure/localDb/localDb';
-import { isRetryableOutboxError, isSafeTransportRetryError, syncEventEmitter } from '../../infrastructure/sync/syncEngine';
+import { isRetryableOutboxError, syncEventEmitter } from '../../infrastructure/sync/syncEngine';
 import { globalSyncBridge } from '../../infrastructure/sync/syncBridge';
 import { getOldestFirstSafeTransportRetries, isPaymentReconciliationCandidate, reconcileAlreadyAppliedPayment } from '../../infrastructure/sync/syncRecovery';
 import { downloadSyncFailureBundle } from '../../infrastructure/sync/syncDiagnosticExport';
@@ -499,7 +499,7 @@ export const SyncCenter: React.FC = () => {
       if (
         existingDayCreator &&
         existingDayCreator.status === 'rejected' &&
-        isSafeTransportRetryError(existingDayCreator.lastError) &&
+        isRetryableOutboxError(existingDayCreator.lastError) &&
         !originalRemoteDayClosed &&
         !matchingRemoteDayClosed
       ) {
@@ -1121,7 +1121,7 @@ export const SyncCenter: React.FC = () => {
       const transportStillFailed = latestOutbox.some(item =>
         item.actorAdminId === currentAdminId &&
         item.status === 'rejected' &&
-        isSafeTransportRetryError(item.lastError) &&
+        isRetryableOutboxError(item.lastError) &&
         attemptedTransportIds.has(item.commandId)
       );
       if (transportStillFailed) {
@@ -1138,7 +1138,7 @@ export const SyncCenter: React.FC = () => {
           item.status === 'conflict' || (
             item.status === 'rejected' &&
             !/^PAYMENT_ABSENCE_VERIFIED:/i.test(String(item.lastError || '')) &&
-            !isSafeTransportRetryError(item.lastError)
+            !isRetryableOutboxError(item.lastError)
           )
         )
       );
