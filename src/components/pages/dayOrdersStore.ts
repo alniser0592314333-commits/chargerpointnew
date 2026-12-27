@@ -1597,7 +1597,10 @@ export const reconcileAcceptedBusinessDay = async (
   if (serverCanonicalDay && (serverCanonicalDay.id !== canonicalDayId || serverCanonicalDay.businessDate !== businessDate)) {
     throw new Error('OPEN_DAY_AUTHORITATIVE_SNAPSHOT_MISMATCH');
   }
-  const allOutboxRecords = await localDb.listOutbox();
+  // This local database can retain commands from multiple signed-in admins.
+  // Never rewrite another account's queue while reconciling this command's day.
+  const allOutboxRecords = (await localDb.listOutbox())
+    .filter(record => record.actorAdminId === command.actorAdminId);
   const hasPendingCloseDay = allOutboxRecords.some(record => {
     if (!['CLOSE_DAY', 'CLOSE_BUSINESS_DAY'].includes(record.commandType) || ['accepted', 'syncing', 'conflict', 'rejected'].includes(record.status)) return false;
     const closePayload = (record.payload || {}) as Record<string, any>;
