@@ -7,7 +7,12 @@ import { installSyncDiagnosticGlobalHandlers, recordSyncDiagnosticEvent } from '
 
 installSyncDiagnosticGlobalHandlers();
 import { localDb, OutboxRecord, SyncHistoryRecord } from '../localDb/localDb';
-import { isBinRequiredOutboxCommand, redactAuthorizationSecretsFromPayload } from './binAuthorization';
+import {
+  clearTransientBinCredential,
+  getTransientBinCredential,
+  isBinRequiredOutboxCommand,
+  redactAuthorizationSecretsFromPayload,
+} from './binAuthorization';
 import {
   OutboxScheduler,
   extractCommandDependencies,
@@ -1363,10 +1368,20 @@ export class SyncEngine {
             groupId: item.groupId,
             timestamp: new Date().toISOString(),
           });
+          const transientBin = getTransientBinCredential(item.commandId, item.actorAdminId);
+          const outgoingPayload = transientBin
+            ? {
+                ...((item.payload && typeof item.payload === 'object' && !Array.isArray(item.payload))
+                  ? item.payload as Record<string, unknown>
+                  : {}),
+                bin: transientBin,
+                deferBinVerification: false,
+              }
+            : item.payload;
           const res = await this.transport.pushCommand({
             commandId: item.commandId,
             commandType: item.commandType,
-            payload: item.payload,
+            payload: outgoingPayload,
             expectedVersion: item.expectedVersion,
             deviceId: item.deviceId,
             actorAdminId: item.actorAdminId,
@@ -1556,6 +1571,10 @@ export class SyncEngine {
             error: errMsg,
             timestamp: new Date().toISOString(),
           });
+        } finally {
+          // Credentials are single-attempt, memory-only values. Any retry must
+          // obtain a fresh user authorization; the Outbox never contains the BIN.
+          clearTransientBinCredential(item.commandId, item.actorAdminId);
         }
       }
 
