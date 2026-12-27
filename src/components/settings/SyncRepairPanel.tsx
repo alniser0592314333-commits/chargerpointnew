@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { AlertTriangle, CheckCircle2, Lock, RefreshCw, ShieldAlert } from 'lucide-react';
 import { OutboxRecord, SyncHistoryRecord } from '../../infrastructure/localDb/localDb';
 import { isSafeTransportRetryError } from '../../infrastructure/sync/syncEngine';
-import { isBinRequiredOutboxCommand } from '../../infrastructure/sync/binAuthorization';
+import { isBinRequiredOutboxCommand, isPaymentProofRequiredOutboxCommand } from '../../infrastructure/sync/binAuthorization';
 import { Button } from '../ui/Button';
 
 export interface SyncRepairSummary {
@@ -42,8 +42,11 @@ export function buildSyncRepairSummary(records: OutboxRecord[], adminId: string)
   const blocked = owned.filter(item => item.status === 'blocked' &&
     !missingDay.includes(item) && !binRequired.includes(item));
   const permanent = owned.filter(item =>
-    item.status === 'rejected' && !transportRoots.includes(item) &&
-    !missingDay.includes(item) && !binRequired.includes(item) && !conflicts.includes(item)
+    isPaymentProofRequiredOutboxCommand(item) ||
+    (
+      item.status === 'rejected' && !transportRoots.includes(item) &&
+      !missingDay.includes(item) && !binRequired.includes(item) && !conflicts.includes(item)
+    )
   );
   return { transportRoots, blocked, missingDay, binRequired, conflicts, permanent };
 }
