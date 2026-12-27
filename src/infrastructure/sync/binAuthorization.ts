@@ -57,6 +57,12 @@ export const isPaymentProofRequiredOutboxCommand = (
   return false;
 };
 
+/** A payment may leave the rejected state only after server absence proof and a fresh in-memory BIN. */
+export const hasVerifiedPaymentRetryAuthorization = (item: BinRequiredOutboxItem): boolean =>
+  item.commandType === 'CREATE_PAYMENT' &&
+  /^PAYMENT_ABSENCE_VERIFIED:/i.test(String(item.lastError || '')) &&
+  Boolean(item.commandId && item.actorAdminId && getTransientBinCredential(item.commandId, item.actorAdminId));
+
 /** True when an outbox financial/security command must be authorized with a fresh BIN. */
 export const isBinRequiredOutboxCommand = (item: BinRequiredOutboxItem): boolean => {
   const binCommands = new Set([
