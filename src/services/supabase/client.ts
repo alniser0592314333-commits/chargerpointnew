@@ -623,6 +623,7 @@ export interface VerifyProcessedPaymentRecoveryResult {
  */
 export async function rpcVerifyProcessedPaymentForSyncRecovery(params: {
   commandId: string;
+  paymentId?: string;
   customerId: string;
   amountMinor: number;
   paymentMethod: string;
@@ -632,6 +633,7 @@ export async function rpcVerifyProcessedPaymentForSyncRecovery(params: {
     'verify_processed_payment_for_sync_recovery',
     {
       p_command_id: params.commandId,
+      p_payment_id: params.paymentId || null,
       p_customer_id: params.customerId,
       p_amount_minor: params.amountMinor,
       p_payment_method: params.paymentMethod,
