@@ -116,6 +116,28 @@ describe('oldest-first safe transport retry ordering', () => {
     expect(getOldestFirstSafeTransportRetries(commands, 'admin-1', isMissingDay, isBin).map(item => item.commandId)).toEqual(['after-reset']);
   });
 
+  it('includes transient server failures but excludes missing RPC endpoints', () => {
+    const transient = {
+      ...command,
+      commandId: 'server-503',
+      commandType: 'CREATE_ORDER',
+      actorAdminId: 'admin-1',
+      status: 'rejected',
+      lastError: 'SERVER: HTTP 503 service unavailable',
+    } as OutboxRecord;
+    const missingApi = {
+      ...transient,
+      commandId: 'missing-api',
+      lastError: 'RPC: HTTP 404 function not found',
+    } as OutboxRecord;
+    expect(getOldestFirstSafeTransportRetries(
+      [transient, missingApi],
+      'admin-1',
+      () => false,
+      () => false
+    ).map(item => item.commandId)).toEqual(['server-503']);
+  });
+
   it('never puts failed payments into the generic transport retry batch', () => {
     const payment = {
       ...command,
