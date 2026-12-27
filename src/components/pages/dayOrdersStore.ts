@@ -1771,6 +1771,9 @@ export const reconcileAcceptedBusinessDay = async (
 
   const overlaysToUpdate: OptimisticOverlayRecord[] = [];
   for (const overlay of await localDb.listOverlays()) {
+    // Overlay ownership is represented by its Outbox command. If that command
+    // belongs to another account (or is orphaned), leave the overlay untouched.
+    if (!outboxByCommandId.has(overlay.commandId)) continue;
     const isOrderOverlay = overlay.entityType === 'orders';
     const isBusinessDayOverlay = ['business_days', 'businessDays'].includes(String(overlay.entityType));
     if (!isOrderOverlay && !isBusinessDayOverlay) continue;
@@ -1795,6 +1798,7 @@ export const reconcileAcceptedBusinessDay = async (
     let changed = false;
     const nextSnapshot: MutationSnapshotRecord = { ...snapshot };
     const snapshotCommand = outboxByCommandId.get(snapshot.commandId);
+    if (!snapshotCommand) continue;
     const isBusinessDayMutation = Boolean(
       snapshotCommand &&
       ['business_days', 'businessdays'].includes(String(snapshotCommand.aggregateType || '').toLowerCase()) &&
