@@ -268,7 +268,8 @@ export const SyncCenter: React.FC = () => {
   const blockedCount = ownedOutboxRecords.filter((i) => i.status === 'blocked').length;
 
   const activeFailedCount = ownedOutboxRecords.filter(
-    (i) => (i.status === 'rejected' || i.status === 'conflict') && !isMissingBusinessDayRecoveryItem(i)
+    (i) => isPaymentProofRequiredOutboxCommand(i) ||
+      ((i.status === 'rejected' || i.status === 'conflict') && !isMissingBusinessDayRecoveryItem(i))
   ).length;
 
   const failedCount = activeFailedCount;
@@ -1054,11 +1055,12 @@ export const SyncCenter: React.FC = () => {
       }
       const hasManualReview = latestOutbox.some(item =>
         item.actorAdminId === currentAdminId &&
-        (item.status === 'conflict' || (
+        isPaymentProofRequiredOutboxCommand(item) ||
+        item.status === 'conflict' || (
           item.status === 'rejected' &&
           !/^PAYMENT_ABSENCE_VERIFIED:/i.test(String(item.lastError || '')) &&
           !isSafeTransportRetryError(item.lastError)
-        ))
+        )
       );
       if (hasManualReview) {
         showToast(
