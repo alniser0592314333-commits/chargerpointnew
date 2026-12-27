@@ -269,7 +269,7 @@ export const SyncCenter: React.FC = () => {
 
   const activeHistoryByCommand = new Map(historyRecords.map(history => [history.commandId, history]));
   const activeFailedCount = ownedOutboxRecords.filter(
-    (item) => isPaymentProofRequiredOutboxCommand(item) ||
+    (item) => isPaymentProofRequiredOutboxCommand(item, activeHistoryByCommand.get(item.commandId)?.attemptCount) ||
       isPaymentReconciliationCandidate(item, activeHistoryByCommand.get(item.commandId)?.attemptCount) ||
       ((item.status === 'rejected' || item.status === 'conflict') && !isMissingBusinessDayRecoveryItem(item))
   ).length;
@@ -1177,6 +1177,7 @@ export const SyncCenter: React.FC = () => {
 
       await assertRepairAccount();
       const latestOutbox = await localDb.listOutbox();
+      const latestHistoryByCommand = new Map((await localDb.listSyncHistory()).map(history => [history.commandId, history]));
       if (reconciledPayments > 0) {
         showToast(
           locale === 'ar'
@@ -1209,7 +1210,7 @@ export const SyncCenter: React.FC = () => {
       }
       const hasManualReview = latestOutbox.some(item =>
         item.actorAdminId === currentAdminId && (
-          isPaymentProofRequiredOutboxCommand(item) ||
+          isPaymentProofRequiredOutboxCommand(item, latestHistoryByCommand.get(item.commandId)?.attemptCount) ||
           item.status === 'conflict' || (
             item.status === 'rejected' &&
             !/^PAYMENT_ABSENCE_VERIFIED:/i.test(String(item.lastError || '')) &&
