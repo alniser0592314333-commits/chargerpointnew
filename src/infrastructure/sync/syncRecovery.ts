@@ -1,7 +1,7 @@
-import { FinancialLedgerEntity, PaymentEntity } from '../../domain/models';
 import { localDb, OutboxRecord, SyncHistoryRecord } from '../localDb/localDb';
 import { syncEventEmitter } from './syncEngine';
 import { globalSyncBridge } from './syncBridge';
+import { rpcVerifyProcessedPaymentForSyncRecovery, VerifyProcessedPaymentRecoveryResult } from '../../services/supabase/client';
 
 export interface AppliedPaymentEvidence {
   valid: boolean;
@@ -9,51 +9,36 @@ export interface AppliedPaymentEvidence {
 }
 
 /**
- * A payment idempotency conflict must never be replayed. It may be reconciled
- * locally only after a pull-only authoritative refresh proves that the exact
- * payment and its single matching ledger entry already exist on the server.
+ * Validate the narrow proof returned by the actor-scoped server RPC.
+ * The server has already checked processed_commands, payments, and the single
+ * matching financial_ledger entry; the client repeats key identity/value checks.
  */
 export function verifyAppliedPaymentEvidence(
   command: OutboxRecord,
-  payment: PaymentEntity | null,
-  ledgerRows: FinancialLedgerEntity[],
+  proof: VerifyProcessedPaymentRecoveryResult | null,
   activeAdminId: string
 ): AppliedPaymentEvidence {
   if (command.commandType !== 'CREATE_PAYMENT') return { valid: false, reason: 'NOT_A_PAYMENT_COMMAND' };
   if (!activeAdminId || command.actorAdminId !== activeAdminId) return { valid: false, reason: 'ACCOUNT_MISMATCH' };
-  const payload = (command.payload || {}) as Record<string, unknown>;
-  if (!payment) return { valid: false, reason: 'PAYMENT_NOT_FOUND_AFTER_AUTHORITATIVE_PULL' };
+  if (!proof?.verified) return { valid: false, reason: proof?.reason || 'SERVER_DID_NOT_CONFIRM_PAYMENT' };
 
+  const payload = (command.payload || {}) as Record<string, unknown>;
   const amountMinor = Number(payload.amountMinor ?? payload.amount_minor);
   const customerId = String(payload.customerId ?? payload.customer_id ?? '');
   const paymentMethod = String(payload.paymentMethod ?? payload.payment_method ?? '').toUpperCase();
   const reference = String(payload.reference ?? '').trim();
 
   if (
-    payment.id !== command.commandId ||
-    payment.commandId !== command.commandId ||
-    payment.customerId !== customerId ||
-    Number(payment.amountMinor) !== amountMinor ||
-    String(payment.paymentMethod || '').toUpperCase() !== paymentMethod ||
-    payment.actorAdminId !== activeAdminId ||
-    (reference && String(payment.reference || '').trim() !== reference)
+    proof.commandId !== command.commandId ||
+    proof.paymentId !== command.commandId ||
+    proof.customerId !== customerId ||
+    Number(proof.amountMinor) !== amountMinor ||
+    String(proof.paymentMethod || '').toUpperCase() !== paymentMethod ||
+    (reference && String(proof.reference || '').trim() !== reference) ||
+    Number(proof.ledgerEntryCount) !== 1 ||
+    Number(proof.ledgerTotalMinor) !== amountMinor
   ) {
-    return { valid: false, reason: 'PAYMENT_DETAILS_DO_NOT_MATCH_LOCAL_COMMAND' };
-  }
-
-  const matchingLedger = ledgerRows.filter(row =>
-    row.eventType === 'PAYMENT' && row.referenceId === command.commandId
-  );
-  if (matchingLedger.length !== 1) {
-    return { valid: false, reason: 'EXPECTED_EXACTLY_ONE_PAYMENT_LEDGER_ENTRY' };
-  }
-  const ledger = matchingLedger[0];
-  if (
-    Number(ledger.amountMinor) !== amountMinor ||
-    ledger.customerId !== customerId ||
-    ledger.actorAdminId !== activeAdminId
-  ) {
-    return { valid: false, reason: 'PAYMENT_LEDGER_DETAILS_DO_NOT_MATCH' };
+    return { valid: false, reason: 'SERVER_PROOF_DOES_NOT_MATCH_LOCAL_COMMAND' };
   }
   return { valid: true };
 }
@@ -73,35 +58,53 @@ export async function reconcileAlreadyAppliedPayment(
   }
   const conflictText = String(command.lastError || '');
   if (
+    !['rejected', 'conflict'].includes(command.status) ||
     command.commandType !== 'CREATE_PAYMENT' ||
     !/IDEMPOTENCY_CONFLICT|Idempotency Conflict/i.test(conflictText)
   ) {
     return { success: false, reason: 'NOT_A_RECONCILABLE_PAYMENT_CONFLICT' };
   }
 
+  const payload = (command.payload || {}) as Record<string, unknown>;
+  const amountMinor = Number(payload.amountMinor ?? payload.amount_minor);
+  const customerId = String(payload.customerId ?? payload.customer_id ?? '');
+  const paymentMethod = String(payload.paymentMethod ?? payload.payment_method ?? '');
+  if (!customerId || !Number.isSafeInteger(amountMinor) || amountMinor <= 0 || !paymentMethod) {
+    return { success: false, reason: 'LOCAL_PAYMENT_PAYLOAD_INCOMPLETE' };
+  }
+
+  const { data: proof, error } = await rpcVerifyProcessedPaymentForSyncRecovery({
+    commandId: command.commandId,
+    customerId,
+    amountMinor,
+    paymentMethod,
+    reference: String(payload.reference ?? ''),
+  });
+  if (error) return { success: false, reason: 'SERVER_VERIFICATION_FAILED: ' + error };
+
+  const evidence = verifyAppliedPaymentEvidence(command, proof, activeAdminId);
+  if (!evidence.valid) return { success: false, reason: evidence.reason };
+
+  // Pull the canonical payment/ledger change rows before changing local command state.
   const pull = await globalSyncBridge.requestLatestDataReload();
   if (pull.needsReconciliation) {
     return { success: false, reason: 'AUTHORITATIVE_SYNC_RECONCILIATION_REQUIRED' };
   }
 
-  const payment = await localDb.get<PaymentEntity>('payments', command.commandId);
-  const ledgerRows = await localDb.list<FinancialLedgerEntity>('financialLedger');
-  const evidence = verifyAppliedPaymentEvidence(command, payment, ledgerRows, activeAdminId);
-  if (!evidence.valid) return { success: false, reason: evidence.reason };
-
   const now = new Date().toISOString();
+  const completedAt = proof?.paymentCreatedAt || proof?.processedAt || now;
   const nextCommand: OutboxRecord = {
     ...command,
     status: 'accepted',
     lastError: undefined,
-    serverProcessedAt: payment!.createdAt || now,
+    serverProcessedAt: proof?.processedAt || completedAt,
   };
   const previousHistory = await localDb.getHistoryByCommandId(command.commandId);
   const nextHistory: SyncHistoryRecord = previousHistory
     ? {
         ...previousHistory,
         state: 'SUCCESS',
-        completedAt: payment!.createdAt || now,
+        completedAt,
         errorClass: undefined,
         errorMessage: undefined,
         errorDetails: undefined,
@@ -121,10 +124,8 @@ export async function reconcileAlreadyAppliedPayment(
         state: 'SUCCESS',
         createdAt: command.createdAt || now,
         updatedAt: now,
-        completedAt: payment!.createdAt || now,
+        completedAt,
         attemptCount: Number(command.retryCount) || 0,
-        errorClass: undefined,
-        errorMessage: undefined,
         retryEligible: false,
         rpcReached: true,
       };
