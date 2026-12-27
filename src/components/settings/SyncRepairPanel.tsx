@@ -19,7 +19,8 @@ export function buildSyncRepairSummary(records: OutboxRecord[], adminId: string,
   const owned = records.filter(item => Boolean(adminId) && item.actorAdminId === adminId);
   const historyByCommand = new Map(historyRecords.map(history => [history.commandId, history]));
   const paymentProofRequired = owned.filter(item =>
-    isPaymentReconciliationCandidate(item, historyByCommand.get(item.commandId)?.attemptCount)
+    isPaymentReconciliationCandidate(item, historyByCommand.get(item.commandId)?.attemptCount) &&
+    !/^PAYMENT_ABSENCE_VERIFIED:/i.test(String(item.lastError || ''))
   );
   const missingDay = owned.filter(item => {
     if (item.status === 'accepted' || item.status === 'syncing') return false;
