@@ -8,6 +8,13 @@ describe('canonical business-day ID reconciliation', () => {
   beforeEach(async () => {
     await localDb.clear();
     await initializeCanonicalSyncState();
+    await localDb.setSyncState({
+      table: 'global',
+      lastAppliedChangeSequence: 0,
+      lastPulledAt: '2026-12-26T06:00:00.000Z',
+      resetGeneration: 1,
+      status: 'READY',
+    });
     setTestAppAuthSession();
     const authFixture = JSON.parse(localStorage.getItem('app_auth_session') || '{}');
     authFixture.userId = 'admin-1';
