@@ -286,7 +286,7 @@ describe('Multi-Device Same-Order-Item Concurrent Conflict Integration Suite', (
     const syncResA = await engineA.synchronize();
     expect(syncResA.pushed).toBe(0);
     const deliverRecordA = await localDb.getOutbox(cmdDeliverId);
-    expect(deliverRecordA?.status).toBe('conflict');
+    expect(deliverRecordA?.status, String(deliverRecordA?.lastError || 'no stored error')).toBe('conflict');
     expect(deliverRecordA?.lastError).toContain('VERSION_CONFLICT');
     // The server receives the stale command, rejects it by expectedVersion,
     // and caches the rejection under the same idempotency key. No ledger write occurs.
