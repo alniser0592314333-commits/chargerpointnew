@@ -12,6 +12,7 @@ import {
   getTransientBinCredential,
   isBinRequiredOutboxCommand,
   isPaymentProofRequiredOutboxCommand,
+  isPaymentOutboxCommandType,
   hasVerifiedPaymentRetryAuthorization,
   redactAuthorizationSecretsFromPayload,
   redactBinCredentialFromPayload,
@@ -641,7 +642,7 @@ export class SyncEngine {
         )
       ) {
         const absenceAlreadyVerified = /^PAYMENT_ABSENCE_VERIFIED:/i.test(String(item.lastError || ''));
-        const requiresPaymentProof = item.commandType === 'CREATE_PAYMENT' && !absenceAlreadyVerified && (
+        const requiresPaymentProof = isPaymentOutboxCommandType(item.commandType) && !absenceAlreadyVerified && (
           item.status === 'syncing' ||
           ((item.status === 'rejected' || item.status === 'conflict') && isRetryableOutboxError(item.lastError))
         );
@@ -1094,7 +1095,7 @@ export class SyncEngine {
         const outboxItems = await localDb.listOutbox();
         const paymentHistoryByCommandId = new Map<string, SyncHistoryRecord | null>();
         await Promise.all(outboxItems
-          .filter(item => item.commandType === 'CREATE_PAYMENT')
+          .filter(item => isPaymentOutboxCommandType(item.commandType))
           .map(async item => {
             paymentHistoryByCommandId.set(
               item.commandId,
@@ -1105,12 +1106,12 @@ export class SyncEngine {
 
         // Any financial/security command requiring a fresh BIN must remain
         // outside the transport queue until it has been explicitly authorized.
-        // This includes legacy CREATE_PAYMENT rows without the deferred marker.
+        // This includes legacy CREATE_PAYMENT and POST_PAYMENT rows without the deferred marker.
         for (const item of outboxItems) {
           if (item.status === 'accepted' || !isBinRequiredOutboxCommand(item)) continue;
-          if (item.commandType === 'CREATE_PAYMENT' && isPaymentProofRequiredOutboxCommand(item, paymentHistoryByCommandId.get(item.commandId)?.attemptCount)) continue;
+          if (isPaymentOutboxCommandType(item.commandType) && isPaymentProofRequiredOutboxCommand(item, paymentHistoryByCommandId.get(item.commandId)?.attemptCount)) continue;
           if (item.status === 'blocked' && item.lastError === 'BIN_REQUIRED') continue;
-          const paymentAbsenceVerified = item.commandType === 'CREATE_PAYMENT' &&
+          const paymentAbsenceVerified = isPaymentOutboxCommandType(item.commandType) &&
             /^PAYMENT_ABSENCE_VERIFIED:/i.test(String(item.lastError || ''));
           const authorizationReason = paymentAbsenceVerified ? String(item.lastError) : 'BIN_REQUIRED';
           item.status = 'blocked';
