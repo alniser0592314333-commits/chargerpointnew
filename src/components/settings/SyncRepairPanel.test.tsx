@@ -69,6 +69,20 @@ describe('sync repair diagnosis', () => {
     expect(result.binRequired).toHaveLength(0);
   });
 
+  it('shows a payment as BIN work only after server absence has been verified', () => {
+    const result = buildSyncRepairSummary([
+      command({
+        commandId: 'payment-absence-verified',
+        commandType: 'CREATE_PAYMENT',
+        status: 'rejected',
+        lastError: 'PAYMENT_ABSENCE_VERIFIED: NETWORK: Load failed',
+        payload: { requiresBinAuthorization: true },
+      }),
+    ], 'admin-a');
+    expect(result.binRequired.map(item => item.commandId)).toEqual(['payment-absence-verified']);
+    expect(result.conflicts).toHaveLength(0);
+  });
+
   it('shows a proof-required marker as manual review even when history is unavailable', () => {
     const result = buildSyncRepairSummary([
       command({
