@@ -192,4 +192,66 @@ describe('sync engine active-account isolation', () => {
     });
     expect(await localDb.getOverlay(command.commandId)).toBeTruthy();
   });
+
+  it('preserves a server-accepted command for its owner when the account switches during the RPC', async () => {
+    const command = makeCommand('accepted-before-switch', 'admin-a');
+    await localDb.saveOutbox(command);
+    await localDb.saveHistory(makeHistory(command));
+
+    const processed = new Map<string, SyncCommandResponse>();
+    let requestCount = 0;
+    let executionCount = 0;
+    const transport = {
+      pushCommand: async (request: SyncCommandRequest): Promise<SyncCommandResponse> => {
+        requestCount++;
+        const cached = processed.get(request.commandId);
+        if (cached) return cached;
+        executionCount++;
+        const accepted = { success: true, rpcReached: true };
+        processed.set(request.commandId, accepted);
+        // Simulate the user switching accounts before the response is applied locally.
+        setActiveAdmin('admin-b');
+        return accepted;
+      },
+      pullChanges: async (cursor: number): Promise<SyncPullResponse> => ({
+        changes: [],
+        latestSequence: cursor,
+        serverResetGeneration: 1,
+      }),
+    };
+
+    const engine = new SyncEngine(transport);
+    await expect(engine.synchronize()).rejects.toThrow('ACTIVE_ACCOUNT_CHANGED_DURING_SYNC');
+
+    const pending = await localDb.getOutbox(command.commandId);
+    const history = await localDb.getHistoryByCommandId(command.commandId);
+    expect(pending).toMatchObject({
+      commandId: command.commandId,
+      actorAdminId: 'admin-a',
+      status: 'pending',
+    });
+    expect(pending?.lastError).toContain('ACCOUNT_CHANGED_AFTER_SERVER_ACCEPTANCE');
+    expect(history).toMatchObject({
+      rpcReached: true,
+      errorClass: 'ACCOUNT_SCOPE',
+      state: 'PENDING',
+      retryEligible: true,
+    });
+    expect(requestCount).toBe(1);
+    expect(executionCount).toBe(1);
+
+    // The new account cannot replay the previous owner's command.
+    await engine.synchronize();
+    expect(requestCount).toBe(1);
+    expect(executionCount).toBe(1);
+
+    // The owning account replays the same idempotency key and receives the cached result.
+    setActiveAdmin('admin-a');
+    await engine.synchronize();
+    expect(requestCount).toBe(2);
+    expect(executionCount).toBe(1);
+    const reconciled = await localDb.getOutbox(command.commandId);
+    expect(reconciled === null || reconciled?.status === 'accepted').toBe(true);
+  });
+
 });
