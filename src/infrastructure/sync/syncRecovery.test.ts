@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { OutboxRecord } from '../localDb/localDb';
 import { VerifyProcessedPaymentRecoveryResult } from '../../services/supabase/client';
-import { getOldestFirstSafeTransportRetries, isPotentiallyAppliedPaymentConflict, verifyAppliedPaymentEvidence } from './syncRecovery';
+import { getOldestFirstSafeTransportRetries, isPaymentReconciliationCandidate, verifyAppliedPaymentEvidence } from './syncRecovery';
 
 const command = {
   commandId: 'payment-command',
@@ -124,22 +124,30 @@ describe('oldest-first safe transport retry ordering', () => {
 
 
 describe('payment conflict candidate classification', () => {
-  it('recognizes the actual SyncEngine CONFLICT-prefixed idempotency failure', () => {
-    expect(isPotentiallyAppliedPaymentConflict({
+  it('requires server proof for every rejected or conflicting payment before retry', () => {
+    expect(isPaymentReconciliationCandidate({
       ...command,
       status: 'rejected',
-      lastError: 'CONFLICT: Idempotency Conflict: command already processed',
+      lastError: 'NETWORK: Load failed',
+    } as OutboxRecord)).toBe(true);
+    expect(isPaymentReconciliationCandidate({
+      ...command,
+      status: 'rejected',
+      lastError: 'DATABASE_CONSTRAINT: invalid payment identifier',
+    } as OutboxRecord)).toBe(true);
+    expect(isPaymentReconciliationCandidate({
+      ...command,
+      status: 'conflict',
+      lastError: 'CONFLICT: Idempotency Conflict',
     } as OutboxRecord)).toBe(true);
   });
 
-  it('does not treat a transport failure or a non-payment command as a payment conflict', () => {
-    expect(isPotentiallyAppliedPaymentConflict({
-      ...command,
-      lastError: 'NETWORK: Load failed',
-    } as OutboxRecord)).toBe(false);
-    expect(isPotentiallyAppliedPaymentConflict({
+  it('does not classify a non-payment command as a payment reconciliation candidate', () => {
+    expect(isPaymentReconciliationCandidate({
       ...command,
       commandType: 'CREATE_ORDER',
     } as OutboxRecord)).toBe(false);
   });
 });
+
+
