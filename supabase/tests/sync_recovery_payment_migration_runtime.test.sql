@@ -76,6 +76,47 @@ BEGIN
 END $$;
 RESET ROLE;
 
+-- A command ID owned by a different account is not a safe absence proof.
+INSERT INTO public.processed_commands (command_id, command_type, actor_admin_id, result_payload, processed_at)
+VALUES (
+  'aaaaaaaa-9999-4999-8999-999999999999',
+  'CREATE_PAYMENT',
+  '22222222-2222-4222-8222-222222222222',
+  '{"paymentId":"aaaaaaaa-8888-4888-8888-888888888888"}'::jsonb,
+  '2026-12-01T13:47:48Z'
+);
+INSERT INTO public.payments (id, command_id, customer_id, amount_minor, payment_method, reference, actor_admin_id, created_at)
+VALUES (
+  'aaaaaaaa-8888-4888-8888-888888888888',
+  'aaaaaaaa-9999-4999-8999-999999999999',
+  '44444444-4444-4444-8444-444444444444',
+  1300,
+  'CASH',
+  'cash received',
+  '22222222-2222-4222-8222-222222222222',
+  '2026-12-01T13:47:47Z'
+);
+
+SET ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', FALSE);
+DO $
+DECLARE
+  result JSONB;
+BEGIN
+  result := public.verify_processed_payment_for_sync_recovery(
+    'aaaaaaaa-9999-4999-8999-999999999999',
+    'aaaaaaaa-8888-4888-8888-888888888888',
+    '44444444-4444-4444-8444-444444444444',
+    1300,
+    'CASH',
+    'cash received'
+  );
+  IF result->>'verified' <> 'false' OR result->>'reason' <> 'COMMAND_ID_OWNED_BY_DIFFERENT_ACCOUNT' OR result ? 'safeToRetry' THEN
+    RAISE EXCEPTION 'A command ID owned by another account must not be marked safe to retry, got %', result;
+  END IF;
+END $;
+RESET ROLE;
+
 -- An existing payment row without its idempotency record must never be treated
 -- as absent and replayed. A command with neither record is the only safe absence proof.
 INSERT INTO public.payments (id, command_id, customer_id, amount_minor, payment_method, reference, actor_admin_id, created_at)
