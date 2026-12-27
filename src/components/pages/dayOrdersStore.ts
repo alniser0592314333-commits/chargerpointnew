@@ -1643,13 +1643,22 @@ export const reconcileAcceptedBusinessDay = async (
   const outboxToUpdate: OutboxRecord[] = [];
   const historiesToUpdate: SyncHistoryRecord[] = [];
   for (const record of allOutboxRecords) {
-    if (
-      record.commandId === command.commandId ||
-      ['accepted', 'syncing', 'conflict', 'rejected'].includes(record.status)
-    ) continue;
+    if (record.commandId === command.commandId) continue;
     const currentPayload = record.payload && typeof record.payload === 'object'
       ? record.payload as Record<string, any>
       : {};
+    const explicitBusinessDayReference = String(
+      currentPayload.dayId || currentPayload.day_id ||
+      currentPayload.businessDayId || currentPayload.business_day_id || ''
+    ) === originalDayId;
+    const recordError = String(record.lastError || '');
+    const rejectedMissingDay = record.status === 'rejected' &&
+      explicitBusinessDayReference &&
+      /MISSING_BUSINESS_DAY|business day not found or closed|orders_day_id_fkey|business_days.*day_id|foreign key.*day_id/i.test(recordError);
+    if (
+      ['accepted', 'syncing', 'conflict'].includes(record.status) ||
+      (record.status === 'rejected' && !rejectedMissingDay)
+    ) continue;
     const isBusinessDayAggregate = ['business_days', 'businessdays'].includes(String(record.aggregateType || '').toLowerCase());
     const includeEntityId = isBusinessDayAggregate && !['OPEN_DAY', 'CREATE_BUSINESS_DAY'].includes(record.commandType);
     const nextPayload = remapBusinessDayReference(currentPayload, originalDayId, canonicalDayId, includeEntityId);
@@ -1679,7 +1688,7 @@ export const reconcileAcceptedBusinessDay = async (
     const hadDayDependency = dependencyIds.some(dependencyId => dayCreationCommandIds.has(dependencyId));
     const remainingDependencyIds = dependencyIds.filter(dependencyId => !dayCreationCommandIds.has(dependencyId));
     const shouldAddOpenDependency = Boolean(
-      (orderReferencesOriginalDay || businessDayCommandReferencesOriginal) &&
+      (explicitBusinessDayReference || orderReferencesOriginalDay || businessDayCommandReferencesOriginal) &&
       command.commandId &&
       command.commandId !== record.commandId &&
       command.status !== 'accepted'
@@ -1714,7 +1723,7 @@ export const reconcileAcceptedBusinessDay = async (
       hadDayDependency &&
       !lastError.startsWith('BIN_REQUIRED') &&
       !lastError.toLowerCase().includes('circular dependency');
-    const shouldUnblock = missingDayBlocked || dependencyBlocked;
+    const shouldUnblock = missingDayBlocked || dependencyBlocked || rejectedMissingDay;
     if (shouldUnblock) {
       nextRecord.status = 'pending';
       nextRecord.lastError = undefined;
