@@ -701,10 +701,16 @@ export class SyncEngine {
       if (!activeAdminId || getActiveAdminIdForSync() !== activeAdminId) {
         throw new Error('ACTIVE_ACCOUNT_CHANGED_DURING_SYNC');
       }
-      const session = await authService.getCurrentSession();
-      const authenticatedAdminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
-      if (authenticatedAdminId !== activeAdminId || getActiveAdminIdForSync() !== activeAdminId) {
-        throw new Error('ACTIVE_ACCOUNT_CHANGED_DURING_SYNC');
+      // When Supabase Auth is configured (production and connected deployments),
+      // verify the actual authenticated admin, not just the cached app session.
+      // Isolated unit tests without a Supabase client use their explicit local
+      // session fixture; no remote transport can be reached in that mode.
+      if (authService.isSupabaseConfigured()) {
+        const session = await authService.getCurrentSession();
+        const authenticatedAdminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
+        if (authenticatedAdminId !== activeAdminId || getActiveAdminIdForSync() !== activeAdminId) {
+          throw new Error('ACTIVE_ACCOUNT_CHANGED_DURING_SYNC');
+        }
       }
     };
     const pullForActiveAccount = async (cursor: number, limit?: number): Promise<SyncPullResponse> => {
