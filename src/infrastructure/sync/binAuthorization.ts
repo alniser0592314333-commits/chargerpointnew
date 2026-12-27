@@ -2,6 +2,7 @@ type BinRequiredOutboxItem = {
   commandId?: string;
   actorAdminId?: string;
   commandType: string;
+  status?: string;
   payload?: unknown;
   lastError?: string;
 };
@@ -43,18 +44,26 @@ export const isBinRequiredOutboxCommand = (item: BinRequiredOutboxItem): boolean
   ]);
   if (!binCommands.has(item.commandType)) return false;
 
+  if (item.status === 'accepted' || item.status === 'syncing') return false;
   if (item.commandId && item.actorAdminId && getTransientBinCredential(item.commandId, item.actorAdminId)) return false;
   const payload = (item.payload || {}) as Record<string, unknown>;
+  const error = String(item.lastError || '');
+  if (/^PAYMENT_PROOF_REQUIRED:/i.test(error)) return false;
+
+  if (item.commandType === 'CREATE_PAYMENT') {
+    // Failed payments are never exposed for direct BIN retry until the repair
+    // flow proves both the processed-command record and payment row are absent.
+    if (item.status === 'rejected' || item.status === 'conflict') {
+      return /^PAYMENT_ABSENCE_VERIFIED:/i.test(error);
+    }
+    return item.status === 'pending' || item.status === 'blocked' || !item.status;
+  }
+
   const persistedBin = String(payload.bin || '').trim();
   // A credential found in IndexedDB is legacy persisted secret material, not a
   // fresh authorization. Require the user to re-enter it into memory instead.
   if (persistedBin.length >= 4) return true;
 
-  // Legacy CREATE_PAYMENT outbox records may not have the deferred marker or
-  // an earlier server error. Never send any payment command without a fresh BIN.
-  if (item.commandType === 'CREATE_PAYMENT') return true;
-
-  const error = String(item.lastError || '');
   return (
     payload.requiresBinAuthorization === true ||
     payload.deferBinVerification === true ||
