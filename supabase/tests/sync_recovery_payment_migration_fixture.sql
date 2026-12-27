@@ -73,9 +73,31 @@ CREATE OR REPLACE FUNCTION public.execute_canonical_sync_command_unlocked(
   p_actor_id UUID
 )
 RETURNS JSONB
-LANGUAGE sql
-AS $
-  SELECT jsonb_build_object(
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF p_command_type = 'CREATE_CUSTOMER' THEN
+    INSERT INTO public.customers (
+      id, name, phone, status, notes, debt_limit_minor, charger_fee_exempt, is_active
+    ) VALUES (
+      (p_payload->>'id')::UUID,
+      COALESCE(p_payload->>'name', ''),
+      NULLIF(p_payload->>'phone', ''),
+      'ACTIVE',
+      COALESCE(p_payload->>'notes', ''),
+      COALESCE((p_payload->>'debtLimitMinor')::BIGINT, 0),
+      COALESCE((p_payload->>'chargerFeeExempt')::BOOLEAN, FALSE),
+      TRUE
+    )
+    ON CONFLICT (id) DO UPDATE SET
+      name = EXCLUDED.name,
+      phone = EXCLUDED.phone,
+      notes = EXCLUDED.notes,
+      debt_limit_minor = EXCLUDED.debt_limit_minor,
+      charger_fee_exempt = EXCLUDED.charger_fee_exempt;
+  END IF;
+
+  RETURN jsonb_build_object(
     'commandId', p_command_id,
     'commandType', p_command_type,
     'payload', p_payload,
@@ -83,7 +105,8 @@ AS $
     'deviceId', p_device_id,
     'actorId', p_actor_id
   );
-$;
+END;
+$$;
 
 -- Match the public RPC wrapper in production: the wrapper delegates to the
 -- session-guarded implementation after validating the current session.
