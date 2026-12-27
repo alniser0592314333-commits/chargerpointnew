@@ -4,6 +4,7 @@ import {
   getTransientBinCredential,
   isBinRequiredOutboxCommand,
   isPaymentProofRequiredOutboxCommand,
+  isPaymentOutboxCommandType,
   hasVerifiedPaymentRetryAuthorization,
   setTransientBinCredential,
   redactBinCredentialFromPayload,
@@ -126,6 +127,25 @@ describe('payment BIN retry gate', () => {
 
 
 describe('payment proof barrier', () => {
+  it('recognizes POST_PAYMENT as a legacy payment command and keeps it proof-gated', () => {
+    const item = {
+      commandId: 'legacy-post-payment',
+      actorAdminId: 'admin-a',
+      commandType: 'POST_PAYMENT',
+      status: 'rejected',
+      retryCount: 1,
+      payload: { requiresBinAuthorization: true },
+    };
+    expect(isPaymentOutboxCommandType(item.commandType)).toBe(true);
+    expect(isPaymentProofRequiredOutboxCommand(item)).toBe(true);
+    expect(isBinRequiredOutboxCommand(item)).toBe(false);
+    item.lastError = 'PAYMENT_ABSENCE_VERIFIED: BIN_REQUIRED';
+    expect(isBinRequiredOutboxCommand(item)).toBe(true);
+    setTransientBinCredential(item.commandId, item.actorAdminId, '1234');
+    expect(isBinRequiredOutboxCommand(item)).toBe(false);
+    clearTransientBinCredential(item.commandId, item.actorAdminId);
+  });
+
   it('requires proof for rejected and previously attempted payments even without a marker', () => {
     const rejected = {
       commandId: 'payment-rejected',
