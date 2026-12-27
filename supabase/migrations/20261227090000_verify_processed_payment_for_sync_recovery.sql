@@ -76,7 +76,7 @@ BEGIN
         ) THEN
             RETURN jsonb_build_object(
                 'verified', FALSE,
-                'reason', 'COMMAND_ID_OWNED_BY_DIFFERENT_ACCOUNT'
+                'reason', 'PAYMENT_COMMAND_ID_NOT_VERIFIABLE'
             );
         END IF;
 
