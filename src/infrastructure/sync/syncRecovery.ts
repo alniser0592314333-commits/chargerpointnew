@@ -12,7 +12,7 @@ export interface AppliedPaymentEvidence {
 /** Every failed payment must be checked against the server before any retry. */
 export function isPaymentReconciliationCandidate(
   command: OutboxRecord,
-  historyAttemptCount?: number
+  historyAttemptCount?: number | null
 ): boolean {
   return command.commandType === 'CREATE_PAYMENT' && (
     ['rejected', 'conflict'].includes(command.status) ||
