@@ -61,3 +61,55 @@ describe('business-day dependency aliases', () => {
     expect(result.ready.map(command => command.commandId)).toContain(item.commandId);
   });
 });
+
+
+describe('per-aggregate causal ordering', () => {
+  it('keeps a later mutation blocked behind an earlier failed mutation of the same order', async () => {
+    const earlier = {
+      ...record({ orderId: 'order-1', itemId: 'item-1' }),
+      commandId: 'earlier-delivery',
+      commandType: 'DELIVER_ORDER_ITEM',
+      aggregateType: 'order_items',
+      aggregateId: 'item-1',
+      status: 'rejected',
+      createdAt: '2026-12-01T09:00:00.000Z',
+    } as OutboxRecord;
+    const later = {
+      ...record({ orderId: 'order-1', itemId: 'item-2' }),
+      commandId: 'later-delivery',
+      commandType: 'DELIVER_ORDER_ITEM',
+      aggregateType: 'order_items',
+      aggregateId: 'item-2',
+      status: 'pending',
+      createdAt: '2026-12-01T10:00:00.000Z',
+    } as OutboxRecord;
+
+    const result = await new OutboxScheduler().schedule([later], [earlier, later]);
+    expect(result.ready).toHaveLength(0);
+    expect(result.blocked.get(later.commandId)?.unsatisfiedDependencies).toContain(earlier.commandId);
+  });
+
+  it('does not block an independent order mutation behind another order failure', async () => {
+    const earlier = {
+      ...record({ orderId: 'order-1', itemId: 'item-1' }),
+      commandId: 'failed-order-1',
+      commandType: 'DELIVER_ORDER_ITEM',
+      aggregateType: 'order_items',
+      aggregateId: 'item-1',
+      status: 'rejected',
+      createdAt: '2026-12-01T09:00:00.000Z',
+    } as OutboxRecord;
+    const independent = {
+      ...record({ orderId: 'order-2', itemId: 'item-2' }),
+      commandId: 'independent-order-2',
+      commandType: 'DELIVER_ORDER_ITEM',
+      aggregateType: 'order_items',
+      aggregateId: 'item-2',
+      status: 'pending',
+      createdAt: '2026-12-01T10:00:00.000Z',
+    } as OutboxRecord;
+
+    const result = await new OutboxScheduler().schedule([independent], [earlier, independent]);
+    expect(result.ready.map(item => item.commandId)).toContain(independent.commandId);
+  });
+});
