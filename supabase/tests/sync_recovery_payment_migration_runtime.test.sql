@@ -193,7 +193,7 @@ BEGIN
      OR result ? 'safeToRetry' THEN
     RAISE EXCEPTION 'A processed command without payment/ledger rows must remain protected, got %', result;
   END IF;
-END $;
+END $$;
 RESET ROLE;
 
 -- A command ID already consumed by another command type for the same actor
