@@ -46,7 +46,7 @@ CREATE OR REPLACE FUNCTION public.execute_canonical_sync_command(
 )
 RETURNS JSONB
 LANGUAGE sql
-AS $
+AS $$
   SELECT jsonb_build_object(
     'commandId', p_command_id,
     'commandType', p_command_type,
@@ -55,7 +55,7 @@ AS $
     'deviceId', p_device_id,
     'authUserId', p_actor_id
   );
-$;
+$$;
 
 -- Match the public RPC wrapper in production: the wrapper delegates to the
 -- session-guarded implementation after validating the current session.
@@ -71,12 +71,12 @@ RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path TO 'public', 'pg_temp'
-AS $
+AS $$
 BEGIN
   PERFORM public.assert_my_account_session_active();
   RETURN public.execute_sync_command__session_guarded_impl($1, $2, $3, $4, $5, $6);
 END;
-$;
+$$;
 
 CREATE TABLE public.processed_commands (
   command_id UUID PRIMARY KEY,
