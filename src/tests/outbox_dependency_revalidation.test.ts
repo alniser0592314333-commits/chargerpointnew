@@ -56,6 +56,44 @@ describe('Outbox Dependency Revalidation & Automated Unblocking (Phase 2)', () =
     clearTransientBinCredential('payment-proof-barrier', 'admin-1');
   });
 
+  it('proof-gates an interrupted syncing payment during background synchronize()', async () => {
+    const pushed: string[] = [];
+    const engine = new SyncEngine({
+      pushCommand: async (request): Promise<SyncCommandResponse> => {
+        pushed.push(request.commandId);
+        return { success: true, rpcReached: true };
+      },
+      pullChanges: async (cursor: number): Promise<SyncPullResponse> => ({
+        changes: [],
+        latestSequence: cursor,
+        serverResetGeneration: 1,
+      }),
+    });
+    await engine.queueCommand(
+      'crashed-syncing-payment',
+      'CREATE_PAYMENT',
+      'payments',
+      'payment-crashed',
+      { requiresBinAuthorization: true },
+      'device-1',
+      'admin-1'
+    );
+    const outboxItem = await localDb.getOutbox('crashed-syncing-payment');
+    const history = await localDb.getHistoryByCommandId('crashed-syncing-payment');
+    await localDb.saveOutbox({ ...outboxItem!, status: 'syncing', retryCount: 1 });
+    await localDb.saveHistory({ ...history!, attemptCount: 1, state: 'PENDING' });
+    setTransientBinCredential('crashed-syncing-payment', 'admin-1', '1234');
+
+    await engine.synchronize();
+
+    expect(pushed).toEqual([]);
+    expect(await localDb.getOutbox('crashed-syncing-payment')).toMatchObject({
+      status: 'pending',
+      lastError: expect.stringMatching(/^PAYMENT_PROOF_REQUIRED:/),
+    });
+    clearTransientBinCredential('crashed-syncing-payment', 'admin-1');
+  });
+
   it('retries a proven-absent payment after fresh BIN even when the original error was BIN_REQUIRED', async () => {
     const pushed: string[] = [];
     const engine = new SyncEngine({
