@@ -12,7 +12,7 @@ describe('Architectural Verification: Restore & Reset Generation', () => {
   let useCases: any;
   const adminAuth = new AuthorizationContext(
     { 
-      id: 'admin-1', 
+      id: 'admin_test_session', 
       username: 'admin', 
       fullName: 'Admin User',
       role: 'SUPER_ADMIN', 
@@ -49,7 +49,7 @@ describe('Architectural Verification: Restore & Reset Generation', () => {
              expectedVersion,
              createdAt: new Date().toISOString(),
              deviceId: 'device-1',
-             actorAdminId: 'admin-1',
+             actorAdminId: 'admin_test_session',
              status: gen === -1 ? 'PENDING_RECONCILIATION' : 'pending',
              retryCount: 0,
              resetGeneration: gen,
