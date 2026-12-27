@@ -89,10 +89,12 @@ const redactAuthorizationSecretsForSyncCenter = (payload: unknown): Record<strin
 
 const transitionOutboxToPending = async (item: OutboxRecord): Promise<OutboxRecord> => {
   const now = new Date().toISOString();
+  const preservedPaymentAbsenceProof = item.commandType === 'CREATE_PAYMENT' &&
+    /^PAYMENT_ABSENCE_VERIFIED:/i.test(String(item.lastError || ''));
   const nextItem: OutboxRecord = {
     ...item,
     status: 'pending',
-    lastError: undefined,
+    lastError: preservedPaymentAbsenceProof ? item.lastError : undefined,
     nextRetryAt: undefined,
   };
   const previousHistory = await localDb.getHistoryByCommandId(item.commandId);
@@ -101,7 +103,7 @@ const transitionOutboxToPending = async (item: OutboxRecord): Promise<OutboxReco
         ...previousHistory,
         state: 'PENDING',
         errorClass: undefined,
-        errorMessage: undefined,
+        errorMessage: preservedPaymentAbsenceProof ? item.lastError : undefined,
         errorDetails: undefined,
         errorHint: undefined,
         failureStage: undefined,
