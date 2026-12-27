@@ -64,6 +64,17 @@ describe('transient BIN authorization', () => {
     clearTransientBinCredential(item.commandId, item.actorAdminId);
     expect(isBinRequiredOutboxCommand(item)).toBe(false);
     expect(item.status).toBe('conflict');
+
+    // IDEMPOTENCY_CONFLICT is stored as rejected by the engine for legacy
+    // compatibility, but history still classifies it as a server conflict.
+    expect(isBinRequiredOutboxCommand({
+      commandId: 'idempotency-conflict',
+      actorAdminId: 'admin-a',
+      commandType: 'DELIVER_ORDER_ITEM',
+      status: 'rejected',
+      lastError: 'CONFLICT: IDEMPOTENCY_CONFLICT [409]',
+      payload: { requiresBinAuthorization: true },
+    })).toBe(false);
   });
 });
 
