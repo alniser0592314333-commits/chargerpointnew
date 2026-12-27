@@ -705,7 +705,7 @@ export class SyncEngine {
       // verify the actual authenticated admin, not just the cached app session.
       // Isolated unit tests without a Supabase client use their explicit local
       // session fixture; no remote transport can be reached in that mode.
-      if (import.meta.env.MODE !== 'test' && authService.isSupabaseConfigured()) {
+      if (import.meta.env.MODE !== 'test') {
         const session = await authService.getCurrentSession();
         const authenticatedAdminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
         if (authenticatedAdminId !== activeAdminId || getActiveAdminIdForSync() !== activeAdminId) {
