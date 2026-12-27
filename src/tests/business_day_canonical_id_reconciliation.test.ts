@@ -108,6 +108,18 @@ describe('canonical business-day ID reconciliation', () => {
     });
     resetStoreMemory();
     await ensureStoreHydrated();
+    await engine.queueCommand(
+      'update-order-command',
+      'UPDATE_ORDER',
+      'orders',
+      'local-order-id',
+      { id: 'local-order-id', dayId: 'local-day-id' },
+      'device-1',
+      'admin-1'
+    );
+    const acceptedUpdate = await localDb.getOutbox('update-order-command');
+    acceptedUpdate!.status = 'accepted';
+    await localDb.saveOutbox(acceptedUpdate!);
     await localDb.saveMutationSnapshot({
       commandId: 'update-order-command',
       createdAt: '2026-12-26T06:06:00.000Z',
@@ -668,12 +680,14 @@ describe('canonical business-day ID reconciliation', () => {
     });
 
     const openDay = await localDb.getOutbox('open-day-command');
-    await reconcileAcceptedBusinessDay(openDay!, {
+    await expect(reconcileAcceptedBusinessDay(openDay!, {
       success: true,
       result: { businessDayId: 'server-day-id' },
       rpcReached: true,
-    });
+    })).rejects.toThrow('BUSINESS_DAY_ID_CROSSES_ACCOUNT_BOUNDARY');
 
+    expect(await localDb.get('businessDays', 'local-day-id')).toBeTruthy();
+    expect(await localDb.get('businessDays', 'server-day-id')).toBeNull();
     expect(await localDb.getOutbox('other-account-order-command')).toMatchObject({
       actorAdminId: 'admin-2',
       status: 'blocked',
