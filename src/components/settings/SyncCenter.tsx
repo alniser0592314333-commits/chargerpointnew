@@ -983,6 +983,20 @@ export const SyncCenter: React.FC = () => {
           'error'
         );
       }
+      const transportStillFailed = latestOutbox.some(item =>
+        item.actorAdminId === currentAdminId &&
+        item.status === 'rejected' &&
+        isSafeTransportRetryError(item.lastError) &&
+        attemptedTransportIds.has(item.commandId)
+      );
+      if (transportStillFailed) {
+        showToast(
+          locale === 'ar'
+            ? 'بقيت أخطاء اتصال بعد محاولة آمنة واحدة. لم نكرر المحاولة في نفس الجولة؛ افحص الاتصال ثم أعد الإصلاح.'
+            : 'Some transport failures remain after one safe attempt. They were not retried repeatedly in this run.',
+          'info'
+        );
+      }
       const hasManualReview = latestOutbox.some(item =>
         item.actorAdminId === currentAdminId &&
         (item.status === 'conflict' || (item.status === 'rejected' && !isSafeTransportRetryError(item.lastError)))
