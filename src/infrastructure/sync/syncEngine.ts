@@ -11,6 +11,7 @@ import {
   clearTransientBinCredential,
   getTransientBinCredential,
   isBinRequiredOutboxCommand,
+  isPaymentProofRequiredOutboxCommand,
   redactAuthorizationSecretsFromPayload,
   redactBinCredentialFromPayload,
 } from './binAuthorization';
@@ -1110,6 +1111,7 @@ export class SyncEngine {
             (!isPurchaseOutboxCommand(i.commandType) || Boolean(activePurchaseAdminId && i.actorAdminId === activePurchaseAdminId)) &&
             !processedInCycle.has(i.commandId) &&
             !isBinRequiredOutboxCommand(i) &&
+            !isPaymentProofRequiredOutboxCommand(i) &&
             (i.status === 'pending' ||
               (i.status === 'blocked' && !isMissingBusinessDayError(i.lastError)) ||
               i.status === 'syncing' ||
