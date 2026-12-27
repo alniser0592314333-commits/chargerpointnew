@@ -26,6 +26,10 @@ describe('Phase 6.15: Auth Token Resolution & Outbox Resume Security Suite', () 
     localStorage.setItem('app_auth_session', JSON.stringify({ ...activeSession, userId: 'admin-1' }));
 
     storageMap.clear();
+    setTestAppAuthSession();
+    const activeSession = JSON.parse(localStorage.getItem('app_auth_session') || '{}');
+    localStorage.setItem('app_auth_session', JSON.stringify({ ...activeSession, userId: 'admin_1' }));
+
     await localDb.clear();
     await initializeCanonicalSyncState();
     supabaseClient.clearStoredSupabaseAuthSession();
