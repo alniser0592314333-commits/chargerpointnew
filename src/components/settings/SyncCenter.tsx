@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { clearTransientBinCredential, isBinRequiredOutboxCommand, isPaymentProofRequiredOutboxCommand, setTransientBinCredential } from '../../infrastructure/sync/binAuthorization';
+import { clearTransientBinCredential, isBinRequiredOutboxCommand, isPaymentProofRequiredOutboxCommand, isPaymentOutboxCommandType, setTransientBinCredential } from '../../infrastructure/sync/binAuthorization';
 import { SyncRepairPanel } from './SyncRepairPanel';
 import { useI18n } from '../../i18n/i18nContext';
 import { useToast } from '../ui/Toast';
@@ -89,7 +89,7 @@ const redactAuthorizationSecretsForSyncCenter = (payload: unknown): Record<strin
 
 const transitionOutboxToPending = async (item: OutboxRecord): Promise<OutboxRecord> => {
   const now = new Date().toISOString();
-  const preservedPaymentAbsenceProof = item.commandType === 'CREATE_PAYMENT' &&
+  const preservedPaymentAbsenceProof = isPaymentOutboxCommandType(item.commandType) &&
     /^PAYMENT_ABSENCE_VERIFIED:/i.test(String(item.lastError || ''));
   const nextItem: OutboxRecord = {
     ...item,
@@ -276,7 +276,7 @@ export const SyncCenter: React.FC = () => {
 
   const failedCount = activeFailedCount;
   const safeRetryCount = ownedOutboxRecords.filter(
-    (item) => item.status === 'rejected' && item.commandType !== 'CREATE_PAYMENT' &&
+    (item) => item.status === 'rejected' && !isPaymentOutboxCommandType(item.commandType) &&
       isRetryableOutboxError(item.lastError) &&
       !isMissingBusinessDayRecoveryItem(item) &&
       !isBinRequiredOutboxCommand(item)
@@ -710,7 +710,7 @@ export const SyncCenter: React.FC = () => {
           historyByCommand.get(item.commandId)?.attemptCount
         );
         const absenceVerified = /^PAYMENT_ABSENCE_VERIFIED:/i.test(String(item.lastError || ''));
-        return item.commandType !== 'CREATE_PAYMENT' || !needsPaymentProof || absenceVerified;
+        return !isPaymentOutboxCommandType(item.commandType) || !needsPaymentProof || absenceVerified;
       });
       if (selected.length !== commandIds.length) {
         throw new Error('BIN_BATCH_CHANGED_OR_ACCOUNT_MISMATCH');
