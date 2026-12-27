@@ -116,6 +116,23 @@ describe('oldest-first safe transport retry ordering', () => {
     expect(getOldestFirstSafeTransportRetries(commands, 'admin-1', isMissingDay, isBin).map(item => item.commandId)).toEqual(['after-reset']);
   });
 
+  it('never puts failed payments into the generic transport retry batch', () => {
+    const payment = {
+      ...command,
+      commandId: 'payment-transport-failure',
+      commandType: 'CREATE_PAYMENT',
+      actorAdminId: 'admin-1',
+      status: 'rejected',
+      lastError: 'Load failed',
+    } as OutboxRecord;
+    expect(getOldestFirstSafeTransportRetries(
+      [payment],
+      'admin-1',
+      () => false,
+      () => false
+    )).toEqual([]);
+  });
+
   it('does not allow commands from another account or an empty identity into the retry batch', () => {
     const commands = [retryCommand({ actorAdminId: 'admin-2' })];
     expect(getOldestFirstSafeTransportRetries(commands, 'admin-1', isMissingDay, isBin)).toEqual([]);
