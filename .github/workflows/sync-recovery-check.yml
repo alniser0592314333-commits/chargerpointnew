@@ -12,6 +12,8 @@ on:
       - 'src/infrastructure/sync/syncRecovery.test.ts'
       - 'src/services/supabase/client.ts'
       - 'supabase/migrations/20261227090000_verify_processed_payment_for_sync_recovery.sql'
+      - 'supabase/migrations/20261227190000_classify_processed_payment_without_row.sql'
+      - 'supabase/tests/sync_recovery_payment_migration_runtime.test.sql'
       - 'src/tests/sync.test.ts'
       - 'src/tests/sync_engine_account_isolation.test.ts'
       - 'src/tests/outbox_dependency_revalidation.test.ts'
@@ -58,10 +60,12 @@ jobs:
           psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN;"
           createdb -h localhost -U postgres sync_recovery_payment_test
           psql -h localhost -U postgres -d sync_recovery_payment_test -v ON_ERROR_STOP=1 -f supabase/tests/sync_recovery_payment_migration_fixture.sql
-      - name: Apply actor-scoped payment recovery proof migration
+      - name: Apply actor-scoped payment recovery proof migrations
         env:
           PGPASSWORD: postgres
-        run: psql -h localhost -U postgres -d sync_recovery_payment_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261227090000_verify_processed_payment_for_sync_recovery.sql
+        run: |
+          psql -h localhost -U postgres -d sync_recovery_payment_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261227090000_verify_processed_payment_for_sync_recovery.sql
+          psql -h localhost -U postgres -d sync_recovery_payment_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261227190000_classify_processed_payment_without_row.sql
       - name: Verify payment recovery proof account isolation and exactly-once ledger guard
         env:
           PGPASSWORD: postgres
