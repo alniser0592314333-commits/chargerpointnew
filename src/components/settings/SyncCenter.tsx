@@ -807,13 +807,13 @@ export const SyncCenter: React.FC = () => {
     }
   };
 
-  // One-click repair: reconcile already-applied payments with server proof first,
-  // then retry only transport roots using the existing command IDs and payloads.
+  // One-click repair dispatches each error to its own safe recovery path.
   const handleRepairAll = async () => {
     if (!isOnline) {
       showToast(locale === 'ar' ? 'يلزم الاتصال بالإنترنت للإصلاح.' : 'An internet connection is required for repair.', 'error');
       return;
     }
+    if (isSyncing) return;
 
     try {
       const currentSession = await authService.getCurrentSession();
@@ -824,7 +824,7 @@ export const SyncCenter: React.FC = () => {
       }
       setActiveAdminId(currentAdminId);
 
-      const outbox = await localDb.listOutbox();
+      let outbox = await localDb.listOutbox();
       const paymentConflicts = outbox.filter(item =>
         item.actorAdminId === currentAdminId &&
         item.commandType === 'CREATE_PAYMENT' &&
@@ -853,13 +853,33 @@ export const SyncCenter: React.FC = () => {
         }
       }
 
-      const safeTransportRoots = outbox.filter(item =>
-        item.actorAdminId === currentAdminId &&
-        item.status === 'rejected' &&
-        isSafeTransportRetryError(item.lastError) &&
-        !isMissingBusinessDayRecoveryItem(item) &&
-        !isBinRequiredOutboxCommand(item)
-      );
+      // Missing-day orders use the existing authoritative day-recovery flow.
+      // It verifies the original day/date and asks before any canonical reattachment.
+      outbox = await localDb.listOutbox();
+      const missingDayIds = Array.from(new Set(outbox
+        .filter(item => item.actorAdminId === currentAdminId && isMissingBusinessDayRecoveryItem(item))
+        .map(item => {
+          const payload = (item.payload || {}) as Record<string, unknown>;
+          return String(payload.dayId || payload.day_id || '');
+        })
+        .filter(Boolean)));
+      for (const dayId of missingDayIds) {
+        await handleRecoverMissingBusinessDay(dayId);
+      }
+
+      // Re-read after day recovery because it may have accepted or reattached commands.
+      outbox = await localDb.listOutbox();
+      const safeTransportRoots = outbox
+        .filter(item => {
+          const payload = (item.payload || {}) as Record<string, unknown>;
+          const originalDayId = String(payload.id || payload.businessDayId || payload.business_day_id || item.aggregateId || '');
+          return item.actorAdminId === currentAdminId &&
+            item.status === 'rejected' &&
+            isSafeTransportRetryError(item.lastError) &&
+            !isMissingBusinessDayRecoveryItem(item) &&
+            !isBinRequiredOutboxCommand(item) &&
+            !(item.commandType === 'OPEN_DAY' && missingDayIds.includes(originalDayId));
+        });
 
       if (safeTransportRoots.length > 0) {
         await handleRetryFailedOldestFirst();
@@ -871,8 +891,26 @@ export const SyncCenter: React.FC = () => {
           await refreshSyncData();
           setIsSyncing(false);
         }
-      } else if (paymentConflicts.length === 0) {
-        showToast(locale === 'ar' ? 'لا توجد عمليات إصلاح آمن جاهزة حالياً.' : 'No safely repairable commands are ready.', 'info');
+      } else if (missingDayIds.length === 0 && outbox.some(item =>
+        item.actorAdminId === currentAdminId && item.status === 'blocked'
+      )) {
+        // A pull/scheduler pass may resolve stale dependency state without replaying blocked commands.
+        setIsSyncing(true);
+        try {
+          await globalSyncBridge.requestManualSync();
+        } finally {
+          await refreshSyncData();
+          setIsSyncing(false);
+        }
+      }
+
+      // BIN-protected commands require a fresh user-entered credential; never synthesize or persist it.
+      const latestOutbox = await localDb.listOutbox();
+      const binCommandIds = latestOutbox
+        .filter(item => item.actorAdminId === currentAdminId && item.status !== 'accepted' && isBinRequiredOutboxCommand(item))
+        .map(item => item.commandId);
+      if (binCommandIds.length > 0) {
+        handleProvideBinForCommands(binCommandIds);
       }
 
       if (reconciledPayments > 0) {
@@ -889,6 +927,18 @@ export const SyncCenter: React.FC = () => {
             ? 'تعذر إثبات ' + unresolvedPayments + ' تعارض دفع من سجل الخادم؛ بقيت محمية ولم نعد إرسالها.'
             : unresolvedPayments + ' payment conflict(s) could not be proven on the server and were left untouched.',
           'error'
+        );
+      }
+      const hasManualReview = latestOutbox.some(item =>
+        item.actorAdminId === currentAdminId &&
+        (item.status === 'conflict' || (item.status === 'rejected' && !isSafeTransportRetryError(item.lastError)))
+      );
+      if (hasManualReview) {
+        showToast(
+          locale === 'ar'
+            ? 'بعض التعارضات أو الأخطاء الدائمة بقيت محمية وتحتاج مراجعة؛ لم نعد إرسالها.'
+            : 'Some conflicts or permanent failures remain protected for review and were not replayed.',
+          'info'
         );
       }
     } catch (err: any) {
