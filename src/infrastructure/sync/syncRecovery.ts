@@ -122,6 +122,29 @@ export async function reconcileAlreadyAppliedPayment(
     return { success: false, reason: 'AUTHORITATIVE_SYNC_RECONCILIATION_REQUIRED' };
   }
 
+  // A successful cursor pull is not enough by itself: verify that the canonical
+  // payment and its single linked ledger row are now present in this local read model.
+  const canonicalPayment = await localDb.get<Record<string, unknown>>('payments', proof.paymentId);
+  const canonicalPaymentMatches = Boolean(
+    canonicalPayment &&
+    canonicalPayment.commandId === commandId &&
+    canonicalPayment.actorAdminId === activeAdminId &&
+    canonicalPayment.customerId === customerId &&
+    Number(canonicalPayment.amountMinor) === amountMinor &&
+    String(canonicalPayment.paymentMethod || '').toUpperCase() === paymentMethod.toUpperCase() &&
+    String(canonicalPayment.reference || '').trim() === String(payload.reference || '').trim()
+  );
+  const canonicalLedgerRows = (await localDb.list<Record<string, unknown>>('financialLedger')).filter(row =>
+    row.eventType === 'PAYMENT' &&
+    row.referenceId === proof.paymentId &&
+    row.customerId === customerId &&
+    Number(row.amountMinor) === amountMinor &&
+    (!row.actorAdminId || row.actorAdminId === activeAdminId)
+  );
+  if (!canonicalPaymentMatches || canonicalLedgerRows.length !== 1) {
+    return { success: false, reason: 'CANONICAL_PAYMENT_OR_LEDGER_NOT_PRESENT_LOCALLY' };
+  }
+
   const finalSession = await authService.getCurrentSession();
   const finalActorId = String((finalSession as any)?.userId ?? (finalSession as any)?.id ?? '');
   if (finalActorId !== activeAdminId) return { success: false, reason: 'ACTIVE_ACCOUNT_CHANGED' };
