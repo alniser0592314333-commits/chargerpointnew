@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { OutboxRecord } from '../localDb/localDb';
 import { VerifyProcessedPaymentRecoveryResult } from '../../services/supabase/client';
-import { getOldestFirstSafeRetryCommands, isIsoBusinessDate, isPaymentReconciliationCandidate, verifyAppliedPaymentEvidence } from './syncRecovery';
+import { getOldestFirstSafeRetryCommands, isCanonicalPaymentLedgerRow, isIsoBusinessDate, isPaymentReconciliationCandidate, verifyAppliedPaymentEvidence } from './syncRecovery';
 import { classifySyncError, isRetryableOutboxError } from './syncEngine';
 
 const command = {
@@ -44,6 +44,22 @@ describe('business date validation', () => {
     expect(isIsoBusinessDate('2026-02-31')).toBe(false);
     expect(isIsoBusinessDate('2026-13-01')).toBe(false);
     expect(isIsoBusinessDate('2026-2-01')).toBe(false);
+  });
+});
+
+describe('canonical payment ledger ownership', () => {
+  const ledgerRow = {
+    eventType: 'PAYMENT',
+    referenceId: 'payment-row-id',
+    customerId: 'customer-1',
+    amountMinor: 1300,
+    actorAdminId: 'admin-1',
+  };
+
+  it('requires an explicit matching actor on the canonical ledger row', () => {
+    expect(isCanonicalPaymentLedgerRow(ledgerRow, 'payment-row-id', 'customer-1', 1300, 'admin-1')).toBe(true);
+    expect(isCanonicalPaymentLedgerRow({ ...ledgerRow, actorAdminId: undefined }, 'payment-row-id', 'customer-1', 1300, 'admin-1')).toBe(false);
+    expect(isCanonicalPaymentLedgerRow({ ...ledgerRow, actorAdminId: 'admin-2' }, 'payment-row-id', 'customer-1', 1300, 'admin-1')).toBe(false);
   });
 });
 
