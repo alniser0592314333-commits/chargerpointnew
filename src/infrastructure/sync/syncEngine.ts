@@ -84,7 +84,7 @@ export function classifySyncError(response: Partial<SyncCommandResponse>): Struc
     return {
       errorClass,
       failureStage,
-      retryEligible: isRetryEligible(errorClass),
+      retryEligible: isRetryableOutboxError(`${errorClass}: HTTP ${response.httpStatus ?? ''} SQLSTATE ${response.postgresSqlstate ?? ''} ${response.error || response.errorDetails || ''}`),
       httpStatus: response.httpStatus,
       postgresSqlstate: response.postgresSqlstate,
       constraintName: response.constraintName,
