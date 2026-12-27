@@ -3,7 +3,7 @@
  * Tests concurrent update conflicts on the same Order Item across independent client device contexts.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { localDb } from '../infrastructure/localDb/localDb';
 import { SyncEngine, ServerSyncTransport, SyncCommandRequest, SyncCommandResponse, SyncPullResponse, ChangeLogEntry } from '../infrastructure/sync/syncEngine';
 import { initializeCanonicalSyncState, setTestAppAuthSession } from './utils/testSetup';
@@ -168,6 +168,11 @@ describe('Multi-Device Same-Order-Item Concurrent Conflict Integration Suite', (
     setTestAppAuthSession();
     const session = JSON.parse(localStorage.getItem('app_auth_session') || '{}');
     localStorage.setItem('app_auth_session', JSON.stringify({ ...session, userId: 'admin_1' }));
+    vi.restoreAllMocks();
+    vi.spyOn(authService, 'getCurrentSession').mockImplementation(async () => {
+      const stored = JSON.parse(localStorage.getItem('app_auth_session') || '{}');
+      return stored.userId ? stored as any : null;
+    });
     await localDb.setSyncState({
       table: 'global',
       lastAppliedChangeSequence: 0,
