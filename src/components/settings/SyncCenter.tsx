@@ -801,8 +801,8 @@ export const SyncCenter: React.FC = () => {
     }
   };
 
-  // Retry only known transport failures. Never bulk-replay conflicts, validation
-  // failures, or unknown RPC outcomes; those require authoritative reconciliation.
+  // Retry only explicitly transient failures. The scheduler preserves causal FIFO
+  // within each aggregate; conflicts, validation, and unknown RPC outcomes stay protected.
   const handleRetryFailedOldestFirst = async (includeCommandIds?: Set<string>) => {
     if (!isOnline) {
       showToast(locale === 'ar' ? 'لا يوجد اتصال بالإنترنت' : 'You are offline', 'error');
@@ -829,8 +829,8 @@ export const SyncCenter: React.FC = () => {
       if (failedCommands.length === 0) {
         showToast(
           locale === 'ar'
-            ? 'لا توجد عمليات نقل فاشلة آمنة لإعادة المحاولة. التعارضات وأخطاء الصلاحيات والتحقق تحتاج مراجعة منفصلة.'
-            : 'No safely retryable transport failures. Conflicts, authorization, and validation errors require separate review.',
+            ? 'لا توجد أخطاء مؤقتة آمنة لإعادة المحاولة. التعارضات وأخطاء الصلاحيات والتحقق تحتاج مراجعة منفصلة.'
+            : 'No safely retryable transient failures. Conflicts, authorization, and validation errors require separate review.',
           'info'
         );
         return;
