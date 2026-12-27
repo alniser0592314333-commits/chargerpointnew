@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { localDb } from '../infrastructure/localDb/localDb';
 import { clearTransientBinCredential, setTransientBinCredential } from '../infrastructure/sync/binAuthorization';
 import { initializeCanonicalSyncState } from './utils/testSetup';
-import { getOldestFirstSafeTransportRetries } from '../infrastructure/sync/syncRecovery';
+import { getOldestFirstSafeRetryCommands } from '../infrastructure/sync/syncRecovery';
 import {
   SyncEngine,
   ServerSyncTransport,
@@ -121,7 +121,7 @@ describe('Outbox Dependency Revalidation & Automated Unblocking (Phase 2)', () =
     }
     records = await localDb.listOutbox();
 
-    const retryBatch = getOldestFirstSafeTransportRetries(
+    const retryBatch = getOldestFirstSafeRetryCommands(
       records,
       'admin-1',
       () => false,
