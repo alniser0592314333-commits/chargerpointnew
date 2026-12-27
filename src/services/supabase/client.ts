@@ -618,7 +618,7 @@ export interface VerifyProcessedPaymentRecoveryResult {
 }
 
 /**
- * Read-only server proof for reconciling a payment idempotency conflict.
+ * Read-only server proof for every failed payment before retry or local reconciliation.
  * The RPC scopes the lookup to auth.uid() and returns no raw processed-command payload.
  */
 export async function rpcVerifyProcessedPaymentForSyncRecovery(params: {
