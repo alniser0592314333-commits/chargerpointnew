@@ -1375,15 +1375,10 @@ export class SyncEngine {
             timestamp: new Date().toISOString(),
           });
           const transientBin = getTransientBinCredential(item.commandId, item.actorAdminId);
+          const safeSemanticPayload = redactAuthorizationSecretsFromPayload(item.payload);
           const outgoingPayload = transientBin
-            ? {
-                ...((item.payload && typeof item.payload === 'object' && !Array.isArray(item.payload))
-                  ? item.payload as Record<string, unknown>
-                  : {}),
-                bin: transientBin,
-                deferBinVerification: false,
-              }
-            : item.payload;
+            ? { ...safeSemanticPayload, bin: transientBin, deferBinVerification: false }
+            : safeSemanticPayload;
           const res = await this.transport.pushCommand({
             commandId: item.commandId,
             commandType: item.commandType,
