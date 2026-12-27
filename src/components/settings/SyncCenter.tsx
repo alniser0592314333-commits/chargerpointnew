@@ -8,7 +8,7 @@ import { Modal } from '../ui/Modal';
 import { localDb, OutboxRecord, SyncHistoryRecord } from '../../infrastructure/localDb/localDb';
 import { isRetryableOutboxError, syncEventEmitter } from '../../infrastructure/sync/syncEngine';
 import { globalSyncBridge } from '../../infrastructure/sync/syncBridge';
-import { getOldestFirstSafeRetryCommands, isPaymentReconciliationCandidate, reconcileAlreadyAppliedPayment } from '../../infrastructure/sync/syncRecovery';
+import { getOldestFirstSafeRetryCommands, isIsoBusinessDate, isPaymentReconciliationCandidate, reconcileAlreadyAppliedPayment } from '../../infrastructure/sync/syncRecovery';
 import { downloadSyncFailureBundle } from '../../infrastructure/sync/syncDiagnosticExport';
 import { clearSyncDiagnosticJournal } from '../../infrastructure/sync/syncDiagnosticJournal';
 import { authService } from '../../services/auth/authService';
@@ -487,7 +487,7 @@ export const SyncCenter: React.FC = () => {
         existingDayCreator &&
         existingDayCreator.status === 'rejected' &&
         isRetryableOutboxError(existingDayCreator.lastError) &&
-        (!/^\\d{4}-\\d{2}-\\d{2}$/.test(creatorBusinessDate) || creatorBusinessDate !== businessDate)
+        (!isIsoBusinessDate(creatorBusinessDate) || creatorBusinessDate !== businessDate)
       ) {
         showToast(
           locale === 'ar'
