@@ -185,6 +185,13 @@ export const SyncRepairPanel: React.FC<Props> = ({
             <span>{ar ? summary.conflicts.length + ' تعارضات أو مفاتيح Idempotency؛ لن نعيد إرسالها عشوائياً. تعارضات الدفع تُفحص عبر الخادم وتُسوّى محلياً فقط إذا ثبت وجود الدفعة وقيدها مرة واحدة.' : summary.conflicts.length + ' idempotency or version conflicts are never replayed blindly. Payment conflicts are checked against server payment and exactly-once ledger evidence before local reconciliation.'}</span>
           </div>
           {renderCommandList(summary.conflicts)}
+          {summary.conflicts.some(item => item.commandType !== 'CREATE_PAYMENT') && (
+            <div className="flex justify-end">
+              <Button type="button" size="sm" variant="outline" onClick={onExportDiagnostics}>
+                {ar ? 'تصدير التعارضات للمراجعة' : 'Export conflicts for review'}
+              </Button>
+            </div>
+          )}
         </div>
       )}
       {summary.permanent.length > 0 && (
@@ -206,6 +213,11 @@ export const SyncRepairPanel: React.FC<Props> = ({
             {ar ? summary.blocked.length + ' عملية محجوبة بسبب اعتمادياتها. لا يوجد أمر أصل قابل للإصلاح التلقائي حالياً.' : summary.blocked.length + ' commands are blocked by dependencies, with no currently eligible root transport failure.'}
           </div>
           {renderCommandList(summary.blocked)}
+          <div className="flex justify-end">
+            <Button type="button" size="sm" variant="outline" onClick={onExportDiagnostics}>
+              {ar ? 'تصدير سلسلة الاعتماديات' : 'Export dependency chain'}
+            </Button>
+          </div>
         </div>
       )}
     </section>
