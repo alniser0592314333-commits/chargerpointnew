@@ -22,6 +22,11 @@ describe('CENTRAL SYNC BRIDGE ENFORCEMENT & COALESCING AUDIT', () => {
     await localDb.clearLocalResetMarker();
     resetStoreMemory();
     vi.restoreAllMocks();
+    vi.spyOn(authService, 'getCurrentSession').mockResolvedValue({
+      userId: 'admin_test_session',
+      role: 'ADMIN',
+      permissions: ['orders:view'],
+    } as any);
   });
 
   // A. Startup + Online event concurrently -> Bridge coalesces without concurrent SyncEngine execution
