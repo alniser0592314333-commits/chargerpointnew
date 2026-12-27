@@ -645,8 +645,8 @@ export const SyncCenter: React.FC = () => {
     }
   };
 
-  // Apply one BIN to an explicitly selected batch. The BIN is never stored in React
-  // state and is sent separately with every command, where the server validates it.
+  // Apply one BIN to an explicitly selected batch. It is held only in transient
+  // component/credential memory; transitionOutboxToPending redacts it before local persistence.
   const handleProvideBinForCommands = async (commandIds: string[]) => {
     if (commandIds.length === 0) {
       showToast(locale === 'ar' ? 'حدد عملية واحدة على الأقل' : 'Select at least one operation', 'error');
