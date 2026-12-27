@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
+import { setTestAppAuthSession } from './utils/testSetup';
 import { localDb } from '../infrastructure/localDb/localDb';
 import { clearTransientBinCredential, setTransientBinCredential } from '../infrastructure/sync/binAuthorization';
 import { initializeCanonicalSyncState } from './utils/testSetup';
@@ -13,6 +14,12 @@ import {
   OutboxScheduler,
   isRetryableOutboxError,
 } from '../infrastructure/sync/syncEngine';
+
+beforeEach(() => {
+    setTestAppAuthSession();
+    const activeSession = JSON.parse(localStorage.getItem('app_auth_session') || '{}');
+    localStorage.setItem('app_auth_session', JSON.stringify({ ...activeSession, userId: 'admin_1' }));
+ });
 
 describe('Outbox Dependency Revalidation & Automated Unblocking (Phase 2)', () => {
   it('does not send a failed payment until server proof clears the payment proof barrier', async () => {
