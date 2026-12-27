@@ -997,6 +997,12 @@ export const SyncCenter: React.FC = () => {
             throw customerPreflightError;
           }
           console.warn('Customer create recovery preflight failed; customer commands remain protected:', customerPreflightError);
+          showToast(
+            locale === 'ar'
+              ? 'تعذر فحص العملاء من الخادم؛ أوقفنا إعادة إنشاء العملاء لحين اكتمال التحقق.'
+              : 'Could not verify customers on the server; customer creation retries were held safely.',
+            'warning'
+          );
         }
         outbox = await localDb.listOutbox();
       }
