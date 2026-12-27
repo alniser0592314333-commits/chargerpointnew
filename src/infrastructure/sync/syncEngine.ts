@@ -1097,8 +1097,11 @@ export class SyncEngine {
         for (const item of outboxItems) {
           if (item.status === 'accepted' || !isBinRequiredOutboxCommand(item)) continue;
           if (item.status === 'blocked' && item.lastError === 'BIN_REQUIRED') continue;
+          const paymentAbsenceVerified = item.commandType === 'CREATE_PAYMENT' &&
+            /^PAYMENT_ABSENCE_VERIFIED:/i.test(String(item.lastError || ''));
+          const authorizationReason = paymentAbsenceVerified ? String(item.lastError) : 'BIN_REQUIRED';
           item.status = 'blocked';
-          item.lastError = 'BIN_REQUIRED';
+          item.lastError = authorizationReason;
           const historyUpdatedAt = new Date().toISOString();
           let hist = await localDb.getHistoryByCommandId(item.commandId);
           if (!hist) {
@@ -1111,7 +1114,7 @@ export class SyncEngine {
               entityId: item.aggregateId || item.commandId,
               state: 'BLOCKED',
               errorClass: 'AUTHORIZATION',
-              errorMessage: 'BIN_REQUIRED',
+              errorMessage: authorizationReason,
               retryEligible: false,
               createdAt: item.createdAt || historyUpdatedAt,
               updatedAt: historyUpdatedAt,
@@ -1120,7 +1123,7 @@ export class SyncEngine {
           } else {
             hist.state = 'BLOCKED';
             hist.errorClass = 'AUTHORIZATION';
-            hist.errorMessage = 'BIN_REQUIRED';
+            hist.errorMessage = authorizationReason;
             hist.retryEligible = false;
             hist.updatedAt = historyUpdatedAt;
           }
