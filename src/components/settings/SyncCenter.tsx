@@ -1246,7 +1246,7 @@ export const SyncCenter: React.FC = () => {
             </div>
           </div>
 
-          <SyncRepairPanel records={outboxRecords} adminId={activeAdminId} online={isOnline} busy={isSyncing} onRepairTransport={handleRetryFailedOldestFirst} />
+          <SyncRepairPanel records={outboxRecords} historyRecords={historyRecords} adminId={activeAdminId} locale={locale} online={isOnline} busy={isSyncing} onRepairTransport={handleRetryFailedOldestFirst} />
 
           {missingDayGroups.length > 0 && (
             <section className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/20 p-3 space-y-3">
