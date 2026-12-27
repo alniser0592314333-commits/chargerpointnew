@@ -90,27 +90,47 @@ describe('sync engine active-account isolation', () => {
     expect(await localDb.getOutbox('command-b')).toMatchObject({ status: 'accepted', actorAdminId: 'admin-b' });
   });
 
-  it('does not push any saved-account command when there is no active admin session', async () => {
+  it('does not push or pull tenant data when there is no active admin session', async () => {
     const commandA = makeCommand('command-a', 'admin-a');
     await localDb.saveOutbox(commandA);
     await localDb.saveHistory(makeHistory(commandA));
     setActiveAdmin(null);
 
     const sent: string[] = [];
+    let pullCount = 0;
     const transport = {
       pushCommand: async (request: SyncCommandRequest): Promise<SyncCommandResponse> => {
         sent.push(request.commandId);
         return { success: true, rpcReached: true };
       },
-      pullChanges: async (cursor: number): Promise<SyncPullResponse> => ({
-        changes: [],
-        latestSequence: cursor,
-        serverResetGeneration: 1,
-      }),
+      pullChanges: async (cursor: number): Promise<SyncPullResponse> => {
+        pullCount++;
+        return { changes: [], latestSequence: cursor, serverResetGeneration: 1 };
+      },
     };
 
     await new SyncEngine(transport).synchronize();
     expect(sent).toEqual([]);
+    expect(pullCount).toBe(0);
     expect(await localDb.getOutbox('command-a')).toMatchObject({ status: 'pending' });
+  });
+
+  it('discards an in-flight pull page if the active account changes before it can be applied', async () => {
+    let pushCount = 0;
+    const transport = {
+      pushCommand: async (): Promise<SyncCommandResponse> => {
+        pushCount++;
+        return { success: true, rpcReached: true };
+      },
+      pullChanges: async (cursor: number): Promise<SyncPullResponse> => {
+        setActiveAdmin('admin-b');
+        return { changes: [], latestSequence: cursor + 1, serverResetGeneration: 1 };
+      },
+    };
+
+    const engine = new SyncEngine(transport);
+    await expect(engine.synchronize()).rejects.toThrow('ACTIVE_ACCOUNT_CHANGED_DURING_SYNC');
+    expect(pushCount).toBe(0);
+    expect((await localDb.getSyncState('global'))?.lastAppliedChangeSequence).toBe(0);
   });
 });
