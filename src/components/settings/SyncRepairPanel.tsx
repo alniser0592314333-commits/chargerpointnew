@@ -40,7 +40,7 @@ export function buildSyncRepairSummary(records: OutboxRecord[], adminId: string,
   );
   const conflicts = owned.filter(item =>
     paymentProofRequired.includes(item) ||
-    isPaymentProofRequiredOutboxCommand(item) ||
+    isPaymentProofRequiredOutboxCommand(item, historyByCommand.get(item.commandId)?.attemptCount) ||
     item.status === 'conflict' ||
     /^CONFLICT\s*:/i.test(String(item.lastError || '')) ||
     /IDEMPOTENCY_CONFLICT|Idempotency Conflict|VERSION_CONFLICT/i.test(String(item.lastError || ''))
