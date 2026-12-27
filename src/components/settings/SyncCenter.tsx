@@ -905,12 +905,21 @@ export const SyncCenter: React.FC = () => {
     let waitingForBin = false;
 
     let schedulerPassError: string | null = null;
+    let repairAdminId = '';
+    const assertRepairAccount = async () => {
+      if (!repairAdminId || await authService.getCurrentAdminId() !== repairAdminId) {
+        throw new Error('ACCOUNT_CHANGED_DURING_SYNC_REPAIR');
+      }
+    };
     const runSchedulerPass = async () => {
       setIsSyncing(true);
       try {
+        await assertRepairAccount();
         await globalSyncBridge.requestManualSync();
+        await assertRepairAccount();
         schedulerPassError = null;
       } catch (error: any) {
+        if (String(error?.message || error).includes('ACCOUNT_CHANGED_DURING_SYNC_REPAIR')) throw error;
         schedulerPassError = String(error?.message || error || 'SYNC_PASS_FAILED');
         console.warn('Repair scheduler pass failed; continuing diagnosis:', error);
       } finally {
@@ -922,6 +931,7 @@ export const SyncCenter: React.FC = () => {
     try {
       const currentSession = await authService.getCurrentSession();
       const currentAdminId = String((currentSession as any)?.userId ?? (currentSession as any)?.id ?? '');
+      repairAdminId = currentAdminId;
       if (!currentAdminId) {
         showToast(locale === 'ar' ? 'تعذر التحقق من الحساب الحالي؛ لم نغيّر أي عملية.' : 'Could not verify the active account; no commands were changed.', 'error');
         return;
@@ -935,6 +945,7 @@ export const SyncCenter: React.FC = () => {
       const maxRepairPasses = Math.max(8, (await localDb.listOutbox()).length * 3 + 8);
 
       for (let pass = 0; pass < maxRepairPasses; pass++) {
+        await assertRepairAccount();
         let didWork = false;
         let outbox = await localDb.listOutbox();
 
@@ -1073,6 +1084,7 @@ export const SyncCenter: React.FC = () => {
           )
           .map(item => item.commandId);
         if (binCommandIds.length > 0) {
+          await assertRepairAccount();
           waitingForBin = true;
           // The diagnostic pass is complete and paused only for user input.
           // Release the guard so the post-BIN continuation can start immediately.
@@ -1084,6 +1096,7 @@ export const SyncCenter: React.FC = () => {
         if (!didWork) break;
       }
 
+      await assertRepairAccount();
       const latestOutbox = await localDb.listOutbox();
       if (reconciledPayments > 0) {
         showToast(
