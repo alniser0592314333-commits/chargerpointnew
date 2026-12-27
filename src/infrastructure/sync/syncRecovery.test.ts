@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { OutboxRecord } from '../localDb/localDb';
 import { VerifyProcessedPaymentRecoveryResult } from '../../services/supabase/client';
-import { getOldestFirstSafeRetryCommands, isPaymentReconciliationCandidate, verifyAppliedPaymentEvidence } from './syncRecovery';
+import { getOldestFirstSafeRetryCommands, isIsoBusinessDate, isPaymentReconciliationCandidate, verifyAppliedPaymentEvidence } from './syncRecovery';
 import { classifySyncError, isRetryableOutboxError } from './syncEngine';
 
 const command = {
@@ -277,3 +277,19 @@ describe('payment conflict candidate classification', () => {
 });
 
 
+
+
+describe('business-day recovery date validation', () => {
+  it('accepts a real ISO calendar date', () => {
+    expect(isIsoBusinessDate('2026-12-27')).toBe(true);
+  });
+
+  it('rejects malformed and impossible calendar dates', () => {
+    expect(isIsoBusinessDate('27-12-2026')).toBe(false);
+    expect(isIsoBusinessDate('2026-2-07')).toBe(false);
+    expect(isIsoBusinessDate('2026-02-30')).toBe(false);
+    expect(isIsoBusinessDate('2026-13-01')).toBe(false);
+    expect(isIsoBusinessDate('')).toBe(false);
+    expect(isIsoBusinessDate(null)).toBe(false);
+  });
+});
