@@ -1043,8 +1043,8 @@ export const SyncCenter: React.FC = () => {
       if (unresolvedPayments > 0) {
         showToast(
           locale === 'ar'
-            ? 'تعذر إثبات ' + unresolvedPayments + ' تعارض دفع من سجل الخادم؛ بقيت محمية ولم نعد إرسالها.'
-            : unresolvedPayments + ' payment conflict(s) could not be proven on the server and were left untouched.',
+            ? 'تعذر التحقق من ' + unresolvedPayments + ' دفعة على الخادم؛ بقيت محمية ولم نعد إرسالها.'
+            : unresolvedPayments + ' failed payment(s) could not be verified against the server and were left untouched.',
           'error'
         );
       }
