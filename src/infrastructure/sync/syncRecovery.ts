@@ -44,7 +44,7 @@ export type CustomerCreateRecoveryAssessment =
  * This is a safety preflight, not a customer-identity merge rule.
  */
 export function normalizeCustomerPhoneForRecovery(value: unknown): string {
-  let digits = String(value ?? '').replace(/\\D/g, '');
+  let digits = String(value ?? '').replace(/\D/g, '');
   if (digits.startsWith('00970')) digits = digits.slice(5);
   else if (digits.startsWith('970')) digits = digits.slice(3);
   if (digits.length === 9 && digits.startsWith('5')) digits = '0' + digits;
