@@ -2,6 +2,7 @@ import { localDb, OutboxRecord, SyncHistoryRecord } from '../localDb/localDb';
 import { syncEventEmitter } from './syncEngine';
 import { globalSyncBridge } from './syncBridge';
 import { rpcVerifyProcessedPaymentForSyncRecovery, VerifyProcessedPaymentRecoveryResult } from '../../services/supabase/client';
+import { authService } from '../../services/auth/authService';
 
 export interface AppliedPaymentEvidence {
   valid: boolean;
@@ -52,6 +53,10 @@ export async function reconcileAlreadyAppliedPayment(
   }
   if (!activeAdminId) return { success: false, reason: 'ACCOUNT_NOT_VERIFIED' };
 
+  const initialSession = await authService.getCurrentSession();
+  const initialActorId = String((initialSession as any)?.userId ?? (initialSession as any)?.id ?? '');
+  if (initialActorId !== activeAdminId) return { success: false, reason: 'ACTIVE_ACCOUNT_CHANGED' };
+
   const command = (await localDb.listOutbox()).find(item => item.commandId === commandId);
   if (!command || command.actorAdminId !== activeAdminId) {
     return { success: false, reason: 'COMMAND_NOT_FOUND_FOR_ACTIVE_ACCOUNT' };
@@ -90,6 +95,10 @@ export async function reconcileAlreadyAppliedPayment(
   if (pull.needsReconciliation) {
     return { success: false, reason: 'AUTHORITATIVE_SYNC_RECONCILIATION_REQUIRED' };
   }
+
+  const finalSession = await authService.getCurrentSession();
+  const finalActorId = String((finalSession as any)?.userId ?? (finalSession as any)?.id ?? '');
+  if (finalActorId !== activeAdminId) return { success: false, reason: 'ACTIVE_ACCOUNT_CHANGED' };
 
   const now = new Date().toISOString();
   const completedAt = proof?.paymentCreatedAt || proof?.processedAt || now;
