@@ -735,6 +735,11 @@ export const SyncCenter: React.FC = () => {
       setBinInput('');
       await refreshSyncData();
       await handleManualSync();
+      const postSyncSession = await authService.getCurrentSession();
+      if (String((postSyncSession as any)?.userId ?? (postSyncSession as any)?.id ?? '') !== currentAdminId) {
+        for (const commandId of commandIds) clearTransientBinCredential(commandId, currentAdminId);
+        throw new Error('ACCOUNT_CHANGED_DURING_BIN_AUTHORIZATION');
+      }
       // Resume the same diagnosis/recovery cycle after the user supplies fresh BIN.
       await handleRepairAll(true);
     } catch (err: any) {
