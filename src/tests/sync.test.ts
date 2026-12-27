@@ -4,6 +4,7 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { setTestAppAuthSession } from './utils/testSetup';
 import { localDb } from '../infrastructure/localDb/localDb';
 import { isSafeTransportRetryError, SyncEngine, MockServerSyncTransport } from '../infrastructure/sync/syncEngine';
 import { extractCommandDependencies } from '../infrastructure/sync/outboxScheduler';
@@ -53,6 +54,10 @@ describe('Phase 4 Offline & Sync Engine Test Suite', () => {
   let engine: SyncEngine;
 
   beforeEach(async () => {
+    setTestAppAuthSession();
+    const activeSession = JSON.parse(localStorage.getItem('app_auth_session') || '{}');
+    localStorage.setItem('app_auth_session', JSON.stringify({ ...activeSession, userId: 'admin_1' }));
+
     await localDb.clear();
     await initializeCanonicalSyncState();
     transport = new MockServerSyncTransport();
