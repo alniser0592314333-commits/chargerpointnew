@@ -340,7 +340,7 @@ describe('UPDATE_DEVICE_TYPE Canonical Command Repair & Verification Suite', () 
       resetGeneration: 15,
       createdAt: new Date().toISOString(),
       deviceId: 'test_device',
-      actorAdminId: 'test_admin_user',
+      actorAdminId: 'admin_test_session',
       retryCount: 0,
     });
 
@@ -376,7 +376,7 @@ describe('UPDATE_DEVICE_TYPE Canonical Command Repair & Verification Suite', () 
       payload: { id, nameAr: 'جديد', name: 'جديد' },
       expectedVersion: 1,
       deviceId: 'device-1',
-      actorAdminId: 'admin-1',
+      actorAdminId: 'admin_test_session',
       resetGeneration: 15,
     });
     expect(res1.success).toBe(true);
