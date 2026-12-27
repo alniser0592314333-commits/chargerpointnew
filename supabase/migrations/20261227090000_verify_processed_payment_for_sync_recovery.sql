@@ -27,6 +27,9 @@ BEGIN
             USING ERRCODE = 'P0001';
     END IF;
 
+    -- Match the active-session gate used by the canonical sync-command RPC.
+    PERFORM public.assert_my_account_session_active();
+
     SELECT a.id
       INTO v_actor_id
       FROM public.admins a
@@ -75,8 +78,7 @@ BEGIN
         RETURN jsonb_build_object('verified', FALSE, 'reason', 'PAYMENT_ROW_NOT_FOUND');
     END IF;
 
-    IF v_payment.id <> p_command_id
-       OR v_payment.customer_id <> p_customer_id
+    IF v_payment.customer_id <> p_customer_id
        OR v_payment.amount_minor <> p_amount_minor
        OR UPPER(v_payment.payment_method) <> UPPER(p_payment_method)
        OR COALESCE(v_payment.reference, '') <> COALESCE(p_reference, '')
