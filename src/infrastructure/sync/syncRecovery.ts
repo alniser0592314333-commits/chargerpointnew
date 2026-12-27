@@ -21,6 +21,7 @@ export function isPaymentReconciliationCandidate(
   command: OutboxRecord,
   historyAttemptCount?: number | null
 ): boolean {
+  if (/PAYMENT_PROOF_REQUIRED:.*PAYMENT_REMOVED_WITH_DELETED_CUSTOMER/i.test(String(command.lastError || ''))) return false;
   return isPaymentOutboxCommandType(command.commandType) && (
     ['rejected', 'conflict'].includes(command.status) ||
     (['pending', 'blocked'].includes(command.status) && (
