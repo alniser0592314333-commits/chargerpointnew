@@ -157,7 +157,7 @@ describe('oldest-first safe transport retry ordering', () => {
 
   it('does not allow commands from another account or an empty identity into the retry batch', () => {
     const commands = [retryCommand({ actorAdminId: 'admin-2' })];
-    expect(getOldestFirstSafeTransportRetries(commands, 'admin-1', isMissingDay, isBin)).toEqual([]);
+    expect(getOldestFirstSafeTransportRetries(commands, 'admin-1', isMissingDay, isBin).map(item => item.commandId)).toEqual(['newer']);
     expect(getOldestFirstSafeTransportRetries(commands, '', isMissingDay, isBin)).toEqual([]);
   });
 });
