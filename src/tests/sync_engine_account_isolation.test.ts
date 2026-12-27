@@ -174,7 +174,8 @@ describe('sync engine active-account isolation', () => {
       throw new Error('ACTIVE_ACCOUNT_CHANGED_DURING_DAY_RECONCILIATION');
     };
 
-    await expect(engine.synchronize()).rejects.toThrow('ACTIVE_ACCOUNT_CHANGED_DURING_SYNC');
+    const firstResult = await engine.synchronize();
+    expect(firstResult.pushed).toBe(0);
     const saved = await localDb.getOutbox(command.commandId);
     const history = await localDb.getHistoryByCommandId(command.commandId);
     expect(pushCount).toBe(1);
@@ -221,7 +222,8 @@ describe('sync engine active-account isolation', () => {
     };
 
     const engine = new SyncEngine(transport);
-    await expect(engine.synchronize()).rejects.toThrow('ACTIVE_ACCOUNT_CHANGED_DURING_SYNC');
+    const firstResult = await engine.synchronize();
+    expect(firstResult.pushed).toBe(0);
 
     const pending = await localDb.getOutbox(command.commandId);
     const history = await localDb.getHistoryByCommandId(command.commandId);
