@@ -5,6 +5,7 @@ import { SyncEngine, MockServerSyncTransport } from '../infrastructure/sync/sync
 import { FinalUseCases } from '../application/useCases';
 import { AuthorizationContext } from '../application/authContext';
 import { ID } from '../types/common';
+import { initializeCanonicalSyncState, setTestAppAuthSession } from './utils/testSetup';
 
 describe('Architectural Verification: Restore & Reset Generation', () => {
   let syncEngine: SyncEngine;
@@ -25,6 +26,8 @@ describe('Architectural Verification: Restore & Reset Generation', () => {
   beforeEach(async () => {
     await localDb.init();
     await localDb.clear();
+    setTestAppAuthSession();
+    await initializeCanonicalSyncState();
     transport = new MockServerSyncTransport();
     syncEngine = new SyncEngine(transport);
     
