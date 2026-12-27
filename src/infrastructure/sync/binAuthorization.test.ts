@@ -85,3 +85,39 @@ describe('legacy credential safety', () => {
     })).toEqual({ orderId: 'order-1' });
   });
 });
+
+
+describe('payment BIN retry gate', () => {
+  it('does not expose a rejected payment for direct BIN retry before server absence proof', () => {
+    expect(isBinRequiredOutboxCommand({
+      commandId: 'payment-1',
+      actorAdminId: 'admin-a',
+      commandType: 'CREATE_PAYMENT',
+      status: 'rejected',
+      lastError: 'NETWORK: Load failed',
+      payload: { requiresBinAuthorization: true },
+    })).toBe(false);
+  });
+
+  it('allows BIN only after the server proves both payment and processed command are absent', () => {
+    expect(isBinRequiredOutboxCommand({
+      commandId: 'payment-1',
+      actorAdminId: 'admin-a',
+      commandType: 'CREATE_PAYMENT',
+      status: 'rejected',
+      lastError: 'PAYMENT_ABSENCE_VERIFIED: NETWORK: Load failed',
+      payload: { requiresBinAuthorization: true },
+    })).toBe(true);
+  });
+
+  it('keeps a payment blocked when the server proof itself was unavailable or inconclusive', () => {
+    expect(isBinRequiredOutboxCommand({
+      commandId: 'payment-1',
+      actorAdminId: 'admin-a',
+      commandType: 'CREATE_PAYMENT',
+      status: 'rejected',
+      lastError: 'PAYMENT_PROOF_REQUIRED: SERVER_VERIFICATION_FAILED: HTTP 404',
+      payload: { requiresBinAuthorization: true },
+    })).toBe(false);
+  });
+});
