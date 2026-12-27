@@ -1,0 +1,87 @@
+DO $$
+BEGIN
+  IF has_function_privilege('authenticated', 'public.verify_processed_payment_for_sync_recovery(uuid,uuid,bigint,text,text)', 'EXECUTE') IS NOT TRUE THEN
+    RAISE EXCEPTION 'authenticated must be able to execute the proof RPC';
+  END IF;
+  IF has_function_privilege('anon', 'public.verify_processed_payment_for_sync_recovery(uuid,uuid,bigint,text,text)', 'EXECUTE') IS TRUE THEN
+    RAISE EXCEPTION 'anon must not be able to execute the proof RPC';
+  END IF;
+  IF has_table_privilege('authenticated', 'public.processed_commands', 'SELECT') IS TRUE THEN
+    RAISE EXCEPTION 'authenticated must not receive direct processed_commands access';
+  END IF;
+END $$;
+
+SET ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', FALSE);
+DO $$
+DECLARE
+  result JSONB;
+BEGIN
+  result := public.verify_processed_payment_for_sync_recovery(
+    '33333333-3333-4333-8333-333333333333',
+    '44444444-4444-4444-8444-444444444444',
+    1300,
+    'CASH',
+    'cash received'
+  );
+  IF result->>'verified' <> 'true' OR (result->>'ledgerEntryCount')::BIGINT <> 1 THEN
+    RAISE EXCEPTION 'Expected exact own payment and ledger evidence, got %', result;
+  END IF;
+
+  result := public.verify_processed_payment_for_sync_recovery(
+    '33333333-3333-4333-8333-333333333333',
+    '44444444-4444-4444-8444-444444444444',
+    1299,
+    'CASH',
+    'cash received'
+  );
+  IF result->>'verified' <> 'false' OR result->>'reason' <> 'PAYMENT_DETAILS_MISMATCH' THEN
+    RAISE EXCEPTION 'Mismatched amount must not verify, got %', result;
+  END IF;
+END $$;
+SELECT set_config('request.jwt.claim.sub', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', FALSE);
+DO $$
+DECLARE
+  result JSONB;
+BEGIN
+  result := public.verify_processed_payment_for_sync_recovery(
+    '33333333-3333-4333-8333-333333333333',
+    '44444444-4444-4444-8444-444444444444',
+    1300,
+    'CASH',
+    'cash received'
+  );
+  IF result->>'verified' <> 'false' OR result->>'reason' <> 'PROCESSED_COMMAND_NOT_FOUND' THEN
+    RAISE EXCEPTION 'A different admin must not see another admin command, got %', result;
+  END IF;
+END $$;
+RESET ROLE;
+
+INSERT INTO public.financial_ledger (id, event_type, amount_minor, customer_id, actor_admin_id, reference_id)
+VALUES (
+  '66666666-6666-4666-8666-666666666666',
+  'PAYMENT',
+  1300,
+  '44444444-4444-4444-8444-444444444444',
+  '11111111-1111-4111-8111-111111111111',
+  '33333333-3333-4333-8333-333333333333'
+);
+
+SET ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', FALSE);
+DO $$
+DECLARE
+  result JSONB;
+BEGIN
+  result := public.verify_processed_payment_for_sync_recovery(
+    '33333333-3333-4333-8333-333333333333',
+    '44444444-4444-4444-8444-444444444444',
+    1300,
+    'CASH',
+    'cash received'
+  );
+  IF result->>'verified' <> 'false' OR result->>'reason' <> 'PAYMENT_LEDGER_NOT_EXACTLY_ONCE' THEN
+    RAISE EXCEPTION 'Duplicate ledger evidence must not verify, got %', result;
+  END IF;
+END $$;
+RESET ROLE;
