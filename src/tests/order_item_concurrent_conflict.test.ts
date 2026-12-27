@@ -295,6 +295,8 @@ describe('Multi-Device Same-Order-Item Concurrent Conflict Integration Suite', (
     setTestAppAuthSession();
     const activeSessionadmin_1 = JSON.parse(localStorage.getItem('app_auth_session') || '{}');
     localStorage.setItem('app_auth_session', JSON.stringify({ ...activeSessionadmin_1, userId: 'admin_1' }));
+    // Install before enqueue in case a queue listener schedules immediate sync.
+    setTransientBinCredential(cmdDeliverId, 'admin_1', '9999');
     await engineA.queueCommand(
       cmdDeliverId,
       'DELIVER_ORDER_ITEM',
@@ -309,6 +311,7 @@ describe('Multi-Device Same-Order-Item Concurrent Conflict Integration Suite', (
     expect(getTransientBinCredential(cmdDeliverId, 'admin_1')).toBe('9999');
     const queuedDeliver = await localDb.getOutbox(cmdDeliverId);
     expect(queuedDeliver?.actorAdminId).toBe('admin_1');
+    expect(queuedDeliver?.status).toBe('pending');
     expect(queuedDeliver?.payload).not.toHaveProperty('bin');
     expect(queuedDeliver?.payload).toMatchObject({ requiresBinAuthorization: true });
     expect(getTransientBinCredential(queuedDeliver!.commandId, queuedDeliver!.actorAdminId)).toBe('9999');
