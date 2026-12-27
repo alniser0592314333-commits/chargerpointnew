@@ -1622,43 +1622,70 @@ export class SyncEngine {
           }
         } catch (err: any) {
           const errMsg = err?.message || 'Network error';
-          history.rpcReached = rpcReachedForCommand;
-          history.failureStage = rpcReachedForCommand ? 'LOCAL' : 'TRANSPORT';
-          history.errorClass = rpcReachedForCommand ? 'UNKNOWN' : 'NETWORK';
-          history.retryEligible = !rpcReachedForCommand;
-          history.state = rpcReachedForCommand ? 'CONFLICT' : 'FAILED';
-          history.errorMessage = errMsg;
-          history.updatedAt = new Date().toISOString();
+          if (rpcReachedForCommand && errMsg === 'ACTIVE_ACCOUNT_CHANGED_DURING_DAY_RECONCILIATION') {
+            // The server accepted the command, but the account changed before its
+            // canonical local IDs could be reconciled. Keep the exact idempotency
+            // key and optimistic state pending; the owning account can replay the
+            // same command and receive the cached server result without duplication.
+            history.rpcReached = true;
+            history.failureStage = 'LOCAL';
+            history.errorClass = 'ACCOUNT_SCOPE';
+            history.retryEligible = true;
+            history.state = 'PENDING';
+            history.errorMessage = errMsg;
+            history.updatedAt = new Date().toISOString();
+            item.status = 'pending';
+            item.retryCount = history.attemptCount;
+            item.lastError = `ACCOUNT_CHANGED_DURING_DAY_RECONCILIATION: ${errMsg}`;
+            item.payload = redactBinCredentialFromPayload(item.payload);
+            await this.persistCommandState(item, history);
+            syncEventEmitter.emit({
+              type: 'command_status_changed',
+              commandId: item.commandId,
+              groupId: item.groupId,
+              newState: 'PENDING',
+              error: item.lastError,
+              timestamp: new Date().toISOString(),
+            });
+          } else {
+            history.rpcReached = rpcReachedForCommand;
+            history.failureStage = rpcReachedForCommand ? 'LOCAL' : 'TRANSPORT';
+            history.errorClass = rpcReachedForCommand ? 'UNKNOWN' : 'NETWORK';
+            history.retryEligible = !rpcReachedForCommand;
+            history.state = rpcReachedForCommand ? 'CONFLICT' : 'FAILED';
+            history.errorMessage = errMsg;
+            history.updatedAt = new Date().toISOString();
 
-          item.status = rpcReachedForCommand ? 'conflict' : 'pending';
-          item.retryCount = history.attemptCount;
-          item.lastError = `${rpcReachedForCommand ? 'LOCAL' : 'NETWORK'}: ${errMsg}`;
-          item.payload = redactBinCredentialFromPayload(item.payload);
-          await this.persistCommandState(item, history);
+            item.status = rpcReachedForCommand ? 'conflict' : 'pending';
+            item.retryCount = history.attemptCount;
+            item.lastError = `${rpcReachedForCommand ? 'LOCAL' : 'NETWORK'}: ${errMsg}`;
+            item.payload = redactBinCredentialFromPayload(item.payload);
+            await this.persistCommandState(item, history);
 
-          syncEventEmitter.emit({
-            type: 'rpc_finished',
-            commandId: item.commandId,
-            groupId: item.groupId,
-            success: false,
-            rpcReached: 'NO',
-            timestamp: new Date().toISOString(),
-          });
-          syncEventEmitter.emit({
-            type: 'command_failed',
-            commandId: item.commandId,
-            groupId: item.groupId,
-            error: errMsg,
-            timestamp: new Date().toISOString(),
-          });
-          syncEventEmitter.emit({
-            type: 'command_status_changed',
-            commandId: item.commandId,
-            groupId: item.groupId,
-            newState: history.state,
-            error: errMsg,
-            timestamp: new Date().toISOString(),
-          });
+            syncEventEmitter.emit({
+              type: 'rpc_finished',
+              commandId: item.commandId,
+              groupId: item.groupId,
+              success: false,
+              rpcReached: 'NO',
+              timestamp: new Date().toISOString(),
+            });
+            syncEventEmitter.emit({
+              type: 'command_failed',
+              commandId: item.commandId,
+              groupId: item.groupId,
+              error: errMsg,
+              timestamp: new Date().toISOString(),
+            });
+            syncEventEmitter.emit({
+              type: 'command_status_changed',
+              commandId: item.commandId,
+              groupId: item.groupId,
+              newState: history.state,
+              error: errMsg,
+              timestamp: new Date().toISOString(),
+            });
+          }
         } finally {
           // Credentials are single-attempt, memory-only values. Any retry must
           // obtain a fresh user authorization; the Outbox never contains the BIN.
