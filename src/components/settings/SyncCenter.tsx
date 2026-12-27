@@ -1004,8 +1004,18 @@ export const SyncCenter: React.FC = () => {
       }
       setActiveAdminId(currentAdminId);
 
-      // Pull first so diagnosis compares the local queue with the latest canonical server state.
-      await runSchedulerPass();
+      // Pull only before diagnosis. A full sync here could send an interrupted
+      // payment before the server-proof gate below has examined it.
+      try {
+        await assertRepairAccount();
+        await globalSyncBridge.requestLatestDataReload();
+        await assertRepairAccount();
+        schedulerPassError = null;
+      } catch (pullError: any) {
+        if (String(pullError?.message || pullError).includes('ACCOUNT_CHANGED_DURING_SYNC_REPAIR')) throw pullError;
+        schedulerPassError = String(pullError?.message || pullError || 'INITIAL_PULL_FAILED');
+        console.warn('Initial pull-only repair refresh failed; continuing with protected diagnosis:', pullError);
+      }
       // Every command/day is attempted at most once per run; budget scales with the
       // actual queue instead of imposing a small fixed number of repair waves.
       const maxRepairPasses = Math.max(8, (await localDb.listOutbox()).length * 3 + 8);
@@ -1035,6 +1045,9 @@ export const SyncCenter: React.FC = () => {
           try {
             for (const item of paymentCandidates) {
               attemptedPaymentIds.add(item.commandId);
+              // A stale in-memory BIN must never authorize a payment replay before
+              // this run completes its authoritative server proof.
+              clearTransientBinCredential(item.commandId, currentAdminId);
               try {
                 const result = await reconcileAlreadyAppliedPayment(item.commandId, currentAdminId);
                 if (result.success) {
