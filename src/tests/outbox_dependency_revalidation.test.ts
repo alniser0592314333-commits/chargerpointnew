@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { localDb } from '../infrastructure/localDb/localDb';
+import { setTransientBinCredential } from '../infrastructure/sync/binAuthorization';
 import { initializeCanonicalSyncState } from './utils/testSetup';
 import {
   SyncEngine,
@@ -263,15 +264,17 @@ describe('Outbox Dependency Revalidation & Automated Unblocking (Phase 2)', () =
     await engine.queueCommand('cmd_2', 'ADD_ORDER_ITEM', 'order_items', 'item_1', { orderId: 'ord_1' }, 'dev_1', 'admin_1', undefined, {
       dependencyCommandId: 'cmd_1',
     });
-    await engine.queueCommand('cmd_3', 'CREATE_PAYMENT', 'payments', 'pay_1', { orderId: 'ord_1', bin: '1234' }, 'dev_1', 'admin_1', undefined, {
+    await engine.queueCommand('cmd_3', 'CREATE_PAYMENT', 'payments', 'pay_1', { orderId: 'ord_1', requiresBinAuthorization: true }, 'dev_1', 'admin_1', undefined, {
       dependencyCommandId: 'cmd_2',
     });
     await engine.queueCommand('cmd_4', 'PAYMENT_ALLOCATION', 'payment_allocations', 'alloc_1', { paymentId: 'pay_1' }, 'dev_1', 'admin_1', undefined, {
       dependencyCommandId: 'cmd_3',
     });
 
+    setTransientBinCredential('cmd_3', 'admin_1', '1234');
     await engine.synchronize();
     expect(executed).toEqual(['cmd_1', 'cmd_2', 'cmd_3', 'cmd_4']);
+    expect((await localDb.getOutbox('cmd_3'))?.payload).not.toHaveProperty('bin');
   });
 
   it('does not block goal updates when the referenced goal already exists locally', async () => {
@@ -368,7 +371,7 @@ describe('Outbox Dependency Revalidation & Automated Unblocking (Phase 2)', () =
 
     // 3. Go offline again, queue more
     isOnline = false;
-    await engine.queueCommand('cmd_x3', 'CREATE_PAYMENT', 'payments', 'pay_x', { bin: '1234' }, 'dev_1', 'admin_1', undefined, {
+    await engine.queueCommand('cmd_x3', 'CREATE_PAYMENT', 'payments', 'pay_x', { requiresBinAuthorization: true }, 'dev_1', 'admin_1', undefined, {
       dependencyCommandId: 'cmd_x2',
     });
     await engine.synchronize();
@@ -377,6 +380,7 @@ describe('Outbox Dependency Revalidation & Automated Unblocking (Phase 2)', () =
     isOnline = true;
     const engine3 = new SyncEngine(transport);
     await engine3.resumePendingOutbox();
+    setTransientBinCredential('cmd_x3', 'admin_1', '1234');
     await engine3.synchronize();
 
     expect(executed).toEqual(['cmd_x1', 'cmd_x2', 'cmd_x3']);
