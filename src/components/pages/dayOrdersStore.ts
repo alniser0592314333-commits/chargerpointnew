@@ -7071,6 +7071,12 @@ export const restoreMissingBusinessDay = async (
     }
     return { dayId: safeOriginalId, created: true, commandId: pendingCreator.commandId };
   }
+  // An accepted creator must already have a canonical server row. If the
+  // authoritative read cannot find it, stop instead of creating a second day.
+  const acceptedCreator = dayCreators.find(command => command.status === 'accepted');
+  if (acceptedCreator) {
+    throw new Error('DAY_CREATOR_ACCEPTED_BUT_SERVER_DAY_NOT_FOUND: ' + acceptedCreator.commandId);
+  }
   // Never discard a creator whose server outcome is unknown. It may have
   // committed before a network failure. Reconcile it before creating a new key.
   const unresolvedCreator = dayCreators.find(command =>
