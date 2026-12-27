@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { OutboxRecord } from '../localDb/localDb';
 import { VerifyProcessedPaymentRecoveryResult } from '../../services/supabase/client';
-import { getOldestFirstSafeTransportRetryPrefix, isPotentiallyAppliedPaymentConflict, verifyAppliedPaymentEvidence } from './syncRecovery';
+import { getOldestFirstSafeTransportRetries, isPotentiallyAppliedPaymentConflict, verifyAppliedPaymentEvidence } from './syncRecovery';
 
 const command = {
   commandId: 'payment-command',
@@ -94,32 +94,27 @@ describe('oldest-first safe transport retry ordering', () => {
   const isMissingDay = (item: OutboxRecord) => String(item.lastError || '').includes('MISSING_BUSINESS_DAY');
   const isBin = (item: OutboxRecord) => String(item.lastError || '').includes('BIN_REQUIRED');
 
-  it('stops at an older BIN-required command instead of letting newer transport failures overtake it', () => {
+  it('keeps independent transport failures eligible after an older BIN or permanent blocker', () => {
     const commands = [
-      retryCommand({ commandId: 'newer', createdAt: '2026-12-01T12:00:00.000Z' }),
+      retryCommand({ commandId: 'newer-independent', createdAt: '2026-12-01T12:00:00.000Z' }),
       retryCommand({ commandId: 'oldest-bin', createdAt: '2026-12-01T09:00:00.000Z', lastError: 'BIN_REQUIRED' }),
+      retryCommand({ commandId: 'permanent', createdAt: '2026-12-01T10:00:00.000Z', lastError: 'INVALID_UUID_IDENTIFIER' }),
     ];
-    expect(getOldestFirstSafeTransportRetryPrefix(commands, 'admin-1', isMissingDay, isBin)).toEqual([]);
+    expect(getOldestFirstSafeTransportRetries(commands, 'admin-1', isMissingDay, isBin).map(item => item.commandId)).toEqual(['newer-independent']);
   });
 
-  it('returns only the safe prefix before an older permanent or reset-generation failure', () => {
+  it('excludes reset-generation failures while preserving later independent retry candidates', () => {
     const commands = [
-      retryCommand({ commandId: 'safe-1', createdAt: '2026-12-01T09:00:00.000Z' }),
-      retryCommand({ commandId: 'permanent', createdAt: '2026-12-01T10:00:00.000Z', lastError: 'INVALID_UUID_IDENTIFIER' }),
-      retryCommand({ commandId: 'safe-2', createdAt: '2026-12-01T11:00:00.000Z' }),
-    ];
-    expect(getOldestFirstSafeTransportRetryPrefix(commands, 'admin-1', isMissingDay, isBin).map(item => item.commandId)).toEqual(['safe-1']);
-    const resetCommands = [
       retryCommand({ commandId: 'reset', lastError: 'RESET_GENERATION_MISMATCH' }),
       retryCommand({ commandId: 'after-reset', createdAt: '2026-12-01T11:00:00.000Z' }),
     ];
-    expect(getOldestFirstSafeTransportRetryPrefix(resetCommands, 'admin-1', isMissingDay, isBin)).toEqual([]);
+    expect(getOldestFirstSafeTransportRetries(commands, 'admin-1', isMissingDay, isBin).map(item => item.commandId)).toEqual(['after-reset']);
   });
 
   it('does not allow commands from another account or an empty identity into the retry batch', () => {
     const commands = [retryCommand({ actorAdminId: 'admin-2' })];
-    expect(getOldestFirstSafeTransportRetryPrefix(commands, 'admin-1', isMissingDay, isBin)).toEqual([]);
-    expect(getOldestFirstSafeTransportRetryPrefix(commands, '', isMissingDay, isBin)).toEqual([]);
+    expect(getOldestFirstSafeTransportRetries(commands, 'admin-1', isMissingDay, isBin)).toEqual([]);
+    expect(getOldestFirstSafeTransportRetries(commands, '', isMissingDay, isBin)).toEqual([]);
   });
 });
 
