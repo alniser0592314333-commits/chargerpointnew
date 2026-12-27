@@ -76,7 +76,7 @@ RETURNS JSONB
 LANGUAGE plpgsql
 AS $$
 BEGIN
-  IF p_command_type = 'CREATE_CUSTOMER' THEN
+  IF p_command_type = 'CREATE_CUSTOMER' AND p_payload ? 'id' THEN
     INSERT INTO public.customers (
       id, name, phone, status, notes, debt_limit_minor, charger_fee_exempt, is_active
     ) VALUES (
