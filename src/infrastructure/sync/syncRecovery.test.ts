@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { OutboxRecord } from '../localDb/localDb';
 import { VerifyProcessedPaymentRecoveryResult } from '../../services/supabase/client';
 import { assessCustomerCreateRecovery, getOldestFirstSafeRetryCommands, isCanonicalPaymentLedgerRow, isIsoBusinessDate, isPaymentReconciliationCandidate, normalizeCustomerPhoneForRecovery, verifyAppliedPaymentEvidence } from './syncRecovery';
-import { classifySyncError, isRetryableOutboxError } from './syncEngine';
+import { classifySyncError, isRetryableOutboxError, isSafeTransportRetryError } from './syncEngine';
 
 const command = {
   commandId: 'payment-command',
@@ -48,6 +48,18 @@ describe('business date validation', () => {
 });
 
 
+
+
+describe('legacy Load failed transport recovery', () => {
+  it('classifies Safari Load failed as retryable transport failure, not UNKNOWN RPC', () => {
+    const classification = classifySyncError({ error: 'Load failed' });
+    expect(classification.errorClass).toBe('NETWORK');
+    expect(classification.failureStage).toBe('TRANSPORT');
+    expect(classification.retryEligible).toBe(true);
+    expect(isRetryableOutboxError('Load failed')).toBe(true);
+    expect(isSafeTransportRetryError('Load failed')).toBe(true);
+  });
+});
 
 describe('customer identity conflict classification', () => {
   it('classifies the server-side customer identity guard as a non-retryable conflict', () => {
