@@ -453,15 +453,18 @@ export const SyncCenter: React.FC = () => {
       localDay?.createdAt || localDay?.created_at ||
       creatorPayload.createdAt || creatorPayload.created_at || ''
     );
-    let businessDate = /^\d{4}-\d{2}-\d{2}$/.test(explicitDate)
+    let businessDate = isIsoBusinessDate(explicitDate)
       ? explicitDate
       : createdAt && Number.isFinite(Date.parse(createdAt))
         ? getLocalBusinessDateStr(new Date(createdAt)) : '';
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(businessDate)) {
+    if (!isIsoBusinessDate(businessDate)) {
       const manualDate = window.prompt(locale === 'ar'
         ? 'لم نستطع تحديد التاريخ تلقائياً. أدخل تاريخ اليوم الأصلي بصيغة YYYY-MM-DD:'
         : 'The date could not be inferred. Enter the original business date as YYYY-MM-DD:');
-      if (!manualDate || !/^\d{4}-\d{2}-\d{2}$/.test(manualDate.trim())) return;
+      if (!manualDate || !isIsoBusinessDate(manualDate.trim())) {
+        showToast(locale === 'ar' ? 'التاريخ غير صحيح؛ استخدم تاريخاً فعلياً بصيغة YYYY-MM-DD.' : 'Invalid calendar date. Enter a real date in YYYY-MM-DD format.', 'error');
+        return;
+      }
       businessDate = manualDate.trim();
     }
     setIsSyncing(true);
