@@ -54,7 +54,7 @@ export const SyncRepairPanel: React.FC<Props> = ({
   const ar = locale === 'ar';
   const summary = useMemo(() => buildSyncRepairSummary(records, adminId), [records, adminId]);
   const historyByCommand = useMemo(
-    () => new Map(historyRecords.map(item => [item.commandId, item])),
+    () => new Map<string, SyncHistoryRecord>(historyRecords.map(item => [item.commandId, item] as const)),
     [historyRecords]
   );
   const total = summary.transportRoots.length + summary.blocked.length + summary.missingDay.length +
