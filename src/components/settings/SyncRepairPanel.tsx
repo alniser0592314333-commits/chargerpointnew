@@ -29,7 +29,9 @@ export function buildSyncRepairSummary(records: OutboxRecord[], adminId: string)
   });
   const binRequired = owned.filter(item => item.status !== 'accepted' && isBinRequiredOutboxCommand(item));
   const conflicts = owned.filter(item =>
-    item.status === 'conflict' || /IDEMPOTENCY_CONFLICT|Idempotency Conflict|VERSION_CONFLICT/i.test(String(item.lastError || ''))
+    item.status === 'conflict' ||
+    /^CONFLICT\s*:/i.test(String(item.lastError || '')) ||
+    /IDEMPOTENCY_CONFLICT|Idempotency Conflict|VERSION_CONFLICT/i.test(String(item.lastError || ''))
   );
   const transportRoots = owned.filter(item =>
     item.status === 'rejected' && isSafeTransportRetryError(item.lastError) &&
