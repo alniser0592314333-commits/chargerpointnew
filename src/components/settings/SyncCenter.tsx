@@ -247,28 +247,40 @@ export const SyncCenter: React.FC = () => {
     };
   }, [refreshSyncData]);
 
+  // All counts and recovery affordances are scoped to the authenticated account.
+  const ownedOutboxRecords = useMemo(
+    () => outboxRecords.filter(item => Boolean(activeAdminId) && item.actorAdminId === activeAdminId),
+    [outboxRecords, activeAdminId]
+  );
+  const ownedHistoryRecords = useMemo(() => {
+    const ownedCommandIds = new Set(ownedOutboxRecords.map(item => item.commandId));
+    return historyRecords.filter(item => ownedCommandIds.has(item.commandId));
+  }, [historyRecords, ownedOutboxRecords]);
+
   // Derived Metrics
-  const pendingCount = outboxRecords.filter(
+  const pendingCount = ownedOutboxRecords.filter(
     (i) => i.status === 'pending' || i.status === 'syncing'
   ).length;
 
-  const blockedCount = outboxRecords.filter((i) => i.status === 'blocked').length;
+  const blockedCount = ownedOutboxRecords.filter((i) => i.status === 'blocked').length;
 
-  const activeFailedCount = outboxRecords.filter(
+  const activeFailedCount = ownedOutboxRecords.filter(
     (i) => (i.status === 'rejected' || i.status === 'conflict') && !isMissingBusinessDayRecoveryItem(i)
   ).length;
 
   const failedCount = activeFailedCount;
-  const safeTransportRetryCount = outboxRecords.filter(
-    (item) => item.status === 'rejected' && item.actorAdminId === activeAdminId && Boolean(activeAdminId) &&
+  const safeTransportRetryCount = ownedOutboxRecords.filter(
+    (item) => item.status === 'rejected' &&
       isSafeTransportRetryError(item.lastError) && !isBinRequiredOutboxCommand(item)
   ).length;
-  const missingDayRecoveryCount = outboxRecords.filter(isMissingBusinessDayRecoveryItem).length;
+  const missingDayRecoveryCount = ownedOutboxRecords.filter(isMissingBusinessDayRecoveryItem).length;
 
   // Includes legacy payment commands rejected by the server without a BIN.
   const binRequiredItems = useMemo(
-    () => outboxRecords.filter(isBinRequiredOutboxCommand),
-    [outboxRecords]
+    () => ownedOutboxRecords.filter(item =>
+      item.status !== 'accepted' && item.status !== 'syncing' && isBinRequiredOutboxCommand(item)
+    ),
+    [ownedOutboxRecords]
   );
   const binRequiredCount = binRequiredItems.length;
 
@@ -279,7 +291,7 @@ export const SyncCenter: React.FC = () => {
     if (blockedCount > 0 || missingDayRecoveryCount > 0) return 'BLOCKED';
     if (activeFailedCount > 0) return 'FAILED';
     if (pendingCount > 0) {
-      const sortedHistory = [...historyRecords].sort(
+      const sortedHistory = [...ownedHistoryRecords].sort(
         (a, b) =>
           new Date(b.updatedAt || b.createdAt || 0).getTime() -
           new Date(a.updatedAt || a.createdAt || 0).getTime()
@@ -911,7 +923,8 @@ export const SyncCenter: React.FC = () => {
       // BIN-protected commands require a fresh user-entered credential; never synthesize or persist it.
       const latestOutbox = await localDb.listOutbox();
       const binCommandIds = latestOutbox
-        .filter(item => item.actorAdminId === currentAdminId && item.status !== 'accepted' && isBinRequiredOutboxCommand(item))
+        .filter(item => item.actorAdminId === currentAdminId &&
+          item.status !== 'accepted' && item.status !== 'syncing' && isBinRequiredOutboxCommand(item))
         .map(item => item.commandId);
       if (binCommandIds.length > 0) {
         handleProvideBinForCommands(binCommandIds);
