@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest';
+import { buildSyncRepairSummary } from './SyncRepairPanel';
+import { OutboxRecord } from '../../infrastructure/localDb/localDb';
+
+const command = (overrides: Partial<OutboxRecord>): OutboxRecord => ({
+  commandId: 'command-1',
+  commandType: 'CREATE_ORDER',
+  aggregateType: 'orders',
+  aggregateId: 'order-1',
+  payload: {},
+  status: 'rejected',
+  createdAt: '2026-12-24T08:00:00.000Z',
+  actorAdminId: 'admin-a',
+  ...overrides,
+} as OutboxRecord);
+
+describe('sync repair diagnosis', () => {
+  it('offers only transport roots belonging to the active account for safe retry', () => {
+    const result = buildSyncRepairSummary([
+      command({ commandId: 'network', lastError: 'Load failed' }),
+      command({ commandId: 'conflict', status: 'conflict', lastError: 'IDEMPOTENCY_CONFLICT' }),
+      command({ commandId: 'other-account', actorAdminId: 'admin-b', lastError: 'Load failed' }),
+      command({ commandId: 'validation', lastError: 'INVALID_UUID_IDENTIFIER' }),
+    ], 'admin-a');
+
+    expect(result.transportRoots.map(item => item.commandId)).toEqual(['network']);
+    expect(result.conflicts.map(item => item.commandId)).toEqual(['conflict']);
+    expect(result.permanent.map(item => item.commandId)).toEqual(['validation']);
+  });
+
+  it('separates missing-day and dependency-blocked operations from transport roots', () => {
+    const result = buildSyncRepairSummary([
+      command({ commandId: 'day', status: 'blocked', lastError: 'MISSING_BUSINESS_DAY' }),
+      command({ commandId: 'blocked', status: 'blocked', lastError: 'Waiting for dependencies: root' }),
+      command({ commandId: 'root', status: 'rejected', lastError: 'Load failed' }),
+      command({ commandId: 'bin', status: 'blocked', commandType: 'CREATE_PAYMENT', lastError: 'BIN_REQUIRED' }),
+    ], 'admin-a');
+
+    expect(result.missingDay.map(item => item.commandId)).toEqual(['day']);
+    expect(result.blocked.map(item => item.commandId)).toEqual(['blocked']);
+    expect(result.transportRoots.map(item => item.commandId)).toEqual(['root']);
+    expect(result.binRequired.map(item => item.commandId)).toEqual(['bin']);
+  });
+
+  it('does not classify an empty account identity as an owner', () => {
+    const result = buildSyncRepairSummary([command({ actorAdminId: undefined })], '');
+    expect(result.transportRoots).toHaveLength(0);
+  });
+});
