@@ -307,10 +307,10 @@ export function isRetryableOutboxError(error?: string): boolean {
     if (knownClasses.includes(errorClass)) {
       if (errorClass === 'NETWORK') return true;
       if (errorClass === 'AUTHENTICATION') {
-        if (/HTTP\\s*403|\\b403\\b|SQLSTATE\\s*42501|forbidden|permission denied|insufficient privileges|row.level security|\\bRLS\\b/i.test(lower)) {
+        if (/HTTP\s*403|\b403\b|SQLSTATE\s*42501|forbidden|permission denied|insufficient privileges|row.level security|\bRLS\b/i.test(lower)) {
           return false;
         }
-        return /HTTP\\s*401|\\b401\\b|SQLSTATE\\s*28000|jwt.*expired|token.*expired|session.*expired|auth_token_missing|refresh token/i.test(lower);
+        return /HTTP\s*401|\b401\b|SQLSTATE\s*28000|jwt.*expired|token.*expired|session.*expired|auth_token_missing|refresh token/i.test(lower);
       }
       if (errorClass === 'SERVER' || errorClass === 'RPC') {
         // Never auto-retry a missing endpoint, missing RPC, SQL validation,
