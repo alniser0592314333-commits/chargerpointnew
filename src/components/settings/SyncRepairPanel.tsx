@@ -78,19 +78,34 @@ export const SyncRepairPanel: React.FC<Props> = ({
     summary.binRequired.length + summary.conflicts.length + summary.permanent.length;
   const errorText = (item: OutboxRecord) => {
     const history = historyByCommand.get(item.commandId);
-    return String(item.lastError || history?.errorMessage || history?.errorClass || (ar ? 'سبب الخطأ غير مسجل' : 'No error details recorded'));
+    return String(item.lastError || history?.errorMessage || history?.errorDetails || history?.errorClass || (ar ? 'سبب الخطأ غير مسجل' : 'No error details recorded'));
+  };
+  const statusText = (status: OutboxRecord['status']) => {
+    const labels: Record<string, { ar: string; en: string }> = {
+      pending: { ar: 'بانتظار المزامنة', en: 'Pending' },
+      syncing: { ar: 'قيد المزامنة', en: 'Syncing' },
+      blocked: { ar: 'محجوبة بانتظار الاعتماديات', en: 'Blocked by dependencies' },
+      rejected: { ar: 'مرفوضة / فشلت', en: 'Rejected / failed' },
+      conflict: { ar: 'تعارض يحتاج مراجعة', en: 'Conflict needs review' },
+      accepted: { ar: 'مقبولة على الخادم', en: 'Accepted by server' },
+    };
+    return labels[String(status)]?.[ar ? 'ar' : 'en'] || String(status);
   };
   const renderCommandList = (items: OutboxRecord[]) => (
     <div className="max-h-32 overflow-auto space-y-1">
-      {items.map(item => (
-        <div key={item.commandId} className="text-[10px] text-gray-500 dark:text-gray-400 border-t border-gray-100 dark:border-[#24483f] pt-1">
-          <div className="font-semibold" dir="ltr">{item.commandType} · {item.commandId}</div>
-          <div dir="auto">{errorText(item)}</div>
-          {historyByCommand.get(item.commandId)?.errorHint && (
-            <div className="text-gray-600 dark:text-gray-300" dir="auto">{historyByCommand.get(item.commandId)?.errorHint}</div>
-          )}
-        </div>
-      ))}
+      {items.map(item => {
+        const history = historyByCommand.get(item.commandId);
+        return (
+          <div key={item.commandId} className="text-[10px] text-gray-500 dark:text-gray-400 border-t border-gray-100 dark:border-[#24483f] pt-1">
+            <div className="font-semibold" dir="ltr">{item.commandType} · {item.commandId}</div>
+            <div dir="auto">{ar ? 'الحالة: ' : 'Status: '}{statusText(item.status)}</div>
+            <div dir="auto">{errorText(item)}</div>
+            {history?.errorHint && (
+              <div className="text-gray-600 dark:text-gray-300" dir="auto">{history.errorHint}</div>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 
