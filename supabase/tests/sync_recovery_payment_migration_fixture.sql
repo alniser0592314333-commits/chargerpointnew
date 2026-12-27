@@ -13,7 +13,7 @@ CREATE OR REPLACE FUNCTION public.assert_my_account_session_active()
 RETURNS VOID LANGUAGE plpgsql AS $$
 BEGIN
   IF current_setting('test.account_session_active', TRUE) = 'false' THEN
-    RAISE EXCEPTION 'Inactive account session' USING ERRCODE = 'P0001';
+    RAISE EXCEPTION 'Authentication session is revoked, expired, or unavailable' USING ERRCODE = '28000';
   END IF;
 END;
 $$;
