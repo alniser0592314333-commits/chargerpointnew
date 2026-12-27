@@ -5,6 +5,7 @@ import {
   isBinRequiredOutboxCommand,
   setTransientBinCredential,
   redactBinCredentialFromPayload,
+  redactAuthorizationSecretsFromPayload,
 } from './binAuthorization';
 
 afterEach(() => {
@@ -61,5 +62,26 @@ describe('persisted BIN redaction', () => {
 
   it('does not invent a BIN requirement for ordinary commands', () => {
     expect(redactBinCredentialFromPayload({ note: 'ordinary' })).toEqual({ note: 'ordinary' });
+  });
+});
+
+
+describe('legacy credential safety', () => {
+  it('does not automatically trust a BIN already stored in an old Outbox record', () => {
+    expect(isBinRequiredOutboxCommand({
+      commandId: 'legacy-delivery',
+      actorAdminId: 'admin-a',
+      commandType: 'DELIVER_ORDER_ITEM',
+      payload: { bin: '1234' },
+    })).toBe(true);
+  });
+
+  it('removes both credential and local-only authorization markers after acceptance', () => {
+    expect(redactAuthorizationSecretsFromPayload({
+      bin: '1234',
+      requiresBinAuthorization: true,
+      deferBinVerification: false,
+      orderId: 'order-1',
+    })).toEqual({ orderId: 'order-1' });
   });
 });
