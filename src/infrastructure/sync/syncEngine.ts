@@ -491,7 +491,8 @@ export class MockServerSyncTransport implements ServerSyncTransport {
 
 const getActiveAdminIdForSync = (): string | undefined => {
   try {
-    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('app_auth_session') : null;
+    const storage = (globalThis as any).localStorage;
+    const raw = storage?.getItem?.('app_auth_session') ?? null;
     const session = raw ? JSON.parse(raw) : null;
     return typeof session?.userId === 'string' && session.userId ? session.userId : undefined;
   } catch { return undefined; }
