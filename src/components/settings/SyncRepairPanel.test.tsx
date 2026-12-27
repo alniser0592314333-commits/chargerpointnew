@@ -86,6 +86,20 @@ describe('sync repair diagnosis', () => {
     expect(result.conflicts).toHaveLength(0);
   });
 
+  it('never exposes a payment removed with its deleted customer as BIN work', () => {
+    const result = buildSyncRepairSummary([
+      command({
+        commandId: 'deleted-customer-payment',
+        commandType: 'CREATE_PAYMENT',
+        status: 'blocked',
+        lastError: 'PAYMENT_PROOF_REQUIRED: PAYMENT_REMOVED_WITH_DELETED_CUSTOMER',
+        payload: { requiresBinAuthorization: true },
+      }),
+    ], 'admin-a');
+    expect(result.conflicts.map(item => item.commandId)).toEqual(['deleted-customer-payment']);
+    expect(result.binRequired).toHaveLength(0);
+  });
+
   it('shows a proof-required marker as manual review even when history is unavailable', () => {
     const result = buildSyncRepairSummary([
       command({
