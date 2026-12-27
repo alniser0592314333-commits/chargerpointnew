@@ -1127,7 +1127,7 @@ export const SyncCenter: React.FC = () => {
       if (transportStillFailed) {
         showToast(
           locale === 'ar'
-            ? 'بقيت أخطاء اتصال بعد محاولة آمنة واحدة. لم نكرر المحاولة في نفس الجولة؛ افحص الاتصال ثم أعد الإصلاح.'
+            ? 'بقيت أخطاء مؤقتة بعد محاولة آمنة واحدة. لم نكرر المحاولة في نفس الجولة؛ افحص حالة الخادم والاتصال ثم أعد الإصلاح.'
             : 'Some transport failures remain after one safe attempt. They were not retried repeatedly in this run.',
           'info'
         );
