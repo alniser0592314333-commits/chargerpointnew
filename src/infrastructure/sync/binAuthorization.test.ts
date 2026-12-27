@@ -125,6 +125,56 @@ describe('payment BIN retry gate', () => {
 
 
 describe('payment proof barrier', () => {
+  it('requires proof for rejected and previously attempted payments even without a marker', () => {
+    const rejected = {
+      commandId: 'payment-rejected',
+      actorAdminId: 'admin-a',
+      commandType: 'CREATE_PAYMENT',
+      status: 'rejected',
+      retryCount: 1,
+      payload: { requiresBinAuthorization: true },
+    };
+    const interrupted = {
+      commandId: 'payment-interrupted',
+      actorAdminId: 'admin-a',
+      commandType: 'CREATE_PAYMENT',
+      status: 'pending',
+      retryCount: 1,
+      payload: { requiresBinAuthorization: true },
+    };
+    expect(isPaymentProofRequiredOutboxCommand(rejected)).toBe(true);
+    expect(isPaymentProofRequiredOutboxCommand(interrupted, 1)).toBe(true);
+  });
+
+  it('allows a genuinely new payment only when attempt history explicitly says zero', () => {
+    const fresh = {
+      commandId: 'payment-fresh',
+      actorAdminId: 'admin-a',
+      commandType: 'CREATE_PAYMENT',
+      status: 'pending',
+      retryCount: 0,
+      payload: { requiresBinAuthorization: true },
+    };
+    expect(isPaymentProofRequiredOutboxCommand(fresh, 0)).toBe(false);
+    expect(isPaymentProofRequiredOutboxCommand(fresh, null)).toBe(true);
+    expect(isPaymentProofRequiredOutboxCommand(fresh)).toBe(true);
+  });
+
+  it('does not let a stale transient BIN bypass an uncertain payment proof barrier', () => {
+    const interrupted = {
+      commandId: 'payment-interrupted-bin',
+      actorAdminId: 'admin-a',
+      commandType: 'CREATE_PAYMENT',
+      status: 'pending',
+      retryCount: 1,
+      payload: { requiresBinAuthorization: true },
+    };
+    setTransientBinCredential(interrupted.commandId, interrupted.actorAdminId, '1234');
+    expect(isBinRequiredOutboxCommand(interrupted)).toBe(false);
+    expect(isPaymentProofRequiredOutboxCommand(interrupted, 1)).toBe(true);
+    clearTransientBinCredential(interrupted.commandId, interrupted.actorAdminId);
+  });
+
   it('blocks sending while server proof is required without exposing a BIN prompt', () => {
     const item = {
       commandId: 'payment-1',
