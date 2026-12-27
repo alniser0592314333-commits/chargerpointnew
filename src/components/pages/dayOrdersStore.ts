@@ -1572,6 +1572,8 @@ export const reconcileAcceptedBusinessDay = async (
   response: SyncCommandResponse
 ): Promise<void> => {
   if (command.commandType !== 'OPEN_DAY' && command.commandType !== 'CREATE_BUSINESS_DAY') return;
+  const actorAdminId = String(command.actorAdminId || '');
+  if (!actorAdminId || await authService.getCurrentAdminId() !== actorAdminId) return;
   const payload = (command.payload || {}) as Record<string, any>;
   const result = (Array.isArray(response.result) ? response.result[0] : response.result) as Record<string, any> | undefined;
   const originalDayId = String(payload.id || payload.businessDayId || payload.business_day_id || command.aggregateId || '');
@@ -1597,7 +1599,7 @@ export const reconcileAcceptedBusinessDay = async (
   if (serverCanonicalDay && (serverCanonicalDay.id !== canonicalDayId || serverCanonicalDay.businessDate !== businessDate)) {
     throw new Error('OPEN_DAY_AUTHORITATIVE_SNAPSHOT_MISMATCH');
   }
-  const allOutboxRecords = await localDb.listOutbox();
+  const allOutboxRecords = (await localDb.listOutbox()).filter(record => record.actorAdminId === actorAdminId);
   const hasPendingCloseDay = allOutboxRecords.some(record => {
     if (!['CLOSE_DAY', 'CLOSE_BUSINESS_DAY'].includes(record.commandType) || ['accepted', 'syncing', 'conflict', 'rejected'].includes(record.status)) return false;
     const closePayload = (record.payload || {}) as Record<string, any>;
@@ -1777,6 +1779,7 @@ export const reconcileAcceptedBusinessDay = async (
 
   const overlaysToUpdate: OptimisticOverlayRecord[] = [];
   for (const overlay of await localDb.listOverlays()) {
+    if (!outboxByCommandId.has(overlay.commandId)) continue;
     const isOrderOverlay = overlay.entityType === 'orders';
     const isBusinessDayOverlay = ['business_days', 'businessDays'].includes(String(overlay.entityType));
     if (!isOrderOverlay && !isBusinessDayOverlay) continue;
@@ -1798,6 +1801,7 @@ export const reconcileAcceptedBusinessDay = async (
 
   const mutationSnapshotsToUpdate: MutationSnapshotRecord[] = [];
   for (const snapshot of await localDb.listMutationSnapshots()) {
+    if (!outboxByCommandId.has(snapshot.commandId)) continue;
     let changed = false;
     const nextSnapshot: MutationSnapshotRecord = { ...snapshot };
     const snapshotCommand = outboxByCommandId.get(snapshot.commandId);
@@ -1855,6 +1859,7 @@ export const reconcileAcceptedBusinessDay = async (
     if (changed) mutationSnapshotsToUpdate.push(nextSnapshot);
   }
 
+  if (await authService.getCurrentAdminId() !== actorAdminId) return;
   await localDb.runTransaction(
     ['kvStore', 'outbox', 'optimisticOverlays', 'mutationSnapshots', 'syncHistory'],
     'readwrite',
@@ -7000,24 +7005,32 @@ export const getDaysList = async (): Promise<UIDaySummary[]> => {
  */
 export const restoreMissingBusinessDay = async (
   dateStr: string,
-  originalDayId: string
+  originalDayId: string,
+  expectedAdminId: string
 ): Promise<{ dayId: string; created: boolean; commandId?: string }> => {
+  if (!expectedAdminId || await authService.getCurrentAdminId() !== expectedAdminId) {
+    throw new Error('ACCOUNT_CHANGED_DURING_BUSINESS_DAY_RECOVERY');
+  }
   await ensureStoreHydrated();
   const originalLocalDay = daysMap.get(originalDayId);
   if (originalLocalDay && originalLocalDay.businessDate !== dateStr) {
     throw new Error('RECOVERY_DATE_MISMATCH: the queued order date does not match the locally cached day date.');
   }
-  const existingByDate = originalLocalDay || Array.from(daysMap.values()).find((day) => day.businessDate === dateStr);
+  const existingByDate = originalLocalDay?.businessDate === dateStr ? originalLocalDay : undefined;
   const safeOriginalId = existingByDate?.id || (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(originalDayId)
     ? originalDayId : crypto.randomUUID());
   const dayCreators = (await localDb.listOutbox()).filter((command) => {
     const payload = (command.payload || {}) as any;
-    return command.commandType === 'OPEN_DAY'
+    return command.actorAdminId === expectedAdminId &&
+      command.commandType === 'OPEN_DAY'
       && String(payload.id || payload.businessDayId || command.aggregateId || '') === safeOriginalId
       && String(payload.businessDate || payload.business_date || '') === dateStr;
   });
   const pendingCreator = dayCreators.find((command) => ['pending', 'syncing'].includes(command.status));
   if (pendingCreator) {
+    if (await authService.getCurrentAdminId() !== expectedAdminId) {
+      throw new Error('ACCOUNT_CHANGED_DURING_BUSINESS_DAY_RECOVERY');
+    }
     if (!daysMap.has(safeOriginalId)) {
       const payload = (pendingCreator.payload || {}) as any;
       const day = { ...payload, id: safeOriginalId, businessDate: dateStr } as BusinessDayEntity;
@@ -7036,11 +7049,17 @@ export const restoreMissingBusinessDay = async (
   }
   // The authoritative server read already confirmed this date is absent. Remove
   // only the stale local day parent so OPEN_DAY recreates it remotely; preserve orders.
+  if (await authService.getCurrentAdminId() !== expectedAdminId) {
+    throw new Error('ACCOUNT_CHANGED_DURING_BUSINESS_DAY_RECOVERY');
+  }
   if (daysMap.has(safeOriginalId)) {
     daysMap.delete(safeOriginalId);
     await localDb.remove('businessDays', safeOriginalId);
   }
   const recoveryCommandId = crypto.randomUUID();
+  if (await authService.getCurrentAdminId() !== expectedAdminId) {
+    throw new Error('ACCOUNT_CHANGED_DURING_BUSINESS_DAY_RECOVERY');
+  }
   const result = await phase5UseCases.createBusinessDay(getAuthorizedAdminContext(), dateStr, safeOriginalId, undefined, recoveryCommandId);
   if (!result.success) {
     throw new Error(presentError(('error' in result ? result.error : undefined) || 'تعذر استعادة اليوم'));
