@@ -186,6 +186,12 @@ describe('RPC retry classification', () => {
     expect(isRetryableOutboxError('AUTHENTICATION: SQLSTATE 42501 insufficient privileges')).toBe(false);
   });
 
+  it('fails closed for unclassified permission denials and invalid JWTs', () => {
+    expect(isRetryableOutboxError('Authentication failed: HTTP 403 permission denied')).toBe(false);
+    expect(isRetryableOutboxError('JWT signature invalid')).toBe(false);
+    expect(isRetryableOutboxError('JWT expired')).toBe(true);
+  });
+
   it('retries explicit transient server responses and timeouts', () => {
     expect(isRetryableOutboxError('RPC: HTTP 408 request timeout')).toBe(true);
     expect(isRetryableOutboxError('RPC: HTTP 429 rate limited')).toBe(true);
