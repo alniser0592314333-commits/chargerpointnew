@@ -827,13 +827,15 @@ export const SyncCenter: React.FC = () => {
 
   const setPaymentProofRecoveryState = async (
     item: OutboxRecord,
-    state: 'PAYMENT_PROOF_REQUIRED' | 'PAYMENT_ABSENCE_VERIFIED'
+    state: 'PAYMENT_PROOF_REQUIRED' | 'PAYMENT_ABSENCE_VERIFIED',
+    reason?: string
   ) => {
     const latest = (await localDb.listOutbox()).find(command => command.commandId === item.commandId);
     if (!latest || latest.actorAdminId !== item.actorAdminId || latest.status === 'accepted') return;
     const originalError = String(latest.lastError || '')
       .replace(/^(?:PAYMENT_(?:PROOF_REQUIRED|ABSENCE_VERIFIED):\s*)+/i, '');
-    const nextError = state + ': ' + (originalError || 'Payment server proof is required before retry.');
+    const nextError = state + ': ' + (reason ? reason + ' | ' : '') +
+      (originalError || 'Payment server proof is required before retry.');
     if (latest.lastError === nextError) return;
     const nextCommand = { ...latest, lastError: nextError };
     const history = await localDb.getHistoryByCommandId(item.commandId);
@@ -937,13 +939,17 @@ export const SyncCenter: React.FC = () => {
                 } else {
                   protectedPaymentIds.add(item.commandId);
                   unresolvedPayments++;
-                  await setPaymentProofRecoveryState(item, 'PAYMENT_PROOF_REQUIRED');
+                  await setPaymentProofRecoveryState(item, 'PAYMENT_PROOF_REQUIRED', result.reason);
                 }
               } catch (verificationError) {
                 console.warn('Payment reconciliation was inconclusive; keeping the command protected:', verificationError);
                 protectedPaymentIds.add(item.commandId);
                 unresolvedPayments++;
-                await setPaymentProofRecoveryState(item, 'PAYMENT_PROOF_REQUIRED');
+                await setPaymentProofRecoveryState(
+                  item,
+                  'PAYMENT_PROOF_REQUIRED',
+                  String((verificationError as any)?.message || verificationError || 'SERVER_PAYMENT_PROOF_INCONCLUSIVE')
+                );
               }
             }
           } finally {
