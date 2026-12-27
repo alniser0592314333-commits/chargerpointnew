@@ -1052,7 +1052,11 @@ export const SyncCenter: React.FC = () => {
       }
       const hasManualReview = latestOutbox.some(item =>
         item.actorAdminId === currentAdminId &&
-        (item.status === 'conflict' || (item.status === 'rejected' && !isSafeTransportRetryError(item.lastError)))
+        (item.status === 'conflict' || (
+          item.status === 'rejected' &&
+          !/^PAYMENT_ABSENCE_VERIFIED:/i.test(String(item.lastError || '')) &&
+          !isSafeTransportRetryError(item.lastError)
+        ))
       );
       if (hasManualReview) {
         showToast(
