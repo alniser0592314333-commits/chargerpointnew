@@ -1101,6 +1101,7 @@ export const SyncCenter: React.FC = () => {
                 await setPaymentProofRecoveryState(
                   item,
                   'PAYMENT_PROOF_REQUIRED',
+                  currentAdminId,
                   String((verificationError as any)?.message || verificationError || 'SERVER_PAYMENT_PROOF_INCONCLUSIVE')
                 );
               }
