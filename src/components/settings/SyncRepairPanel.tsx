@@ -118,11 +118,11 @@ export const SyncRepairPanel: React.FC<Props> = ({
         </div>
       </div>
 
-      {(summary.transportRoots.length > 0 || summary.conflicts.some(item => item.commandType === 'CREATE_PAYMENT' && /IDEMPOTENCY_CONFLICT|Idempotency Conflict/i.test(String(item.lastError || '')))) && (
+      {total > 0 && (
         <div className="flex justify-end">
           <Button type="button" size="sm" onClick={onRepairAll} disabled={!online || busy}>
             <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
-            {ar ? 'إصلاح الأخطاء الآمنة ومزامنة الطابور' : 'Repair safe failures and synchronize queue'}
+            {ar ? 'ابدأ الإصلاح الآمن ومزامنة الطابور' : 'Run safe repair and synchronize queue'}
           </Button>
         </div>
       )}
