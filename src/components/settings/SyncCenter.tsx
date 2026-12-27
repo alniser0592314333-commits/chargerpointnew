@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { clearTransientBinCredential, isBinRequiredOutboxCommand, setTransientBinCredential } from '../../infrastructure/sync/binAuthorization';
 import { SyncRepairPanel } from './SyncRepairPanel';
 import { useI18n } from '../../i18n/i18nContext';
@@ -162,6 +162,7 @@ export const SyncCenter: React.FC = () => {
   const [selectedBinCommandIds, setSelectedBinCommandIds] = useState<string[]>([]);
   const [isBinModalOpen, setIsBinModalOpen] = useState<boolean>(false);
   const [binInput, setBinInput] = useState<string>('');
+  const repairInProgressRef = useRef(false);
 
   const sessionStartTime = useMemo(() => getSessionStartTime(), []);
   const missingDayGroups = useMemo(() => {
@@ -827,7 +828,8 @@ export const SyncCenter: React.FC = () => {
       showToast(locale === 'ar' ? 'يلزم الاتصال بالإنترنت للإصلاح.' : 'An internet connection is required for repair.', 'error');
       return;
     }
-    if (isSyncing) return;
+    if (isSyncing || repairInProgressRef.current) return;
+    repairInProgressRef.current = true;
 
     const attemptedPaymentIds = new Set<string>();
     const attemptedDayIds = new Set<string>();
@@ -1021,6 +1023,7 @@ export const SyncCenter: React.FC = () => {
     } finally {
       await refreshSyncData();
       setIsSyncing(false);
+      repairInProgressRef.current = false;
     }
   };
 
