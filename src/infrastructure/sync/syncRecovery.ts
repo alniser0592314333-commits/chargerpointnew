@@ -1,5 +1,5 @@
 import { localDb, OutboxRecord, SyncHistoryRecord } from '../localDb/localDb';
-import { isSafeTransportRetryError, syncEventEmitter } from './syncEngine';
+import { isRetryableOutboxError, syncEventEmitter } from './syncEngine';
 import { globalSyncBridge } from './syncBridge';
 import { rpcVerifyProcessedPaymentForSyncRecovery, VerifyProcessedPaymentRecoveryResult } from '../../services/supabase/client';
 import { authService } from '../../services/auth/authService';
@@ -269,7 +269,7 @@ export function getOldestFirstSafeTransportRetries(
       command.status === 'rejected' &&
       command.commandType !== 'CREATE_PAYMENT' &&
       (!includeCommandIds || includeCommandIds.has(command.commandId)) &&
-      isSafeTransportRetryError(command.lastError) &&
+      isRetryableOutboxError(command.lastError) &&
       !isMissingBusinessDay(command) &&
       !isBinRequired(command) &&
       !String(command.lastError || '').includes('RESET_GENERATION_MISMATCH')
