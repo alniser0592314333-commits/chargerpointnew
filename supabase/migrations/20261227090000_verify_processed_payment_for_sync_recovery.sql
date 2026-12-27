@@ -1,0 +1,111 @@
+-- Verify an already-processed payment without exposing processed_commands.
+-- The function is actor-scoped and read-only; it never mutates payment or ledger data.
+CREATE OR REPLACE FUNCTION public.verify_processed_payment_for_sync_recovery(
+    p_command_id UUID,
+    p_customer_id UUID,
+    p_amount_minor BIGINT,
+    p_payment_method TEXT,
+    p_reference TEXT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+    v_actor_id UUID;
+    v_processed_result JSONB;
+    v_processed_at TIMESTAMPTZ;
+    v_payment RECORD;
+    v_ledger_count BIGINT;
+    v_ledger_total BIGINT;
+BEGIN
+    IF auth.uid() IS NULL THEN
+        RAISE EXCEPTION 'Authentication required'
+            USING ERRCODE = 'P0001';
+    END IF;
+
+    SELECT a.id
+      INTO v_actor_id
+      FROM public.admins a
+     WHERE a.auth_user_id = auth.uid()
+       AND a.is_active IS TRUE
+     LIMIT 1;
+
+    IF v_actor_id IS NULL THEN
+        RAISE EXCEPTION 'Unauthorized active admin session required'
+            USING ERRCODE = 'P0001';
+    END IF;
+
+    IF p_command_id IS NULL OR p_customer_id IS NULL OR p_amount_minor IS NULL OR p_amount_minor <= 0
+       OR NULLIF(BTRIM(COALESCE(p_payment_method, '')), '') IS NULL THEN
+        RETURN jsonb_build_object('verified', FALSE, 'reason', 'INVALID_REQUEST');
+    END IF;
+
+    SELECT pc.result_payload, pc.processed_at
+      INTO v_processed_result, v_processed_at
+      FROM public.processed_commands pc
+     WHERE pc.command_id = p_command_id
+       AND pc.command_type = 'CREATE_PAYMENT'
+       AND pc.actor_admin_id = v_actor_id;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('verified', FALSE, 'reason', 'PROCESSED_COMMAND_NOT_FOUND');
+    END IF;
+
+    SELECT p.id, p.command_id, p.customer_id, p.amount_minor,
+           p.payment_method, p.reference, p.actor_admin_id, p.created_at
+      INTO v_payment
+      FROM public.payments p
+     WHERE p.command_id = p_command_id
+       AND p.actor_admin_id = v_actor_id;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('verified', FALSE, 'reason', 'PAYMENT_ROW_NOT_FOUND');
+    END IF;
+
+    IF v_payment.id <> p_command_id
+       OR v_payment.customer_id <> p_customer_id
+       OR v_payment.amount_minor <> p_amount_minor
+       OR UPPER(v_payment.payment_method) <> UPPER(p_payment_method)
+       OR COALESCE(v_payment.reference, '') <> COALESCE(p_reference, '')
+       OR COALESCE(v_processed_result->>'paymentId', '') <> v_payment.id::TEXT THEN
+        RETURN jsonb_build_object('verified', FALSE, 'reason', 'PAYMENT_DETAILS_MISMATCH');
+    END IF;
+
+    SELECT COUNT(*), COALESCE(SUM(l.amount_minor), 0)
+      INTO v_ledger_count, v_ledger_total
+      FROM public.financial_ledger l
+     WHERE l.event_type = 'PAYMENT'
+       AND l.reference_id = v_payment.id;
+
+    IF v_ledger_count <> 1 OR v_ledger_total <> p_amount_minor THEN
+        RETURN jsonb_build_object(
+            'verified', FALSE,
+            'reason', 'PAYMENT_LEDGER_NOT_EXACTLY_ONCE',
+            'ledgerEntryCount', v_ledger_count,
+            'ledgerTotalMinor', v_ledger_total
+        );
+    END IF;
+
+    RETURN jsonb_build_object(
+        'verified', TRUE,
+        'commandId', p_command_id,
+        'paymentId', v_payment.id,
+        'customerId', v_payment.customer_id,
+        'amountMinor', v_payment.amount_minor,
+        'paymentMethod', v_payment.payment_method,
+        'reference', v_payment.reference,
+        'processedAt', v_processed_at,
+        'paymentCreatedAt', v_payment.created_at,
+        'ledgerEntryCount', v_ledger_count,
+        'ledgerTotalMinor', v_ledger_total
+    );
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.verify_processed_payment_for_sync_recovery(UUID, UUID, BIGINT, TEXT, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.verify_processed_payment_for_sync_recovery(UUID, UUID, BIGINT, TEXT, TEXT) TO authenticated;
+
+COMMENT ON FUNCTION public.verify_processed_payment_for_sync_recovery(UUID, UUID, BIGINT, TEXT, TEXT)
+IS 'Read-only, actor-scoped proof that a CREATE_PAYMENT command already committed exactly once; used only for safe local outbox reconciliation.';
