@@ -52,6 +52,20 @@ describe('sync repair diagnosis', () => {
     expect(dayLinked.missingDay.map(item => item.commandId)).toEqual(['day-linked-order']);
   });
 
+  it('shows a pending payment blocked on server proof as manual review, not BIN work', () => {
+    const result = buildSyncRepairSummary([
+      command({
+        commandId: 'payment-proof-required',
+        commandType: 'CREATE_PAYMENT',
+        status: 'pending',
+        lastError: 'PAYMENT_PROOF_REQUIRED: SERVER_VERIFICATION_FAILED: HTTP 404',
+        payload: { requiresBinAuthorization: true },
+      }),
+    ], 'admin-a');
+    expect(result.permanent.map(item => item.commandId)).toEqual(['payment-proof-required']);
+    expect(result.binRequired).toHaveLength(0);
+  });
+
   it('does not report accepted or in-flight commands as missing-day repair work', () => {
     const result = buildSyncRepairSummary([
       command({ commandId: 'accepted-day', status: 'accepted', lastError: 'MISSING_BUSINESS_DAY', payload: { dayId: 'day-1' } }),
