@@ -678,7 +678,7 @@ export const SyncCenter: React.FC = () => {
       await refreshSyncData();
       await handleManualSync();
       // Resume the same diagnosis/recovery cycle after the user supplies fresh BIN.
-      await handleRepairAll();
+      await handleRepairAll(true);
     } catch (err: any) {
       for (const commandId of commandIds) {
         const current = (await localDb.listOutbox().catch(() => [] as OutboxRecord[])).find(item => item.commandId === commandId);
@@ -852,12 +852,12 @@ export const SyncCenter: React.FC = () => {
   };
 
   // One-click repair iterates through newly exposed roots until stable or user input is required.
-  const handleRepairAll = async () => {
+  const handleRepairAll = async (allowAfterManualSync = false) => {
     if (!isOnline) {
       showToast(locale === 'ar' ? 'يلزم الاتصال بالإنترنت للإصلاح.' : 'An internet connection is required for repair.', 'error');
       return;
     }
-    if (isSyncing || repairInProgressRef.current) return;
+    if ((isSyncing && !allowAfterManualSync) || repairInProgressRef.current) return;
     repairInProgressRef.current = true;
 
     const attemptedPaymentIds = new Set<string>();
@@ -1428,7 +1428,7 @@ export const SyncCenter: React.FC = () => {
       </div>
 
       {/* Flat synchronization status section */}
-      <SyncRepairPanel records={outboxRecords} historyRecords={historyRecords} adminId={activeAdminId} locale={locale} online={isOnline} busy={isSyncing} onRepairAll={handleRepairAll} onRecoverDay={handleRecoverMissingBusinessDay} onAuthorizeBin={handleProvideBinForCommands} onExportDiagnostics={handleExportDiagnostics} />
+      <SyncRepairPanel records={outboxRecords} historyRecords={historyRecords} adminId={activeAdminId} locale={locale} online={isOnline} busy={isSyncing} onRepairAll={() => handleRepairAll()} onRecoverDay={handleRecoverMissingBusinessDay} onAuthorizeBin={handleProvideBinForCommands} onExportDiagnostics={handleExportDiagnostics} />
 
       <div className="py-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
