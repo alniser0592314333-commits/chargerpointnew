@@ -17,11 +17,18 @@ describe('queued BIN authorization classification', () => {
     })).toBe(true);
   });
 
-  it('does not ask for a new BIN after a command already has one and is no longer deferred', () => {
+  it('requires a fresh BIN instead of trusting a credential persisted in a legacy command', () => {
     expect(isBinRequiredOutboxCommand({
       commandType: 'CREATE_PAYMENT',
       payload: { bin: '1234', deferBinVerification: false },
-    })).toBe(false);
+    })).toBe(true);
+  });
+
+  it('applies the same fresh-BIN rule to legacy POST_PAYMENT commands', () => {
+    expect(isBinRequiredOutboxCommand({
+      commandType: 'POST_PAYMENT',
+      payload: { bin: '1234', deferBinVerification: false },
+    })).toBe(true);
   });
 
   it('does not affect ordinary non-financial commands', () => {
