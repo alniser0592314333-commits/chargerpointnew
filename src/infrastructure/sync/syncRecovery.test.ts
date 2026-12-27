@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { OutboxRecord } from '../localDb/localDb';
 import { VerifyProcessedPaymentRecoveryResult } from '../../services/supabase/client';
-import { getOldestFirstSafeTransportRetryPrefix, verifyAppliedPaymentEvidence } from './syncRecovery';
+import { getOldestFirstSafeTransportRetryPrefix, isPotentiallyAppliedPaymentConflict, verifyAppliedPaymentEvidence } from './syncRecovery';
 
 const command = {
   commandId: 'payment-command',
@@ -120,5 +120,27 @@ describe('oldest-first safe transport retry ordering', () => {
     const commands = [retryCommand({ actorAdminId: 'admin-2' })];
     expect(getOldestFirstSafeTransportRetryPrefix(commands, 'admin-1', isMissingDay, isBin)).toEqual([]);
     expect(getOldestFirstSafeTransportRetryPrefix(commands, '', isMissingDay, isBin)).toEqual([]);
+  });
+});
+
+
+describe('payment conflict candidate classification', () => {
+  it('recognizes the actual SyncEngine CONFLICT-prefixed idempotency failure', () => {
+    expect(isPotentiallyAppliedPaymentConflict({
+      ...command,
+      status: 'rejected',
+      lastError: 'CONFLICT: Idempotency Conflict: command already processed',
+    } as OutboxRecord)).toBe(true);
+  });
+
+  it('does not treat a transport failure or a non-payment command as a payment conflict', () => {
+    expect(isPotentiallyAppliedPaymentConflict({
+      ...command,
+      lastError: 'NETWORK: Load failed',
+    } as OutboxRecord)).toBe(false);
+    expect(isPotentiallyAppliedPaymentConflict({
+      ...command,
+      commandType: 'CREATE_ORDER',
+    } as OutboxRecord)).toBe(false);
   });
 });
