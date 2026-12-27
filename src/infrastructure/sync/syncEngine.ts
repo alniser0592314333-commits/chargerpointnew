@@ -622,9 +622,7 @@ export class SyncEngine {
     const outboxItems = await localDb.listOutbox();
     let count = 0;
     for (const item of outboxItems) {
-      const history = item.commandType === 'CREATE_PAYMENT'
-        ? await localDb.getHistoryByCommandId(item.commandId)
-        : null;
+      const history = await localDb.getHistoryByCommandId(item.commandId);
       const paymentProofRequired = isPaymentProofRequiredOutboxCommand(item, history?.attemptCount);
       if (
         !isBinRequiredOutboxCommand(item) &&
