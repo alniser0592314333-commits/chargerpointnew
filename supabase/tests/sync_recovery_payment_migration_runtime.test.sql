@@ -11,8 +11,7 @@ BEGIN
   END IF;
 END $$;
 
-SET ROLE authenticated;
-SELECT set_config('request.jwt.claim.sub', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', FALSE);
+RESET ROLE;
 
 -- Legacy POST_PAYMENT is a valid canonical payment command alias.
 INSERT INTO public.processed_commands (command_id, command_type, actor_admin_id, result_payload, processed_at)
@@ -44,7 +43,9 @@ VALUES (
   'eeeeeeee-8888-4888-8888-888888888888'
 );
 
-DO $$
+SET ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', FALSE);
+DO $
 DECLARE
   result JSONB;
 BEGIN
