@@ -26,10 +26,13 @@ export function setTransientBinCredential(commandId: string, actorAdminId: strin
 export function getTransientBinCredential(commandId: string, actorAdminId: string): string | null {
   const credential = transientBinCredentials.get(commandId);
   if (!credential) return null;
-  if (credential.actorAdminId !== actorAdminId || credential.expiresAt <= Date.now()) {
+  if (credential.expiresAt <= Date.now()) {
     transientBinCredentials.delete(commandId);
     return null;
   }
+  // A different account may inspect the same local command ID, but must not
+  // consume or invalidate the owning account's still-live in-memory credential.
+  if (credential.actorAdminId !== actorAdminId) return null;
   return credential.bin;
 }
 
