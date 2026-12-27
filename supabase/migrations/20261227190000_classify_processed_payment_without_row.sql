@@ -173,7 +173,7 @@ BEGIN
             -- Distinguish intentional customer deep-delete history from an
             -- unexplained payment loss. Preserve the idempotency row as a replay
             -- barrier and never recreate a payment for a deleted customer.
-            SELECT cl.payload->>'customer_id'
+            SELECT NULLIF(cl.payload->>'customer_id', '')::UUID
               INTO v_deleted_customer_id
               FROM public.change_log cl
              WHERE cl.entity_type = 'payments'
@@ -185,13 +185,13 @@ BEGIN
 
             IF v_deleted_customer_id IS NOT NULL
                AND NOT EXISTS (
-                   SELECT 1 FROM public.customers c WHERE c.id::TEXT = v_deleted_customer_id
+                   SELECT 1 FROM public.customers c WHERE c.id = v_deleted_customer_id
                )
                AND EXISTS (
                    SELECT 1
                      FROM public.change_log cl
                     WHERE cl.entity_type = 'customers'
-                      AND cl.entity_id::TEXT = v_deleted_customer_id
+                      AND cl.entity_id = v_deleted_customer_id
                       AND cl.action = 'DELETE'
                ) THEN
                 RETURN jsonb_build_object(
