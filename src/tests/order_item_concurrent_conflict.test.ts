@@ -200,6 +200,7 @@ describe('Multi-Device Same-Order-Item Concurrent Conflict Integration Suite', (
     const initialExpectedVersion = 5;
     const cmdDeliverId = 'cmd-devA-deliver-01';
 
+    setTransientBinCredential(cmdDeliverId, 'admin_1', '1234');
     await engineA.queueCommand(
       cmdDeliverId,
       'DELIVER_ORDER_ITEM',
@@ -210,7 +211,6 @@ describe('Multi-Device Same-Order-Item Concurrent Conflict Integration Suite', (
       'admin_1',
       initialExpectedVersion
     );
-    setTransientBinCredential(cmdDeliverId, 'admin_1', '1234');
 
     const syncResA = await engineA.synchronize();
     expect(syncResA.pushed).toBe(1);
@@ -222,6 +222,7 @@ describe('Multi-Device Same-Order-Item Concurrent Conflict Integration Suite', (
     // Simulate Device B's stale local version by submitting expectedVersion=5
     // after the server has already committed version 6 on Device A.
     const cmdCancelId = 'cmd-devB-cancel-02';
+    setTransientBinCredential(cmdCancelId, 'admin_2', '1234');
     await engineB.queueCommand(
       cmdCancelId,
       'CANCEL_ORDER_ITEM',
@@ -232,7 +233,6 @@ describe('Multi-Device Same-Order-Item Concurrent Conflict Integration Suite', (
       'admin_2',
       initialExpectedVersion
     );
-    setTransientBinCredential(cmdCancelId, 'admin_2', '1234');
     const syncResB = await engineB.synchronize();
     expect(syncResB.pushed).toBe(0);
     const cancelRecordB = await localDb.getOutbox(cmdCancelId);
@@ -272,6 +272,7 @@ describe('Multi-Device Same-Order-Item Concurrent Conflict Integration Suite', (
     expect(serverTransport.serverLedger).toHaveLength(0);
 
     const cmdDeliverId = 'cmd-devA-deliver-lose';
+    setTransientBinCredential(cmdDeliverId, 'admin_1', '9999');
     await engineA.queueCommand(
       cmdDeliverId,
       'DELIVER_ORDER_ITEM',
@@ -282,7 +283,6 @@ describe('Multi-Device Same-Order-Item Concurrent Conflict Integration Suite', (
       'admin_1',
       initialExpectedVersion
     );
-    setTransientBinCredential(cmdDeliverId, 'admin_1', '9999');
     const syncResA = await engineA.synchronize();
     expect(syncResA.pushed).toBe(0);
     const deliverRecordA = await localDb.getOutbox(cmdDeliverId);
