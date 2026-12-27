@@ -116,7 +116,7 @@ describe('Phase 4 Offline & Sync Engine Test Suite', () => {
     const checkingEngine = new SyncEngine(checkingTransport);
     await checkingEngine.queueCommand(commandId, 'CREATE_ORDER', 'orders', 'order-overlay-final-pull', {
       id: 'order-overlay-final-pull',
-    }, 'device-1', 'admin-1');
+    }, 'device-1', 'admin_1');
 
     await checkingEngine.synchronize();
 
@@ -150,7 +150,7 @@ describe('Phase 4 Offline & Sync Engine Test Suite', () => {
     const failingFinalPullEngine = new SyncEngine(failingFinalPullTransport);
     await failingFinalPullEngine.queueCommand(commandId, 'CREATE_ORDER', 'orders', 'order-overlay-pull-failure', {
       id: 'order-overlay-pull-failure',
-    }, 'device-1', 'admin-1');
+    }, 'device-1', 'admin_1');
 
     await failingFinalPullEngine.synchronize();
 
@@ -187,7 +187,7 @@ describe('Phase 4 Offline & Sync Engine Test Suite', () => {
     const commandId = 'cmd-missing-business-day';
     await recoveryEngine.queueCommand(commandId, 'CREATE_ORDER', 'orders', '22222222-2222-4222-8222-222222222222', {
       id: '22222222-2222-4222-8222-222222222222', dayId: '11111111-1111-4111-8111-111111111111', createdAt: '2026-11-29T12:00:00.000Z',
-    }, 'device-1', 'admin-1');
+    }, 'device-1', 'admin_1');
     await localDb.saveOverlay({
       commandId, mutationKey: 'order:22222222-2222-4222-8222-222222222222', entityType: 'orders', entityId: '22222222-2222-4222-8222-222222222222',
       operation: 'CREATE', entityPayload: { id: '22222222-2222-4222-8222-222222222222', dayId: '11111111-1111-4111-8111-111111111111' },
@@ -219,7 +219,7 @@ describe('Phase 4 Offline & Sync Engine Test Suite', () => {
     const commandId = 'cmd-local-day-missing';
     await recoveryEngine.queueCommand(commandId, 'CREATE_ORDER', 'orders', '44444444-4444-4444-8444-444444444444', {
       id: '44444444-4444-4444-8444-444444444444', dayId: '33333333-3333-4333-8333-333333333333', createdAt: '2026-11-29T12:00:00.000Z',
-    }, 'device-1', 'admin-1');
+    }, 'device-1', 'admin_1');
     await localDb.saveOverlay({
       commandId, mutationKey: 'order:44444444-4444-4444-8444-444444444444', entityType: 'orders', entityId: '44444444-4444-4444-8444-444444444444',
       operation: 'CREATE', entityPayload: { id: '44444444-4444-4444-8444-444444444444', dayId: '33333333-3333-4333-8333-333333333333' },
@@ -581,7 +581,7 @@ describe('Phase 4 Offline & Sync Engine Test Suite', () => {
       'order-resume-stale',
       { id: 'order-resume-stale' },
       'device-1',
-      'admin-1'
+      'admin_1'
     );
     const syncing = (await localDb.listOutbox()).find(item => item.commandId === 'cmd-resume-stale-syncing')!;
     syncing.status = 'syncing';
@@ -598,7 +598,7 @@ describe('Phase 4 Offline & Sync Engine Test Suite', () => {
       'order-missing-day',
       { id: 'order-missing-day', dayId: 'missing-day-id' },
       'device-1',
-      'admin-1'
+      'admin_1'
     );
     const blocked = (await localDb.listOutbox()).find(item => item.commandId === 'cmd-resume-missing-day')!;
     blocked.status = 'blocked';
@@ -617,7 +617,7 @@ describe('Phase 4 Offline & Sync Engine Test Suite', () => {
       'order-dependency-blocked',
       { id: 'order-dependency-blocked', dayId: 'day-with-pending-parent' },
       'device-1',
-      'admin-1'
+      'admin_1'
     );
     const dependencyBlocked = (await localDb.listOutbox()).find(item => item.commandId === 'cmd-resume-dependency-blocked')!;
     dependencyBlocked.status = 'blocked';
