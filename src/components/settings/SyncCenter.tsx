@@ -647,7 +647,10 @@ export const SyncCenter: React.FC = () => {
           locale === 'ar' ? 'تم تحرير العملية بنجاح، جاري إعادة المزامنة...' : 'Command unblocked. Starting sync...',
           'success'
         );
-        handleManualSync();
+        const syncSession = await authService.getCurrentSession();
+        if (String((syncSession as any)?.userId ?? (syncSession as any)?.id ?? '') === currentAdminId) {
+          handleManualSync();
+        }
       }
     } catch (err: any) {
       console.error('Failed to unblock command:', err);
@@ -761,6 +764,8 @@ export const SyncCenter: React.FC = () => {
           'error');
         return;
       }
+      const latestSession = await authService.getCurrentSession();
+      if (String((latestSession as any)?.userId ?? (latestSession as any)?.id ?? '') !== currentAdminId) return;
       await localDb.deleteOutbox(commandId);
       await refreshSyncData();
       showToast(
@@ -785,6 +790,7 @@ export const SyncCenter: React.FC = () => {
       }
       const outbox = await localDb.listOutbox();
       let count = 0;
+      let accountChanged = false;
       for (const item of outbox) {
         if (
           item.actorAdminId === currentAdminId &&
@@ -794,12 +800,20 @@ export const SyncCenter: React.FC = () => {
           !isPaymentProofRequiredOutboxCommand(item)
         ) {
           const latestSession = await authService.getCurrentSession();
-          if (String((latestSession as any)?.userId ?? (latestSession as any)?.id ?? '') !== currentAdminId) break;
+          if (String((latestSession as any)?.userId ?? (latestSession as any)?.id ?? '') !== currentAdminId) {
+            accountChanged = true;
+            break;
+          }
           await transitionOutboxToPending(item);
           count++;
         }
       }
       await refreshSyncData();
+      if (accountChanged) {
+        showToast(locale === 'ar' ? 'تغير الحساب أثناء الإصلاح؛ أوقفنا العملية بأمان.' : 'The active account changed; the operation was stopped safely.', 'warning');
+        setIsSyncing(false);
+        return;
+      }
       if (count > 0) {
         showToast(
           locale === 'ar'
