@@ -287,7 +287,7 @@ export const SyncCenter: React.FC = () => {
   const binRequiredItems = useMemo(
     () => ownedOutboxRecords.filter(item => {
       if (item.status === 'accepted' || item.status === 'syncing' || !isBinRequiredOutboxCommand(item)) return false;
-      const paymentProofPending = item.commandType === 'CREATE_PAYMENT' &&
+      const paymentProofPending = isPaymentOutboxCommandType(item.commandType) &&
         isPaymentReconciliationCandidate(item, activeHistoryByCommand.get(item.commandId)?.attemptCount) &&
         !/^PAYMENT_ABSENCE_VERIFIED:/i.test(String(item.lastError || ''));
       return !paymentProofPending;
