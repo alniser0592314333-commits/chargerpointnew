@@ -67,7 +67,10 @@ BEGIN
             SELECT 1
               FROM public.processed_commands pc
              WHERE pc.command_id = p_command_id
-               AND pc.actor_admin_id <> v_actor_id
+               AND (
+                   pc.actor_admin_id <> v_actor_id
+                   OR pc.command_type <> 'CREATE_PAYMENT'
+               )
         ) OR EXISTS (
             SELECT 1
               FROM public.payments p
