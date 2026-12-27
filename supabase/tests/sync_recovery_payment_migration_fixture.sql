@@ -23,6 +23,27 @@ CREATE TABLE public.admins (
   auth_user_id UUID UNIQUE NOT NULL,
   is_active BOOLEAN NOT NULL DEFAULT TRUE
 );
+CREATE OR REPLACE FUNCTION public.execute_canonical_sync_command(
+  p_command_id UUID,
+  p_command_type TEXT,
+  p_payload JSONB,
+  p_payload_hash TEXT,
+  p_device_id TEXT,
+  p_actor_id UUID
+)
+RETURNS JSONB
+LANGUAGE sql
+AS $
+  SELECT jsonb_build_object(
+    'commandId', p_command_id,
+    'commandType', p_command_type,
+    'payload', p_payload,
+    'payloadHash', p_payload_hash,
+    'deviceId', p_device_id,
+    'authUserId', p_actor_id
+  );
+$;
+
 CREATE TABLE public.processed_commands (
   command_id UUID PRIMARY KEY,
   command_type TEXT NOT NULL,
