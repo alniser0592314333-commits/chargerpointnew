@@ -1477,6 +1477,9 @@ export class SyncEngine {
             throw new Error('ACTIVE_ACCOUNT_CHANGED_DURING_SYNC');
           }
           await assertSyncAccount();
+          // Revalidate the authoritative Supabase session immediately before
+          // each command dispatch; the server independently enforces the actor ID.
+          await assertSyncAccount();
           const res = await this.transport.pushCommand({
             commandId: item.commandId,
             commandType: item.commandType,
