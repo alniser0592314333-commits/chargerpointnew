@@ -50,8 +50,8 @@ BEGIN
     'cash received'
   );
   RAISE EXCEPTION 'Inactive account session must be rejected';
-EXCEPTION WHEN SQLSTATE 'P0001' THEN
-  IF SQLERRM <> 'Inactive account session' THEN RAISE; END IF;
+EXCEPTION WHEN SQLSTATE '28000' THEN
+  IF SQLERRM <> 'Authentication session is revoked, expired, or unavailable' THEN RAISE; END IF;
 END $$;
 SELECT set_config('test.account_session_active', 'true', FALSE);
 SELECT set_config('request.jwt.claim.sub', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', FALSE);
