@@ -9,12 +9,10 @@ export interface AppliedPaymentEvidence {
   reason?: string;
 }
 
-/** A payment conflict is only a candidate for proof; it is never accepted without server evidence. */
-export function isPotentiallyAppliedPaymentConflict(command: OutboxRecord): boolean {
-  if (command.commandType !== 'CREATE_PAYMENT' || !['rejected', 'conflict'].includes(command.status)) return false;
-  const error = String(command.lastError || '');
-  return /^CONFLICT\s*:/i.test(error) ||
-    /IDEMPOTENCY_CONFLICT|Idempotency Conflict/i.test(error);
+/** Every failed payment must be checked against the server before any retry. */
+export function isPaymentReconciliationCandidate(command: OutboxRecord): boolean {
+  return command.commandType === 'CREATE_PAYMENT' &&
+    ['rejected', 'conflict'].includes(command.status);
 }
 
 /**
@@ -55,7 +53,7 @@ export function verifyAppliedPaymentEvidence(
 export async function reconcileAlreadyAppliedPayment(
   commandId: string,
   activeAdminId: string
-): Promise<{ success: boolean; reason?: string }> {
+): Promise<{ success: boolean; reason?: string; safeToRetry?: boolean }> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return { success: false, reason: 'ONLINE_REQUIRED' };
   }
@@ -69,7 +67,7 @@ export async function reconcileAlreadyAppliedPayment(
   if (!command || command.actorAdminId !== activeAdminId) {
     return { success: false, reason: 'COMMAND_NOT_FOUND_FOR_ACTIVE_ACCOUNT' };
   }
-  if (!isPotentiallyAppliedPaymentConflict(command)) {
+  if (!isPaymentReconciliationCandidate(command)) {
     return { success: false, reason: 'NOT_A_RECONCILABLE_PAYMENT_CONFLICT' };
   }
 
@@ -89,6 +87,13 @@ export async function reconcileAlreadyAppliedPayment(
     reference: String(payload.reference ?? ''),
   });
   if (error) return { success: false, reason: 'SERVER_VERIFICATION_FAILED: ' + error };
+  if (proof?.verified !== true) {
+    return {
+      success: false,
+      reason: proof?.reason || 'SERVER_PAYMENT_PROOF_INCONCLUSIVE',
+      safeToRetry: proof?.reason === 'PAYMENT_AND_PROCESSED_COMMAND_NOT_FOUND',
+    };
+  }
 
   const evidence = verifyAppliedPaymentEvidence(command, proof, activeAdminId);
   if (!evidence.valid) return { success: false, reason: evidence.reason };
