@@ -19,6 +19,7 @@ export function isPaymentReconciliationCandidate(
     (['pending', 'blocked'].includes(command.status) && (
       Number(command.retryCount) > 0 ||
       historyAttemptCount === undefined ||
+      historyAttemptCount === null ||
       Number(historyAttemptCount) > 0 ||
       /^PAYMENT_PROOF_REQUIRED:/i.test(String(command.lastError || ''))
     ))
