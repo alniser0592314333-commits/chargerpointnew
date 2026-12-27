@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { OutboxRecord } from '../localDb/localDb';
 import { VerifyProcessedPaymentRecoveryResult } from '../../services/supabase/client';
-import { getOldestFirstSafeTransportRetries, isPaymentReconciliationCandidate, verifyAppliedPaymentEvidence } from './syncRecovery';
+import { getOldestFirstSafeRetryCommands, isPaymentReconciliationCandidate, verifyAppliedPaymentEvidence } from './syncRecovery';
 import { classifySyncError, isRetryableOutboxError } from './syncEngine';
 
 const command = {
@@ -105,7 +105,7 @@ describe('oldest-first safe transport retry ordering', () => {
       retryCommand({ commandId: 'oldest-bin', createdAt: '2026-12-01T09:00:00.000Z', lastError: 'BIN_REQUIRED' }),
       retryCommand({ commandId: 'permanent', createdAt: '2026-12-01T10:00:00.000Z', lastError: 'INVALID_UUID_IDENTIFIER' }),
     ];
-    expect(getOldestFirstSafeTransportRetries(commands, 'admin-1', isMissingDay, isBin).map(item => item.commandId)).toEqual(['newer-independent']);
+    expect(getOldestFirstSafeRetryCommands(commands, 'admin-1', isMissingDay, isBin).map(item => item.commandId)).toEqual(['newer-independent']);
   });
 
   it('excludes reset-generation failures while preserving later independent retry candidates', () => {
@@ -113,7 +113,7 @@ describe('oldest-first safe transport retry ordering', () => {
       retryCommand({ commandId: 'reset', lastError: 'RESET_GENERATION_MISMATCH' }),
       retryCommand({ commandId: 'after-reset', createdAt: '2026-12-01T11:00:00.000Z' }),
     ];
-    expect(getOldestFirstSafeTransportRetries(commands, 'admin-1', isMissingDay, isBin).map(item => item.commandId)).toEqual(['after-reset']);
+    expect(getOldestFirstSafeRetryCommands(commands, 'admin-1', isMissingDay, isBin).map(item => item.commandId)).toEqual(['after-reset']);
   });
 
   it('includes transient server failures but excludes missing RPC endpoints', () => {
@@ -130,7 +130,7 @@ describe('oldest-first safe transport retry ordering', () => {
       commandId: 'missing-api',
       lastError: 'RPC: HTTP 404 function not found',
     } as OutboxRecord;
-    expect(getOldestFirstSafeTransportRetries(
+    expect(getOldestFirstSafeRetryCommands(
       [transient, missingApi],
       'admin-1',
       () => false,
@@ -147,7 +147,7 @@ describe('oldest-first safe transport retry ordering', () => {
       status: 'rejected',
       lastError: 'Load failed',
     } as OutboxRecord;
-    expect(getOldestFirstSafeTransportRetries(
+    expect(getOldestFirstSafeRetryCommands(
       [payment],
       'admin-1',
       () => false,
@@ -157,8 +157,8 @@ describe('oldest-first safe transport retry ordering', () => {
 
   it('does not allow commands from another account or an empty identity into the retry batch', () => {
     const commands = [retryCommand({ actorAdminId: 'admin-2' })];
-    expect(getOldestFirstSafeTransportRetries(commands, 'admin-1', isMissingDay, isBin).map(item => item.commandId)).toEqual(['newer']);
-    expect(getOldestFirstSafeTransportRetries(commands, '', isMissingDay, isBin)).toEqual([]);
+    expect(getOldestFirstSafeRetryCommands(commands, 'admin-1', isMissingDay, isBin).map(item => item.commandId)).toEqual(['newer']);
+    expect(getOldestFirstSafeRetryCommands(commands, '', isMissingDay, isBin)).toEqual([]);
   });
 });
 
