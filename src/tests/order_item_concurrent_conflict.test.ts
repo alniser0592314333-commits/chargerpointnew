@@ -8,6 +8,7 @@ import { localDb } from '../infrastructure/localDb/localDb';
 import { SyncEngine, ServerSyncTransport, SyncCommandRequest, SyncCommandResponse, SyncPullResponse, ChangeLogEntry } from '../infrastructure/sync/syncEngine';
 import { initializeCanonicalSyncState, setTestAppAuthSession } from './utils/testSetup';
 import { setTransientBinCredential } from '../infrastructure/sync/binAuthorization';
+import { authService } from '../services/auth/authService';
 
 interface ServerOrderItem {
   id: string;
@@ -162,6 +163,7 @@ describe('Multi-Device Same-Order-Item Concurrent Conflict Integration Suite', (
   beforeEach(async () => {
     serverTransport = new AuthoritativeConcurrentServerTransport();
     await localDb.clear();
+    await authService.logout();
     await initializeCanonicalSyncState();
     setTestAppAuthSession();
     const session = JSON.parse(localStorage.getItem('app_auth_session') || '{}');
@@ -236,6 +238,10 @@ describe('Multi-Device Same-Order-Item Concurrent Conflict Integration Suite', (
       'admin_2',
       initialExpectedVersion
     );
+    await authService.logout();
+    setTestAppAuthSession();
+    const activeSessionB = JSON.parse(localStorage.getItem('app_auth_session') || '{}');
+    localStorage.setItem('app_auth_session', JSON.stringify({ ...activeSessionB, userId: 'admin_2' }));
     const syncResB = await engineB.synchronize();
     expect(syncResB.pushed).toBe(0);
     const cancelRecordB = await localDb.getOutbox(cmdCancelId);
@@ -256,6 +262,8 @@ describe('Multi-Device Same-Order-Item Concurrent Conflict Integration Suite', (
     const initialExpectedVersion = 5;
     const cmdCancelId = 'cmd-devB-cancel-win';
 
+    await authService.logout();
+    setTestAppAuthSession();
     const activeSessionadmin_2 = JSON.parse(localStorage.getItem('app_auth_session') || '{}');
     localStorage.setItem('app_auth_session', JSON.stringify({ ...activeSessionadmin_2, userId: 'admin_2' }));
     setTransientBinCredential(cmdCancelId, 'admin_2', '1234');
@@ -277,6 +285,8 @@ describe('Multi-Device Same-Order-Item Concurrent Conflict Integration Suite', (
     expect(serverTransport.serverLedger).toHaveLength(0);
 
     const cmdDeliverId = 'cmd-devA-deliver-lose';
+    await authService.logout();
+    setTestAppAuthSession();
     const activeSessionadmin_1 = JSON.parse(localStorage.getItem('app_auth_session') || '{}');
     localStorage.setItem('app_auth_session', JSON.stringify({ ...activeSessionadmin_1, userId: 'admin_1' }));
     setTransientBinCredential(cmdDeliverId, 'admin_1', '9999');
