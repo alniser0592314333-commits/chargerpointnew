@@ -821,6 +821,11 @@ export const SyncCenter: React.FC = () => {
             : `Unblocked ${count} operations. Starting sync now...`,
           'success'
         );
+        const syncSession = await authService.getCurrentSession();
+        if (String((syncSession as any)?.userId ?? (syncSession as any)?.id ?? '') !== currentAdminId) {
+          setIsSyncing(false);
+          return;
+        }
         await handleManualSync();
       } else {
         showToast(
