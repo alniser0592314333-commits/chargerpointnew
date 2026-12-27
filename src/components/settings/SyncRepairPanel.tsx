@@ -161,7 +161,7 @@ export const SyncRepairPanel: React.FC<Props> = ({
         <div className="rounded-lg border border-amber-300 dark:border-amber-800 p-3 space-y-2">
           <div className="flex items-center gap-2 text-sm font-bold text-gray-900 dark:text-[#daf1de]">
             <AlertTriangle className="w-4 h-4 text-amber-600" />
-            {ar ? 'أخطاء اتصال قابلة للاستعادة' : 'Recoverable transport failures'} ({summary.transportRoots.length})
+            {ar ? 'أخطاء مؤقتة قابلة للاستعادة' : 'Retryable transient failures'} ({summary.transportRoots.length})
           </div>
           <p className="text-xs text-gray-700 dark:text-[#c1d5c8]">
             {ar
