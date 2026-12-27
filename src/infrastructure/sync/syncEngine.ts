@@ -1085,6 +1085,10 @@ export class SyncEngine {
           }
         }
 
+        // Background sync can enter synchronize() without going through the
+        // manual bridge. Normalize interrupted commands here as well, so a payment
+        // left in "syncing" is proof-gated before it can become a push candidate.
+        await this.resumePendingOutbox();
         const outboxItems = await localDb.listOutbox();
 
         // Any financial/security command requiring a fresh BIN must remain
