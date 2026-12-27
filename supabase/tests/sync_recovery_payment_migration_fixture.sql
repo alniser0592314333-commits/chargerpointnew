@@ -9,6 +9,15 @@ $$;
 GRANT USAGE ON SCHEMA auth TO authenticated;
 GRANT EXECUTE ON FUNCTION auth.uid() TO authenticated;
 
+CREATE OR REPLACE FUNCTION public.assert_my_account_session_active()
+RETURNS VOID LANGUAGE plpgsql AS $
+BEGIN
+  IF current_setting('test.account_session_active', TRUE) = 'false' THEN
+    RAISE EXCEPTION 'Inactive account session' USING ERRCODE = 'P0001';
+  END IF;
+END;
+$;
+
 CREATE TABLE public.admins (
   id UUID PRIMARY KEY,
   auth_user_id UUID UNIQUE NOT NULL,
@@ -53,13 +62,13 @@ VALUES (
   '33333333-3333-4333-8333-333333333333',
   'CREATE_PAYMENT',
   '11111111-1111-4111-8111-111111111111',
-  '{"paymentId":"33333333-3333-4333-8333-333333333333","totalAmountMinor":1300}'::jsonb,
+  '{"paymentId":"77777777-7777-4777-8777-777777777777","totalAmountMinor":1300}'::jsonb,
   '2026-12-01T13:47:48Z'
 );
 
 INSERT INTO public.payments (id, command_id, customer_id, amount_minor, payment_method, reference, actor_admin_id, created_at)
 VALUES (
-  '33333333-3333-4333-8333-333333333333',
+  '77777777-7777-4777-8777-777777777777',
   '33333333-3333-4333-8333-333333333333',
   '44444444-4444-4444-8444-444444444444',
   1300,
@@ -76,5 +85,5 @@ VALUES (
   1300,
   '44444444-4444-4444-8444-444444444444',
   '11111111-1111-4111-8111-111111111111',
-  '33333333-3333-4333-8333-333333333333'
+  '77777777-7777-4777-8777-777777777777'
 );
