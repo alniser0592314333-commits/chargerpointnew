@@ -55,7 +55,7 @@ BEGIN
       INTO v_processed_result, v_processed_at
       FROM public.processed_commands pc
      WHERE pc.command_id = p_command_id
-       AND pc.command_type = 'CREATE_PAYMENT'
+       AND pc.command_type IN ('CREATE_PAYMENT', 'POST_PAYMENT')
        AND pc.actor_admin_id = v_actor_id;
 
     IF NOT FOUND THEN
@@ -69,7 +69,7 @@ BEGIN
              WHERE pc.command_id = p_command_id
                AND (
                    pc.actor_admin_id <> v_actor_id
-                   OR pc.command_type <> 'CREATE_PAYMENT'
+                   OR pc.command_type NOT IN ('CREATE_PAYMENT', 'POST_PAYMENT')
                )
         ) OR EXISTS (
             SELECT 1
@@ -187,4 +187,4 @@ REVOKE ALL ON FUNCTION public.verify_processed_payment_for_sync_recovery(UUID, T
 GRANT EXECUTE ON FUNCTION public.verify_processed_payment_for_sync_recovery(UUID, TEXT, UUID, BIGINT, TEXT, TEXT) TO authenticated;
 
 COMMENT ON FUNCTION public.verify_processed_payment_for_sync_recovery(UUID, TEXT, UUID, BIGINT, TEXT, TEXT)
-IS 'Read-only, actor-scoped proof that a CREATE_PAYMENT command already committed exactly once; used only for safe local outbox reconciliation.';
+IS 'Read-only, actor-scoped proof that a CREATE_PAYMENT or POST_PAYMENT command already committed exactly once; used only for safe local outbox reconciliation.';
