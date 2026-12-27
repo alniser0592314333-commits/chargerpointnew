@@ -70,7 +70,7 @@ BEGIN
     'CASH',
     'cash received'
   );
-  IF result->>'verified' <> 'false' OR result->>'reason' <> 'COMMAND_ID_OWNED_BY_DIFFERENT_ACCOUNT' OR result ? 'safeToRetry' THEN
+  IF result->>'verified' <> 'false' OR result->>'reason' <> 'PAYMENT_COMMAND_ID_NOT_VERIFIABLE' OR result ? 'safeToRetry' THEN
     RAISE EXCEPTION 'A different admin must not see or replay another admin command, got %', result;
   END IF;
 END $$;
@@ -111,7 +111,7 @@ BEGIN
     'CASH',
     'cash received'
   );
-  IF result->>'verified' <> 'false' OR result->>'reason' <> 'COMMAND_ID_OWNED_BY_DIFFERENT_ACCOUNT' OR result ? 'safeToRetry' THEN
+  IF result->>'verified' <> 'false' OR result->>'reason' <> 'PAYMENT_COMMAND_ID_NOT_VERIFIABLE' OR result ? 'safeToRetry' THEN
     RAISE EXCEPTION 'A command ID owned by another account must not be marked safe to retry, got %', result;
   END IF;
 END $;
