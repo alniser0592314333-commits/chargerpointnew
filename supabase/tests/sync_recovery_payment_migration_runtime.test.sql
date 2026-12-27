@@ -70,8 +70,8 @@ BEGIN
     'CASH',
     'cash received'
   );
-  IF result->>'verified' <> 'false' OR result->>'reason' <> 'PAYMENT_AND_PROCESSED_COMMAND_NOT_FOUND' THEN
-    RAISE EXCEPTION 'A different admin must not see another admin command, got %', result;
+  IF result->>'verified' <> 'false' OR result->>'reason' <> 'COMMAND_ID_OWNED_BY_DIFFERENT_ACCOUNT' OR result ? 'safeToRetry' THEN
+    RAISE EXCEPTION 'A different admin must not see or replay another admin command, got %', result;
   END IF;
 END $$;
 RESET ROLE;
