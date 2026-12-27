@@ -40,6 +40,16 @@ describe('sync repair diagnosis', () => {
     expect(result.blocked.map(item => item.commandId)).toEqual(['blocked']);
     expect(result.transportRoots.map(item => item.commandId)).toEqual(['root']);
     expect(result.binRequired.map(item => item.commandId)).toEqual(['bin']);
+
+    const dayLinked = buildSyncRepairSummary([
+      command({
+        commandId: 'day-linked-order',
+        status: 'blocked',
+        lastError: 'Waiting for dependencies: day-123',
+        payload: { dayId: 'day-123' },
+      }),
+    ], 'admin-a');
+    expect(dayLinked.missingDay.map(item => item.commandId)).toEqual(['day-linked-order']);
   });
 
   it('does not classify an empty account identity as an owner', () => {
