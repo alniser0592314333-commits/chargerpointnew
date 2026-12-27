@@ -583,6 +583,48 @@ describe('canonical business-day ID reconciliation', () => {
   });
 
 
+  it('fails closed when another admin has an outbox command referencing the same day ID', async () => {
+    const engine = new SyncEngine({
+      pushCommand: async (): Promise<SyncCommandResponse> => ({ success: true, rpcReached: true }),
+      pullChanges: async (cursor: number): Promise<SyncPullResponse> => ({
+        changes: [],
+        latestSequence: cursor,
+        serverResetGeneration: 1,
+      }),
+    });
+    await engine.queueCommand(
+      'foreign-account-order',
+      'CREATE_ORDER',
+      'orders',
+      'foreign-order-id',
+      { id: 'foreign-order-id', dayId: 'local-day-id', customerId: 'foreign-customer' },
+      'device-2',
+      'admin-2'
+    );
+
+    await expect(reconcileAcceptedBusinessDay({
+      commandId: 'recovered-day-command',
+      actorAdminId: 'admin-1',
+      commandType: 'OPEN_DAY',
+      aggregateType: 'business_days',
+      aggregateId: 'local-day-id',
+      payload: { id: 'local-day-id', businessDate: '2026-12-26' },
+      status: 'accepted',
+      createdAt: '2026-12-26T06:00:00.000Z',
+    } as any, {
+      success: true,
+      result: { businessDayId: 'server-day-id' },
+      rpcReached: true,
+    })).rejects.toThrow('BUSINESS_DAY_ID_CROSSES_ACCOUNT_BOUNDARY');
+
+    expect(await localDb.get('businessDays', 'local-day-id')).toBeTruthy();
+    expect(await localDb.get('businessDays', 'server-day-id')).toBeNull();
+    expect(await localDb.getOutbox('foreign-account-order')).toMatchObject({
+      actorAdminId: 'admin-2',
+      payload: { dayId: 'local-day-id' },
+    });
+  });
+
   it('does not remove another offline day creator dependency just because its business date matches', async () => {
     await localDb.set('businessDays', 'other-local-day-id', {
       id: 'other-local-day-id',
