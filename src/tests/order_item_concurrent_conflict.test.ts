@@ -161,6 +161,7 @@ describe('Multi-Device Same-Order-Item Concurrent Conflict Integration Suite', (
   let engineB: SyncEngine;
 
   beforeEach(async () => {
+    vi.useRealTimers();
     serverTransport = new AuthoritativeConcurrentServerTransport();
     await localDb.clear();
     await authService.logout();
