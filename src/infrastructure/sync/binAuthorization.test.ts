@@ -27,7 +27,8 @@ describe('transient BIN authorization', () => {
     expect(getTransientBinCredential(item.commandId, item.actorAdminId)).toBe('1234');
     expect(isBinRequiredOutboxCommand(item)).toBe(false);
     expect(getTransientBinCredential(item.commandId, 'admin-b')).toBeNull();
-    expect(isBinRequiredOutboxCommand(item)).toBe(true);
+    expect(getTransientBinCredential(item.commandId, 'admin-a')).toBe('1234');
+    expect(isBinRequiredOutboxCommand(item)).toBe(false);
     clearTransientBinCredential(item.commandId, item.actorAdminId);
     expect(isBinRequiredOutboxCommand(item)).toBe(true);
   });
