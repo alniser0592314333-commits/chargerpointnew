@@ -822,6 +822,30 @@ export const SyncCenter: React.FC = () => {
     }
   };
 
+  const setPaymentProofRecoveryState = async (
+    item: OutboxRecord,
+    state: 'PAYMENT_PROOF_REQUIRED' | 'PAYMENT_ABSENCE_VERIFIED'
+  ) => {
+    const latest = (await localDb.listOutbox()).find(command => command.commandId === item.commandId);
+    if (!latest || latest.actorAdminId !== item.actorAdminId || latest.status === 'accepted') return;
+    const originalError = String(latest.lastError || '')
+      .replace(/^PAYMENT_(?:PROOF_REQUIRED|ABSENCE_VERIFIED):\\s*/i, '');
+    const nextError = state + ': ' + (originalError || 'Payment server proof is required before retry.');
+    if (latest.lastError === nextError) return;
+    const nextCommand = { ...latest, lastError: nextError };
+    const history = await localDb.getHistoryByCommandId(item.commandId);
+    await localDb.runTransaction(['outbox', 'syncHistory'], 'readwrite', tx => {
+      localDb.saveOutboxWithTx(tx, nextCommand);
+      if (history) {
+        localDb.saveHistoryWithTx(tx, {
+          ...history,
+          errorMessage: nextError,
+          updatedAt: new Date().toISOString(),
+        });
+      }
+    });
+  };
+
   // One-click repair iterates through newly exposed roots until stable or user input is required.
   const handleRepairAll = async () => {
     if (!isOnline) {
@@ -832,6 +856,7 @@ export const SyncCenter: React.FC = () => {
     repairInProgressRef.current = true;
 
     const attemptedPaymentIds = new Set<string>();
+    const protectedPaymentIds = new Set<string>();
     const attemptedDayIds = new Set<string>();
     const attemptedTransportIds = new Set<string>();
     let reconciledPayments = 0;
@@ -867,28 +892,44 @@ export const SyncCenter: React.FC = () => {
 
         // Payment conflicts are only candidates. The actor-scoped server proof must
         // establish the exact payment and exactly one ledger entry before local acceptance.
-        const paymentConflicts = outbox.filter(item =>
+        const paymentCandidates = outbox.filter(item =>
           item.actorAdminId === currentAdminId &&
           isPaymentReconciliationCandidate(item) &&
           !attemptedPaymentIds.has(item.commandId)
         );
-        if (paymentConflicts.length > 0) {
+        if (paymentCandidates.length > 0) {
           setIsSyncing(true);
           let reconciledThisPass = 0;
           try {
-            for (const item of paymentConflicts) {
+            for (const item of paymentCandidates) {
               attemptedPaymentIds.add(item.commandId);
               try {
                 const result = await reconcileAlreadyAppliedPayment(item.commandId, currentAdminId);
                 if (result.success) {
                   reconciledPayments++;
                   reconciledThisPass++;
+                  continue;
+                }
+                const originalError = String(item.lastError || '')
+                  .replace(/^PAYMENT_(?:PROOF_REQUIRED|ABSENCE_VERIFIED):\\s*/i, '');
+                const explicitBinFailure = /BIN_REQUIRED|BIN is required|Authorization required:\\s*BIN/i.test(originalError);
+                if (
+                  result.safeToRetry &&
+                  (isSafeTransportRetryError(originalError) || explicitBinFailure)
+                ) {
+                  // The server proved neither the processed-command row nor a payment
+                  // row exists. Only now may this failed payment be exposed for fresh BIN.
+                  await setPaymentProofRecoveryState(item, 'PAYMENT_ABSENCE_VERIFIED');
                 } else {
+                  protectedPaymentIds.add(item.commandId);
                   unresolvedPayments++;
+                  await setPaymentProofRecoveryState(item, 'PAYMENT_PROOF_REQUIRED');
                 }
               } catch (verificationError) {
                 console.warn('Payment reconciliation was inconclusive; keeping the command protected:', verificationError);
+                protectedPaymentIds.add(item.commandId);
                 unresolvedPayments++;
+                await setPaymentProofRecoveryState(item, 'PAYMENT_PROOF_REQUIRED');
               }
             }
           } finally {
@@ -954,6 +995,7 @@ export const SyncCenter: React.FC = () => {
             item.actorAdminId === currentAdminId &&
             item.status !== 'accepted' &&
             item.status !== 'syncing' &&
+            !protectedPaymentIds.has(item.commandId) &&
             isBinRequiredOutboxCommand(item)
           )
           .map(item => item.commandId);
