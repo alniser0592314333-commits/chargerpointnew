@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { OutboxRecord } from '../localDb/localDb';
 import { VerifyProcessedPaymentRecoveryResult } from '../../services/supabase/client';
-import { getOldestFirstSafeRetryCommands, isCanonicalPaymentLedgerRow, isIsoBusinessDate, isPaymentReconciliationCandidate, verifyAppliedPaymentEvidence } from './syncRecovery';
+import { assessCustomerCreateRecovery, getOldestFirstSafeRetryCommands, isCanonicalPaymentLedgerRow, isIsoBusinessDate, isPaymentReconciliationCandidate, normalizeCustomerPhoneForRecovery, verifyAppliedPaymentEvidence } from './syncRecovery';
 import { classifySyncError, isRetryableOutboxError } from './syncEngine';
 
 const command = {
@@ -44,6 +44,61 @@ describe('business date validation', () => {
     expect(isIsoBusinessDate('2026-02-31')).toBe(false);
     expect(isIsoBusinessDate('2026-13-01')).toBe(false);
     expect(isIsoBusinessDate('2026-2-01')).toBe(false);
+  });
+});
+
+
+describe('safe CREATE_CUSTOMER recovery preflight', () => {
+  const customerCommand = {
+    commandId: 'customer-create-command',
+    commandType: 'CREATE_CUSTOMER',
+    aggregateType: 'customers',
+    aggregateId: 'new-customer-id',
+    payload: { id: 'new-customer-id', name: 'Customer', phone: '0595-212-599' },
+    actorAdminId: 'admin-1',
+    status: 'rejected',
+    lastError: 'Load failed',
+    createdAt: '2026-12-01T13:47:32.000Z',
+    retryCount: 1,
+  } as OutboxRecord;
+
+  it('allows retry only when the authoritative ID and phone are both absent', () => {
+    expect(assessCustomerCreateRecovery(customerCommand, [], 'admin-1')).toEqual({ safeToRetry: true });
+  });
+
+  it('blocks a phone already attached to a different customer instead of auto-merging', () => {
+    expect(assessCustomerCreateRecovery(customerCommand, [
+      { id: 'existing-customer-id', phone: '970595212599', status: 'ACTIVE' },
+    ], 'admin-1')).toEqual({
+      safeToRetry: false,
+      reason: 'CUSTOMER_PHONE_MATCH_REQUIRES_REVIEW',
+      matchedCustomerIds: ['existing-customer-id'],
+    });
+  });
+
+  it('blocks an already-existing entity ID even when the phone is different', () => {
+    expect(assessCustomerCreateRecovery(customerCommand, [
+      { id: 'new-customer-id', phone: '0590000000', status: 'ACTIVE' },
+    ], 'admin-1').reason).toBe('CUSTOMER_ID_ALREADY_EXISTS');
+  });
+
+  it('does not treat deleted customers as active duplicate candidates', () => {
+    expect(assessCustomerCreateRecovery(customerCommand, [
+      { id: 'deleted-customer-id', phone: '0595212599', status: 'DELETED' },
+    ], 'admin-1')).toEqual({ safeToRetry: true });
+  });
+
+  it('refuses automatic retry when the phone is absent or the account changed', () => {
+    expect(assessCustomerCreateRecovery({
+      ...customerCommand,
+      payload: { id: 'new-customer-id', name: 'Customer' },
+    } as OutboxRecord, [], 'admin-1').reason).toBe('CUSTOMER_PHONE_MISSING');
+    expect(assessCustomerCreateRecovery(customerCommand, [], 'admin-2').reason).toBe('ACCOUNT_MISMATCH');
+  });
+
+  it('normalizes common local and international Palestinian mobile formats', () => {
+    expect(normalizeCustomerPhoneForRecovery('0595 212 599')).toBe('0595212599');
+    expect(normalizeCustomerPhoneForRecovery('+970 59 521 2599')).toBe('0595212599');
   });
 });
 
