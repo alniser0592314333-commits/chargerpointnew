@@ -12,6 +12,7 @@ import {
   getTransientBinCredential,
   isBinRequiredOutboxCommand,
   isPaymentProofRequiredOutboxCommand,
+  hasVerifiedPaymentRetryAuthorization,
   redactAuthorizationSecretsFromPayload,
   redactBinCredentialFromPayload,
 } from './binAuthorization';
@@ -634,9 +635,9 @@ export class SyncEngine {
         (item.status === 'blocked' && !isMissingBusinessDayError(item.lastError)) ||
         // Legacy auth/network failures were previously persisted as conflicts.
         // Retry only when the recorded error class proves the conflict is transient.
-        (item.status === 'conflict' && isRetryableOutboxError(item.lastError)) ||
+        (item.status === 'conflict' && (isRetryableOutboxError(item.lastError) || hasVerifiedPaymentRetryAuthorization(item))) ||
         (item.status === 'rejected' && (
-          isRetryableOutboxError(item.lastError) ||
+          isRetryableOutboxError(item.lastError) || hasVerifiedPaymentRetryAuthorization(item) ||
           isRejectedPurchaseCommandFromMissingDispatcher(item)
         ))
         )
@@ -1152,8 +1153,8 @@ export class SyncEngine {
             (i.status === 'pending' ||
               (i.status === 'blocked' && !isMissingBusinessDayError(i.lastError)) ||
               i.status === 'syncing' ||
-              (i.status === 'conflict' && isRetryableOutboxError(i.lastError)) ||
-              (i.status === 'rejected' && isRetryableOutboxError(i.lastError)))
+              (i.status === 'conflict' && (isRetryableOutboxError(i.lastError) || hasVerifiedPaymentRetryAuthorization(i))) ||
+              (i.status === 'rejected' && (isRetryableOutboxError(i.lastError) || hasVerifiedPaymentRetryAuthorization(i))))
         );
 
         if (candidates.length === 0) {
