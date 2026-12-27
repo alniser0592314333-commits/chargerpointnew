@@ -528,7 +528,7 @@ export const SyncCenter: React.FC = () => {
           ? 'لم أجد يوماً على الخادم بتاريخ ' + businessDate + '. هل أنشئ اليوم بنفس معرّف اليوم الأصلي ثم أستعيد ' + affected.length + ' طلباً؟'
           : 'No canonical day exists for ' + businessDate + '. Create it using the original day ID, then restore ' + affected.length + ' queued orders?');
         if (!confirmed) return;
-        const restored = await restoreMissingBusinessDay(businessDate, oldDayId);
+        const restored = await restoreMissingBusinessDay(businessDate, oldDayId, currentAdminId);
         targetDayId = restored.dayId;
         if (restored.created) createdDayCommandId = restored.commandId || targetDayId;
       }
