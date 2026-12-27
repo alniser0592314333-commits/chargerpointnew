@@ -7095,7 +7095,11 @@ export const restoreMissingBusinessDay = async (
   if (await authService.getCurrentAdminId() !== expectedAdminId) {
     throw new Error('ACCOUNT_CHANGED_DURING_BUSINESS_DAY_RECOVERY');
   }
-  const result = await phase5UseCases.createBusinessDay(getAuthorizedAdminContext(), dateStr, safeOriginalId, undefined, recoveryCommandId);
+  const adminContext = getAuthorizedAdminContext();
+  if (adminContext.requireAuth().id !== expectedAdminId) {
+    throw new Error('ACCOUNT_CHANGED_DURING_BUSINESS_DAY_RECOVERY');
+  }
+  const result = await phase5UseCases.createBusinessDay(adminContext, dateStr, safeOriginalId, undefined, recoveryCommandId);
   if (!result.success) {
     throw new Error(presentError(('error' in result ? result.error : undefined) || 'تعذر استعادة اليوم'));
   }
