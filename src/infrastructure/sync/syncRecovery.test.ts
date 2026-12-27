@@ -45,6 +45,12 @@ describe('authoritative applied-payment reconciliation evidence', () => {
     expect(verifyAppliedPaymentEvidence(command, proof, 'admin-1')).toEqual({ valid: true });
   });
 
+  it('uses the command ID as the payment ID only for legacy payloads without an explicit row ID', () => {
+    const legacyCommand = { ...command, payload: { ...command.payload, id: undefined } } as OutboxRecord;
+    const legacyProof = { ...proof, paymentId: command.commandId };
+    expect(verifyAppliedPaymentEvidence(legacyCommand, legacyProof, 'admin-1')).toEqual({ valid: true });
+  });
+
   it('refuses missing or negative server proof', () => {
     expect(verifyAppliedPaymentEvidence(command, null, 'admin-1').valid).toBe(false);
     expect(verifyAppliedPaymentEvidence(command, { ...proof, verified: false, reason: 'PAYMENT_NOT_FOUND' }, 'admin-1').valid).toBe(false);
