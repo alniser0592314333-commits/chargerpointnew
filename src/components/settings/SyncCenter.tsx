@@ -65,6 +65,7 @@ const getSessionStartTime = (): number => {
 };
 
 const isMissingBusinessDayRecoveryItem = (item: OutboxRecord): boolean => {
+  if (item.status === 'accepted' || item.status === 'syncing') return false;
   const error = String(item.lastError || '');
   const payload = (item.payload || {}) as any;
   const dayId = String(payload.dayId || payload.day_id || '');
@@ -382,8 +383,9 @@ export const SyncCenter: React.FC = () => {
       const payload = (item.payload || {}) as any;
       return item.actorAdminId === currentAdminId &&
         item.commandType === 'CREATE_ORDER' &&
-        !['accepted', 'syncing', 'conflict', 'rejected'].includes(item.status) &&
-        String(payload.dayId || payload.day_id || '') === oldDayId;
+        !['accepted', 'syncing', 'conflict'].includes(item.status) &&
+        (item.status !== 'rejected' || isMissingBusinessDayRecoveryItem(item)) &&
+        String(payload.dayId || payload.day_id || payload.businessDayId || payload.business_day_id || '') === oldDayId;
     });
     if (affected.length === 0) {
       showToast(locale === 'ar' ? 'لم نعد نجد طلبات معلقة مرتبطة بهذا اليوم.' : 'No queued orders reference this missing day.', 'info');
@@ -860,7 +862,7 @@ export const SyncCenter: React.FC = () => {
         .filter(item => item.actorAdminId === currentAdminId && isMissingBusinessDayRecoveryItem(item))
         .map(item => {
           const payload = (item.payload || {}) as Record<string, unknown>;
-          return String(payload.dayId || payload.day_id || '');
+          return String(payload.dayId || payload.day_id || payload.businessDayId || payload.business_day_id || '');
         })
         .filter(Boolean)));
       for (const dayId of missingDayIds) {
@@ -891,8 +893,11 @@ export const SyncCenter: React.FC = () => {
           await refreshSyncData();
           setIsSyncing(false);
         }
-      } else if (missingDayIds.length === 0 && outbox.some(item =>
-        item.actorAdminId === currentAdminId && item.status === 'blocked'
+      } else if (outbox.some(item =>
+        item.actorAdminId === currentAdminId &&
+        item.status === 'blocked' &&
+        !isMissingBusinessDayRecoveryItem(item) &&
+        !isBinRequiredOutboxCommand(item)
       )) {
         // A pull/scheduler pass may resolve stale dependency state without replaying blocked commands.
         setIsSyncing(true);
