@@ -161,6 +161,13 @@ export const SyncRepairPanel: React.FC<Props> = ({
               </Button>
             </div>
           ))}
+          {missingDayGroups.length === 0 && (
+            <div className="flex justify-end">
+              <Button type="button" size="sm" variant="outline" onClick={onExportDiagnostics}>
+                {ar ? 'تصدير تفاصيل اليوم المفقود' : 'Export missing-day diagnostics'}
+              </Button>
+            </div>
+          )}
         </div>
       )}
       {summary.binRequired.length > 0 && (
