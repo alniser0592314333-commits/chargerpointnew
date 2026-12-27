@@ -20,6 +20,7 @@ DECLARE
     v_payment RECORD;
     v_payment_count BIGINT;
     v_expected_payment_id UUID;
+    v_deleted_customer_id UUID;
     v_ledger_count BIGINT;
     v_ledger_total BIGINT;
     v_ledger_rows_valid BOOLEAN;
@@ -145,6 +146,39 @@ BEGIN
              WHERE l.event_type = 'PAYMENT'
                AND l.reference_id = v_expected_payment_id
                AND l.actor_admin_id = v_actor_id;
+
+            -- Distinguish an intentional customer deep-delete from an unexplained
+            -- payment loss. Keep the idempotency record as a replay barrier, and
+            -- never recreate a payment for a customer whose deletion is recorded.
+            SELECT NULLIF(cl.payload->>'customer_id', '')::UUID
+              INTO v_deleted_customer_id
+              FROM public.change_log cl
+             WHERE cl.entity_type = 'payments'
+               AND cl.entity_id = v_expected_payment_id
+               AND cl.action = 'DELETE'
+               AND NULLIF(cl.payload->>'customer_id', '') IS NOT NULL
+             ORDER BY cl.changed_at DESC
+             LIMIT 1;
+
+            IF v_deleted_customer_id IS NOT NULL
+               AND NOT EXISTS (
+                   SELECT 1 FROM public.customers c WHERE c.id = v_deleted_customer_id
+               )
+               AND EXISTS (
+                   SELECT 1
+                     FROM public.change_log cl
+                    WHERE cl.entity_type = 'customers'
+                      AND cl.entity_id = v_deleted_customer_id
+                      AND cl.action = 'DELETE'
+               ) THEN
+                RETURN jsonb_build_object(
+                    'verified', FALSE,
+                    'reason', 'PAYMENT_REMOVED_WITH_DELETED_CUSTOMER',
+                    'processedCommandExists', TRUE,
+                    'paymentRowCount', 0,
+                    'ledgerEntryCount', v_ledger_count
+                );
+            END IF;
         ELSE
             v_ledger_count := 0;
         END IF;
