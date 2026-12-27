@@ -165,7 +165,7 @@ RESET ROLE;
 INSERT INTO public.processed_commands (command_id, command_type, actor_admin_id, result_payload, processed_at)
 VALUES (
   'cccccccc-9999-4999-8999-999999999999',
-  'CREATE_ORDER',
+  'CREATE_CUSTOMER_CREDIT',
   '11111111-1111-4111-8111-111111111111',
   '{}'::jsonb,
   '2026-12-01T13:47:48Z'
