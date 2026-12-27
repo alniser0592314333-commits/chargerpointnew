@@ -191,7 +191,7 @@ BEGIN
      OR result ? 'safeToRetry' THEN
     RAISE EXCEPTION 'A payment ledger row without its payment row must never be marked safe to retry, got %', result;
   END IF;
-END $;
+END $$;
 RESET ROLE;
 
 -- A processed idempotency row without its payment row is a server integrity
