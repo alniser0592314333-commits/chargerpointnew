@@ -311,9 +311,9 @@ export function isRetryableOutboxError(error?: string): boolean {
         // permission, or integrity failure. Only explicit transient server
         // responses and transport/time-out signatures are retryable.
         if (
-          /HTTP\\s*4\\d{2}|STATUS\\s*4\\d{2}|\\b404\\b|PGRST202|PGRST204|42883|SQLSTATE\\s*(?:22|23|28|42)\\d{3}|\\b(?:401|403)\\b/i.test(lower)
+          /HTTP\s*4\d{2}|STATUS\s*4\d{2}|\b404\b|PGRST202|PGRST204|42883|SQLSTATE\s*(?:22|23|28|42)\d{3}|\b(?:401|403)\b/i.test(lower)
         ) return false;
-        return /HTTP\\s*(?:408|429|500|502|503|504)|STATUS\\s*(?:408|429|500|502|503|504)|\\b(?:408|429|500|502|503|504)\\b|SQLSTATE\\s*(?:40001|40P01)|statement timeout|query timeout|temporarily unavailable|internal server error|connection reset|server closed connection|load failed|failed to fetch|network|timeout/i.test(lower);
+        return /HTTP\s*(?:408|429|500|502|503|504)|STATUS\s*(?:408|429|500|502|503|504)|\b(?:408|429|500|502|503|504)\b|SQLSTATE\s*(?:40001|40P01)|statement timeout|query timeout|temporarily unavailable|internal server error|connection reset|server closed connection|load failed|failed to fetch|network|timeout/i.test(lower);
       }
       return false;
     }
