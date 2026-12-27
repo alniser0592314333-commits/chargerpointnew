@@ -7041,16 +7041,22 @@ export const restoreMissingBusinessDay = async (
   const existingByDate = originalLocalDay?.businessDate === dateStr ? originalLocalDay : undefined;
   const safeOriginalId = existingByDate?.id || (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(originalDayId)
     ? originalDayId : crypto.randomUUID());
-  const allDayCreators = (await localDb.listOutbox()).filter((command) => {
+  const dayCreatorsWithId = (await localDb.listOutbox()).filter((command) => {
     const payload = (command.payload || {}) as any;
-    return command.commandType === 'OPEN_DAY'
-      && String(payload.id || payload.businessDayId || command.aggregateId || '') === safeOriginalId
-      && String(payload.businessDate || payload.business_date || '') === dateStr;
+    return ['OPEN_DAY', 'CREATE_BUSINESS_DAY'].includes(command.commandType) &&
+      String(payload.id || payload.businessDayId || payload.business_day_id || command.aggregateId || '') === safeOriginalId;
   });
-  if (allDayCreators.some(command => command.actorAdminId !== expectedAdminId)) {
+  if (dayCreatorsWithId.some(command => command.actorAdminId !== expectedAdminId)) {
     throw new Error('BUSINESS_DAY_ID_CROSSES_ACCOUNT_BOUNDARY');
   }
-  const dayCreators = allDayCreators.filter(command => command.actorAdminId === expectedAdminId);
+  const mismatchedDayCreator = dayCreatorsWithId.find(command => {
+    const payload = (command.payload || {}) as any;
+    return String(payload.businessDate || payload.business_date || payload.date || '') !== dateStr;
+  });
+  if (mismatchedDayCreator) {
+    throw new Error('DAY_CREATOR_DATE_MISMATCH: ' + mismatchedDayCreator.commandId);
+  }
+  const dayCreators = dayCreatorsWithId.filter(command => command.actorAdminId === expectedAdminId);
   const pendingCreator = dayCreators.find((command) => ['pending', 'syncing'].includes(command.status));
   if (pendingCreator) {
     if (await authService.getCurrentAdminId() !== expectedAdminId) {
@@ -7066,6 +7072,10 @@ export const restoreMissingBusinessDay = async (
   }
   // Never discard a creator whose server outcome is unknown. It may have
   // committed before a network failure. Reconcile it before creating a new key.
+  const acceptedCreator = dayCreators.find(command => command.status === 'accepted');
+  if (acceptedCreator) {
+    throw new Error('DAY_CREATOR_ACCEPTED_BUT_SERVER_DAY_NOT_FOUND: ' + acceptedCreator.commandId);
+  }
   const unresolvedCreator = dayCreators.find(command =>
     ['blocked', 'conflict', 'rejected', 'syncing'].includes(command.status)
   );
