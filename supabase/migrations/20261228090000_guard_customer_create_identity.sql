@@ -84,8 +84,8 @@ BEGIN
     FROM public.customers c
     WHERE c.id <> NEW.id
       AND COALESCE(c.status, 'ACTIVE') <> 'DELETED'
-      AND pg_catalog.lower(pg_catalog.regexp_replace(pg_catalog.btrim(COALESCE(c.name, '')), '\\s+', ' ', 'g'))
-          = pg_catalog.lower(pg_catalog.regexp_replace(pg_catalog.btrim(COALESCE(NEW.name, '')), '\\s+', ' ', 'g'))
+      AND pg_catalog.lower(pg_catalog.regexp_replace(pg_catalog.btrim(COALESCE(c.name, '')), '[[:space:]]+', ' ', 'g'))
+          = pg_catalog.lower(pg_catalog.regexp_replace(pg_catalog.btrim(COALESCE(NEW.name, '')), '[[:space:]]+', ' ', 'g'))
       AND (
         CASE
           WHEN regexp_replace(COALESCE(c.phone, ''), '[^0-9]', '', 'g') LIKE '00970%'
