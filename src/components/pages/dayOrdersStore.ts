@@ -1573,7 +1573,7 @@ export const reconcileAcceptedBusinessDay = async (
 ): Promise<void> => {
   if (command.commandType !== 'OPEN_DAY' && command.commandType !== 'CREATE_BUSINESS_DAY') return;
   const actorAdminId = String(command.actorAdminId || '');
-  if (!actorAdminId || await authService.getCurrentAdminId() !== actorAdminId) return;
+  if (!actorAdminId || getAuthorizedAdminContext().requireAuth().id !== actorAdminId) return;
   const payload = (command.payload || {}) as Record<string, any>;
   const result = (Array.isArray(response.result) ? response.result[0] : response.result) as Record<string, any> | undefined;
   const originalDayId = String(payload.id || payload.businessDayId || payload.business_day_id || command.aggregateId || '');
@@ -1881,7 +1881,7 @@ export const reconcileAcceptedBusinessDay = async (
     if (changed) mutationSnapshotsToUpdate.push(nextSnapshot);
   }
 
-  if (await authService.getCurrentAdminId() !== actorAdminId) return;
+  if (getAuthorizedAdminContext().requireAuth().id !== actorAdminId) return;
   await localDb.runTransaction(
     ['kvStore', 'outbox', 'optimisticOverlays', 'mutationSnapshots', 'syncHistory'],
     'readwrite',
@@ -7030,7 +7030,7 @@ export const restoreMissingBusinessDay = async (
   originalDayId: string,
   expectedAdminId: string
 ): Promise<{ dayId: string; created: boolean; commandId?: string }> => {
-  if (!expectedAdminId || await authService.getCurrentAdminId() !== expectedAdminId) {
+  if (!expectedAdminId || getAuthorizedAdminContext().requireAuth().id !== expectedAdminId) {
     throw new Error('ACCOUNT_CHANGED_DURING_BUSINESS_DAY_RECOVERY');
   }
   await ensureStoreHydrated();
@@ -7059,7 +7059,7 @@ export const restoreMissingBusinessDay = async (
   const dayCreators = dayCreatorsWithId.filter(command => command.actorAdminId === expectedAdminId);
   const pendingCreator = dayCreators.find((command) => ['pending', 'syncing'].includes(command.status));
   if (pendingCreator) {
-    if (await authService.getCurrentAdminId() !== expectedAdminId) {
+    if (getAuthorizedAdminContext().requireAuth().id !== expectedAdminId) {
       throw new Error('ACCOUNT_CHANGED_DURING_BUSINESS_DAY_RECOVERY');
     }
     if (!daysMap.has(safeOriginalId)) {
@@ -7084,7 +7084,7 @@ export const restoreMissingBusinessDay = async (
   }
   // The authoritative server read already confirmed this date is absent. Remove
   // only the stale local day parent so OPEN_DAY recreates it remotely; preserve orders.
-  if (await authService.getCurrentAdminId() !== expectedAdminId) {
+  if (getAuthorizedAdminContext().requireAuth().id !== expectedAdminId) {
     throw new Error('ACCOUNT_CHANGED_DURING_BUSINESS_DAY_RECOVERY');
   }
   if (daysMap.has(safeOriginalId)) {
@@ -7092,7 +7092,7 @@ export const restoreMissingBusinessDay = async (
     await localDb.remove('businessDays', safeOriginalId);
   }
   const recoveryCommandId = crypto.randomUUID();
-  if (await authService.getCurrentAdminId() !== expectedAdminId) {
+  if (getAuthorizedAdminContext().requireAuth().id !== expectedAdminId) {
     throw new Error('ACCOUNT_CHANGED_DURING_BUSINESS_DAY_RECOVERY');
   }
   const adminContext = getAuthorizedAdminContext();
