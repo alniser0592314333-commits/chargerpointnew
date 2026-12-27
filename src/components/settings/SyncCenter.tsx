@@ -903,8 +903,8 @@ export const SyncCenter: React.FC = () => {
         let didWork = false;
         let outbox = await localDb.listOutbox();
 
-        // Payment conflicts are only candidates. The actor-scoped server proof must
-        // establish the exact payment and exactly one ledger entry before local acceptance.
+        // Every previously attempted failed payment is checked against actor-scoped server proof
+        // before retry. A retry is exposed only after both payment and idempotency records are absent.
         const paymentHistory = await localDb.listHistory();
         const paymentHistoryByCommand = new Map(
           paymentHistory.map(history => [history.commandId, history])
