@@ -46,10 +46,13 @@ interface Props {
   online: boolean;
   busy: boolean;
   onRepairAll: () => void;
+  onRecoverDay: (dayId: string) => void;
+  onAuthorizeBin: (commandIds: string[]) => void;
+  onExportDiagnostics: () => void;
 }
 
 export const SyncRepairPanel: React.FC<Props> = ({
-  records, historyRecords, adminId, locale, online, busy, onRepairAll,
+  records, historyRecords, adminId, locale, online, busy, onRepairAll, onRecoverDay, onAuthorizeBin, onExportDiagnostics,
 }) => {
   const ar = locale === 'ar';
   const summary = useMemo(() => buildSyncRepairSummary(records, adminId), [records, adminId]);
@@ -57,6 +60,15 @@ export const SyncRepairPanel: React.FC<Props> = ({
     () => new Map<string, SyncHistoryRecord>(historyRecords.map(item => [item.commandId, item] as const)),
     [historyRecords]
   );
+  const missingDayGroups = useMemo(() => {
+    const groups = new Map<string, OutboxRecord[]>();
+    for (const item of summary.missingDay) {
+      const payload = (item.payload || {}) as Record<string, unknown>;
+      const dayId = String(payload.dayId || payload.day_id || '');
+      if (dayId) groups.set(dayId, [...(groups.get(dayId) || []), item]);
+    }
+    return Array.from(groups.entries()).map(([dayId, items]) => ({ dayId, items }));
+  }, [summary.missingDay]);
   const total = summary.transportRoots.length + summary.blocked.length + summary.missingDay.length +
     summary.binRequired.length + summary.conflicts.length + summary.permanent.length;
   const errorText = (item: OutboxRecord) => {
@@ -131,12 +143,20 @@ export const SyncRepairPanel: React.FC<Props> = ({
       )}
 
       {summary.missingDay.length > 0 && (
-        <div className="space-y-1">
+        <div className="space-y-2">
           <div className="flex items-start gap-2 text-xs text-amber-800 dark:text-amber-300">
             <AlertTriangle className="w-4 h-4 shrink-0" />
             <span>{ar ? summary.missingDay.length + ' عملية مرتبطة بيوم عمل تحتاج مطابقة اليوم الأصلي مع الخادم؛ لا يجوز إنشاء يوم بديل أو إعادة إرسالها قبل التحقق.' : summary.missingDay.length + ' commands reference a business day that must be verified on the server before retrying or creating any replacement.'}</span>
           </div>
           {renderCommandList(summary.missingDay)}
+          {missingDayGroups.map(group => (
+            <div key={group.dayId} className="flex items-center justify-between gap-2">
+              <span className="text-[10px] text-gray-500 truncate" dir="ltr">{group.dayId} · {group.items.length}</span>
+              <Button type="button" size="sm" variant="outline" onClick={() => onRecoverDay(group.dayId)} disabled={!online || busy}>
+                {ar ? 'فحص واستعادة اليوم' : 'Verify & recover day'}
+              </Button>
+            </div>
+          ))}
         </div>
       )}
       {summary.binRequired.length > 0 && (
@@ -146,6 +166,11 @@ export const SyncRepairPanel: React.FC<Props> = ({
             <span>{ar ? summary.binRequired.length + ' عملية تحتاج تحقق BIN قبل الإرسال. لن يعيدها الإصلاح التلقائي.' : summary.binRequired.length + ' commands require BIN authorization and are excluded from automatic retry.'}</span>
           </div>
           {renderCommandList(summary.binRequired)}
+          <div className="flex justify-end">
+            <Button type="button" size="sm" variant="outline" onClick={() => onAuthorizeBin(summary.binRequired.map(item => item.commandId))} disabled={!online || busy}>
+              {ar ? 'إدخال BIN للعمليات المحددة' : 'Authorize with BIN'}
+            </Button>
+          </div>
         </div>
       )}
       {summary.conflicts.length > 0 && (
@@ -160,9 +185,14 @@ export const SyncRepairPanel: React.FC<Props> = ({
       {summary.permanent.length > 0 && (
         <div className="space-y-1">
           <div className="text-xs text-rose-700 dark:text-rose-300">
-            {ar ? summary.permanent.length + ' أخطاء دائمة أو غير معروفة. لن تُعاد تلقائياً.' : summary.permanent.length + ' permanent or unknown failures. They will not be replayed automatically.'}
+            {ar ? summary.permanent.length + ' أخطاء دائمة أو غير معروفة. لن تُعاد تلقائياً؛ راجع التفاصيل وصدّر التشخيص قبل أي تغيير.' : summary.permanent.length + ' permanent or unknown failures. They will not be replayed automatically; review details and export diagnostics before changing them.'}
           </div>
           {renderCommandList(summary.permanent)}
+          <div className="flex justify-end">
+            <Button type="button" size="sm" variant="outline" onClick={onExportDiagnostics}>
+              {ar ? 'تصدير تفاصيل الأخطاء' : 'Export error diagnostics'}
+            </Button>
+          </div>
         </div>
       )}
       {summary.blocked.length > 0 && summary.transportRoots.length === 0 && (
