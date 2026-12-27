@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { FinancialLedgerEntity, PaymentEntity } from '../../domain/models';
 import { OutboxRecord } from '../localDb/localDb';
+import { VerifyProcessedPaymentRecoveryResult } from '../../services/supabase/client';
 import { verifyAppliedPaymentEvidence } from './syncRecovery';
 
 const command = {
@@ -22,45 +22,42 @@ const command = {
   createdAt: '2026-12-01T13:47:32.000Z',
 } as OutboxRecord;
 
-const payment = {
-  id: 'payment-command',
+const proof = {
+  verified: true,
   commandId: 'payment-command',
+  paymentId: 'payment-command',
   customerId: 'customer-1',
   amountMinor: 1300,
   paymentMethod: 'CASH',
   reference: 'cash received',
-  actorAdminId: 'admin-1',
-  createdAt: '2026-12-01T13:47:47.000Z',
-} as PaymentEntity;
-
-const ledger = {
-  id: 'ledger-1',
-  eventType: 'PAYMENT',
-  amountMinor: 1300,
-  customerId: 'customer-1',
-  actorAdminId: 'admin-1',
-  referenceId: 'payment-command',
-  createdAt: '2026-12-01T13:47:47.000Z',
-} as FinancialLedgerEntity;
+  processedAt: '2026-12-01T13:47:48.000Z',
+  paymentCreatedAt: '2026-12-01T13:47:47.000Z',
+  ledgerEntryCount: 1,
+  ledgerTotalMinor: 1300,
+} as VerifyProcessedPaymentRecoveryResult;
 
 describe('authoritative applied-payment reconciliation evidence', () => {
-  it('accepts only the exact payment and one matching ledger row', () => {
-    expect(verifyAppliedPaymentEvidence(command, payment, [ledger], 'admin-1')).toEqual({ valid: true });
+  it('accepts only the exact server proof with one matching ledger entry', () => {
+    expect(verifyAppliedPaymentEvidence(command, proof, 'admin-1')).toEqual({ valid: true });
   });
 
-  it('refuses to reconcile when the authoritative payment is absent', () => {
-    expect(verifyAppliedPaymentEvidence(command, null, [ledger], 'admin-1').valid).toBe(false);
+  it('refuses missing or negative server proof', () => {
+    expect(verifyAppliedPaymentEvidence(command, null, 'admin-1').valid).toBe(false);
+    expect(verifyAppliedPaymentEvidence(command, { ...proof, verified: false, reason: 'PAYMENT_NOT_FOUND' }, 'admin-1').valid).toBe(false);
   });
 
-  it('refuses mismatched amounts, customer, actor, or payment reference', () => {
-    expect(verifyAppliedPaymentEvidence(command, { ...payment, amountMinor: 1299 }, [ledger], 'admin-1').valid).toBe(false);
-    expect(verifyAppliedPaymentEvidence(command, { ...payment, customerId: 'customer-2' }, [ledger], 'admin-1').valid).toBe(false);
-    expect(verifyAppliedPaymentEvidence(command, payment, [ledger], 'admin-2').valid).toBe(false);
-    expect(verifyAppliedPaymentEvidence(command, { ...payment, reference: 'different' }, [ledger], 'admin-1').valid).toBe(false);
+  it('refuses mismatched command, amount, customer, actor, payment method, or reference', () => {
+    expect(verifyAppliedPaymentEvidence(command, { ...proof, commandId: 'other' }, 'admin-1').valid).toBe(false);
+    expect(verifyAppliedPaymentEvidence(command, { ...proof, amountMinor: 1299 }, 'admin-1').valid).toBe(false);
+    expect(verifyAppliedPaymentEvidence(command, { ...proof, customerId: 'customer-2' }, 'admin-1').valid).toBe(false);
+    expect(verifyAppliedPaymentEvidence(command, proof, 'admin-2').valid).toBe(false);
+    expect(verifyAppliedPaymentEvidence(command, { ...proof, paymentMethod: 'CARD' }, 'admin-1').valid).toBe(false);
+    expect(verifyAppliedPaymentEvidence(command, { ...proof, reference: 'different' }, 'admin-1').valid).toBe(false);
   });
 
-  it('refuses missing or duplicate financial ledger entries', () => {
-    expect(verifyAppliedPaymentEvidence(command, payment, [], 'admin-1').valid).toBe(false);
-    expect(verifyAppliedPaymentEvidence(command, payment, [ledger, { ...ledger, id: 'ledger-2' }], 'admin-1').valid).toBe(false);
+  it('refuses missing or duplicate ledger evidence', () => {
+    expect(verifyAppliedPaymentEvidence(command, { ...proof, ledgerEntryCount: 0 }, 'admin-1').valid).toBe(false);
+    expect(verifyAppliedPaymentEvidence(command, { ...proof, ledgerEntryCount: 2 }, 'admin-1').valid).toBe(false);
+    expect(verifyAppliedPaymentEvidence(command, { ...proof, ledgerTotalMinor: 2600 }, 'admin-1').valid).toBe(false);
   });
 });
