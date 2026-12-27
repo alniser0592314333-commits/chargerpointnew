@@ -825,7 +825,7 @@ export const SyncCenter: React.FC = () => {
       }
       await refreshSyncData();
       if (accountChanged) {
-        showToast(locale === 'ar' ? 'تغير الحساب أثناء الإصلاح؛ أوقفنا العملية بأمان.' : 'The active account changed; the operation was stopped safely.', 'warning');
+        showToast(locale === 'ar' ? 'تغير الحساب أثناء الإصلاح؛ أوقفنا العملية بأمان.' : 'The active account changed; the operation was stopped safely.', 'info');
         setIsSyncing(false);
         return;
       }
@@ -1177,7 +1177,7 @@ export const SyncCenter: React.FC = () => {
 
       await assertRepairAccount();
       const latestOutbox = await localDb.listOutbox();
-      const latestHistoryByCommand = new Map((await localDb.listSyncHistory()).map(history => [history.commandId, history]));
+      const latestHistoryByCommand = new Map<string, SyncHistoryRecord>((await localDb.listHistory()).map(history => [history.commandId, history]));
       if (reconciledPayments > 0) {
         showToast(
           locale === 'ar'
