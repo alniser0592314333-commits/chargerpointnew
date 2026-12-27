@@ -36,6 +36,65 @@ const makeHistory = (command: OutboxRecord): SyncHistoryRecord => ({
   createdAt: command.createdAt,
   updatedAt: command.createdAt,
   attemptCount: 0,
+  it('keeps a server-accepted command pending with its original id if account changes during canonical day reconciliation', async () => {
+    const command = {
+      ...makeCommand('accepted-day-command', 'admin-a'),
+      commandType: 'OPEN_DAY',
+      aggregateType: 'business_days',
+      aggregateId: 'day-a',
+      payload: { id: 'day-a', businessDate: '2026-12-27' },
+    } as OutboxRecord;
+    await localDb.saveOutbox(command);
+    await localDb.saveHistory(makeHistory(command));
+    await localDb.saveOverlay({
+      commandId: command.commandId,
+      mutationKey: 'business-day:day-a',
+      entityType: 'business_days',
+      entityId: 'day-a',
+      operation: 'CREATE',
+      entityPayload: { id: 'day-a', businessDate: '2026-12-27' },
+      sequence: await localDb.getNextSequence(),
+      createdAt: new Date().toISOString(),
+      status: 'PENDING',
+    });
+
+    let pushCount = 0;
+    const transport = {
+      pushCommand: async (): Promise<SyncCommandResponse> => {
+        pushCount++;
+        return { success: true, rpcReached: true };
+      },
+      pullChanges: async (cursor: number): Promise<SyncPullResponse> => ({
+        changes: [],
+        latestSequence: cursor,
+        serverResetGeneration: 1,
+      }),
+    };
+    const engine = new SyncEngine(transport);
+    engine.onCommandAccepted = async () => {
+      setActiveAdmin('admin-b');
+      throw new Error('ACTIVE_ACCOUNT_CHANGED_DURING_DAY_RECONCILIATION');
+    };
+
+    await expect(engine.synchronize()).rejects.toThrow('ACTIVE_ACCOUNT_CHANGED_DURING_SYNC');
+    const saved = await localDb.getOutbox(command.commandId);
+    const history = await localDb.getHistoryByCommandId(command.commandId);
+    expect(pushCount).toBe(1);
+    expect(saved).toMatchObject({
+      commandId: command.commandId,
+      status: 'pending',
+      actorAdminId: 'admin-a',
+    });
+    expect(saved?.lastError).toContain('ACCOUNT_CHANGED_DURING_DAY_RECONCILIATION');
+    expect(history).toMatchObject({
+      rpcReached: true,
+      errorClass: 'ACCOUNT_SCOPE',
+      state: 'PENDING',
+      retryEligible: true,
+    });
+    expect(await localDb.getOverlay(command.commandId)).toBeTruthy();
+  });
+
 });
 
 describe('sync engine active-account isolation', () => {
