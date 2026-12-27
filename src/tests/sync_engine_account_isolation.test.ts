@@ -137,10 +137,10 @@ describe('sync engine active-account isolation', () => {
   it('keeps a server-accepted command pending with its original id if account changes during canonical day reconciliation', async () => {
     const command = {
       ...makeCommand('accepted-day-command', 'admin-a'),
-      commandType: 'OPEN_DAY',
-      aggregateType: 'business_days',
+      commandType: 'TEST_SYNC_COMMAND',
+      aggregateType: 'test_entities',
       aggregateId: 'day-a',
-      payload: { id: 'day-a', businessDate: '2026-12-27' },
+      payload: { id: 'day-a' },
     } as OutboxRecord;
     await localDb.saveOutbox(command);
     await localDb.saveHistory(makeHistory(command));
