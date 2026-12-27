@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { OutboxRecord } from '../localDb/localDb';
 import { VerifyProcessedPaymentRecoveryResult } from '../../services/supabase/client';
 import { getOldestFirstSafeTransportRetries, isPaymentReconciliationCandidate, verifyAppliedPaymentEvidence } from './syncRecovery';
-import { isRetryableOutboxError } from './syncEngine';
+import { classifySyncError, isRetryableOutboxError } from './syncEngine';
 
 const command = {
   commandId: 'payment-command',
@@ -148,6 +148,13 @@ describe('RPC retry classification', () => {
     expect(isRetryableOutboxError('RPC: HTTP 400 bad request')).toBe(false);
     expect(isRetryableOutboxError('RPC: SQLSTATE 23505 duplicate key')).toBe(false);
     expect(isRetryableOutboxError('RPC: SQLSTATE 42883 undefined function')).toBe(false);
+  });
+
+  it('reports retry eligibility from the actual HTTP status and SQLSTATE', () => {
+    expect(classifySyncError({ errorClass: 'RPC', httpStatus: 404, error: 'Function not found' }).retryEligible).toBe(false);
+    expect(classifySyncError({ errorClass: 'RPC', httpStatus: 503, error: 'Service unavailable' }).retryEligible).toBe(true);
+    expect(classifySyncError({ errorClass: 'AUTHENTICATION', httpStatus: 401, error: 'JWT expired' }).retryEligible).toBe(true);
+    expect(classifySyncError({ errorClass: 'AUTHORIZATION', httpStatus: 403, error: 'Permission denied' }).retryEligible).toBe(false);
   });
 
   it('retries expired sessions but never retries permission denials', () => {
