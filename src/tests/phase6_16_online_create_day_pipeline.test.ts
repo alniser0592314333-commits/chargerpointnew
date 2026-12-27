@@ -53,8 +53,6 @@ describe('Phase 6.16: Online Create Day Forensic & Regression Suite', () => {
     vi.restoreAllMocks();
     await initializeCanonicalSyncState();
     setTestAppAuthSession();
-    const activeSession = JSON.parse(localStorage.getItem('app_auth_session') || '{}');
-    localStorage.setItem('app_auth_session', JSON.stringify({ ...activeSession, userId: 'admin_user_01' }));
     supabaseClient.clearStoredSupabaseAuthSession();
     supabaseClient.setSupabaseAuthToken(null);
     vi.spyOn(supabaseClient, 'invokeSupabaseRestGet').mockImplementation(async (table: string) => {
@@ -184,7 +182,7 @@ describe('Phase 6.16: Online Create Day Forensic & Regression Suite', () => {
       'day-2099-08-01',
       { businessDate: '2099-08-01', isClosed: false },
       'laptop-device',
-      'admin-1'
+      'admin_test_session'
     );
 
     const syncRes = await engine.synchronize();
