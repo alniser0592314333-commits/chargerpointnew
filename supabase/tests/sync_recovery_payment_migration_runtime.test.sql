@@ -161,6 +161,39 @@ BEGIN
 END $$;
 RESET ROLE;
 
+-- A ledger entry without a payment row is also inconclusive; never authorize replay.
+INSERT INTO public.financial_ledger (id, event_type, amount_minor, customer_id, actor_admin_id, reference_id)
+VALUES (
+  'eeeeeeee-1111-4111-8111-111111111111',
+  'PAYMENT',
+  1300,
+  '44444444-4444-4444-8444-444444444444',
+  '11111111-1111-4111-8111-111111111111',
+  'eeeeeeee-2222-4222-8222-222222222222'
+);
+
+SET ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', FALSE);
+DO $
+DECLARE
+  result JSONB;
+BEGIN
+  result := public.verify_processed_payment_for_sync_recovery(
+    'eeeeeeee-3333-4333-8333-333333333333',
+    'eeeeeeee-2222-4222-8222-222222222222',
+    '44444444-4444-4444-8444-444444444444',
+    1300,
+    'CASH',
+    'ledger only'
+  );
+  IF result->>'verified' <> 'false'
+     OR result->>'reason' <> 'PAYMENT_LEDGER_EXISTS_WITHOUT_PAYMENT'
+     OR result ? 'safeToRetry' THEN
+    RAISE EXCEPTION 'A payment ledger row without its payment row must never be marked safe to retry, got %', result;
+  END IF;
+END $;
+RESET ROLE;
+
 -- A processed idempotency row without its payment row is a server integrity
 -- mismatch, not proof of absence. The RPC must explain it and never allow replay.
 INSERT INTO public.processed_commands (command_id, command_type, actor_admin_id, result_payload, processed_at)
