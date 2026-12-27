@@ -93,6 +93,14 @@ export const SyncRepairPanel: React.FC<Props> = ({
     summary.binRequired.length + summary.conflicts.length + summary.permanent.length;
   const errorText = (item: OutboxRecord) => {
     const history = historyByCommand.get(item.commandId);
+    const paymentProofPending = item.commandType === 'CREATE_PAYMENT' &&
+      isPaymentReconciliationCandidate(item, history?.attemptCount) &&
+      !/^PAYMENT_ABSENCE_VERIFIED:/i.test(String(item.lastError || ''));
+    if (paymentProofPending && !item.lastError && !history?.errorMessage && !history?.errorDetails) {
+      return ar
+        ? 'سجل محاولة الدفعة غير متوفر أو سبق تعثر إرسالها. يجب التحقق من الخادم قبل طلب BIN أو إعادة الإرسال.'
+        : 'Payment attempt history is missing or the send may have been interrupted. Server proof is required before BIN authorization or retry.';
+    }
     return String(item.lastError || history?.errorMessage || history?.errorDetails || history?.errorClass || (ar ? 'سبب الخطأ غير مسجل' : 'No error details recorded'));
   };
   const statusText = (status: OutboxRecord['status']) => {
