@@ -56,6 +56,46 @@ describe('Outbox Dependency Revalidation & Automated Unblocking (Phase 2)', () =
     clearTransientBinCredential('payment-proof-barrier', 'admin-1');
   });
 
+  it('blocks an interrupted pending payment even when a stale transient BIN remains in memory', async () => {
+    const pushed: string[] = [];
+    const engine = new SyncEngine({
+      pushCommand: async (request): Promise<SyncCommandResponse> => {
+        pushed.push(request.commandId);
+        return { success: true, rpcReached: true };
+      },
+      pullChanges: async (cursor: number): Promise<SyncPullResponse> => ({
+        changes: [],
+        latestSequence: cursor,
+        serverResetGeneration: 1,
+      }),
+    });
+    await engine.queueCommand(
+      'interrupted-payment-with-stale-bin',
+      'CREATE_PAYMENT',
+      'payments',
+      'payment-interrupted',
+      { requiresBinAuthorization: true },
+      'device-1',
+      'admin-1'
+    );
+    const outboxItem = await localDb.getOutbox('interrupted-payment-with-stale-bin');
+    const history = await localDb.getHistoryByCommandId('interrupted-payment-with-stale-bin');
+    expect(outboxItem).toBeTruthy();
+    expect(history).toBeTruthy();
+    await localDb.saveOutbox({ ...outboxItem!, status: 'pending', retryCount: 1 });
+    await localDb.saveHistory({ ...history!, attemptCount: 1, state: 'PENDING' });
+    setTransientBinCredential('interrupted-payment-with-stale-bin', 'admin-1', '1234');
+
+    await engine.synchronize();
+
+    expect(pushed).toEqual([]);
+    expect(await localDb.getOutbox('interrupted-payment-with-stale-bin')).toMatchObject({
+      status: 'pending',
+      retryCount: 1,
+    });
+    clearTransientBinCredential('interrupted-payment-with-stale-bin', 'admin-1');
+  });
+
   it('automatically retries transient transport/authentication failures but not authorization denials', () => {
     expect(isRetryableOutboxError('NETWORK: connection timeout')).toBe(true);
     expect(isRetryableOutboxError('AUTHENTICATION: access token expired')).toBe(true);
