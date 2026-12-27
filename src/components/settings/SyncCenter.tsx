@@ -1079,12 +1079,20 @@ export const SyncCenter: React.FC = () => {
           'info'
         );
       }
-      const remainingRepairable = latestOutbox.some(item =>
-        item.actorAdminId === currentAdminId &&
-        item.status === 'rejected' &&
-        isSafeTransportRetryError(item.lastError) &&
-        !attemptedTransportIds.has(item.commandId)
-      );
+      const finalHistory = await localDb.listHistory();
+      const finalHistoryByCommand = new Map(finalHistory.map(history => [history.commandId, history]));
+      const remainingRepairable = latestOutbox.some(item => {
+        if (item.actorAdminId !== currentAdminId) return false;
+        const payload = (item.payload || {}) as Record<string, unknown>;
+        const dayId = String(payload.dayId || payload.day_id || payload.businessDayId || payload.business_day_id || '');
+        return (
+          (isPaymentReconciliationCandidate(item, Number(finalHistoryByCommand.get(item.commandId)?.attemptCount || 0)) &&
+            !attemptedPaymentIds.has(item.commandId)) ||
+          (isMissingBusinessDayRecoveryItem(item) && Boolean(dayId) && !attemptedDayIds.has(dayId)) ||
+          (item.status === 'rejected' && isSafeTransportRetryError(item.lastError) &&
+            !attemptedTransportIds.has(item.commandId))
+        );
+      });
       if (remainingRepairable) {
         showToast(
           locale === 'ar'
