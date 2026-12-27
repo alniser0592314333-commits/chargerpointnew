@@ -52,6 +52,13 @@ describe('sync repair diagnosis', () => {
     expect(dayLinked.missingDay.map(item => item.commandId)).toEqual(['day-linked-order']);
   });
 
+  it('does not show accepted commands as pending BIN work', () => {
+    const result = buildSyncRepairSummary([
+      command({ commandId: 'accepted-payment', commandType: 'CREATE_PAYMENT', status: 'accepted', payload: {} }),
+    ], 'admin-a');
+    expect(result.binRequired).toHaveLength(0);
+  });
+
   it('does not classify an empty account identity as an owner', () => {
     const result = buildSyncRepairSummary([command({ actorAdminId: undefined })], '');
     expect(result.transportRoots).toHaveLength(0);
