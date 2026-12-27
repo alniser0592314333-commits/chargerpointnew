@@ -7,7 +7,15 @@ import { installSyncDiagnosticGlobalHandlers, recordSyncDiagnosticEvent } from '
 
 installSyncDiagnosticGlobalHandlers();
 import { localDb, OutboxRecord, SyncHistoryRecord } from '../localDb/localDb';
-import { isBinRequiredOutboxCommand, redactAuthorizationSecretsFromPayload } from './binAuthorization';
+import {
+  clearTransientBinCredential,
+  getTransientBinCredential,
+  isBinRequiredOutboxCommand,
+  isPaymentProofRequiredOutboxCommand,
+  hasVerifiedPaymentRetryAuthorization,
+  redactAuthorizationSecretsFromPayload,
+  redactBinCredentialFromPayload,
+} from './binAuthorization';
 import {
   OutboxScheduler,
   extractCommandDependencies,
@@ -77,7 +85,7 @@ export function classifySyncError(response: Partial<SyncCommandResponse>): Struc
     return {
       errorClass,
       failureStage,
-      retryEligible: isRetryEligible(errorClass),
+      retryEligible: isRetryableOutboxError(`${errorClass}: HTTP ${response.httpStatus ?? ''} SQLSTATE ${response.postgresSqlstate ?? ''} ${response.error || response.errorDetails || ''}`),
       httpStatus: response.httpStatus,
       postgresSqlstate: response.postgresSqlstate,
       constraintName: response.constraintName,
@@ -289,6 +297,9 @@ export function isAuthOrNetworkError(error?: string): boolean {
 export function isRetryableOutboxError(error?: string): boolean {
   if (!error) return false;
   const lower = error.trim().toLowerCase();
+  if (
+    /HTTP\s*(?:400|403|404|405|409|410|413|415|422|424|451)|STATUS\s*(?:400|403|404|405|409|410|413|415|422|424|451)|\b(?:400|403|404|405|409|410|413|415|422|424|451)\b|PGRST202|PGRST204|42883|SQLSTATE\s*(?:22|23|42)\d{3}|forbidden|permission denied|insufficient privileges|row.level security|\bRLS\b/i.test(lower)
+  ) return false;
   const separator = lower.indexOf(':');
   if (separator > 0) {
     const errorClass = lower.slice(0, separator).trim().toUpperCase();
@@ -298,25 +309,42 @@ export function isRetryableOutboxError(error?: string): boolean {
       'BUSINESS_RULE', 'SERVER', 'RPC', 'LOCAL', 'UNKNOWN',
     ];
     if (knownClasses.includes(errorClass)) {
-      return ['NETWORK', 'AUTHENTICATION', 'SERVER', 'RPC'].includes(errorClass);
+      if (errorClass === 'NETWORK') return true;
+      if (errorClass === 'AUTHENTICATION') {
+        if (/HTTP\s*403|\b403\b|SQLSTATE\s*42501|forbidden|permission denied|insufficient privileges|row.level security|\bRLS\b/i.test(lower)) {
+          return false;
+        }
+        return /HTTP\s*401|\b401\b|SQLSTATE\s*28000|jwt.*expired|token.*expired|session.*expired|auth_token_missing|refresh token/i.test(lower);
+      }
+      if (errorClass === 'SERVER' || errorClass === 'RPC') {
+        // Missing endpoints, invalid requests, authorization, SQL validation,
+        // and integrity failures are permanent until code/data is corrected.
+        if (
+          /HTTP\s*(?:400|401|403|404|405|409|410|413|415|422|424|451)|STATUS\s*(?:400|401|403|404|405|409|410|413|415|422|424|451)|\b(?:400|401|403|404|405|409|410|413|415|422|424|451)\b|PGRST202|PGRST204|42883|SQLSTATE\s*(?:22|23|28|42)\d{3}/i.test(lower)
+        ) return false;
+        return /HTTP\s*(?:408|429|500|502|503|504)|STATUS\s*(?:408|429|500|502|503|504)|\b(?:408|429|500|502|503|504)\b|SQLSTATE\s*(?:40001|40P01)|statement timeout|query timeout|temporarily unavailable|internal server error|connection reset|server closed connection|load failed|failed to fetch|network|timeout/i.test(lower);
+      }
+      return false;
     }
   }
   return (
     lower.includes('auth_token_missing') ||
-    lower.includes('unauthorized') ||
-    lower.includes('authentication') ||
     lower.includes('auth_required') ||
-    lower.includes('jwt') ||
-    lower.includes('401') ||
+    lower.includes('unauthorized') ||
+    /\b401\b|jwt.*expired|token.*expired|session.*expired|refresh token/i.test(lower) ||
     lower.includes('network') ||
     lower.includes('load failed') ||
     lower.includes('failed to fetch') ||
+    lower.includes('connection reset') ||
+    lower.includes('temporarily unavailable') ||
+    lower.includes('service unavailable') ||
+    lower.includes('server error') ||
     lower.includes('timeout')
   );
 }
 
 /**
- * Only transport-level failures are eligible for the one-click safe recovery action.
+ * Only transport-level failures are eligible for transport-only recovery paths.
  * Legacy builds stored Safari's generic "Load failed" without a class; keep that
  * exact legacy signature recoverable while never replaying idempotency conflicts,
  * validation failures, authorization failures, or unknown local/RPC outcomes.
@@ -594,32 +622,44 @@ export class SyncEngine {
     const outboxItems = await localDb.listOutbox();
     let count = 0;
     for (const item of outboxItems) {
+      const history = await localDb.getHistoryByCommandId(item.commandId);
+      const paymentProofRequired = isPaymentProofRequiredOutboxCommand(item, history?.attemptCount);
       if (
-        !isBinRequiredOutboxCommand(item) && (
+        !isBinRequiredOutboxCommand(item) &&
+        !paymentProofRequired && (
         item.status === 'syncing' ||
         // Dependency and structural blocks are explicitly re-queued so the
         // scheduler can re-evaluate them against the latest parent state.
         (item.status === 'blocked' && !isMissingBusinessDayError(item.lastError)) ||
         // Legacy auth/network failures were previously persisted as conflicts.
         // Retry only when the recorded error class proves the conflict is transient.
-        (item.status === 'conflict' && isRetryableOutboxError(item.lastError)) ||
+        (item.status === 'conflict' && (isRetryableOutboxError(item.lastError) || hasVerifiedPaymentRetryAuthorization(item))) ||
         (item.status === 'rejected' && (
-          isRetryableOutboxError(item.lastError) ||
+          isRetryableOutboxError(item.lastError) || hasVerifiedPaymentRetryAuthorization(item) ||
           isRejectedPurchaseCommandFromMissingDispatcher(item)
         ))
         )
       ) {
+        const absenceAlreadyVerified = /^PAYMENT_ABSENCE_VERIFIED:/i.test(String(item.lastError || ''));
+        const requiresPaymentProof = item.commandType === 'CREATE_PAYMENT' && !absenceAlreadyVerified && (
+          item.status === 'syncing' ||
+          ((item.status === 'rejected' || item.status === 'conflict') && isRetryableOutboxError(item.lastError))
+        );
+        const resumedError = requiresPaymentProof
+          ? 'PAYMENT_PROOF_REQUIRED: ' + (item.lastError || 'An earlier payment attempt was interrupted; verify the server before retry.')
+          : absenceAlreadyVerified
+            ? item.lastError
+            : undefined;
         const nextItem: OutboxRecord = {
           ...item,
           status: 'pending',
-          lastError: undefined,
+          lastError: resumedError,
         };
-        const history = await localDb.getHistoryByCommandId(item.commandId);
         const nextHistory = history ? {
           ...history,
           state: 'PENDING' as const,
           errorClass: undefined,
-          errorMessage: undefined,
+          errorMessage: resumedError,
           errorDetails: undefined,
           errorHint: undefined,
           failureStage: undefined,
@@ -956,6 +996,12 @@ export class SyncEngine {
         }
       }
 
+      // Normalize interrupted commands once at the start of this sync cycle.
+      // Running this inside the scheduler loop would immediately re-queue a
+      // command that just failed and erase its failure evidence before the UI
+      // or repair flow can inspect it.
+      await this.resumePendingOutbox();
+
       // 1. Dependency-aware execution of Outbox commands
       const scheduler = new OutboxScheduler();
       const previouslyBlocked = new Set<ID>();
@@ -1046,15 +1092,29 @@ export class SyncEngine {
         }
 
         const outboxItems = await localDb.listOutbox();
+        const paymentHistoryByCommandId = new Map<string, SyncHistoryRecord | null>();
+        await Promise.all(outboxItems
+          .filter(item => item.commandType === 'CREATE_PAYMENT')
+          .map(async item => {
+            paymentHistoryByCommandId.set(
+              item.commandId,
+              await localDb.getHistoryByCommandId(item.commandId)
+            );
+          })
+        );
 
         // Any financial/security command requiring a fresh BIN must remain
         // outside the transport queue until it has been explicitly authorized.
         // This includes legacy CREATE_PAYMENT rows without the deferred marker.
         for (const item of outboxItems) {
           if (item.status === 'accepted' || !isBinRequiredOutboxCommand(item)) continue;
+          if (item.commandType === 'CREATE_PAYMENT' && isPaymentProofRequiredOutboxCommand(item, paymentHistoryByCommandId.get(item.commandId)?.attemptCount)) continue;
           if (item.status === 'blocked' && item.lastError === 'BIN_REQUIRED') continue;
+          const paymentAbsenceVerified = item.commandType === 'CREATE_PAYMENT' &&
+            /^PAYMENT_ABSENCE_VERIFIED:/i.test(String(item.lastError || ''));
+          const authorizationReason = paymentAbsenceVerified ? String(item.lastError) : 'BIN_REQUIRED';
           item.status = 'blocked';
-          item.lastError = 'BIN_REQUIRED';
+          item.lastError = authorizationReason;
           const historyUpdatedAt = new Date().toISOString();
           let hist = await localDb.getHistoryByCommandId(item.commandId);
           if (!hist) {
@@ -1067,7 +1127,7 @@ export class SyncEngine {
               entityId: item.aggregateId || item.commandId,
               state: 'BLOCKED',
               errorClass: 'AUTHORIZATION',
-              errorMessage: 'BIN_REQUIRED',
+              errorMessage: authorizationReason,
               retryEligible: false,
               createdAt: item.createdAt || historyUpdatedAt,
               updatedAt: historyUpdatedAt,
@@ -1076,7 +1136,7 @@ export class SyncEngine {
           } else {
             hist.state = 'BLOCKED';
             hist.errorClass = 'AUTHORIZATION';
-            hist.errorMessage = 'BIN_REQUIRED';
+            hist.errorMessage = authorizationReason;
             hist.retryEligible = false;
             hist.updatedAt = historyUpdatedAt;
           }
@@ -1097,11 +1157,12 @@ export class SyncEngine {
             (!isPurchaseOutboxCommand(i.commandType) || Boolean(activePurchaseAdminId && i.actorAdminId === activePurchaseAdminId)) &&
             !processedInCycle.has(i.commandId) &&
             !isBinRequiredOutboxCommand(i) &&
+            !isPaymentProofRequiredOutboxCommand(i, paymentHistoryByCommandId.get(i.commandId)?.attemptCount) &&
             (i.status === 'pending' ||
               (i.status === 'blocked' && !isMissingBusinessDayError(i.lastError)) ||
               i.status === 'syncing' ||
-              (i.status === 'conflict' && isRetryableOutboxError(i.lastError)) ||
-              (i.status === 'rejected' && isRetryableOutboxError(i.lastError)))
+              (i.status === 'conflict' && (isRetryableOutboxError(i.lastError) || hasVerifiedPaymentRetryAuthorization(i))) ||
+              (i.status === 'rejected' && (isRetryableOutboxError(i.lastError) || hasVerifiedPaymentRetryAuthorization(i))))
         );
 
         if (candidates.length === 0) {
@@ -1338,7 +1399,12 @@ export class SyncEngine {
         }
 
         item.status = 'syncing';
-        await this.persistCommandState(item, history);
+        // Never persist a BIN, even while an RPC is in flight. Keep only a
+        // non-secret marker so an interrupted attempt asks for fresh authorization.
+        await this.persistCommandState({
+          ...item,
+          payload: redactBinCredentialFromPayload(item.payload),
+        }, history);
 
         syncEventEmitter.emit({
           type: 'command_attempt_started',
@@ -1363,10 +1429,15 @@ export class SyncEngine {
             groupId: item.groupId,
             timestamp: new Date().toISOString(),
           });
+          const transientBin = getTransientBinCredential(item.commandId, item.actorAdminId);
+          const safeSemanticPayload = redactAuthorizationSecretsFromPayload(item.payload);
+          const outgoingPayload = transientBin
+            ? { ...safeSemanticPayload, bin: transientBin, deferBinVerification: false }
+            : safeSemanticPayload;
           const res = await this.transport.pushCommand({
             commandId: item.commandId,
             commandType: item.commandType,
-            payload: item.payload,
+            payload: outgoingPayload,
             expectedVersion: item.expectedVersion,
             deviceId: item.deviceId,
             actorAdminId: item.actorAdminId,
@@ -1463,9 +1534,7 @@ export class SyncEngine {
             item.lastError = missingBusinessDay
               ? `MISSING_BUSINESS_DAY: ${res.error || 'Referenced business day no longer exists'}`
               : `${classification.errorClass}: ${res.error || 'Remote command failed'}`;
-            if (classification.errorClass === 'AUTHORIZATION') {
-              item.payload = redactAuthorizationSecretsFromPayload(item.payload);
-            }
+            item.payload = redactBinCredentialFromPayload(item.payload);
             if (missingBusinessDay) {
               item.status = 'blocked';
               history.errorClass = 'MISSING_BUSINESS_DAY';
@@ -1531,6 +1600,7 @@ export class SyncEngine {
           item.status = rpcReachedForCommand ? 'conflict' : 'pending';
           item.retryCount = history.attemptCount;
           item.lastError = `${rpcReachedForCommand ? 'LOCAL' : 'NETWORK'}: ${errMsg}`;
+          item.payload = redactBinCredentialFromPayload(item.payload);
           await this.persistCommandState(item, history);
 
           syncEventEmitter.emit({
@@ -1556,6 +1626,10 @@ export class SyncEngine {
             error: errMsg,
             timestamp: new Date().toISOString(),
           });
+        } finally {
+          // Credentials are single-attempt, memory-only values. Any retry must
+          // obtain a fresh user authorization; the Outbox never contains the BIN.
+          clearTransientBinCredential(item.commandId, item.actorAdminId);
         }
       }
 

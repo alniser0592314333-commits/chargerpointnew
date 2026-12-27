@@ -1,0 +1,265 @@
+import { describe, expect, it } from 'vitest';
+import { OutboxRecord } from '../localDb/localDb';
+import { VerifyProcessedPaymentRecoveryResult } from '../../services/supabase/client';
+import { getOldestFirstSafeRetryCommands, isPaymentReconciliationCandidate, verifyAppliedPaymentEvidence } from './syncRecovery';
+import { classifySyncError, isRetryableOutboxError } from './syncEngine';
+
+const command = {
+  commandId: 'payment-command',
+  commandType: 'CREATE_PAYMENT',
+  aggregateType: 'payments',
+  aggregateId: 'payment-row-id',
+  payload: {
+    id: 'payment-row-id',
+    commandId: 'payment-command',
+    customerId: 'customer-1',
+    amountMinor: 1300,
+    paymentMethod: 'CASH',
+    reference: 'cash received',
+  },
+  actorAdminId: 'admin-1',
+  status: 'rejected',
+  lastError: 'IDEMPOTENCY_CONFLICT: already executed with different payload',
+  createdAt: '2026-12-01T13:47:32.000Z',
+} as OutboxRecord;
+
+const proof = {
+  verified: true,
+  commandId: 'payment-command',
+  paymentId: 'payment-row-id',
+  customerId: 'customer-1',
+  amountMinor: 1300,
+  paymentMethod: 'CASH',
+  reference: 'cash received',
+  processedAt: '2026-12-01T13:47:48.000Z',
+  paymentCreatedAt: '2026-12-01T13:47:47.000Z',
+  ledgerEntryCount: 1,
+  ledgerTotalMinor: 1300,
+} as VerifyProcessedPaymentRecoveryResult;
+
+describe('authoritative applied-payment reconciliation evidence', () => {
+  it('accepts the exact server proof when the payment row ID differs from the outbox command ID', () => {
+    expect(verifyAppliedPaymentEvidence(command, proof, 'admin-1')).toEqual({ valid: true });
+  });
+
+  it('compares payment method without case sensitivity', () => {
+    expect(verifyAppliedPaymentEvidence(command, { ...proof, paymentMethod: 'cash' }, 'admin-1')).toEqual({ valid: true });
+  });
+
+  it('accepts the server-proven canonical payment ID when the local payment ID is corrupt', () => {
+    expect(verifyAppliedPaymentEvidence(command, { ...proof, paymentId: 'server-canonical-payment-id' }, 'admin-1')).toEqual({ valid: true });
+  });
+
+  it('rejects proof without a canonical payment ID', () => {
+    expect(verifyAppliedPaymentEvidence(command, { ...proof, paymentId: '' }, 'admin-1').valid).toBe(false);
+  });
+
+  it('uses the command ID as the payment ID only for legacy payloads without an explicit row ID', () => {
+    const legacyCommand = {
+      ...command,
+      payload: { ...(command.payload as Record<string, unknown>), id: undefined },
+    } as OutboxRecord;
+    const legacyProof = { ...proof, paymentId: command.commandId };
+    expect(verifyAppliedPaymentEvidence(legacyCommand, legacyProof, 'admin-1')).toEqual({ valid: true });
+  });
+
+  it('refuses missing or negative server proof', () => {
+    expect(verifyAppliedPaymentEvidence(command, null, 'admin-1').valid).toBe(false);
+    expect(verifyAppliedPaymentEvidence(command, { ...proof, verified: false, reason: 'PAYMENT_NOT_FOUND' }, 'admin-1').valid).toBe(false);
+  });
+
+  it('refuses mismatched command, amount, customer, actor, payment method, or reference', () => {
+    expect(verifyAppliedPaymentEvidence(command, { ...proof, commandId: 'other' }, 'admin-1').valid).toBe(false);
+    expect(verifyAppliedPaymentEvidence(command, { ...proof, amountMinor: 1299 }, 'admin-1').valid).toBe(false);
+    expect(verifyAppliedPaymentEvidence(command, { ...proof, customerId: 'customer-2' }, 'admin-1').valid).toBe(false);
+    expect(verifyAppliedPaymentEvidence(command, proof, 'admin-2').valid).toBe(false);
+    expect(verifyAppliedPaymentEvidence(command, { ...proof, paymentMethod: 'CARD' }, 'admin-1').valid).toBe(false);
+    expect(verifyAppliedPaymentEvidence(command, { ...proof, reference: 'different' }, 'admin-1').valid).toBe(false);
+  });
+
+  it('refuses missing or duplicate ledger evidence', () => {
+    expect(verifyAppliedPaymentEvidence(command, { ...proof, ledgerEntryCount: 0 }, 'admin-1').valid).toBe(false);
+    expect(verifyAppliedPaymentEvidence(command, { ...proof, ledgerEntryCount: 2 }, 'admin-1').valid).toBe(false);
+    expect(verifyAppliedPaymentEvidence(command, { ...proof, ledgerTotalMinor: 2600 }, 'admin-1').valid).toBe(false);
+  });
+});
+
+
+describe('oldest-first safe transport retry ordering', () => {
+  const retryCommand = (overrides: Partial<OutboxRecord>): OutboxRecord => ({
+    ...command,
+    commandId: 'retry-command',
+    commandType: 'CREATE_ORDER',
+    actorAdminId: 'admin-1',
+    status: 'rejected',
+    lastError: 'Load failed',
+    createdAt: '2026-12-01T10:00:00.000Z',
+    ...overrides,
+  } as OutboxRecord);
+  const isMissingDay = (item: OutboxRecord) => String(item.lastError || '').includes('MISSING_BUSINESS_DAY');
+  const isBin = (item: OutboxRecord) => String(item.lastError || '').includes('BIN_REQUIRED');
+
+  it('keeps independent transport failures eligible after an older BIN or permanent blocker', () => {
+    const commands = [
+      retryCommand({ commandId: 'newer-independent', createdAt: '2026-12-01T12:00:00.000Z' }),
+      retryCommand({ commandId: 'oldest-bin', createdAt: '2026-12-01T09:00:00.000Z', lastError: 'BIN_REQUIRED' }),
+      retryCommand({ commandId: 'permanent', createdAt: '2026-12-01T10:00:00.000Z', lastError: 'INVALID_UUID_IDENTIFIER' }),
+    ];
+    expect(getOldestFirstSafeRetryCommands(commands, 'admin-1', isMissingDay, isBin).map(item => item.commandId)).toEqual(['newer-independent']);
+  });
+
+  it('excludes reset-generation failures while preserving later independent retry candidates', () => {
+    const commands = [
+      retryCommand({ commandId: 'reset', lastError: 'RESET_GENERATION_MISMATCH' }),
+      retryCommand({ commandId: 'after-reset', createdAt: '2026-12-01T11:00:00.000Z' }),
+    ];
+    expect(getOldestFirstSafeRetryCommands(commands, 'admin-1', isMissingDay, isBin).map(item => item.commandId)).toEqual(['after-reset']);
+  });
+
+  it('includes transient server failures but excludes missing RPC endpoints', () => {
+    const transient = {
+      ...command,
+      commandId: 'server-503',
+      commandType: 'CREATE_ORDER',
+      actorAdminId: 'admin-1',
+      status: 'rejected',
+      lastError: 'SERVER: HTTP 503 service unavailable',
+    } as OutboxRecord;
+    const missingApi = {
+      ...transient,
+      commandId: 'missing-api',
+      lastError: 'RPC: HTTP 404 function not found',
+    } as OutboxRecord;
+    expect(getOldestFirstSafeRetryCommands(
+      [transient, missingApi],
+      'admin-1',
+      () => false,
+      () => false
+    ).map(item => item.commandId)).toEqual(['server-503']);
+  });
+
+  it('never puts failed payments into the generic transport retry batch', () => {
+    const payment = {
+      ...command,
+      commandId: 'payment-transport-failure',
+      commandType: 'CREATE_PAYMENT',
+      actorAdminId: 'admin-1',
+      status: 'rejected',
+      lastError: 'Load failed',
+    } as OutboxRecord;
+    expect(getOldestFirstSafeRetryCommands(
+      [payment],
+      'admin-1',
+      () => false,
+      () => false
+    )).toEqual([]);
+  });
+
+  it('does not allow commands from another account or an empty identity into the retry batch', () => {
+    const commands = [retryCommand({ actorAdminId: 'admin-2' })];
+    expect(getOldestFirstSafeRetryCommands(commands, 'admin-1', isMissingDay, isBin)).toEqual([]);
+    expect(getOldestFirstSafeRetryCommands(commands, '', isMissingDay, isBin)).toEqual([]);
+  });
+});
+
+
+describe('RPC retry classification', () => {
+  it('does not retry missing RPCs, 404 endpoints, SQL validation or integrity errors', () => {
+    expect(isRetryableOutboxError('RPC: HTTP 404 function not found')).toBe(false);
+    expect(isRetryableOutboxError('RPC: PGRST202 function not found in schema cache')).toBe(false);
+    expect(isRetryableOutboxError('RPC: HTTP 400 bad request')).toBe(false);
+    expect(isRetryableOutboxError('RPC: SQLSTATE 23505 duplicate key')).toBe(false);
+    expect(isRetryableOutboxError('RPC: SQLSTATE 42883 undefined function')).toBe(false);
+  });
+
+  it('reports retry eligibility from the actual HTTP status and SQLSTATE', () => {
+    expect(classifySyncError({ errorClass: 'RPC', httpStatus: 404, error: 'Function not found' }).retryEligible).toBe(false);
+    expect(classifySyncError({ errorClass: 'RPC', httpStatus: 503, error: 'Service unavailable' }).retryEligible).toBe(true);
+    expect(classifySyncError({ errorClass: 'AUTHENTICATION', httpStatus: 401, error: 'JWT expired' }).retryEligible).toBe(true);
+    expect(classifySyncError({ errorClass: 'AUTHORIZATION', httpStatus: 403, error: 'Permission denied' }).retryEligible).toBe(false);
+  });
+
+  it('retries expired sessions but never retries permission denials', () => {
+    expect(isRetryableOutboxError('AUTHENTICATION: SQLSTATE 28000 session expired')).toBe(true);
+    expect(isRetryableOutboxError('AUTHENTICATION: HTTP 401 JWT expired')).toBe(true);
+    expect(isRetryableOutboxError('AUTHENTICATION: HTTP 403 permission denied')).toBe(false);
+    expect(isRetryableOutboxError('AUTHENTICATION: SQLSTATE 42501 insufficient privileges')).toBe(false);
+  });
+
+  it('fails closed for unclassified permission denials and invalid JWTs', () => {
+    expect(isRetryableOutboxError('Authentication failed: HTTP 403 permission denied')).toBe(false);
+    expect(isRetryableOutboxError('JWT signature invalid')).toBe(false);
+    expect(isRetryableOutboxError('JWT expired')).toBe(true);
+  });
+
+  it('retries explicit transient server responses and timeouts', () => {
+    expect(isRetryableOutboxError('RPC: HTTP 408 request timeout')).toBe(true);
+    expect(isRetryableOutboxError('RPC: HTTP 429 rate limited')).toBe(true);
+    expect(isRetryableOutboxError('RPC: HTTP 503 service unavailable')).toBe(true);
+    expect(isRetryableOutboxError('SERVER: HTTP 504 gateway timeout')).toBe(true);
+    expect(isRetryableOutboxError('RPC: statement timeout')).toBe(true);
+    expect(isRetryableOutboxError('NETWORK: Load failed')).toBe(true);
+  });
+});
+
+
+describe('payment conflict candidate classification', () => {
+  it('requires server proof for every rejected or conflicting payment before retry', () => {
+    expect(isPaymentReconciliationCandidate({
+      ...command,
+      status: 'rejected',
+      lastError: 'NETWORK: Load failed',
+    } as OutboxRecord)).toBe(true);
+    expect(isPaymentReconciliationCandidate({
+      ...command,
+      status: 'rejected',
+      lastError: 'DATABASE_CONSTRAINT: invalid payment identifier',
+    } as OutboxRecord)).toBe(true);
+    expect(isPaymentReconciliationCandidate({
+      ...command,
+      status: 'conflict',
+      lastError: 'CONFLICT: Idempotency Conflict',
+    } as OutboxRecord)).toBe(true);
+  });
+
+  it('fails closed and requires proof when a pending payment has no attempt-history record', () => {
+    const pending = {
+      ...command,
+      status: 'pending',
+      retryCount: 0,
+    } as OutboxRecord;
+    expect(isPaymentReconciliationCandidate(pending)).toBe(true);
+    expect(isPaymentReconciliationCandidate(pending, null)).toBe(true);
+  });
+
+  it('requires proof for a pending payment explicitly marked after an interrupted attempt', () => {
+    expect(isPaymentReconciliationCandidate({
+      ...command,
+      status: 'pending',
+      retryCount: 0,
+      lastError: 'PAYMENT_PROOF_REQUIRED: interrupted payment attempt',
+    } as OutboxRecord, 0)).toBe(true);
+  });
+
+  it('requires proof for a pending payment that had already entered a sync attempt', () => {
+    expect(isPaymentReconciliationCandidate({
+      ...command,
+      status: 'pending',
+      retryCount: 0,
+    } as OutboxRecord, 1)).toBe(true);
+    expect(isPaymentReconciliationCandidate({
+      ...command,
+      status: 'pending',
+      retryCount: 0,
+    } as OutboxRecord, 0)).toBe(false);
+  });
+
+  it('does not classify a non-payment command as a payment reconciliation candidate', () => {
+    expect(isPaymentReconciliationCandidate({
+      ...command,
+      commandType: 'CREATE_ORDER',
+    } as OutboxRecord)).toBe(false);
+  });
+});
+
+

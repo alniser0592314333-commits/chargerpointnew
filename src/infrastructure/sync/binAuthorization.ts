@@ -1,8 +1,67 @@
 type BinRequiredOutboxItem = {
+  commandId?: string;
+  actorAdminId?: string;
   commandType: string;
+  status?: string;
   payload?: unknown;
   lastError?: string;
+  retryCount?: number;
 };
+
+type TransientBinCredential = { actorAdminId: string; bin: string; expiresAt: number };
+const transientBinCredentials = new Map<string, TransientBinCredential>();
+
+/** Keep a just-entered BIN in memory only; it is never written into IndexedDB. */
+export function setTransientBinCredential(commandId: string, actorAdminId: string, bin: string): void {
+  if (!commandId || !actorAdminId || !/^\d{4,}$/.test(bin)) {
+    throw new Error('INVALID_TRANSIENT_BIN_CREDENTIAL');
+  }
+  transientBinCredentials.set(commandId, { actorAdminId, bin, expiresAt: Date.now() + 2 * 60 * 1000 });
+}
+
+export function getTransientBinCredential(commandId: string, actorAdminId: string): string | null {
+  const credential = transientBinCredentials.get(commandId);
+  if (!credential) return null;
+  if (credential.actorAdminId !== actorAdminId || credential.expiresAt <= Date.now()) {
+    transientBinCredentials.delete(commandId);
+    return null;
+  }
+  return credential.bin;
+}
+
+export function clearTransientBinCredential(commandId: string, actorAdminId: string): void {
+  const credential = transientBinCredentials.get(commandId);
+  if (credential?.actorAdminId === actorAdminId) transientBinCredentials.delete(commandId);
+}
+
+/**
+ * A payment with any prior/uncertain attempt must not be replayed until server
+ * proof is complete. History is supplied by callers that can read it; a missing
+ * history value is treated as unknown, never as proof that no attempt occurred.
+ */
+export const isPaymentProofRequiredOutboxCommand = (
+  item: BinRequiredOutboxItem,
+  historyAttemptCount?: number | null
+): boolean => {
+  if (item.commandType !== 'CREATE_PAYMENT' || item.status === 'accepted' || item.status === 'syncing') return false;
+  const error = String(item.lastError || '');
+  if (/^PAYMENT_PROOF_REQUIRED:/i.test(error)) return true;
+  if (/^PAYMENT_ABSENCE_VERIFIED:/i.test(error)) return false;
+  if (item.status === 'rejected' || item.status === 'conflict') return true;
+  if (item.status === 'pending' || item.status === 'blocked') {
+    return Number(item.retryCount || 0) > 0 ||
+      historyAttemptCount === undefined ||
+      historyAttemptCount === null ||
+      Number(historyAttemptCount) > 0;
+  }
+  return false;
+};
+
+/** A payment may leave the rejected state only after server absence proof and a fresh in-memory BIN. */
+export const hasVerifiedPaymentRetryAuthorization = (item: BinRequiredOutboxItem): boolean =>
+  item.commandType === 'CREATE_PAYMENT' &&
+  /^PAYMENT_ABSENCE_VERIFIED:/i.test(String(item.lastError || '')) &&
+  Boolean(item.commandId && item.actorAdminId && getTransientBinCredential(item.commandId, item.actorAdminId));
 
 /** True when an outbox financial/security command must be authorized with a fresh BIN. */
 export const isBinRequiredOutboxCommand = (item: BinRequiredOutboxItem): boolean => {
@@ -15,30 +74,62 @@ export const isBinRequiredOutboxCommand = (item: BinRequiredOutboxItem): boolean
   ]);
   if (!binCommands.has(item.commandType)) return false;
 
+  if (item.status === 'accepted' || item.status === 'syncing') return false;
   const payload = (item.payload || {}) as Record<string, unknown>;
-  const bin = String(payload.bin || '').trim();
-  if (bin.length >= 4 && payload.deferBinVerification !== true) return false;
-
-  // Legacy CREATE_PAYMENT outbox records may not have the deferred marker or
-  // an earlier server error. Never send any payment command without a BIN.
-  if (item.commandType === 'CREATE_PAYMENT' && bin.length < 4) return true;
-
   const error = String(item.lastError || '');
+  if (item.commandType === 'CREATE_PAYMENT' && /^PAYMENT_PROOF_REQUIRED:/i.test(error)) return false;
+  if (item.commandId && item.actorAdminId && getTransientBinCredential(item.commandId, item.actorAdminId)) return false;
+
+  if (item.commandType === 'CREATE_PAYMENT') {
+    // Failed payments are never exposed for direct BIN retry until the repair
+    // flow proves both the processed-command record and payment row are absent.
+    if (item.status === 'rejected' || item.status === 'conflict') {
+      return /^PAYMENT_ABSENCE_VERIFIED:/i.test(error);
+    }
+    return item.status === 'pending' || item.status === 'blocked' || !item.status;
+  }
+
+  const persistedBin = String(payload.bin || '').trim();
+  // A credential found in IndexedDB is legacy persisted secret material, not a
+  // fresh authorization. Require the user to re-enter it into memory instead.
+  if (persistedBin.length >= 4) return true;
+
   return (
+    payload.requiresBinAuthorization === true ||
     payload.deferBinVerification === true ||
     error === 'BIN_REQUIRED' ||
-    /BIN is required/i.test(error) ||
-    /Authorization required:\\s*BIN/i.test(error)
+    /BIN is required|Invalid BIN|BIN_INVALID/i.test(error) ||
+    /Authorization required:\s*BIN/i.test(error)
   );
 };
 
 
 const AUTHORIZATION_SECRET_KEYS = [
   'bin', 'adminBin', 'admin_bin', 'BIN', 'ADMIN_BIN', 'AdminBin',
-  'deferBinVerification', 'offlinePendingApproval',
+  'deferBinVerification', 'offlinePendingApproval', 'requiresBinAuthorization',
 ] as const;
 
-/** Remove BIN credentials and local-only authorization markers from persisted outbox payloads. */
+/**
+ * Remove credential material before persisting an in-flight/failed command while
+ * retaining a non-secret marker that a fresh BIN is required after interruption.
+ */
+export function redactBinCredentialFromPayload(payload: unknown): Record<string, unknown> {
+  const safePayload = payload && typeof payload === 'object' && !Array.isArray(payload)
+    ? { ...(payload as Record<string, unknown>) }
+    : {};
+  const requiresFreshBin = Boolean(
+    safePayload.bin || safePayload.adminBin || safePayload.admin_bin || safePayload.BIN ||
+    safePayload.ADMIN_BIN || safePayload.AdminBin || safePayload.deferBinVerification ||
+    safePayload.requiresBinAuthorization
+  );
+  for (const key of ['bin', 'adminBin', 'admin_bin', 'BIN', 'ADMIN_BIN', 'AdminBin', 'deferBinVerification', 'offlinePendingApproval']) {
+    delete safePayload[key];
+  }
+  if (requiresFreshBin) safePayload.requiresBinAuthorization = true;
+  return safePayload;
+}
+
+/** Remove BIN credentials and local-only authorization markers after acceptance. */
 export function redactAuthorizationSecretsFromPayload(payload: unknown): Record<string, unknown> {
   const safePayload = payload && typeof payload === 'object' && !Array.isArray(payload)
     ? { ...(payload as Record<string, unknown>) }

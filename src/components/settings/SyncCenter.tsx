@@ -1,12 +1,14 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { isBinRequiredOutboxCommand } from '../../infrastructure/sync/binAuthorization';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { clearTransientBinCredential, isBinRequiredOutboxCommand, isPaymentProofRequiredOutboxCommand, setTransientBinCredential } from '../../infrastructure/sync/binAuthorization';
+import { SyncRepairPanel } from './SyncRepairPanel';
 import { useI18n } from '../../i18n/i18nContext';
 import { useToast } from '../ui/Toast';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
 import { localDb, OutboxRecord, SyncHistoryRecord } from '../../infrastructure/localDb/localDb';
-import { isSafeTransportRetryError, syncEventEmitter } from '../../infrastructure/sync/syncEngine';
+import { isRetryableOutboxError, syncEventEmitter } from '../../infrastructure/sync/syncEngine';
 import { globalSyncBridge } from '../../infrastructure/sync/syncBridge';
+import { getOldestFirstSafeRetryCommands, isPaymentReconciliationCandidate, reconcileAlreadyAppliedPayment } from '../../infrastructure/sync/syncRecovery';
 import { downloadSyncFailureBundle } from '../../infrastructure/sync/syncDiagnosticExport';
 import { clearSyncDiagnosticJournal } from '../../infrastructure/sync/syncDiagnosticJournal';
 import { authService } from '../../services/auth/authService';
@@ -63,9 +65,10 @@ const getSessionStartTime = (): number => {
 };
 
 const isMissingBusinessDayRecoveryItem = (item: OutboxRecord): boolean => {
+  if (item.status === 'accepted' || item.status === 'syncing') return false;
   const error = String(item.lastError || '');
   const payload = (item.payload || {}) as any;
-  const dayId = String(payload.dayId || payload.day_id || '');
+  const dayId = String(payload.dayId || payload.day_id || payload.businessDayId || payload.business_day_id || '');
   return error === 'MISSING_BUSINESS_DAY' || error.startsWith('MISSING_BUSINESS_DAY:') || (
     item.commandType === 'CREATE_ORDER' && (
       /business day not found or closed|orders_day_id_fkey|business_days.*day_id|foreign key.*day_id/i.test(error) ||
@@ -74,12 +77,24 @@ const isMissingBusinessDayRecoveryItem = (item: OutboxRecord): boolean => {
   );
 };
 
+const redactAuthorizationSecretsForSyncCenter = (payload: unknown): Record<string, unknown> => {
+  const safe = payload && typeof payload === 'object' && !Array.isArray(payload)
+    ? { ...(payload as Record<string, unknown>) }
+    : {};
+  for (const key of ['bin', 'adminBin', 'admin_bin', 'BIN', 'ADMIN_BIN', 'AdminBin', 'deferBinVerification', 'offlinePendingApproval']) {
+    delete safe[key];
+  }
+  return safe;
+};
+
 const transitionOutboxToPending = async (item: OutboxRecord): Promise<OutboxRecord> => {
   const now = new Date().toISOString();
+  const preservedPaymentAbsenceProof = item.commandType === 'CREATE_PAYMENT' &&
+    /^PAYMENT_ABSENCE_VERIFIED:/i.test(String(item.lastError || ''));
   const nextItem: OutboxRecord = {
     ...item,
     status: 'pending',
-    lastError: undefined,
+    lastError: preservedPaymentAbsenceProof ? item.lastError : undefined,
     nextRetryAt: undefined,
   };
   const previousHistory = await localDb.getHistoryByCommandId(item.commandId);
@@ -88,7 +103,7 @@ const transitionOutboxToPending = async (item: OutboxRecord): Promise<OutboxReco
         ...previousHistory,
         state: 'PENDING',
         errorClass: undefined,
-        errorMessage: undefined,
+        errorMessage: preservedPaymentAbsenceProof ? item.lastError : undefined,
         errorDetails: undefined,
         errorHint: undefined,
         failureStage: undefined,
@@ -149,6 +164,7 @@ export const SyncCenter: React.FC = () => {
   const [selectedBinCommandIds, setSelectedBinCommandIds] = useState<string[]>([]);
   const [isBinModalOpen, setIsBinModalOpen] = useState<boolean>(false);
   const [binInput, setBinInput] = useState<string>('');
+  const repairInProgressRef = useRef(false);
 
   const sessionStartTime = useMemo(() => getSessionStartTime(), []);
   const missingDayGroups = useMemo(() => {
@@ -156,7 +172,7 @@ export const SyncCenter: React.FC = () => {
     for (const item of outboxRecords) {
       if (!activeAdminId || item.actorAdminId !== activeAdminId || !isMissingBusinessDayRecoveryItem(item)) continue;
       const payload = (item.payload || {}) as any;
-      const dayId = String(payload.dayId || payload.day_id || '');
+      const dayId = String(payload.dayId || payload.day_id || payload.businessDayId || payload.business_day_id || '');
       if (dayId) groups.set(dayId, [...(groups.get(dayId) || []), item]);
     }
     return Array.from(groups.entries()).map(([dayId, commands]) => ({ dayId, commands }));
@@ -234,28 +250,49 @@ export const SyncCenter: React.FC = () => {
     };
   }, [refreshSyncData]);
 
+  // All counts and recovery affordances are scoped to the authenticated account.
+  const ownedOutboxRecords = useMemo(
+    () => outboxRecords.filter(item => Boolean(activeAdminId) && item.actorAdminId === activeAdminId),
+    [outboxRecords, activeAdminId]
+  );
+  const ownedHistoryRecords = useMemo(() => {
+    const ownedCommandIds = new Set(ownedOutboxRecords.map(item => item.commandId));
+    return historyRecords.filter(item => ownedCommandIds.has(item.commandId));
+  }, [historyRecords, ownedOutboxRecords]);
+
   // Derived Metrics
-  const pendingCount = outboxRecords.filter(
+  const pendingCount = ownedOutboxRecords.filter(
     (i) => i.status === 'pending' || i.status === 'syncing'
   ).length;
 
-  const blockedCount = outboxRecords.filter((i) => i.status === 'blocked').length;
+  const blockedCount = ownedOutboxRecords.filter((i) => i.status === 'blocked').length;
 
-  const activeFailedCount = outboxRecords.filter(
-    (i) => (i.status === 'rejected' || i.status === 'conflict') && !isMissingBusinessDayRecoveryItem(i)
+  const activeHistoryByCommand = new Map(historyRecords.map(history => [history.commandId, history]));
+  const activeFailedCount = ownedOutboxRecords.filter(
+    (item) => isPaymentProofRequiredOutboxCommand(item, activeHistoryByCommand.get(item.commandId)?.attemptCount) ||
+      isPaymentReconciliationCandidate(item, activeHistoryByCommand.get(item.commandId)?.attemptCount) ||
+      ((item.status === 'rejected' || item.status === 'conflict') && !isMissingBusinessDayRecoveryItem(item))
   ).length;
 
   const failedCount = activeFailedCount;
-  const safeTransportRetryCount = outboxRecords.filter(
-    (item) => item.status === 'rejected' && item.actorAdminId === activeAdminId && Boolean(activeAdminId) &&
-      isSafeTransportRetryError(item.lastError) && !isBinRequiredOutboxCommand(item)
+  const safeRetryCount = ownedOutboxRecords.filter(
+    (item) => item.status === 'rejected' && item.commandType !== 'CREATE_PAYMENT' &&
+      isRetryableOutboxError(item.lastError) &&
+      !isMissingBusinessDayRecoveryItem(item) &&
+      !isBinRequiredOutboxCommand(item)
   ).length;
-  const missingDayRecoveryCount = outboxRecords.filter(isMissingBusinessDayRecoveryItem).length;
+  const missingDayRecoveryCount = ownedOutboxRecords.filter(isMissingBusinessDayRecoveryItem).length;
 
   // Includes legacy payment commands rejected by the server without a BIN.
   const binRequiredItems = useMemo(
-    () => outboxRecords.filter(isBinRequiredOutboxCommand),
-    [outboxRecords]
+    () => ownedOutboxRecords.filter(item => {
+      if (item.status === 'accepted' || item.status === 'syncing' || !isBinRequiredOutboxCommand(item)) return false;
+      const paymentProofPending = item.commandType === 'CREATE_PAYMENT' &&
+        isPaymentReconciliationCandidate(item, activeHistoryByCommand.get(item.commandId)?.attemptCount) &&
+        !/^PAYMENT_ABSENCE_VERIFIED:/i.test(String(item.lastError || ''));
+      return !paymentProofPending;
+    }),
+    [ownedOutboxRecords, activeHistoryByCommand]
   );
   const binRequiredCount = binRequiredItems.length;
 
@@ -266,7 +303,7 @@ export const SyncCenter: React.FC = () => {
     if (blockedCount > 0 || missingDayRecoveryCount > 0) return 'BLOCKED';
     if (activeFailedCount > 0) return 'FAILED';
     if (pendingCount > 0) {
-      const sortedHistory = [...historyRecords].sort(
+      const sortedHistory = [...ownedHistoryRecords].sort(
         (a, b) =>
           new Date(b.updatedAt || b.createdAt || 0).getTime() -
           new Date(a.updatedAt || a.createdAt || 0).getTime()
@@ -380,8 +417,9 @@ export const SyncCenter: React.FC = () => {
       const payload = (item.payload || {}) as any;
       return item.actorAdminId === currentAdminId &&
         item.commandType === 'CREATE_ORDER' &&
-        !['accepted', 'syncing', 'conflict', 'rejected'].includes(item.status) &&
-        String(payload.dayId || payload.day_id || '') === oldDayId;
+        !['accepted', 'syncing', 'conflict'].includes(item.status) &&
+        (item.status !== 'rejected' || isMissingBusinessDayRecoveryItem(item)) &&
+        String(payload.dayId || payload.day_id || payload.businessDayId || payload.business_day_id || '') === oldDayId;
     });
     if (affected.length === 0) {
       showToast(locale === 'ar' ? 'لم نعد نجد طلبات معلقة مرتبطة بهذا اليوم.' : 'No queued orders reference this missing day.', 'info');
@@ -421,6 +459,10 @@ export const SyncCenter: React.FC = () => {
     setIsSyncing(true);
     try {
       const remoteDays = await readAuthoritativeBusinessDays();
+      const latestSession = await authService.getCurrentSession();
+      if (String((latestSession as any)?.userId ?? (latestSession as any)?.id ?? '') !== currentAdminId) {
+        throw new Error('ACCOUNT_CHANGED_DURING_BUSINESS_DAY_RECOVERY');
+      }
       const originalRemoteDay = remoteDays.find((day) => String(day.id) === oldDayId);
       const originalRemoteDayClosed = Boolean(
         originalRemoteDay && (
@@ -444,7 +486,7 @@ export const SyncCenter: React.FC = () => {
       if (
         existingDayCreator &&
         existingDayCreator.status === 'rejected' &&
-        isSafeTransportRetryError(existingDayCreator.lastError) &&
+        isRetryableOutboxError(existingDayCreator.lastError) &&
         (!/^\\d{4}-\\d{2}-\\d{2}$/.test(creatorBusinessDate) || creatorBusinessDate !== businessDate)
       ) {
         showToast(
@@ -463,7 +505,7 @@ export const SyncCenter: React.FC = () => {
       if (
         existingDayCreator &&
         existingDayCreator.status === 'rejected' &&
-        isSafeTransportRetryError(existingDayCreator.lastError) &&
+        isRetryableOutboxError(existingDayCreator.lastError) &&
         !originalRemoteDayClosed &&
         !matchingRemoteDayClosed
       ) {
@@ -532,6 +574,10 @@ export const SyncCenter: React.FC = () => {
         targetDayId = restored.dayId;
         if (restored.created) createdDayCommandId = restored.commandId || targetDayId;
       }
+      const latestSessionBeforeReconcile = await authService.getCurrentSession();
+      if (String((latestSessionBeforeReconcile as any)?.userId ?? (latestSessionBeforeReconcile as any)?.id ?? '') !== currentAdminId) {
+        throw new Error('ACCOUNT_CHANGED_DURING_BUSINESS_DAY_RECOVERY');
+      }
       const recoveryCommand = {
         commandId: createdDayCommandId || '',
         commandType: 'OPEN_DAY',
@@ -542,7 +588,7 @@ export const SyncCenter: React.FC = () => {
         retryCount: 0,
         createdAt: new Date().toISOString(),
         deviceId: '',
-        actorAdminId: '',
+        actorAdminId: currentAdminId,
       } as OutboxRecord;
       await reconcileAcceptedBusinessDay(recoveryCommand, {
         success: true,
@@ -563,8 +609,25 @@ export const SyncCenter: React.FC = () => {
   // Unblock & Retry single outbox item
   const handleUnblockSingle = async (commandId: string) => {
     try {
+      const session = await authService.getCurrentSession();
+      const currentAdminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
+      if (!currentAdminId) return;
       const outbox = await localDb.listOutbox();
       const target = outbox.find((o) => o.commandId === commandId);
+      if (!target || target.actorAdminId !== currentAdminId || target.status !== 'blocked') return;
+      const targetHistory = await localDb.getHistoryByCommandId(commandId);
+      const paymentNeedsProof = isPaymentReconciliationCandidate(
+        target,
+        targetHistory?.attemptCount
+      );
+      const paymentAbsenceVerified = /^PAYMENT_ABSENCE_VERIFIED:/i.test(String(target.lastError || ''));
+      if (paymentNeedsProof && !paymentAbsenceVerified) {
+        showToast(locale === 'ar'
+          ? 'هذه الدفعة لا يجوز تحريرها مباشرة. افحصها من زر إصلاح المزامنة أولاً للتأكد من عدم وجودها على الخادم.'
+          : 'This payment cannot be unblocked directly. Run Sync Repair first to verify it is absent from the server.',
+          'error');
+        return;
+      }
       if (target && isMissingBusinessDayRecoveryItem(target)) {
         showToast(locale === 'ar'
           ? 'هذه العملية تحتاج استعادة اليوم المرتبط بها، وليس إعادة المحاولة العادية. بياناتها ما زالت محفوظة.'
@@ -577,6 +640,8 @@ export const SyncCenter: React.FC = () => {
           : 'This command requires BIN authorization first.', 'error');
         return;
       }
+      const latestSession = await authService.getCurrentSession();
+      if (String((latestSession as any)?.userId ?? (latestSession as any)?.id ?? '') !== currentAdminId) return;
       if (target) {
         await transitionOutboxToPending(target);
         await refreshSyncData();
@@ -584,15 +649,18 @@ export const SyncCenter: React.FC = () => {
           locale === 'ar' ? 'تم تحرير العملية بنجاح، جاري إعادة المزامنة...' : 'Command unblocked. Starting sync...',
           'success'
         );
-        handleManualSync();
+        const syncSession = await authService.getCurrentSession();
+        if (String((syncSession as any)?.userId ?? (syncSession as any)?.id ?? '') === currentAdminId) {
+          handleManualSync();
+        }
       }
     } catch (err: any) {
       console.error('Failed to unblock command:', err);
     }
   };
 
-  // Apply one BIN to an explicitly selected batch. The BIN is never stored in React
-  // state and is sent separately with every command, where the server validates it.
+  // Apply one BIN to an explicitly selected batch. It is held only in transient
+  // component/credential memory; transitionOutboxToPending redacts it before local persistence.
   const handleProvideBinForCommands = async (commandIds: string[]) => {
     if (commandIds.length === 0) {
       showToast(locale === 'ar' ? 'حدد عملية واحدة على الأقل' : 'Select at least one operation', 'error');
@@ -610,6 +678,7 @@ export const SyncCenter: React.FC = () => {
 
     if (commandIds.length === 0) {
       setIsBinModalOpen(false);
+      setBinInput('');
       showToast(locale === 'ar' ? 'حدد عملية واحدة على الأقل' : 'Select at least one operation', 'error');
       return;
     }
@@ -620,22 +689,66 @@ export const SyncCenter: React.FC = () => {
     }
 
     setIsBinModalOpen(false);
+    setBinInput('');
 
     try {
+      const currentSession = await authService.getCurrentSession();
+      const currentAdminId = String((currentSession as any)?.userId ?? (currentSession as any)?.id ?? '');
+      if (!currentAdminId) throw new Error('ACTIVE_ACCOUNT_NOT_VERIFIED');
+
       const outbox = await localDb.listOutbox();
-      const selected = outbox.filter((o) => commandIds.includes(o.commandId) && isBinRequiredOutboxCommand(o));
+      const history = await localDb.listHistory();
+      const historyByCommand = new Map(history.map(record => [record.commandId, record]));
+      const selected = outbox.filter((item) => {
+        if (
+          !commandIds.includes(item.commandId) ||
+          item.actorAdminId !== currentAdminId ||
+          !isBinRequiredOutboxCommand(item)
+        ) return false;
+        const needsPaymentProof = isPaymentReconciliationCandidate(
+          item,
+          historyByCommand.get(item.commandId)?.attemptCount
+        );
+        const absenceVerified = /^PAYMENT_ABSENCE_VERIFIED:/i.test(String(item.lastError || ''));
+        return item.commandType !== 'CREATE_PAYMENT' || !needsPaymentProof || absenceVerified;
+      });
+      if (selected.length !== commandIds.length) {
+        throw new Error('BIN_BATCH_CHANGED_OR_ACCOUNT_MISMATCH');
+      }
 
       for (const target of selected) {
-        const payload = ((target.payload || {}) as any);
-        target.payload = { ...payload, bin: normalizedBin, deferBinVerification: false };
+        const latestSession = await authService.getCurrentSession();
+        if (String((latestSession as any)?.userId ?? (latestSession as any)?.id ?? '') !== currentAdminId) {
+          throw new Error('ACCOUNT_CHANGED_DURING_BIN_AUTHORIZATION');
+        }
+        const payload = redactAuthorizationSecretsForSyncCenter(target.payload);
+        target.payload = { ...payload, requiresBinAuthorization: true };
+        setTransientBinCredential(target.commandId, currentAdminId, normalizedBin);
         await transitionOutboxToPending(target);
       }
 
+      const syncSession = await authService.getCurrentSession();
+      if (String((syncSession as any)?.userId ?? (syncSession as any)?.id ?? '') !== currentAdminId) {
+        throw new Error('ACCOUNT_CHANGED_DURING_BIN_AUTHORIZATION');
+      }
       setSelectedBinCommandIds([]);
       setBinInput('');
       await refreshSyncData();
       await handleManualSync();
+      const postSyncSession = await authService.getCurrentSession();
+      if (String((postSyncSession as any)?.userId ?? (postSyncSession as any)?.id ?? '') !== currentAdminId) {
+        for (const commandId of commandIds) clearTransientBinCredential(commandId, currentAdminId);
+        throw new Error('ACCOUNT_CHANGED_DURING_BIN_AUTHORIZATION');
+      }
+      // Resume the same diagnosis/recovery cycle after the user supplies fresh BIN.
+      await handleRepairAll(true);
     } catch (err: any) {
+      setBinInput('');
+      setSelectedBinCommandIds([]);
+      for (const commandId of commandIds) {
+        const current = (await localDb.listOutbox().catch(() => [] as OutboxRecord[])).find(item => item.commandId === commandId);
+        if (current?.actorAdminId) clearTransientBinCredential(commandId, current.actorAdminId);
+      }
       showToast(
         err?.message ||
           (locale === 'ar' ? 'تعذر تجهيز العمليات للمزامنة' : 'Failed to authorize queued operations'),
@@ -652,13 +765,22 @@ export const SyncCenter: React.FC = () => {
   // Remove single outbox item from queue
   const handleRemoveSingleOutbox = async (commandId: string) => {
     try {
-      const current = (await localDb.listOutbox()).find((item) => item.commandId === commandId);
-      if (current && isMissingBusinessDayRecoveryItem(current)) {
+      const session = await authService.getCurrentSession();
+      const currentAdminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
+      if (!currentAdminId) return;
+      const current = (await localDb.listOutbox()).find((item) =>
+        item.commandId === commandId && item.actorAdminId === currentAdminId
+      );
+      if (!current) return;
+      if (current.status !== 'accepted') {
         showToast(locale === 'ar'
-          ? 'لن نحذف هذا الطلب من طابور المزامنة حتى لا تضيع بياناته. استخدم استعادة اليوم.'
-          : 'This order cannot be removed from the sync queue because its data must be preserved. Use day recovery.', 'error');
+          ? 'لن نحذف عملية غير محسومة من طابور المزامنة حتى لا تضيع بياناتها. استخدم مسار الإصلاح المناسب.'
+          : 'An unresolved command cannot be deleted from the sync queue; use its safe recovery path instead.',
+          'error');
         return;
       }
+      const latestSession = await authService.getCurrentSession();
+      if (String((latestSession as any)?.userId ?? (latestSession as any)?.id ?? '') !== currentAdminId) return;
       await localDb.deleteOutbox(commandId);
       await refreshSyncData();
       showToast(
@@ -674,19 +796,39 @@ export const SyncCenter: React.FC = () => {
   const handleUnblockAll = async () => {
     try {
       setIsSyncing(true);
+      const session = await authService.getCurrentSession();
+      const currentAdminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
+      if (!currentAdminId) {
+        setIsSyncing(false);
+        showToast(locale === 'ar' ? 'تعذر التحقق من الحساب الحالي' : 'Could not verify the active account', 'error');
+        return;
+      }
       const outbox = await localDb.listOutbox();
       let count = 0;
+      let accountChanged = false;
       for (const item of outbox) {
         if (
+          item.actorAdminId === currentAdminId &&
           item.status === 'blocked' &&
           !isMissingBusinessDayRecoveryItem(item) &&
-          !isBinRequiredOutboxCommand(item)
+          !isBinRequiredOutboxCommand(item) &&
+          !isPaymentProofRequiredOutboxCommand(item)
         ) {
+          const latestSession = await authService.getCurrentSession();
+          if (String((latestSession as any)?.userId ?? (latestSession as any)?.id ?? '') !== currentAdminId) {
+            accountChanged = true;
+            break;
+          }
           await transitionOutboxToPending(item);
           count++;
         }
       }
       await refreshSyncData();
+      if (accountChanged) {
+        showToast(locale === 'ar' ? 'تغير الحساب أثناء الإصلاح؛ أوقفنا العملية بأمان.' : 'The active account changed; the operation was stopped safely.', 'info');
+        setIsSyncing(false);
+        return;
+      }
       if (count > 0) {
         showToast(
           locale === 'ar'
@@ -694,6 +836,11 @@ export const SyncCenter: React.FC = () => {
             : `Unblocked ${count} operations. Starting sync now...`,
           'success'
         );
+        const syncSession = await authService.getCurrentSession();
+        if (String((syncSession as any)?.userId ?? (syncSession as any)?.id ?? '') !== currentAdminId) {
+          setIsSyncing(false);
+          return;
+        }
         await handleManualSync();
       } else {
         showToast(
@@ -708,9 +855,9 @@ export const SyncCenter: React.FC = () => {
     }
   };
 
-  // Retry only known transport failures. Never bulk-replay conflicts, validation
-  // failures, or unknown RPC outcomes; those require authoritative reconciliation.
-  const handleRetryFailedOldestFirst = async () => {
+  // Retry only explicitly transient failures. The scheduler preserves causal FIFO
+  // within each aggregate; conflicts, validation, and unknown RPC outcomes stay protected.
+  const handleRetryFailedOldestFirst = async (includeCommandIds?: Set<string>) => {
     if (!isOnline) {
       showToast(locale === 'ar' ? 'لا يوجد اتصال بالإنترنت' : 'You are offline', 'error');
       return;
@@ -725,44 +872,20 @@ export const SyncCenter: React.FC = () => {
       }
       setActiveAdminId(currentAdminId);
       const outbox = await localDb.listOutbox();
-      const failedCommands = outbox
-        .filter((item) =>
-          item.status === 'rejected' &&
-          item.actorAdminId === currentAdminId &&
-          isSafeTransportRetryError(item.lastError) &&
-          !isMissingBusinessDayRecoveryItem(item) &&
-          !isBinRequiredOutboxCommand(item)
-        )
-        .sort((a, b) => new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime());
+      const failedCommands = getOldestFirstSafeRetryCommands(
+        outbox,
+        currentAdminId,
+        isMissingBusinessDayRecoveryItem,
+        isBinRequiredOutboxCommand,
+        includeCommandIds
+      );
 
       if (failedCommands.length === 0) {
         showToast(
           locale === 'ar'
-            ? 'لا توجد عمليات نقل فاشلة آمنة لإعادة المحاولة. التعارضات وأخطاء الصلاحيات والتحقق تحتاج مراجعة منفصلة.'
-            : 'No safely retryable transport failures. Conflicts, authorization, and validation errors require separate review.',
+            ? 'لا توجد أخطاء مؤقتة آمنة لإعادة المحاولة. التعارضات وأخطاء الصلاحيات والتحقق تحتاج مراجعة منفصلة.'
+            : 'No safely retryable transient failures. Conflicts, authorization, and validation errors require separate review.',
           'info'
-        );
-        return;
-      }
-
-      // Do not skip an older command that needs credentials or belongs to a
-      // previous reset generation; newer failed commands must not overtake it.
-      const first = failedCommands[0];
-      if (isBinRequiredOutboxCommand(first)) {
-        showToast(
-          locale === 'ar'
-            ? `أقدم عملية فاشلة (${first.commandId}) تحتاج BIN. أدخل BIN من قسم العمليات التي تحتاج BIN أولاً.`
-            : `The oldest failed command (${first.commandId}) requires a BIN. Authorize it in the BIN section first.`,
-          'error'
-        );
-        return;
-      }
-      if (String(first.lastError || '').includes('RESET_GENERATION_MISMATCH')) {
-        showToast(
-          locale === 'ar'
-            ? 'أقدم عملية فاشلة من جيل مزامنة قديم ولا يجوز إعادة إرسالها تلقائياً.'
-            : 'The oldest failed command belongs to an older reset generation and cannot be retried automatically.',
-          'error'
         );
         return;
       }
@@ -770,12 +893,8 @@ export const SyncCenter: React.FC = () => {
       setIsSyncing(true);
       let requeued = 0;
       for (const item of failedCommands) {
-        // Keep the retry batch FIFO. If a later item needs explicit authorization
-        // or is stale, leave it and all newer items untouched for a separate action.
-        if (isBinRequiredOutboxCommand(item) || String(item.lastError || '').includes('RESET_GENERATION_MISMATCH')) {
-          break;
-        }
-
+        // Causal FIFO is enforced per order/customer by OutboxScheduler;
+        // unrelated commands remain eligible when another aggregate is blocked.
         await transitionOutboxToPending(item);
         requeued++;
       }
@@ -802,6 +921,395 @@ export const SyncCenter: React.FC = () => {
     } finally {
       await refreshSyncData();
       setIsSyncing(false);
+    }
+  };
+
+  const setPaymentProofRecoveryState = async (
+    item: OutboxRecord,
+    state: 'PAYMENT_PROOF_REQUIRED' | 'PAYMENT_ABSENCE_VERIFIED',
+    expectedAdminId: string,
+    reason?: string
+  ) => {
+    const session = await authService.getCurrentSession();
+    const activeAdminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
+    if (!expectedAdminId || activeAdminId !== expectedAdminId || item.actorAdminId !== expectedAdminId) {
+      throw new Error('ACCOUNT_CHANGED_DURING_SYNC_REPAIR');
+    }
+    const latest = (await localDb.listOutbox()).find(command => command.commandId === item.commandId);
+    if (!latest || latest.actorAdminId !== expectedAdminId || latest.status === 'accepted') return;
+    const originalError = String(latest.lastError || '')
+      .replace(/^(?:PAYMENT_(?:PROOF_REQUIRED|ABSENCE_VERIFIED):\s*)+/i, '');
+    const nextError = state + ': ' + (reason ? reason + ' | ' : '') +
+      (originalError || 'Payment server proof is required before retry.');
+    if (latest.lastError === nextError) return;
+    const nextCommand = { ...latest, lastError: nextError };
+    const history = await localDb.getHistoryByCommandId(item.commandId);
+    const writeSession = await authService.getCurrentSession();
+    const writeAdminId = String((writeSession as any)?.userId ?? (writeSession as any)?.id ?? '');
+    if (writeAdminId !== expectedAdminId) throw new Error('ACCOUNT_CHANGED_DURING_SYNC_REPAIR');
+    await localDb.runTransaction(['outbox', 'syncHistory'], 'readwrite', tx => {
+      localDb.saveOutboxWithTx(tx, nextCommand);
+      if (history) {
+        localDb.saveHistoryWithTx(tx, {
+          ...history,
+          errorMessage: nextError,
+          updatedAt: new Date().toISOString(),
+        });
+      }
+    });
+  };
+
+  // One-click repair iterates through newly exposed roots until stable or user input is required.
+  const handleRepairAll = async (allowAfterManualSync = false) => {
+    if (!isOnline) {
+      showToast(locale === 'ar' ? 'يلزم الاتصال بالإنترنت للإصلاح.' : 'An internet connection is required for repair.', 'error');
+      return;
+    }
+    if ((isSyncing && !allowAfterManualSync) || repairInProgressRef.current) return;
+    repairInProgressRef.current = true;
+
+    const attemptedPaymentIds = new Set<string>();
+    const protectedPaymentIds = new Set<string>();
+    const attemptedDayIds = new Set<string>();
+    const attemptedTransportIds = new Set<string>();
+    let reconciledPayments = 0;
+    let unresolvedPayments = 0;
+    const schedulerPassSignatures = new Set<string>();
+    let waitingForBin = false;
+
+    let schedulerPassError: string | null = null;
+    let repairAdminId = '';
+    const assertRepairAccount = async () => {
+      const session = await authService.getCurrentSession();
+      const activeAdminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
+      if (!repairAdminId || activeAdminId !== repairAdminId) {
+        throw new Error('ACCOUNT_CHANGED_DURING_SYNC_REPAIR');
+      }
+    };
+    const runSchedulerPass = async () => {
+      setIsSyncing(true);
+      try {
+        await assertRepairAccount();
+        await globalSyncBridge.requestManualSync();
+        await assertRepairAccount();
+        schedulerPassError = null;
+      } catch (error: any) {
+        if (String(error?.message || error).includes('ACCOUNT_CHANGED_DURING_SYNC_REPAIR')) throw error;
+        schedulerPassError = String(error?.message || error || 'SYNC_PASS_FAILED');
+        console.warn('Repair scheduler pass failed; continuing diagnosis:', error);
+      } finally {
+        await refreshSyncData();
+        setIsSyncing(false);
+      }
+    };
+
+    try {
+      const currentSession = await authService.getCurrentSession();
+      const currentAdminId = String((currentSession as any)?.userId ?? (currentSession as any)?.id ?? '');
+      repairAdminId = currentAdminId;
+      if (!currentAdminId) {
+        showToast(locale === 'ar' ? 'تعذر التحقق من الحساب الحالي؛ لم نغيّر أي عملية.' : 'Could not verify the active account; no commands were changed.', 'error');
+        return;
+      }
+      setActiveAdminId(currentAdminId);
+
+      // Pull only before diagnosis. A full sync here could send an interrupted
+      // payment before the server-proof gate below has examined it.
+      try {
+        await assertRepairAccount();
+        await globalSyncBridge.requestLatestDataReload();
+        await assertRepairAccount();
+        schedulerPassError = null;
+      } catch (pullError: any) {
+        if (String(pullError?.message || pullError).includes('ACCOUNT_CHANGED_DURING_SYNC_REPAIR')) throw pullError;
+        schedulerPassError = String(pullError?.message || pullError || 'INITIAL_PULL_FAILED');
+        console.warn('Initial pull-only repair refresh failed; continuing with protected diagnosis:', pullError);
+      }
+      // Every command/day is attempted at most once per run; budget scales with the
+      // actual queue instead of imposing a small fixed number of repair waves.
+      const maxRepairPasses = Math.max(8, (await localDb.listOutbox()).length * 3 + 8);
+
+      for (let pass = 0; pass < maxRepairPasses; pass++) {
+        await assertRepairAccount();
+        let didWork = false;
+        let outbox = await localDb.listOutbox();
+
+        // Every previously attempted failed payment is checked against actor-scoped server proof
+        // before retry. A retry is exposed only after both payment and idempotency records are absent.
+        const paymentHistory = await localDb.listHistory();
+        const paymentHistoryByCommand = new Map(
+          paymentHistory.map(history => [history.commandId, history])
+        );
+        const paymentCandidates = outbox.filter(item =>
+          item.actorAdminId === currentAdminId &&
+          isPaymentReconciliationCandidate(
+            item,
+            paymentHistoryByCommand.get(item.commandId)?.attemptCount
+          ) &&
+          !attemptedPaymentIds.has(item.commandId)
+        );
+        if (paymentCandidates.length > 0) {
+          setIsSyncing(true);
+          let reconciledThisPass = 0;
+          try {
+            for (const item of paymentCandidates) {
+              attemptedPaymentIds.add(item.commandId);
+              // A stale in-memory BIN must never authorize a payment replay before
+              // this run completes its authoritative server proof.
+              clearTransientBinCredential(item.commandId, currentAdminId);
+              try {
+                const result = await reconcileAlreadyAppliedPayment(item.commandId, currentAdminId);
+                await assertRepairAccount();
+                if (result.reason === 'ACTIVE_ACCOUNT_CHANGED') {
+                  throw new Error('ACCOUNT_CHANGED_DURING_SYNC_REPAIR');
+                }
+                if (result.success) {
+                  reconciledPayments++;
+                  reconciledThisPass++;
+                  continue;
+                }
+                const originalError = String(item.lastError || '')
+                  .replace(/^(?:PAYMENT_(?:PROOF_REQUIRED|ABSENCE_VERIFIED):\s*)+/i, '');
+                const explicitBinFailure = /BIN_REQUIRED|BIN is required|Invalid BIN|BIN_INVALID|Authorization required:\s*BIN/i.test(originalError);
+                const paymentHistoryEntry = paymentHistoryByCommand.get(item.commandId);
+                const wasInterruptedPending = ['pending', 'blocked'].includes(item.status) && (
+                  !paymentHistoryEntry ||
+                  Number(paymentHistoryEntry.attemptCount || 0) > 0 ||
+                  /^PAYMENT_PROOF_REQUIRED:/i.test(String(item.lastError || ''))
+                );
+                if (
+                  result.safeToRetry &&
+                  (wasInterruptedPending || isRetryableOutboxError(originalError) || explicitBinFailure)
+                ) {
+                  // The server proved neither the processed-command row nor a payment
+                  // row exists. Only now may this failed payment be exposed for fresh BIN.
+                  await setPaymentProofRecoveryState(item, 'PAYMENT_ABSENCE_VERIFIED', currentAdminId);
+                } else {
+                  protectedPaymentIds.add(item.commandId);
+                  unresolvedPayments++;
+                  await setPaymentProofRecoveryState(item, 'PAYMENT_PROOF_REQUIRED', currentAdminId, result.reason);
+                }
+              } catch (verificationError) {
+                const verificationMessage = String((verificationError as any)?.message || verificationError || '');
+                if (verificationMessage.includes('ACCOUNT_CHANGED_DURING_SYNC_REPAIR') || verificationMessage === 'ACTIVE_ACCOUNT_CHANGED') {
+                  throw verificationError;
+                }
+                await assertRepairAccount();
+                console.warn('Payment reconciliation was inconclusive; keeping the command protected:', verificationError);
+                protectedPaymentIds.add(item.commandId);
+                unresolvedPayments++;
+                await setPaymentProofRecoveryState(
+                  item,
+                  'PAYMENT_PROOF_REQUIRED',
+                  currentAdminId,
+                  String((verificationError as any)?.message || verificationError || 'SERVER_PAYMENT_PROOF_INCONCLUSIVE')
+                );
+              }
+            }
+          } finally {
+            await refreshSyncData();
+            setIsSyncing(false);
+          }
+          if (reconciledThisPass > 0) {
+            await runSchedulerPass();
+            didWork = true;
+          }
+        }
+
+        // Re-discover missing days after each sync pass; a transport retry can expose
+        // a new authoritative missing-parent error that was not visible initially.
+        outbox = await localDb.listOutbox();
+        const missingDayIds = Array.from(new Set(outbox
+          .filter(item => item.actorAdminId === currentAdminId && isMissingBusinessDayRecoveryItem(item))
+          .map(item => {
+            const payload = (item.payload || {}) as Record<string, unknown>;
+            return String(payload.dayId || payload.day_id || payload.businessDayId || payload.business_day_id || '');
+          })
+          .filter(dayId => Boolean(dayId) && !attemptedDayIds.has(dayId))));
+        for (const dayId of missingDayIds) {
+          attemptedDayIds.add(dayId);
+          await handleRecoverMissingBusinessDay(dayId);
+          didWork = true;
+        }
+
+        // Retry every safe transport root once in this repair run. The dependency
+        // scheduler preserves FIFO within causal order/customer streams while allowing
+        // independent aggregates to continue past an unrelated permanent blocker.
+        outbox = await localDb.listOutbox();
+        const safeTransportRoots = getOldestFirstSafeRetryCommands(
+          outbox,
+          currentAdminId,
+          isMissingBusinessDayRecoveryItem,
+          isBinRequiredOutboxCommand
+        ).filter(item => !attemptedTransportIds.has(item.commandId));
+        if (safeTransportRoots.length > 0) {
+          const commandIds = new Set(safeTransportRoots.map(item => item.commandId));
+          for (const commandId of commandIds) attemptedTransportIds.add(commandId);
+          await handleRetryFailedOldestFirst(commandIds);
+          didWork = true;
+          continue;
+        }
+
+        outbox = await localDb.listOutbox();
+        const unclassifiedBlocked = outbox
+          .filter(item =>
+            item.actorAdminId === currentAdminId &&
+            item.status === 'blocked' &&
+            !isMissingBusinessDayRecoveryItem(item) &&
+            !isBinRequiredOutboxCommand(item) &&
+            !isPaymentProofRequiredOutboxCommand(item)
+          )
+          .sort((a, b) => a.commandId.localeCompare(b.commandId));
+        const blockedSignature = JSON.stringify(unclassifiedBlocked.map(item => [
+          item.commandId,
+          item.status,
+          String(item.lastError || ''),
+        ]));
+        if (unclassifiedBlocked.length > 0 && !schedulerPassSignatures.has(blockedSignature)) {
+          schedulerPassSignatures.add(blockedSignature);
+          await runSchedulerPass();
+          didWork = true;
+          continue;
+        }
+
+        const binCommandIds = outbox
+          .filter(item =>
+            item.actorAdminId === currentAdminId &&
+            item.status !== 'accepted' &&
+            item.status !== 'syncing' &&
+            !protectedPaymentIds.has(item.commandId) &&
+            isBinRequiredOutboxCommand(item)
+          )
+          .map(item => item.commandId);
+        if (binCommandIds.length > 0) {
+          await assertRepairAccount();
+          waitingForBin = true;
+          // The diagnostic pass is complete and paused only for user input.
+          // Release the guard so the post-BIN continuation can start immediately.
+          repairInProgressRef.current = false;
+          handleProvideBinForCommands(binCommandIds);
+          break;
+        }
+
+        if (!didWork) break;
+      }
+
+      await assertRepairAccount();
+      const latestOutbox = await localDb.listOutbox();
+      const latestHistoryByCommand = new Map<string, SyncHistoryRecord>((await localDb.listHistory()).map(history => [history.commandId, history]));
+      if (reconciledPayments > 0) {
+        showToast(
+          locale === 'ar'
+            ? 'تمت مطابقة ' + reconciledPayments + ' دفعة منفذة على الخادم دون إعادة إنشائها.'
+            : reconciledPayments + ' already-processed payment(s) were reconciled without replay.',
+          'success'
+        );
+      }
+      if (unresolvedPayments > 0) {
+        showToast(
+          locale === 'ar'
+            ? 'تعذر التحقق من ' + unresolvedPayments + ' دفعة على الخادم؛ بقيت محمية ولم نعد إرسالها.'
+            : unresolvedPayments + ' failed payment(s) could not be verified against the server and were left untouched.',
+          'error'
+        );
+      }
+      const transportStillFailed = latestOutbox.some(item =>
+        item.actorAdminId === currentAdminId &&
+        item.status === 'rejected' &&
+        isRetryableOutboxError(item.lastError) &&
+        attemptedTransportIds.has(item.commandId)
+      );
+      if (transportStillFailed) {
+        showToast(
+          locale === 'ar'
+            ? 'بقيت أخطاء مؤقتة بعد محاولة آمنة واحدة. لم نكرر المحاولة في نفس الجولة؛ افحص حالة الخادم والاتصال ثم أعد الإصلاح.'
+            : 'Some transport failures remain after one safe attempt. They were not retried repeatedly in this run.',
+          'info'
+        );
+      }
+      const hasManualReview = latestOutbox.some(item =>
+        item.actorAdminId === currentAdminId && (
+          isPaymentProofRequiredOutboxCommand(item, latestHistoryByCommand.get(item.commandId)?.attemptCount) ||
+          item.status === 'conflict' || (
+            item.status === 'rejected' &&
+            !/^PAYMENT_ABSENCE_VERIFIED:/i.test(String(item.lastError || '')) &&
+            !isRetryableOutboxError(item.lastError)
+          )
+        )
+      );
+      if (hasManualReview) {
+        showToast(
+          locale === 'ar'
+            ? 'بعض التعارضات أو الأخطاء الدائمة بقيت محمية وتحتاج مراجعة؛ لم نعد إرسالها.'
+            : 'Some conflicts or permanent failures remain protected for review and were not replayed.',
+          'info'
+        );
+      }
+      const unresolvedBlocked = latestOutbox.some(item =>
+        item.actorAdminId === currentAdminId &&
+        item.status === 'blocked' &&
+        !isMissingBusinessDayRecoveryItem(item) &&
+        !isBinRequiredOutboxCommand(item) &&
+        !isPaymentProofRequiredOutboxCommand(item)
+      );
+      if (unresolvedBlocked) {
+        showToast(
+          locale === 'ar'
+            ? 'بقيت عمليات محجوبة بسبب اعتماديات لم تُحسم. لم نحررها عشوائياً؛ راجع سبب العملية السابقة في لوحة المزامنة.'
+            : 'Some commands remain blocked by unresolved dependencies. They were not released blindly; review the parent command in Sync Center.',
+          'info'
+        );
+      }
+      const finalHistory = await localDb.listHistory();
+      const finalHistoryByCommand = new Map(finalHistory.map(history => [history.commandId, history]));
+      const remainingRepairable = latestOutbox.some(item => {
+        if (item.actorAdminId !== currentAdminId) return false;
+        const payload = (item.payload || {}) as Record<string, unknown>;
+        const dayId = String(payload.dayId || payload.day_id || payload.businessDayId || payload.business_day_id || '');
+        return (
+          (isPaymentReconciliationCandidate(item, finalHistoryByCommand.get(item.commandId)?.attemptCount) &&
+            !attemptedPaymentIds.has(item.commandId)) ||
+          (isMissingBusinessDayRecoveryItem(item) && Boolean(dayId) && !attemptedDayIds.has(dayId)) ||
+          (item.status === 'rejected' && isRetryableOutboxError(item.lastError) &&
+            !attemptedTransportIds.has(item.commandId))
+        );
+      });
+      if (remainingRepairable) {
+        showToast(
+          locale === 'ar'
+            ? 'وصلنا حد جولات الإصلاح الآمن؛ بقيت عمليات لم تُجرّب بعد، ويمكن متابعة الإصلاح.'
+            : 'The safe repair pass limit was reached; some commands remain for a later repair run.',
+          'info'
+        );
+      }
+      if (schedulerPassError) {
+        showToast(
+          locale === 'ar'
+            ? 'تعذر إكمال إحدى دورات المزامنة: ' + schedulerPassError + '. بقيت العمليات محفوظة ويمكن متابعة التشخيص.'
+            : 'A sync pass could not complete: ' + schedulerPassError + '. Commands remain preserved for diagnosis.',
+          'error'
+        );
+      }
+      if (waitingForBin) {
+        showToast(
+          locale === 'ar'
+            ? 'توقف الإصلاح مؤقتاً بانتظار إدخال BIN. بعد التحقق سيكمل فحص بقية العمليات.'
+            : 'Repair is paused for BIN authorization. The remaining queue will be rechecked after verification.',
+          'info'
+        );
+      }
+    } catch (err: any) {
+      console.error('One-click sync repair failed:', err);
+      if (String(err?.message || '').includes('ACCOUNT_CHANGED_DURING_SYNC_REPAIR')) {
+        setIsBinModalOpen(false);
+        setBinInput('');
+        setSelectedBinCommandIds([]);
+      }
+      showToast(err?.message || (locale === 'ar' ? 'تعذر إكمال إصلاح المزامنة.' : 'Sync repair could not be completed.'), 'error');
+    } finally {
+      await refreshSyncData();
+      setIsSyncing(false);
+      repairInProgressRef.current = false;
     }
   };
 
@@ -1113,6 +1621,8 @@ export const SyncCenter: React.FC = () => {
       </div>
 
       {/* Flat synchronization status section */}
+      <SyncRepairPanel records={outboxRecords} historyRecords={historyRecords} adminId={activeAdminId} locale={locale} online={isOnline} busy={isSyncing} onRepairAll={() => handleRepairAll()} onRecoverDay={handleRecoverMissingBusinessDay} onAuthorizeBin={handleProvideBinForCommands} onExportDiagnostics={handleExportDiagnostics} />
+
       <div className="py-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           
@@ -1223,12 +1733,12 @@ export const SyncCenter: React.FC = () => {
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={handleRetryFailedOldestFirst}
-                disabled={isSyncing || !isOnline || safeTransportRetryCount === 0}
+                onClick={() => handleRetryFailedOldestFirst()}
+                disabled={isSyncing || !isOnline || safeRetryCount === 0}
                 className="text-xs h-8 px-3 cursor-pointer border-gray-300 dark:border-[#31554e] text-gray-700 dark:text-[#c1d5c8] hover:bg-gray-100 dark:hover:bg-[#0c2823] rounded-md"
               >
                 <Play className={`w-3.5 h-3.5 ${isRTL ? 'ml-1.5' : 'mr-1.5'}`} />
-                <span>{locale === 'ar' ? `إعادة محاولة أخطاء الاتصال الآمنة (${safeTransportRetryCount})` : `Retry Safe Network Failures (${safeTransportRetryCount})`}</span>
+                <span>{locale === 'ar' ? `إعادة محاولة الأخطاء المؤقتة الآمنة (${safeRetryCount})` : `Retry Safe Transient Failures (${safeRetryCount})`}</span>
               </Button>
 
               <Button
@@ -1397,6 +1907,7 @@ export const SyncCenter: React.FC = () => {
             onClose={() => {
               setIsBinModalOpen(false);
               setBinInput('');
+              setSelectedBinCommandIds([]);
             }}
             title={locale === 'ar' ? 'إدخال BIN' : 'Enter BIN'}
             className="max-w-md"
@@ -1430,6 +1941,7 @@ export const SyncCenter: React.FC = () => {
                   onClick={() => {
                     setIsBinModalOpen(false);
                     setBinInput('');
+                    setSelectedBinCommandIds([]);
                   }}
                 >
                   {locale === 'ar' ? 'إلغاء' : 'Cancel'}

@@ -1573,13 +1573,14 @@ export const reconcileAcceptedBusinessDay = async (
 ): Promise<void> => {
   if (command.commandType !== 'OPEN_DAY' && command.commandType !== 'CREATE_BUSINESS_DAY') return;
   const actorAdminId = String(command.actorAdminId || '');
-  let activeActorId = '';
-  try {
-    activeActorId = getAuthorizedAdminContext().requireAuth().id;
-  } catch {
-    return;
-  }
-  if (!actorAdminId || activeActorId !== actorAdminId) return;
+  const getActiveActorId = () => {
+    try {
+      return getAuthorizedAdminContext().requireAuth().id;
+    } catch {
+      return '';
+    }
+  };
+  if (!actorAdminId || getActiveActorId() !== actorAdminId) return;
   const payload = (command.payload || {}) as Record<string, any>;
   const result = (Array.isArray(response.result) ? response.result[0] : response.result) as Record<string, any> | undefined;
   const originalDayId = String(payload.id || payload.businessDayId || payload.business_day_id || command.aggregateId || '');
@@ -1624,10 +1625,10 @@ export const reconcileAcceptedBusinessDay = async (
       ));
     return explicitDayReference || aggregateDayReference || payloadEntityReference;
   };
-  if (rawOutboxRecords.some(record => record.actorAdminId !== command.actorAdminId && referencesTargetDay(record))) {
+  if (rawOutboxRecords.some(record => record.actorAdminId !== actorAdminId && referencesTargetDay(record))) {
     throw new Error('BUSINESS_DAY_ID_CROSSES_ACCOUNT_BOUNDARY');
   }
-  const allOutboxRecords = rawOutboxRecords.filter(record => record.actorAdminId === command.actorAdminId);
+  const allOutboxRecords = rawOutboxRecords.filter(record => record.actorAdminId === actorAdminId);
   const hasPendingCloseDay = allOutboxRecords.some(record => {
     if (!['CLOSE_DAY', 'CLOSE_BUSINESS_DAY'].includes(record.commandType) || ['accepted', 'syncing', 'conflict', 'rejected'].includes(record.status)) return false;
     const closePayload = (record.payload || {}) as Record<string, any>;
@@ -1673,13 +1674,22 @@ export const reconcileAcceptedBusinessDay = async (
   const outboxToUpdate: OutboxRecord[] = [];
   const historiesToUpdate: SyncHistoryRecord[] = [];
   for (const record of allOutboxRecords) {
-    if (
-      record.commandId === command.commandId ||
-      ['accepted', 'syncing', 'conflict', 'rejected'].includes(record.status)
-    ) continue;
+    if (record.commandId === command.commandId) continue;
     const currentPayload = record.payload && typeof record.payload === 'object'
       ? record.payload as Record<string, any>
       : {};
+    const explicitBusinessDayReference = String(
+      currentPayload.dayId || currentPayload.day_id ||
+      currentPayload.businessDayId || currentPayload.business_day_id || ''
+    ) === originalDayId;
+    const recordError = String(record.lastError || '');
+    const rejectedMissingDay = record.status === 'rejected' &&
+      explicitBusinessDayReference &&
+      /MISSING_BUSINESS_DAY|business day not found or closed|orders_day_id_fkey|business_days.*day_id|foreign key.*day_id/i.test(recordError);
+    if (
+      ['accepted', 'syncing', 'conflict'].includes(record.status) ||
+      (record.status === 'rejected' && !rejectedMissingDay)
+    ) continue;
     const isBusinessDayAggregate = ['business_days', 'businessdays'].includes(String(record.aggregateType || '').toLowerCase());
     const includeEntityId = isBusinessDayAggregate && !['OPEN_DAY', 'CREATE_BUSINESS_DAY'].includes(record.commandType);
     const nextPayload = remapBusinessDayReference(currentPayload, originalDayId, canonicalDayId, includeEntityId);
@@ -1709,7 +1719,7 @@ export const reconcileAcceptedBusinessDay = async (
     const hadDayDependency = dependencyIds.some(dependencyId => dayCreationCommandIds.has(dependencyId));
     const remainingDependencyIds = dependencyIds.filter(dependencyId => !dayCreationCommandIds.has(dependencyId));
     const shouldAddOpenDependency = Boolean(
-      (orderReferencesOriginalDay || businessDayCommandReferencesOriginal) &&
+      (explicitBusinessDayReference || orderReferencesOriginalDay || businessDayCommandReferencesOriginal) &&
       command.commandId &&
       command.commandId !== record.commandId &&
       command.status !== 'accepted'
@@ -1744,7 +1754,7 @@ export const reconcileAcceptedBusinessDay = async (
       hadDayDependency &&
       !lastError.startsWith('BIN_REQUIRED') &&
       !lastError.toLowerCase().includes('circular dependency');
-    const shouldUnblock = missingDayBlocked || dependencyBlocked;
+    const shouldUnblock = missingDayBlocked || dependencyBlocked || rejectedMissingDay;
     if (shouldUnblock) {
       nextRecord.status = 'pending';
       nextRecord.lastError = undefined;
@@ -1798,7 +1808,6 @@ export const reconcileAcceptedBusinessDay = async (
 
   const overlaysToUpdate: OptimisticOverlayRecord[] = [];
   for (const overlay of await localDb.listOverlays()) {
-    // Only rewrite overlays whose owning command is present in this account's queue.
     if (!outboxByCommandId.has(overlay.commandId)) continue;
     const isOrderOverlay = overlay.entityType === 'orders';
     const isBusinessDayOverlay = ['business_days', 'businessDays'].includes(String(overlay.entityType));
@@ -1821,6 +1830,7 @@ export const reconcileAcceptedBusinessDay = async (
 
   const mutationSnapshotsToUpdate: MutationSnapshotRecord[] = [];
   for (const snapshot of await localDb.listMutationSnapshots()) {
+    if (!outboxByCommandId.has(snapshot.commandId)) continue;
     let changed = false;
     const nextSnapshot: MutationSnapshotRecord = { ...snapshot };
     const snapshotCommand = outboxByCommandId.get(snapshot.commandId);
@@ -1879,6 +1889,7 @@ export const reconcileAcceptedBusinessDay = async (
     if (changed) mutationSnapshotsToUpdate.push(nextSnapshot);
   }
 
+  if (getActiveActorId() !== actorAdminId) return;
   await localDb.runTransaction(
     ['kvStore', 'outbox', 'optimisticOverlays', 'mutationSnapshots', 'syncHistory'],
     'readwrite',
@@ -7035,34 +7046,51 @@ export const restoreMissingBusinessDay = async (
   if (originalLocalDay && originalLocalDay.businessDate !== dateStr) {
     throw new Error('RECOVERY_DATE_MISMATCH: the queued order date does not match the locally cached day date.');
   }
-  const existingByDate = originalLocalDay || Array.from(daysMap.values()).find((day) => day.businessDate === dateStr);
+  const existingByDate = originalLocalDay?.businessDate === dateStr ? originalLocalDay : undefined;
   const safeOriginalId = existingByDate?.id || (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(originalDayId)
     ? originalDayId : crypto.randomUUID());
+  // Check the complete queue for a cross-account ID collision before
+  // narrowing the day-creator search to the currently authenticated admin.
   const rawOutboxRecords = await localDb.listOutbox();
   const foreignDayReference = rawOutboxRecords.some(command => {
     if (command.actorAdminId === expectedAdminId) return false;
     const payload = (command.payload || {}) as any;
     const explicitDayReference = [
-      payload.dayId, payload.day_id, payload.businessDayId, payload.business_day_id,
+      payload.dayId,
+      payload.day_id,
+      payload.businessDayId,
+      payload.business_day_id,
     ].some(value => String(value || '') === safeOriginalId);
     const isDayCommand = ['OPEN_DAY', 'CREATE_BUSINESS_DAY', 'CLOSE_DAY', 'CLOSE_BUSINESS_DAY', 'UPDATE_BUSINESS_DAY'].includes(command.commandType);
     const aggregateType = String(command.aggregateType || '').toLowerCase();
-    const aggregateReference = (isDayCommand || ['business_days', 'businessdays'].includes(aggregateType))
-      && String(command.aggregateId || '') === safeOriginalId;
-    const payloadIdReference = isDayCommand
-      && String(payload.id || payload.businessDayId || payload.business_day_id || '') === safeOriginalId;
+    const aggregateReference = (isDayCommand || ['business_days', 'businessdays'].includes(aggregateType)) &&
+      String(command.aggregateId || '') === safeOriginalId;
+    const payloadIdReference = isDayCommand &&
+      String(payload.id || payload.businessDayId || payload.business_day_id || '') === safeOriginalId;
     return explicitDayReference || aggregateReference || payloadIdReference;
   });
-  if (foreignDayReference) throw new Error('BUSINESS_DAY_ID_CROSSES_ACCOUNT_BOUNDARY');
-  const dayCreators = rawOutboxRecords.filter(command => command.actorAdminId === expectedAdminId)
-    .filter((command) => {
-      const payload = (command.payload || {}) as any;
-      return ['OPEN_DAY', 'CREATE_BUSINESS_DAY'].includes(command.commandType)
-        && String(payload.id || payload.businessDayId || payload.business_day_id || command.aggregateId || '') === safeOriginalId
-        && String(payload.businessDate || payload.business_date || payload.date || '') === dateStr;
-    });
+  if (foreignDayReference) {
+    throw new Error('BUSINESS_DAY_ID_CROSSES_ACCOUNT_BOUNDARY');
+  }
+  const allOutboxRecords = rawOutboxRecords.filter(command => command.actorAdminId === expectedAdminId);
+  const dayCreatorsWithId = allOutboxRecords.filter((command) => {
+    const payload = (command.payload || {}) as any;
+    return ['OPEN_DAY', 'CREATE_BUSINESS_DAY'].includes(command.commandType) &&
+      String(payload.id || payload.businessDayId || payload.business_day_id || command.aggregateId || '') === safeOriginalId;
+  });
+  const mismatchedDayCreator = dayCreatorsWithId.find(command => {
+    const payload = (command.payload || {}) as any;
+    return String(payload.businessDate || payload.business_date || payload.date || '') !== dateStr;
+  });
+  if (mismatchedDayCreator) {
+    throw new Error('DAY_CREATOR_DATE_MISMATCH: ' + mismatchedDayCreator.commandId);
+  }
+  const dayCreators = dayCreatorsWithId.filter(command => command.actorAdminId === expectedAdminId);
   const pendingCreator = dayCreators.find((command) => ['pending', 'syncing'].includes(command.status));
   if (pendingCreator) {
+    if (getAuthorizedAdminContext().requireAuth().id !== expectedAdminId) {
+      throw new Error('ACCOUNT_CHANGED_DURING_BUSINESS_DAY_RECOVERY');
+    }
     if (!daysMap.has(safeOriginalId)) {
       const payload = (pendingCreator.payload || {}) as any;
       const day = { ...payload, id: safeOriginalId, businessDate: dateStr } as BusinessDayEntity;
@@ -7071,14 +7099,12 @@ export const restoreMissingBusinessDay = async (
     }
     return { dayId: safeOriginalId, created: true, commandId: pendingCreator.commandId };
   }
-  // An accepted creator must already have a canonical server row. If the
-  // authoritative read cannot find it, stop instead of creating a second day.
+  // Never discard a creator whose server outcome is unknown. It may have
+  // committed before a network failure. Reconcile it before creating a new key.
   const acceptedCreator = dayCreators.find(command => command.status === 'accepted');
   if (acceptedCreator) {
     throw new Error('DAY_CREATOR_ACCEPTED_BUT_SERVER_DAY_NOT_FOUND: ' + acceptedCreator.commandId);
   }
-  // Never discard a creator whose server outcome is unknown. It may have
-  // committed before a network failure. Reconcile it before creating a new key.
   const unresolvedCreator = dayCreators.find(command =>
     ['blocked', 'conflict', 'rejected', 'syncing'].includes(command.status)
   );
@@ -7095,6 +7121,9 @@ export const restoreMissingBusinessDay = async (
     await localDb.remove('businessDays', safeOriginalId);
   }
   const recoveryCommandId = crypto.randomUUID();
+  if (getAuthorizedAdminContext().requireAuth().id !== expectedAdminId) {
+    throw new Error('ACCOUNT_CHANGED_DURING_BUSINESS_DAY_RECOVERY');
+  }
   const adminContext = getAuthorizedAdminContext();
   if (adminContext.requireAuth().id !== expectedAdminId) {
     throw new Error('ACCOUNT_CHANGED_DURING_BUSINESS_DAY_RECOVERY');
