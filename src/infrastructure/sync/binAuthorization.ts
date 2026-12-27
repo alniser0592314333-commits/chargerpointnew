@@ -45,12 +45,14 @@ export const isBinRequiredOutboxCommand = (item: BinRequiredOutboxItem): boolean
 
   if (item.commandId && item.actorAdminId && getTransientBinCredential(item.commandId, item.actorAdminId)) return false;
   const payload = (item.payload || {}) as Record<string, unknown>;
-  const bin = String(payload.bin || '').trim();
-  if (bin.length >= 4 && payload.deferBinVerification !== true) return false;
+  const persistedBin = String(payload.bin || '').trim();
+  // A credential found in IndexedDB is legacy persisted secret material, not a
+  // fresh authorization. Require the user to re-enter it into memory instead.
+  if (persistedBin.length >= 4) return true;
 
   // Legacy CREATE_PAYMENT outbox records may not have the deferred marker or
-  // an earlier server error. Never send any payment command without a BIN.
-  if (item.commandType === 'CREATE_PAYMENT' && bin.length < 4) return true;
+  // an earlier server error. Never send any payment command without a fresh BIN.
+  if (item.commandType === 'CREATE_PAYMENT') return true;
 
   const error = String(item.lastError || '');
   return (
