@@ -41,6 +41,10 @@ describe('authoritative applied-payment reconciliation evidence', () => {
     expect(verifyAppliedPaymentEvidence(command, proof, 'admin-1')).toEqual({ valid: true });
   });
 
+  it('rejects a proof that points to a different payment row', () => {
+    expect(verifyAppliedPaymentEvidence(command, { ...proof, paymentId: 'another-payment-row' }, 'admin-1').valid).toBe(false);
+  });
+
   it('uses the command ID as the payment ID only for legacy payloads without an explicit row ID', () => {
     const legacyCommand = {
       ...command,
