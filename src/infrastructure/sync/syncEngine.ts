@@ -693,11 +693,29 @@ export class SyncEngine {
 
     this.isSyncing = true;
     const activeAdminId = getActiveAdminIdForSync();
+    const assertSyncAccount = () => {
+      if (!activeAdminId || getActiveAdminIdForSync() !== activeAdminId) {
+        throw new Error('ACTIVE_ACCOUNT_CHANGED_DURING_SYNC');
+      }
+    };
+    const pullForActiveAccount = async (cursor: number, limit?: number): Promise<SyncPullResponse> => {
+      assertSyncAccount();
+      const response = await this.transport.pullChanges(cursor, limit);
+      // Do not apply a page fetched while the signed-in account changed in flight.
+      assertSyncAccount();
+      return response;
+    };
     syncEventEmitter.emit({ type: 'sync_started', timestamp: new Date().toISOString() });
     let pushedCount = 0;
     let pulledCount = 0;
 
     try {
+      // A sync without a verified active administrator must not read or write tenant data.
+      if (!activeAdminId) {
+        syncEventEmitter.emit({ type: 'sync_finished', pushed: 0, pulled: 0, timestamp: new Date().toISOString() });
+        return { pushed: 0, pulled: 0 };
+      }
+
       // An intentional cloud reset creates a deliberate one-way safety barrier:
       // keep the local dataset authoritative and block both push and pull until the
       // user explicitly performs Local -> Online replacement. Keep this read inside
@@ -722,8 +740,9 @@ export class SyncEngine {
 
       let pullRes;
       try {
-        pullRes = await this.transport.pullChanges(syncState.lastAppliedChangeSequence);
+        pullRes = await pullForActiveAccount(syncState.lastAppliedChangeSequence);
       } catch (pullTransportErr) {
+        if (String((pullTransportErr as any)?.message || pullTransportErr).includes('ACTIVE_ACCOUNT_CHANGED_DURING_SYNC')) throw pullTransportErr;
         console.warn('Transport pull failed during sync preflight:', pullTransportErr);
         // A transport failure is not an empty feed and must not leave the UI
         // claiming that a previously-ready device is still fully synchronized.
@@ -918,7 +937,7 @@ export class SyncEngine {
       if (serverGen > localGen || wasReconciling) {
         // Reconciliation deliberately replays the canonical log from its start.
         pullCursor = 0;
-        const rebuiltPull = await this.transport.pullChanges(0);
+        const rebuiltPull = await pullForActiveAccount(0);
         if (rebuiltPull.serverResetGeneration === undefined || rebuiltPull.serverResetGeneration !== serverGen) {
           throw new Error('Authoritative reset generation changed during reconciliation; retry sync');
         }
@@ -994,7 +1013,7 @@ export class SyncEngine {
         syncState.lastAppliedChangeSequence = pageCursor;
         syncState.lastPulledAt = pulledAt;
 
-        pullRes = await this.transport.pullChanges(pullCursor, 500);
+        pullRes = await pullForActiveAccount(pullCursor, 500);
         if (pullRes.serverResetGeneration === undefined || pullRes.serverResetGeneration !== serverGen) {
           throw new Error('Authoritative reset generation changed during incremental pull; retry sync');
         }
@@ -1654,7 +1673,7 @@ export class SyncEngine {
       try {
         let finalState = await localDb.getSyncState('global');
         let finalCursor = finalState?.lastAppliedChangeSequence ?? 0;
-        let finalPull = await this.transport.pullChanges(finalCursor);
+        let finalPull = await pullForActiveAccount(finalCursor);
         const expectedGeneration = finalState?.resetGeneration;
         if (
           finalPull.serverResetGeneration === undefined ||
