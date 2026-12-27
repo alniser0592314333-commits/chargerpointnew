@@ -1189,6 +1189,7 @@ export const SyncCenter: React.FC = () => {
             item.status !== 'accepted' &&
             item.status !== 'syncing' &&
             !protectedPaymentIds.has(item.commandId) &&
+            !isPaymentProofRequiredOutboxCommand(item) &&
             isBinRequiredOutboxCommand(item)
           )
           .map(item => item.commandId);
