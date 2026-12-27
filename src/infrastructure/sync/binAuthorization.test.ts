@@ -134,6 +134,7 @@ describe('payment proof barrier', () => {
       commandType: 'POST_PAYMENT',
       status: 'rejected',
       retryCount: 1,
+      lastError: 'PAYMENT_PROOF_REQUIRED: inconclusive',
       payload: { requiresBinAuthorization: true },
     };
     expect(isPaymentOutboxCommandType(item.commandType)).toBe(true);
