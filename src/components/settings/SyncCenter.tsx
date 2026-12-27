@@ -283,10 +283,14 @@ export const SyncCenter: React.FC = () => {
 
   // Includes legacy payment commands rejected by the server without a BIN.
   const binRequiredItems = useMemo(
-    () => ownedOutboxRecords.filter(item =>
-      item.status !== 'accepted' && item.status !== 'syncing' && isBinRequiredOutboxCommand(item)
-    ),
-    [ownedOutboxRecords]
+    () => ownedOutboxRecords.filter(item => {
+      if (item.status === 'accepted' || item.status === 'syncing' || !isBinRequiredOutboxCommand(item)) return false;
+      const paymentProofPending = item.commandType === 'CREATE_PAYMENT' &&
+        isPaymentReconciliationCandidate(item, activeHistoryByCommand.get(item.commandId)?.attemptCount) &&
+        !/^PAYMENT_ABSENCE_VERIFIED:/i.test(String(item.lastError || ''));
+      return !paymentProofPending;
+    }),
+    [ownedOutboxRecords, activeHistoryByCommand]
   );
   const binRequiredCount = binRequiredItems.length;
 
