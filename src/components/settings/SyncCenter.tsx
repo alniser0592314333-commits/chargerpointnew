@@ -890,8 +890,11 @@ export const SyncCenter: React.FC = () => {
 
       // Pull first so diagnosis compares the local queue with the latest canonical server state.
       await runSchedulerPass();
+      // Every command/day is attempted at most once per run; budget scales with the
+      // actual queue instead of imposing a small fixed number of repair waves.
+      const maxRepairPasses = Math.max(8, (await localDb.listOutbox()).length * 3 + 8);
 
-      for (let pass = 0; pass < 8; pass++) {
+      for (let pass = 0; pass < maxRepairPasses; pass++) {
         let didWork = false;
         let outbox = await localDb.listOutbox();
 
