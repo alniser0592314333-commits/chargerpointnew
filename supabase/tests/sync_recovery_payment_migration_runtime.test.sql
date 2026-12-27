@@ -130,7 +130,7 @@ VALUES (
 
 SET ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', FALSE);
-DO $
+DO $$
 DECLARE
   result JSONB;
 BEGIN
@@ -147,7 +147,7 @@ BEGIN
      OR result ? 'safeToRetry' THEN
     RAISE EXCEPTION 'A same-actor command ID used by another command type must not be retryable, got %', result;
   END IF;
-END $;
+END $$;
 RESET ROLE;
 
 -- An existing payment row without its idempotency record must never be treated
