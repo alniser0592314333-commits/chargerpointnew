@@ -621,9 +621,13 @@ export class SyncEngine {
     const outboxItems = await localDb.listOutbox();
     let count = 0;
     for (const item of outboxItems) {
+      const history = item.commandType === 'CREATE_PAYMENT'
+        ? await localDb.getHistoryByCommandId(item.commandId)
+        : null;
+      const paymentProofRequired = isPaymentProofRequiredOutboxCommand(item, history?.attemptCount);
       if (
         !isBinRequiredOutboxCommand(item) &&
-        !isPaymentProofRequiredOutboxCommand(item) && (
+        !paymentProofRequired && (
         item.status === 'syncing' ||
         // Dependency and structural blocks are explicitly re-queued so the
         // scheduler can re-evaluate them against the latest parent state.
@@ -637,7 +641,8 @@ export class SyncEngine {
         ))
         )
       ) {
-        const requiresPaymentProof = item.commandType === 'CREATE_PAYMENT' && (
+        const absenceAlreadyVerified = /^PAYMENT_ABSENCE_VERIFIED:/i.test(String(item.lastError || ''));
+        const requiresPaymentProof = item.commandType === 'CREATE_PAYMENT' && !absenceAlreadyVerified && (
           item.status === 'syncing' ||
           ((item.status === 'rejected' || item.status === 'conflict') && isRetryableOutboxError(item.lastError))
         );
@@ -649,7 +654,6 @@ export class SyncEngine {
           status: 'pending',
           lastError: resumedError,
         };
-        const history = await localDb.getHistoryByCommandId(item.commandId);
         const nextHistory = history ? {
           ...history,
           state: 'PENDING' as const,
@@ -1126,13 +1130,23 @@ export class SyncEngine {
           });
         }
 
+        const paymentHistoryByCommandId = new Map<string, SyncHistoryRecord | null>();
+        await Promise.all(outboxItems
+          .filter(item => item.commandType === 'CREATE_PAYMENT')
+          .map(async item => {
+            paymentHistoryByCommandId.set(
+              item.commandId,
+              await localDb.getHistoryByCommandId(item.commandId)
+            );
+          })
+        );
         const activePurchaseAdminId = getActiveAdminIdForPurchaseSync();
         const candidates = outboxItems.filter(
           i =>
             (!isPurchaseOutboxCommand(i.commandType) || Boolean(activePurchaseAdminId && i.actorAdminId === activePurchaseAdminId)) &&
             !processedInCycle.has(i.commandId) &&
             !isBinRequiredOutboxCommand(i) &&
-            !isPaymentProofRequiredOutboxCommand(i) &&
+            !isPaymentProofRequiredOutboxCommand(i, paymentHistoryByCommandId.get(i.commandId)?.attemptCount) &&
             (i.status === 'pending' ||
               (i.status === 'blocked' && !isMissingBusinessDayError(i.lastError)) ||
               i.status === 'syncing' ||
