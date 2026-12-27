@@ -8,12 +8,16 @@ import {
   refreshStoreFromRemote,
 } from '../components/pages/dayOrdersStore';
 import { localDb } from '../infrastructure/localDb/localDb';
+import { authService } from '../services/auth/authService';
+import { setTestAppAuthSession } from './utils/testSetup';
 import * as fs from 'fs';
 import * as path from 'path';
 
 describe('CENTRAL SYNC BRIDGE ENFORCEMENT & COALESCING AUDIT', () => {
   beforeEach(async () => {
     if (typeof localStorage !== 'undefined') localStorage.clear();
+    await authService.logout();
+    setTestAppAuthSession();
     await clearAllOperationalData();
     await localDb.clearLocalResetMarker();
     resetStoreMemory();
