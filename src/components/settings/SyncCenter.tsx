@@ -8,6 +8,7 @@ import { Modal } from '../ui/Modal';
 import { localDb, OutboxRecord, SyncHistoryRecord } from '../../infrastructure/localDb/localDb';
 import { isSafeTransportRetryError, syncEventEmitter } from '../../infrastructure/sync/syncEngine';
 import { globalSyncBridge } from '../../infrastructure/sync/syncBridge';
+import { reconcileAlreadyAppliedPayment } from '../../infrastructure/sync/syncRecovery';
 import { downloadSyncFailureBundle } from '../../infrastructure/sync/syncDiagnosticExport';
 import { clearSyncDiagnosticJournal } from '../../infrastructure/sync/syncDiagnosticJournal';
 import { authService } from '../../services/auth/authService';
@@ -806,6 +807,94 @@ export const SyncCenter: React.FC = () => {
     }
   };
 
+  // One-click repair: reconcile already-applied payments with server proof first,
+  // then retry only transport roots using the existing command IDs and payloads.
+  const handleRepairAll = async () => {
+    if (!isOnline) {
+      showToast(locale === 'ar' ? 'يلزم الاتصال بالإنترنت للإصلاح.' : 'An internet connection is required for repair.', 'error');
+      return;
+    }
+
+    try {
+      const currentSession = await authService.getCurrentSession();
+      const currentAdminId = String((currentSession as any)?.userId ?? (currentSession as any)?.id ?? '');
+      if (!currentAdminId) {
+        showToast(locale === 'ar' ? 'تعذر التحقق من الحساب الحالي؛ لم نغيّر أي عملية.' : 'Could not verify the active account; no commands were changed.', 'error');
+        return;
+      }
+      setActiveAdminId(currentAdminId);
+
+      const outbox = await localDb.listOutbox();
+      const paymentConflicts = outbox.filter(item =>
+        item.actorAdminId === currentAdminId &&
+        item.commandType === 'CREATE_PAYMENT' &&
+        ['rejected', 'conflict'].includes(item.status) &&
+        /IDEMPOTENCY_CONFLICT|Idempotency Conflict/i.test(String(item.lastError || ''))
+      );
+      let reconciledPayments = 0;
+      let unresolvedPayments = 0;
+
+      if (paymentConflicts.length > 0) {
+        setIsSyncing(true);
+        try {
+          for (const item of paymentConflicts) {
+            const result = await reconcileAlreadyAppliedPayment(item.commandId, currentAdminId);
+            if (result.success) reconciledPayments++;
+            else unresolvedPayments++;
+          }
+        } finally {
+          await refreshSyncData();
+          setIsSyncing(false);
+        }
+      }
+
+      const safeTransportRoots = outbox.filter(item =>
+        item.actorAdminId === currentAdminId &&
+        item.status === 'rejected' &&
+        isSafeTransportRetryError(item.lastError) &&
+        !isMissingBusinessDayRecoveryItem(item) &&
+        !isBinRequiredOutboxCommand(item)
+      );
+
+      if (safeTransportRoots.length > 0) {
+        await handleRetryFailedOldestFirst();
+      } else if (reconciledPayments > 0) {
+        setIsSyncing(true);
+        try {
+          await globalSyncBridge.requestManualSync();
+        } finally {
+          await refreshSyncData();
+          setIsSyncing(false);
+        }
+      } else if (paymentConflicts.length === 0) {
+        showToast(locale === 'ar' ? 'لا توجد عمليات إصلاح آمن جاهزة حالياً.' : 'No safely repairable commands are ready.', 'info');
+      }
+
+      if (reconciledPayments > 0) {
+        showToast(
+          locale === 'ar'
+            ? 'تمت مطابقة ' + reconciledPayments + ' دفعة منفذة على الخادم دون إعادة إنشائها.'
+            : reconciledPayments + ' already-processed payment(s) were reconciled without replay.',
+          'success'
+        );
+      }
+      if (unresolvedPayments > 0) {
+        showToast(
+          locale === 'ar'
+            ? 'تعذر إثبات ' + unresolvedPayments + ' تعارض دفع من سجل الخادم؛ بقيت محمية ولم نعد إرسالها.'
+            : unresolvedPayments + ' payment conflict(s) could not be proven on the server and were left untouched.',
+          'error'
+        );
+      }
+    } catch (err: any) {
+      console.error('One-click sync repair failed:', err);
+      showToast(err?.message || (locale === 'ar' ? 'تعذر إكمال إصلاح المزامنة.' : 'Sync repair could not be completed.'), 'error');
+    } finally {
+      await refreshSyncData();
+      setIsSyncing(false);
+    }
+  };
+
   // Handle Manual Pull-only Reload
   const handleReloadLatestData = async () => {
     try {
@@ -1114,7 +1203,7 @@ export const SyncCenter: React.FC = () => {
       </div>
 
       {/* Flat synchronization status section */}
-      <SyncRepairPanel records={outboxRecords} historyRecords={historyRecords} adminId={activeAdminId} locale={locale} online={isOnline} busy={isSyncing} onRepairTransport={handleRetryFailedOldestFirst} />
+      <SyncRepairPanel records={outboxRecords} historyRecords={historyRecords} adminId={activeAdminId} locale={locale} online={isOnline} busy={isSyncing} onRepairAll={handleRepairAll} />
 
       <div className="py-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
