@@ -38,6 +38,15 @@ const proof = {
 } as VerifyProcessedPaymentRecoveryResult;
 
 describe('authoritative applied-payment reconciliation evidence', () => {
+  it('does not offer replay for a payment intentionally removed with its deleted customer', () => {
+    const deletedCustomerPayment = {
+      ...command,
+      status: 'rejected',
+      lastError: 'PAYMENT_PROOF_REQUIRED: PAYMENT_REMOVED_WITH_DELETED_CUSTOMER',
+    } as OutboxRecord;
+    expect(isPaymentReconciliationCandidate(deletedCustomerPayment, 2)).toBe(false);
+  });
+
   it('accepts the exact server proof for legacy POST_PAYMENT commands', () => {
     const legacyPostPayment = { ...command, commandType: 'POST_PAYMENT' } as OutboxRecord;
     expect(verifyAppliedPaymentEvidence(legacyPostPayment, proof, 'admin-1')).toEqual({ valid: true });
