@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { clearTransientBinCredential, isBinRequiredOutboxCommand, setTransientBinCredential } from '../../infrastructure/sync/binAuthorization';
+import { clearTransientBinCredential, isBinRequiredOutboxCommand, isPaymentProofRequiredOutboxCommand, setTransientBinCredential } from '../../infrastructure/sync/binAuthorization';
 import { SyncRepairPanel } from './SyncRepairPanel';
 import { useI18n } from '../../i18n/i18nContext';
 import { useToast } from '../ui/Toast';
