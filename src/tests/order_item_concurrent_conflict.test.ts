@@ -6,7 +6,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { localDb } from '../infrastructure/localDb/localDb';
 import { SyncEngine, ServerSyncTransport, SyncCommandRequest, SyncCommandResponse, SyncPullResponse, ChangeLogEntry } from '../infrastructure/sync/syncEngine';
-import { initializeCanonicalSyncState } from './utils/testSetup';
+import { initializeCanonicalSyncState, setTestAppAuthSession } from './utils/testSetup';
 import { setTransientBinCredential } from '../infrastructure/sync/binAuthorization';
 
 interface ServerOrderItem {
@@ -163,6 +163,9 @@ describe('Multi-Device Same-Order-Item Concurrent Conflict Integration Suite', (
     serverTransport = new AuthoritativeConcurrentServerTransport();
     await localDb.clear();
     await initializeCanonicalSyncState();
+    setTestAppAuthSession();
+    const session = JSON.parse(localStorage.getItem('app_auth_session') || '{}');
+    localStorage.setItem('app_auth_session', JSON.stringify({ ...session, userId: 'admin_1' }));
     await localDb.setSyncState({
       table: 'global',
       lastAppliedChangeSequence: 0,
@@ -233,6 +236,10 @@ describe('Multi-Device Same-Order-Item Concurrent Conflict Integration Suite', (
       'admin_2',
       initialExpectedVersion
     );
+    const activeSessionadmin_2 = JSON.parse(localStorage.getItem('app_auth_session') || '{}');
+    localStorage.setItem('app_auth_session', JSON.stringify({ ...activeSessionadmin_2, userId: 'admin_2' }));
+    const activeSessionadmin_2 = JSON.parse(localStorage.getItem('app_auth_session') || '{}');
+    localStorage.setItem('app_auth_session', JSON.stringify({ ...activeSessionadmin_2, userId: 'admin_2' }));
     const syncResB = await engineB.synchronize();
     expect(syncResB.pushed).toBe(0);
     const cancelRecordB = await localDb.getOutbox(cmdCancelId);
@@ -283,6 +290,8 @@ describe('Multi-Device Same-Order-Item Concurrent Conflict Integration Suite', (
       'admin_1',
       initialExpectedVersion
     );
+    const activeSessionadmin_1 = JSON.parse(localStorage.getItem('app_auth_session') || '{}');
+    localStorage.setItem('app_auth_session', JSON.stringify({ ...activeSessionadmin_1, userId: 'admin_1' }));
     const syncResA = await engineA.synchronize();
     expect(syncResA.pushed).toBe(0);
     const deliverRecordA = await localDb.getOutbox(cmdDeliverId);
