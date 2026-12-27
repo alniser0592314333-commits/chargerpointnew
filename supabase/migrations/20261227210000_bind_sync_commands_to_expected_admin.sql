@@ -20,6 +20,11 @@ DECLARE
 BEGIN
     PERFORM public.assert_my_account_session_active();
 
+    IF NOT (COALESCE(p_payload, '{}'::jsonb) ? '_expectedActorAdminId') THEN
+        RAISE EXCEPTION 'EXPECTED_ACTOR_ADMIN_ID_REQUIRED'
+            USING ERRCODE = 'P0001';
+    END IF;
+
     IF COALESCE(p_payload, '{}'::jsonb) ? '_expectedActorAdminId' THEN
         BEGIN
             v_expected_actor_admin_id := NULLIF(p_payload->>'_expectedActorAdminId', '')::uuid;
