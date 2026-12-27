@@ -24,6 +24,18 @@ CREATE TABLE public.admins (
   auth_user_id UUID UNIQUE NOT NULL,
   is_active BOOLEAN NOT NULL DEFAULT TRUE
 );
+CREATE TABLE public.customers (
+  id UUID PRIMARY KEY
+);
+CREATE TABLE public.change_log (
+  sequence_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  entity_type TEXT NOT NULL,
+  entity_id UUID NOT NULL,
+  action TEXT NOT NULL,
+  payload JSONB NOT NULL DEFAULT '{}'::JSONB,
+  version INTEGER,
+  changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 CREATE OR REPLACE FUNCTION public.execute_canonical_sync_command(
   p_command_id UUID,
   p_command_type TEXT,
