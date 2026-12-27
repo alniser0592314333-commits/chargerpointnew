@@ -8,7 +8,7 @@ import { Modal } from '../ui/Modal';
 import { localDb, OutboxRecord, SyncHistoryRecord } from '../../infrastructure/localDb/localDb';
 import { isSafeTransportRetryError, syncEventEmitter } from '../../infrastructure/sync/syncEngine';
 import { globalSyncBridge } from '../../infrastructure/sync/syncBridge';
-import { reconcileAlreadyAppliedPayment } from '../../infrastructure/sync/syncRecovery';
+import { getOldestFirstSafeTransportRetryPrefix, reconcileAlreadyAppliedPayment } from '../../infrastructure/sync/syncRecovery';
 import { downloadSyncFailureBundle } from '../../infrastructure/sync/syncDiagnosticExport';
 import { clearSyncDiagnosticJournal } from '../../infrastructure/sync/syncDiagnosticJournal';
 import { authService } from '../../services/auth/authService';
@@ -729,15 +729,12 @@ export const SyncCenter: React.FC = () => {
       }
       setActiveAdminId(currentAdminId);
       const outbox = await localDb.listOutbox();
-      const failedCommands = outbox
-        .filter((item) =>
-          item.status === 'rejected' &&
-          item.actorAdminId === currentAdminId &&
-          isSafeTransportRetryError(item.lastError) &&
-          !isMissingBusinessDayRecoveryItem(item) &&
-          !isBinRequiredOutboxCommand(item)
-        )
-        .sort((a, b) => new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime());
+      const failedCommands = getOldestFirstSafeTransportRetryPrefix(
+        outbox,
+        currentAdminId,
+        isMissingBusinessDayRecoveryItem,
+        isBinRequiredOutboxCommand
+      );
 
       if (failedCommands.length === 0) {
         showToast(
@@ -745,28 +742,6 @@ export const SyncCenter: React.FC = () => {
             ? 'لا توجد عمليات نقل فاشلة آمنة لإعادة المحاولة. التعارضات وأخطاء الصلاحيات والتحقق تحتاج مراجعة منفصلة.'
             : 'No safely retryable transport failures. Conflicts, authorization, and validation errors require separate review.',
           'info'
-        );
-        return;
-      }
-
-      // Do not skip an older command that needs credentials or belongs to a
-      // previous reset generation; newer failed commands must not overtake it.
-      const first = failedCommands[0];
-      if (isBinRequiredOutboxCommand(first)) {
-        showToast(
-          locale === 'ar'
-            ? `أقدم عملية فاشلة (${first.commandId}) تحتاج BIN. أدخل BIN من قسم العمليات التي تحتاج BIN أولاً.`
-            : `The oldest failed command (${first.commandId}) requires a BIN. Authorize it in the BIN section first.`,
-          'error'
-        );
-        return;
-      }
-      if (String(first.lastError || '').includes('RESET_GENERATION_MISMATCH')) {
-        showToast(
-          locale === 'ar'
-            ? 'أقدم عملية فاشلة من جيل مزامنة قديم ولا يجوز إعادة إرسالها تلقائياً.'
-            : 'The oldest failed command belongs to an older reset generation and cannot be retried automatically.',
-          'error'
         );
         return;
       }
