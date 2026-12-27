@@ -597,7 +597,7 @@ export const SyncCenter: React.FC = () => {
     try {
       const outbox = await localDb.listOutbox();
       const target = outbox.find((o) => o.commandId === commandId);
-      if (!target || !['blocked', 'rejected', 'conflict'].includes(target.status)) return;
+      if (!target || target.status !== 'blocked') return;
       const targetHistory = await localDb.getHistoryByCommandId(commandId);
       const paymentNeedsProof = isPaymentReconciliationCandidate(
         target,
