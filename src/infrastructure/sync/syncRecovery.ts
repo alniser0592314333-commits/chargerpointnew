@@ -266,6 +266,7 @@ export function getOldestFirstSafeTransportRetries(
     .filter(command =>
       command.actorAdminId === activeAdminId &&
       command.status === 'rejected' &&
+      command.commandType !== 'CREATE_PAYMENT' &&
       (!includeCommandIds || includeCommandIds.has(command.commandId)) &&
       isSafeTransportRetryError(command.lastError) &&
       !isMissingBusinessDay(command) &&
