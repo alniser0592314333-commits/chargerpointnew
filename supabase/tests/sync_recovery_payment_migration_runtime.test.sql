@@ -161,6 +161,41 @@ BEGIN
 END $$;
 RESET ROLE;
 
+-- A processed idempotency row without its payment row is a server integrity
+-- mismatch, not proof of absence. The RPC must explain it and never allow replay.
+INSERT INTO public.processed_commands (command_id, command_type, actor_admin_id, result_payload, processed_at)
+VALUES (
+  'fefefefe-9999-4999-8999-999999999999',
+  'POST_PAYMENT',
+  '11111111-1111-4111-8111-111111111111',
+  '{"paymentId":"fefefefe-8888-4888-8888-888888888888"}'::jsonb,
+  '2026-12-01T13:47:48Z'
+);
+
+SET ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', FALSE);
+DO $
+DECLARE
+  result JSONB;
+BEGIN
+  result := public.verify_processed_payment_for_sync_recovery(
+    'fefefefe-9999-4999-8999-999999999999',
+    'fefefefe-8888-4888-8888-888888888888',
+    '44444444-4444-4444-8444-444444444444',
+    1300,
+    'CASH',
+    'legacy missing row'
+  );
+  IF result->>'verified' <> 'false'
+     OR result->>'reason' <> 'PROCESSED_COMMAND_WITHOUT_PAYMENT'
+     OR result->>'paymentRowCount' <> '0'
+     OR result->>'ledgerEntryCount' <> '0'
+     OR result ? 'safeToRetry' THEN
+    RAISE EXCEPTION 'A processed command without payment/ledger rows must remain protected, got %', result;
+  END IF;
+END $;
+RESET ROLE;
+
 -- A command ID already consumed by another command type for the same actor
 -- is also a collision, not proof that a payment command may safely reuse it.
 INSERT INTO public.processed_commands (command_id, command_type, actor_admin_id, result_payload, processed_at)
