@@ -66,10 +66,54 @@ BEGIN
     'CASH',
     'cash received'
   );
-  IF result->>'verified' <> 'false' OR result->>'reason' <> 'PROCESSED_COMMAND_NOT_FOUND' THEN
+  IF result->>'verified' <> 'false' OR result->>'reason' <> 'PAYMENT_AND_PROCESSED_COMMAND_NOT_FOUND' THEN
     RAISE EXCEPTION 'A different admin must not see another admin command, got %', result;
   END IF;
 END $$;
+RESET ROLE;
+
+-- An existing payment row without its idempotency record must never be treated
+-- as absent and replayed. A command with neither record is the only safe absence proof.
+INSERT INTO public.payments (id, command_id, customer_id, amount_minor, payment_method, reference, actor_admin_id, created_at)
+VALUES (
+  '88888888-8888-4888-8888-888888888888',
+  '99999999-9999-4999-8999-999999999999',
+  '44444444-4444-4444-8444-444444444444',
+  1300,
+  'CASH',
+  'cash received',
+  '11111111-1111-4111-8111-111111111111',
+  '2026-12-01T13:47:49Z'
+);
+
+SET ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', FALSE);
+DO $
+DECLARE
+  result JSONB;
+BEGIN
+  result := public.verify_processed_payment_for_sync_recovery(
+    '99999999-9999-4999-8999-999999999999',
+    '44444444-4444-4444-8444-444444444444',
+    1300,
+    'CASH',
+    'cash received'
+  );
+  IF result->>'verified' <> 'false' OR result->>'reason' <> 'PAYMENT_EXISTS_WITHOUT_PROCESSED_COMMAND' THEN
+    RAISE EXCEPTION 'An orphan payment row must not be treated as safe absence, got %', result;
+  END IF;
+
+  result := public.verify_processed_payment_for_sync_recovery(
+    'aaaaaaaa-9999-4999-8999-999999999999',
+    '44444444-4444-4444-8444-444444444444',
+    1300,
+    'CASH',
+    'cash received'
+  );
+  IF result->>'verified' <> 'false' OR result->>'reason' <> 'PAYMENT_AND_PROCESSED_COMMAND_NOT_FOUND' OR result->>'safeToRetry' <> 'true' THEN
+    RAISE EXCEPTION 'Only proven absence of both records may be marked safe to retry, got %', result;
+  END IF;
+END $;
 RESET ROLE;
 
 INSERT INTO public.financial_ledger (id, event_type, amount_minor, customer_id, actor_admin_id, reference_id)
