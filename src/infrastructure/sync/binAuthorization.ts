@@ -73,7 +73,7 @@ export const isBinRequiredOutboxCommand = (item: BinRequiredOutboxItem): boolean
     payload.requiresBinAuthorization === true ||
     payload.deferBinVerification === true ||
     error === 'BIN_REQUIRED' ||
-    /BIN is required/i.test(error) ||
+    /BIN is required|Invalid BIN|BIN_INVALID/i.test(error) ||
     /Authorization required:\s*BIN/i.test(error)
   );
 };
