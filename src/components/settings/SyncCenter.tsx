@@ -717,12 +717,20 @@ export const SyncCenter: React.FC = () => {
       }
 
       for (const target of selected) {
+        const latestSession = await authService.getCurrentSession();
+        if (String((latestSession as any)?.userId ?? (latestSession as any)?.id ?? '') !== currentAdminId) {
+          throw new Error('ACCOUNT_CHANGED_DURING_BIN_AUTHORIZATION');
+        }
         const payload = redactAuthorizationSecretsForSyncCenter(target.payload);
         target.payload = { ...payload, requiresBinAuthorization: true };
         setTransientBinCredential(target.commandId, currentAdminId, normalizedBin);
         await transitionOutboxToPending(target);
       }
 
+      const syncSession = await authService.getCurrentSession();
+      if (String((syncSession as any)?.userId ?? (syncSession as any)?.id ?? '') !== currentAdminId) {
+        throw new Error('ACCOUNT_CHANGED_DURING_BIN_AUTHORIZATION');
+      }
       setSelectedBinCommandIds([]);
       setBinInput('');
       await refreshSyncData();
