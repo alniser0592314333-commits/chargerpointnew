@@ -1208,7 +1208,7 @@ export const SyncCenter: React.FC = () => {
       </div>
 
       {/* Flat synchronization status section */}
-      <SyncRepairPanel records={outboxRecords} historyRecords={historyRecords} adminId={activeAdminId} locale={locale} online={isOnline} busy={isSyncing} onRepairAll={handleRepairAll} />
+      <SyncRepairPanel records={outboxRecords} historyRecords={historyRecords} adminId={activeAdminId} locale={locale} online={isOnline} busy={isSyncing} onRepairAll={handleRepairAll} onRecoverDay={handleRecoverMissingBusinessDay} onAuthorizeBin={handleProvideBinForCommands} onExportDiagnostics={handleExportDiagnostics} />
 
       <div className="py-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
