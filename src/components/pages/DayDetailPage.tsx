@@ -92,7 +92,7 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [repairStates, setRepairStates] = useState<Record<string, 'waiting' | 'syncing' | 'synced' | 'failed'>>({});
   const [repairProgress, setRepairProgress] = useState({ completed: 0, total: 0, complete: false, error: '' });
-  const repairRunStarted = useRef(false);
+  const repairRunKey = useRef('');
 
   const loadOrders = useCallback(async (isActive: () => boolean = () => true) => {
     let data: UIDayOrderDetail[];
@@ -140,8 +140,9 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
   }, [loadOrders, storeVersion, debtWarningVersion]);
 
   useEffect(() => {
-    if (!syncRepairMode || repairRunStarted.current) return;
-    repairRunStarted.current = true;
+    const currentRepairRunKey = syncRepairDayId ? syncRepairDayId + ':' + dayId : '';
+    if (!syncRepairMode || !currentRepairRunKey || repairRunKey.current === currentRepairRunKey) return;
+    repairRunKey.current = currentRepairRunKey;
     let active = true;
     const runDayRepairSync = async () => {
       let releaseBackgroundSync: (() => void) | null = null;
@@ -167,11 +168,9 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
           throw new Error('قائمة الطلبات المحلية غير مكتملة؛ لم نبدأ المزامنة حتى لا نعلن نجاحاً ناقصاً.');
         }
         if (active) {
-          setRepairProgress({ completed: 0, total: ordered.length, complete: marker.state === 'COMPLETE', error: '' });
-          setRepairStates(Object.fromEntries(ordered.map(order => [order.id, marker.state === 'COMPLETE' ? 'synced' : 'waiting'])));
+          setRepairProgress({ completed: 0, total: ordered.length, complete: false, error: '' });
+          setRepairStates(Object.fromEntries(ordered.map(order => [order.id, 'waiting'])));
         }
-        if (marker.state === 'COMPLETE') return;
-
         const remoteDays = await readAuthoritativeSyncCollection('business_days');
         const remoteDay = remoteDays.find(row => String(row.id) === dayId);
         if (!remoteDay || String(remoteDay.business_date || remoteDay.businessDate || '') !== String(marker.date || '') ||
