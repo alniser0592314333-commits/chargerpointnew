@@ -9,6 +9,7 @@ import {
 } from '../infrastructure/sync/syncEngine';
 import { initializeCanonicalSyncState, setTestAppAuthSession } from './utils/testSetup';
 import { isExplicitlyOpenBusinessDay, matchesExpectedOrderItems } from '../infrastructure/sync/dayRepairService';
+import { isMissingDayCommand } from '../components/settings/SyncErrorRepairPage';
 
 describe('Day repair scoped synchronization', () => {
   it('verifies order item IDs and key fields, not only the item count', () => {
@@ -42,6 +43,45 @@ describe('Day repair scoped synchronization', () => {
       { ...matchingRows[1] },
       { ...matchingRows[1] },
     ], 'order-1', expected)).toBe(false);
+  });
+
+  it('discovers missing-day dependencies on ADD_ORDER_ITEM using its local parent order', () => {
+    const parent = {
+      commandId: 'open-day-command',
+      commandType: 'OPEN_DAY',
+      aggregateType: 'business_days',
+      aggregateId: 'local-day-1',
+      payload: { id: 'local-day-1' },
+      actorAdminId: 'admin-1',
+      status: 'blocked',
+    } as any;
+    const addItem = {
+      commandId: 'add-item-command',
+      commandType: 'ADD_ORDER_ITEM',
+      aggregateType: 'order_items',
+      aggregateId: 'item-1',
+      payload: { orderId: 'order-1' },
+      actorAdminId: 'admin-1',
+      status: 'blocked',
+      dependencyCommandId: 'open-day-command',
+    } as any;
+    const localOrders = [{ id: 'order-1', dayId: 'local-day-1' }];
+    expect(isMissingDayCommand(addItem, null, new Map([[parent.commandId, parent]]), localOrders)).toBe(true);
+    expect(isMissingDayCommand(addItem, null, new Map([[parent.commandId, parent]]), [])).toBe(false);
+  });
+
+  it('classifies explicit missing business day failures without requiring a dependency record', () => {
+    const failedCreate = {
+      commandId: 'create-order-command',
+      commandType: 'CREATE_ORDER',
+      aggregateType: 'orders',
+      aggregateId: 'order-1',
+      payload: { dayId: 'local-day-1' },
+      actorAdminId: 'admin-1',
+      status: 'rejected',
+      lastError: 'MISSING_BUSINESS_DAY',
+    } as any;
+    expect(isMissingDayCommand(failedCreate, null, new Map(), [])).toBe(true);
   });
 
   it('requires explicit evidence that the server business day is open', () => {
