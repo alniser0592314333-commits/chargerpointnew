@@ -616,6 +616,109 @@ describe('canonical business-day ID reconciliation', () => {
   });
 
 
+  it('leaves payment commands, overlays, and mutation snapshots untouched during day recovery', async () => {
+    const engine = new SyncEngine({
+      pushCommand: async (): Promise<SyncCommandResponse> => ({ success: true, rpcReached: true }),
+      pullChanges: async (cursor: number): Promise<SyncPullResponse> => ({
+        changes: [],
+        latestSequence: cursor,
+        serverResetGeneration: 1,
+      }),
+    });
+    await engine.queueCommand(
+      'independent-payment-command',
+      'CREATE_PAYMENT',
+      'payments',
+      'payment-1',
+      {
+        id: 'payment-1',
+        orderId: 'local-order-id',
+        dayId: 'local-day-id',
+        amount: 125,
+        currency: 'ILS',
+      },
+      'device-1',
+      'admin-1'
+    );
+    const paymentCommand = await localDb.getOutbox('independent-payment-command');
+    paymentCommand!.status = 'blocked';
+    paymentCommand!.lastError = 'PAYMENT_REQUIRES_REVIEW';
+    await localDb.saveOutbox(paymentCommand!);
+    const paymentHistory = await localDb.getHistoryByCommandId('independent-payment-command');
+    paymentHistory!.state = 'BLOCKED';
+    paymentHistory!.errorMessage = 'PAYMENT_REQUIRES_REVIEW';
+    await localDb.saveHistory(paymentHistory!);
+    await localDb.saveOverlay({
+      commandId: 'independent-payment-command',
+      mutationKey: 'payment:payment-1',
+      entityType: 'payments',
+      entityId: 'payment-1',
+      operation: 'CREATE',
+      entityPayload: {
+        id: 'payment-1',
+        orderId: 'local-order-id',
+        dayId: 'local-day-id',
+        amount: 125,
+        currency: 'ILS',
+      },
+      sequence: await localDb.getNextSequence(),
+      createdAt: '2026-12-26T06:10:00.000Z',
+      status: 'PENDING',
+    });
+    await localDb.saveMutationSnapshot({
+      commandId: 'independent-payment-command',
+      createdAt: '2026-12-26T06:10:00.000Z',
+      records: [{
+        table: 'payments',
+        id: 'payment-1',
+        existed: false,
+        data: null,
+      }],
+    });
+
+    await engine.queueCommand(
+      'other-account-payment-command',
+      'CREATE_PAYMENT',
+      'payments',
+      'other-payment-1',
+      {
+        id: 'other-payment-1',
+        orderId: 'other-order-id',
+        dayId: 'local-day-id',
+        amount: 80,
+        currency: 'ILS',
+      },
+      'device-2',
+      'admin-2'
+    );
+    const beforeOtherAccountPayment = await localDb.getOutbox('other-account-payment-command');
+    const beforeOutbox = await localDb.getOutbox('independent-payment-command');
+    const beforeHistory = await localDb.getHistoryByCommandId('independent-payment-command');
+    const beforeOverlay = await localDb.getOverlay('independent-payment-command');
+    const beforeSnapshot = await localDb.getMutationSnapshot('independent-payment-command');
+
+    await reconcileAcceptedBusinessDay({
+      commandId: 'recovered-day-command',
+      actorAdminId: 'admin-1',
+      commandType: 'OPEN_DAY',
+      aggregateType: 'business_days',
+      aggregateId: 'local-day-id',
+      payload: { id: 'local-day-id', businessDate: '2026-12-26' },
+      status: 'accepted',
+      createdAt: '2026-12-26T06:00:00.000Z',
+    } as any, {
+      success: true,
+      result: { businessDayId: 'server-day-id' },
+      rpcReached: true,
+    });
+
+    expect(await localDb.getOutbox('independent-payment-command')).toEqual(beforeOutbox);
+    expect(await localDb.getHistoryByCommandId('independent-payment-command')).toEqual(beforeHistory);
+    expect(await localDb.getOverlay('independent-payment-command')).toEqual(beforeOverlay);
+    expect(await localDb.getMutationSnapshot('independent-payment-command')).toEqual(beforeSnapshot);
+    expect(await localDb.getOutbox('other-account-payment-command')).toEqual(beforeOtherAccountPayment);
+  });
+
   it('fails closed when another admin has an outbox command referencing the same day ID', async () => {
     const engine = new SyncEngine({
       pushCommand: async (): Promise<SyncCommandResponse> => ({ success: true, rpcReached: true }),

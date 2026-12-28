@@ -616,15 +616,55 @@ export const SyncCenter: React.FC = () => {
 
       if (originalRemoteDay) {
         const originalDayClosed = Boolean(originalRemoteDay.is_closed ?? originalRemoteDay.isClosed ?? String(originalRemoteDay.status || '').toUpperCase() === 'CLOSED');
+        const originalRemoteDate = String(originalRemoteDay.business_date || originalRemoteDay.businessDate || '');
+        if (originalRemoteDate !== businessDate) {
+          throw new Error('ORIGINAL_BUSINESS_DAY_DATE_MISMATCH');
+        }
         if (originalDayClosed) {
           showToast(locale === 'ar'
             ? 'اليوم الأصلي موجود على الخادم لكنه مغلق، وليس محذوفاً. لم نغيّر الطلبات؛ افتح اليوم من إعدادات الأيام ثم أعد المزامنة.'
             : 'The original day still exists on the server but is closed, not deleted. No orders were changed; reopen the day in settings before syncing.', 'error');
           return;
         }
+
+        // The authoritative read confirms that the original parent already exists.
+        // Reconcile the local order chain against that exact server ID; do not
+        // create another OPEN_DAY or alter independent payment commands.
+        const snapshotTimestamp = new Date().toISOString();
+        const authoritativeDay = {
+          id: oldDayId,
+          businessDate: originalRemoteDate,
+          displayNumber: originalRemoteDay.display_number ?? originalRemoteDay.displayNumber,
+          status: String(originalRemoteDay.status || 'OPEN').toUpperCase(),
+          isClosed: false,
+          openedAt: originalRemoteDay.opened_at ?? originalRemoteDay.openedAt,
+          closedAt: originalRemoteDay.closed_at ?? originalRemoteDay.closedAt,
+          closedBy: originalRemoteDay.closed_by ?? originalRemoteDay.closedBy,
+          createdAt: String(originalRemoteDay.created_at || originalRemoteDay.createdAt || snapshotTimestamp),
+          updatedAt: String(originalRemoteDay.updated_at || originalRemoteDay.updatedAt || snapshotTimestamp),
+          version: Number(originalRemoteDay.version || 1),
+        };
+        await reconcileAcceptedBusinessDay({
+          commandId: '',
+          commandType: 'OPEN_DAY',
+          aggregateType: 'business_days',
+          aggregateId: oldDayId,
+          payload: { id: oldDayId, businessDate },
+          status: 'accepted',
+          retryCount: 0,
+          createdAt: snapshotTimestamp,
+          deviceId: '',
+          actorAdminId: currentAdminId,
+        } as OutboxRecord, {
+          success: true,
+          result: { businessDayId: oldDayId, businessDay: authoritativeDay },
+          rpcReached: true,
+        });
+        await refreshSyncData();
         showToast(locale === 'ar'
-          ? 'اليوم الأصلي موجود ومفتوح على الخادم. لم نغيّر شيئاً لأن سبب الرفض ليس حذف اليوم؛ صدّر ملف تشخيص المزامنة للمراجعة.'
-          : 'The original day exists and is open on the server. No changes were made because the rejection is not caused by a deleted day; export sync diagnostics for review.', 'error');
+          ? 'اليوم موجود ومؤكد على الخادم. تم تصحيح ربط الطلبات التابعة، وسيعاد فحص مزامنتها دون لمس الدفعات.'
+          : 'The day is confirmed on the server. Dependent orders were relinked and will be retried without touching payments.', 'success');
+        await globalSyncBridge.requestManualSync();
         return;
       }
       const matchingDay = matchingRemoteDay;
@@ -1250,22 +1290,10 @@ export const SyncCenter: React.FC = () => {
           }
         }
 
-        // Re-discover missing days after each sync pass; a transport retry can expose
-        // a new authoritative missing-parent error that was not visible initially.
-        outbox = await localDb.listOutbox();
-        const missingDayIds = Array.from(new Set(outbox
-          .filter(item => item.actorAdminId === currentAdminId && isMissingBusinessDayRecoveryItem(item))
-          .map(item => {
-            const payload = (item.payload || {}) as Record<string, unknown>;
-            return String(payload.dayId || payload.day_id || payload.businessDayId || payload.business_day_id || '');
-          })
-          .filter(dayId => Boolean(dayId) && !attemptedDayIds.has(dayId))));
-        for (const dayId of missingDayIds) {
-          attemptedDayIds.add(dayId);
-          await handleRecoverMissingBusinessDay(dayId);
-          didWork = true;
-        }
-
+        // Missing-business-day recovery is deliberately user-selected per day.
+        // Never sweep every affected day from the general repair action: the
+        // dedicated day card invokes handleRecoverMissingBusinessDay(dayId) for
+        // exactly one selected parent and its dependent order/item chain.
         // Retry every safe transport root once in this repair run. The dependency
         // scheduler preserves FIFO within causal order/customer streams while allowing
         // independent aggregates to continue past an unrelated permanent blocker.

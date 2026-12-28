@@ -1608,7 +1608,16 @@ export const reconcileAcceptedBusinessDay = async (
     throw new Error('OPEN_DAY_AUTHORITATIVE_SNAPSHOT_MISMATCH');
   }
   const rawOutboxRecords = await localDb.listOutbox();
+  const isFinancialCommand = (record: OutboxRecord): boolean => {
+    const aggregateType = String(record.aggregateType || '').toLowerCase();
+    const commandType = String(record.commandType || '').toUpperCase();
+    return (
+      ['payments', 'payment', 'payment_allocations', 'paymentallocations', 'financial_ledger', 'financialledger'].includes(aggregateType) ||
+      /PAYMENT|LEDGER/.test(commandType)
+    );
+  };
   const referencesTargetDay = (record: OutboxRecord): boolean => {
+    if (isFinancialCommand(record)) return false;
     const recordPayload = (record.payload || {}) as Record<string, any>;
     const explicitDayReference = [
       recordPayload.dayId,
@@ -1676,6 +1685,9 @@ export const reconcileAcceptedBusinessDay = async (
   const historiesToUpdate: SyncHistoryRecord[] = [];
   for (const record of allOutboxRecords) {
     if (record.commandId === command.commandId) continue;
+    // Financial commands may reference a day for reporting, but are not part
+    // of structural day recovery and must never be rewritten by this operation.
+    if (isFinancialCommand(record)) continue;
     const currentPayload = record.payload && typeof record.payload === 'object'
       ? record.payload as Record<string, any>
       : {};
