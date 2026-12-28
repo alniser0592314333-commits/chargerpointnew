@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Activity, RefreshCw, ShieldCheck, Wrench } from 'lucide-react';
 import { useI18n } from '../../i18n/i18nContext';
 import { SyncCenter } from './SyncCenter';
@@ -20,6 +20,10 @@ export const SyncCenterPage: React.FC<SyncCenterPageProps> = ({
   const { locale } = useI18n();
   const ar = locale === 'ar';
   const [section, setSection] = useState<SyncSection>(initialSection);
+
+  useEffect(() => {
+    setSection(initialSection);
+  }, [initialSection]);
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-5">
