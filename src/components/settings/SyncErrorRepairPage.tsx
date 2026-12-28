@@ -4,7 +4,6 @@ import { localDb, OutboxRecord } from '../../infrastructure/localDb/localDb';
 import { authService } from '../../services/auth/authService';
 import { invokeSupabaseRpc } from '../../services/supabase/client';
 import { globalSyncBridge } from '../../infrastructure/sync/syncBridge';
-import { syncEventEmitter } from '../../infrastructure/sync/syncEngine';
 import { getLocalBusinessDateStr } from '../../utils/dateFormatter';
 import { getOrdersForDay, reconcileAcceptedBusinessDay, restoreMissingBusinessDay } from '../pages/dayOrdersStore';
 import { useI18n } from '../../i18n/i18nContext';
@@ -16,6 +15,8 @@ type RepairOrderState = 'waiting' | 'syncing' | 'synced' | 'failed';
 interface RepairOrder extends DayOrder {
   commandIds: string[];
   state: RepairOrderState;
+  shortStatus: string;
+  dependencyHint?: string;
   error?: string;
 }
 interface RepairDay {
@@ -112,10 +113,11 @@ export const SyncErrorRepairPage: React.FC = () => {
       const adminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
       if (!adminId) throw new Error('تعذر تحديد الحساب الحالي.');
       setActiveAdminId(adminId);
-      const [outbox, history, localDays] = await Promise.all([
+      const [outbox, history, localDays, metadata] = await Promise.all([
         localDb.listOutbox(),
         localDb.listHistory(),
         localDb.list<any>('businessDays'),
+        localDb.list<any>('systemMetadata'),
       ]);
       const historyByCommand = new Map(history.map(item => [item.commandId, item]));
       const owned = outbox.filter(item => item.actorAdminId === adminId);
@@ -126,6 +128,12 @@ export const SyncErrorRepairPage: React.FC = () => {
         if (!dayId) continue;
         dayGroups.set(dayId, [...(dayGroups.get(dayId) || []), item]);
       }
+      const repairMarkers = metadata.filter(item => String(item.key || '').startsWith('day_sync_repair:') && item.adminId === adminId && item.state !== 'COMPLETE');
+      for (const marker of repairMarkers) {
+        const dayId = String(marker.dayId || '');
+        if (!dayId || dayGroups.has(dayId)) continue;
+        dayGroups.set(dayId, owned.filter(item => getPayloadDayId(item) === dayId && item.commandType === 'CREATE_ORDER'));
+      }
       const nextDays: RepairDay[] = [];
       for (const [dayId, roots] of dayGroups) {
         const localDay = localDays.find(day => String(day.id) === dayId);
@@ -133,7 +141,8 @@ export const SyncErrorRepairPage: React.FC = () => {
           String(((item.payload || {}) as any).id || item.aggregateId || '') === dayId);
         const creatorPayload = (creator?.payload || {}) as any;
         const rootPayload = (roots[0]?.payload || {}) as any;
-        const explicitDate = String(localDay?.businessDate || localDay?.business_date ||
+        const marker = repairMarkers.find(item => String(item.dayId) === dayId);
+        const explicitDate = String(marker?.date || localDay?.businessDate || localDay?.business_date ||
           creatorPayload.businessDate || creatorPayload.business_date ||
           rootPayload.businessDate || rootPayload.business_date || '');
         const createdAt = String(localDay?.createdAt || localDay?.created_at ||
@@ -147,12 +156,20 @@ export const SyncErrorRepairPage: React.FC = () => {
         const ordered = [...dayOrders].sort((a, b) => (a.orderNumber || 0) - (b.orderNumber || 0));
         const orders: RepairOrder[] = ordered.map(order => {
           const commands = owned.filter(item => getPayloadOrderId(item) === order.id && !isFinancialCommand(item));
-          return { ...order, commandIds: commands.filter(item => item.status !== 'accepted').map(item => item.commandId), state: 'waiting' };
+          const blockedCommand = commands.find(item => item.status === 'blocked');
+          const latestCommand = commands.find(item => item.status !== 'accepted');
+          return {
+            ...order,
+            commandIds: commands.filter(item => item.status !== 'accepted').map(item => item.commandId),
+            state: 'waiting',
+            shortStatus: blockedCommand ? statusLabel(blockedCommand.status, ar) : latestCommand ? statusLabel(latestCommand.status, ar) : (ar ? 'بانتظار التحقق' : 'Awaiting verification'),
+            dependencyHint: blockedCommand?.dependencyCommandId || blockedCommand?.dependencyCommandIds?.[0] || undefined,
+          };
         });
         const reason = roots.map(item => String(item.lastError || historyByCommand.get(item.commandId)?.errorMessage || '')).find(Boolean) ||
           (ar ? 'الطلب مرتبط بيوم عمل لم يتأكد وجوده على الخادم.' : 'The order references a business day not confirmed on the server.');
         nextDays.push({
-          dayId, date, orders, reason, openedOnServer: false, expanded: false, syncing: false, repaired: false,
+          dayId, date, orders, reason, serverDayId: marker?.serverDayId, openedOnServer: Boolean(marker?.serverDayId), expanded: false, syncing: false, repaired: Boolean(marker?.serverDayId),
         });
       }
       nextDays.sort((a, b) => b.date.localeCompare(a.date));
@@ -171,11 +188,9 @@ export const SyncErrorRepairPage: React.FC = () => {
     const onOffline = () => setOnline(false);
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
-    const unsubscribe = syncEventEmitter.subscribe(() => { void loadDays(); });
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
-      unsubscribe();
     };
   }, [loadDays]);
 
@@ -215,6 +230,7 @@ export const SyncErrorRepairPage: React.FC = () => {
           } },
           rpcReached: true,
         });
+        await localDb.set('systemMetadata', 'day_sync_repair:' + dayId, { key: 'day_sync_repair:' + dayId, dayId, date: day.date, serverDayId: canonicalId, adminId, state: 'DAY_OPENED', updatedAt: new Date().toISOString() });
         setDays(current => current.map(item => item.dayId === dayId
           ? { ...item, serverDayId: canonicalId, openedOnServer: true, repaired: true } : item));
         return;
@@ -232,6 +248,7 @@ export const SyncErrorRepairPage: React.FC = () => {
       if (currentCreator && currentCreator.status !== 'accepted') {
         throw new Error('الخادم لم يؤكد قبول أمر فتح اليوم؛ حالة الأمر: ' + currentCreator.status + '.');
       }
+      await localDb.set('systemMetadata', 'day_sync_repair:' + dayId, { key: 'day_sync_repair:' + dayId, dayId, date: day.date, serverDayId: String(created.id), adminId, state: 'DAY_OPENED', updatedAt: new Date().toISOString() });
       setDays(current => current.map(item => item.dayId === dayId
         ? { ...item, serverDayId: String(created.id), openedOnServer: true, repaired: true } : item));
     } catch (error: any) {
@@ -298,13 +315,13 @@ export const SyncErrorRepairPage: React.FC = () => {
         setDays(current => current.map(item => item.dayId === dayId
           ? { ...item, orders: item.orders.map(row => row.id === order.id ? { ...row, state: 'synced', error: undefined } : row) } : item));
       }
-      setDays(current => current.map(item => item.dayId === dayId ? { ...item, syncing: false } : item));
+      await localDb.remove('systemMetadata', 'day_sync_repair:' + dayId);
+      setDays(current => current.map(item => item.dayId === dayId ? { ...item, syncing: false, repaired: true } : item));
     } catch (error: any) {
       window.alert(error?.message || 'تعذرت مزامنة هذا اليوم بالكامل.');
     } finally {
       releaseBackgroundSync();
       setBusyDayId(null);
-      await loadDays();
     }
   };
 
@@ -363,7 +380,8 @@ export const SyncErrorRepairPage: React.FC = () => {
                             <span className="text-xs font-bold text-gray-500 tabular-nums">#{order.orderNumber || index + 1}</span>
                             <span className="truncate text-sm font-semibold text-gray-900 dark:text-[#daf1de]">{order.customerName}</span>
                           </div>
-                          <p className="mt-1 text-[11px] text-gray-500 dark:text-[#a8c5b5]">{ar ? 'يحتوي على ' + order.items.length + ' أجهزة' : order.items.length + ' devices'}</p>
+                          <p className="mt-1 text-[11px] text-gray-500 dark:text-[#a8c5b5]">{ar ? 'يحتوي على ' + order.items.length + ' أجهزة' : order.items.length + ' devices'} · {order.state === 'synced' ? (ar ? 'تمت المزامنة' : 'Synced') : order.shortStatus}</p>
+                          {order.dependencyHint && order.state !== 'synced' && <p className="mt-1 text-[10px] text-amber-700 dark:text-amber-300">{ar ? 'يعتمد على أمر سابق' : 'Depends on a prior command'} · <span dir="ltr">{order.dependencyHint.slice(0, 8)}</span></p>}
                           {order.state === 'failed' && order.error && <p className="mt-1 text-xs text-rose-600">{order.error}</p>}
                         </div>
                         <div className="shrink-0 text-[11px] text-gray-500 dark:text-[#a8c5b5]">
