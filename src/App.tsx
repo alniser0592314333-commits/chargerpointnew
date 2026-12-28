@@ -53,6 +53,7 @@ import { CustomerPortalEventsAdminPage } from './components/pages/CustomerPortal
 import { NotificationsRequestsPage } from './components/pages/NotificationsRequestsPage';
 import { CustomerAccountNotificationsPanel } from './components/pages/CustomerAccountNotificationsPanel';
 import { SettingsPage } from './components/pages/SettingsPage';
+import { SyncErrorRepairPage } from './components/settings/SyncErrorRepairPage';
 import { WhatsAppRecoveryInboxPage } from './components/pages/WhatsAppRecoveryInboxPage';
 import { RenumberDayPage } from './components/pages/RenumberDayPage';
 import { DeepOrderCleanupPage } from './components/pages/DeepOrderCleanupPage';
@@ -869,6 +870,11 @@ export default function App() {
         ));
         if (!userSession || !canManageWhatsApp) return <UnauthorizedPage />;
         return <WhatsAppRecoveryInboxPage onBack={() => navigate('/app/settings')} />;
+      }
+      case '/app/sync-repair': {
+        const canRepairSync = Boolean(userSession && (String(userSession.role || '').toUpperCase().replace(/\\s+/g, '_') === 'SUPER_ADMIN' || userSession.permissions.includes('settings:manage')));
+        if (!userSession || !canRepairSync) return <UnauthorizedPage />;
+        return <SyncErrorRepairPage />;
       }
       case '/app/settings':
         return <SettingsPage onNavigate={(path) => navigate(path)} onLogout={async (mode) => {
