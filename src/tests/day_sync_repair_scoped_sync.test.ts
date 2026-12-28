@@ -8,8 +8,7 @@ import {
   SyncPullResponse,
 } from '../infrastructure/sync/syncEngine';
 import { initializeCanonicalSyncState, setTestAppAuthSession } from './utils/testSetup';
-import { createDayRepairSnapshot, hasAcceptedDayCreatorEvidence, isExplicitlyOpenBusinessDay, isOrderCreationCommand, matchesExpectedOrderItems, orderIdForCommand, shouldVerifyOnlyRepairOrder } from '../infrastructure/sync/dayRepairService';
-import { isMissingDayCommand, resolveRepairDayId, resolveRepairOrderId } from '../components/settings/SyncErrorRepairPage';
+import { createDayRepairSnapshot, hasAcceptedDayCreatorEvidence, isExplicitlyOpenBusinessDay, isMissingDayCommand, isOrderCreationCommand, matchesExpectedOrderItems, orderIdForCommand, resolveRepairDayId, resolveRepairOrderId, shouldVerifyOnlyRepairOrder } from '../infrastructure/sync/dayRepairService';
 
 describe('Day repair scoped synchronization', () => {
   it('creates a stable repair snapshot and detects changed order item data', () => {
