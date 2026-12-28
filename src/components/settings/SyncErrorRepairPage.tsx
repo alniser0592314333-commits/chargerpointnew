@@ -221,11 +221,20 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       // day snapshot after background sync is idle and refuse to act on stale IDs.
       const effectiveDayId = String(day.serverDayId || day.dayId);
       const freshOrders = await getOrdersForDay(effectiveDayId, ar ? 'ar' : 'en');
-      const sortedIds = (items: typeof freshOrders) => items.map(order => order.id).sort();
-      const sameOrderSet = JSON.stringify(sortedIds(freshOrders)) === JSON.stringify(sortedIds(day.orders));
-      const originalItemIds = day.orders.flatMap(order => order.items.map(item => item.id)).sort();
-      const freshItemIds = freshOrders.flatMap(order => order.items.map(item => item.id)).sort();
-      if (!sameOrderSet || JSON.stringify(originalItemIds) !== JSON.stringify(freshItemIds) || freshOrders.length === 0) {
+      const snapshotFingerprint = (items: typeof freshOrders) => items.map(order => ({
+        id: order.id,
+        customerId: order.customerId,
+        orderNumber: order.orderNumber,
+        note: order.note || '',
+        items: order.items.map(item => ({
+          id: item.id,
+          deviceTypeId: item.deviceTypeId || '',
+          priceMinor: item.priceMinor,
+          hasCharger: item.hasCharger === true,
+        })).sort((a, b) => a.id.localeCompare(b.id)),
+      })).sort((a, b) => a.id.localeCompare(b.id));
+      const sameSnapshot = JSON.stringify(snapshotFingerprint(freshOrders)) === JSON.stringify(snapshotFingerprint(day.orders));
+      if (!sameSnapshot || freshOrders.length === 0) {
         throw new Error('تغيرت قائمة الطلبات أو عناصرها منذ تحميل الصفحة؛ أوقفنا الإصلاح. حدّث القائمة وأعد الفحص.');
       }
 
