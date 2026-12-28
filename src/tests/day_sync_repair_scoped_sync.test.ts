@@ -8,7 +8,7 @@ import {
   SyncPullResponse,
 } from '../infrastructure/sync/syncEngine';
 import { initializeCanonicalSyncState, setTestAppAuthSession } from './utils/testSetup';
-import { isExplicitlyOpenBusinessDay, matchesExpectedOrderItems } from '../infrastructure/sync/dayRepairService';
+import { isExplicitlyOpenBusinessDay, matchesExpectedOrderItems, shouldVerifyOnlyRepairOrder } from '../infrastructure/sync/dayRepairService';
 import { isMissingDayCommand } from '../components/settings/SyncErrorRepairPage';
 
 describe('Day repair scoped synchronization', () => {
@@ -82,6 +82,13 @@ describe('Day repair scoped synchronization', () => {
       lastError: 'MISSING_BUSINESS_DAY',
     } as any;
     expect(isMissingDayCommand(failedCreate, null, new Map(), [])).toBe(true);
+  });
+
+  it('resumes completed orders in verify-only mode and syncs unfinished orders', () => {
+    const completed = ['order-1', 'order-3'];
+    expect(shouldVerifyOnlyRepairOrder(completed, 'order-1')).toBe(true);
+    expect(shouldVerifyOnlyRepairOrder(completed, 'order-2')).toBe(false);
+    expect(shouldVerifyOnlyRepairOrder(undefined, 'order-1')).toBe(false);
   });
 
   it('requires explicit evidence that the server business day is open', () => {
