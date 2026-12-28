@@ -616,15 +616,55 @@ export const SyncCenter: React.FC = () => {
 
       if (originalRemoteDay) {
         const originalDayClosed = Boolean(originalRemoteDay.is_closed ?? originalRemoteDay.isClosed ?? String(originalRemoteDay.status || '').toUpperCase() === 'CLOSED');
+        const originalRemoteDate = String(originalRemoteDay.business_date || originalRemoteDay.businessDate || '');
+        if (originalRemoteDate !== businessDate) {
+          throw new Error('ORIGINAL_BUSINESS_DAY_DATE_MISMATCH');
+        }
         if (originalDayClosed) {
           showToast(locale === 'ar'
             ? 'اليوم الأصلي موجود على الخادم لكنه مغلق، وليس محذوفاً. لم نغيّر الطلبات؛ افتح اليوم من إعدادات الأيام ثم أعد المزامنة.'
             : 'The original day still exists on the server but is closed, not deleted. No orders were changed; reopen the day in settings before syncing.', 'error');
           return;
         }
+
+        // The authoritative read confirms that the original parent already exists.
+        // Reconcile the local order chain against that exact server ID; do not
+        // create another OPEN_DAY or alter independent payment commands.
+        const snapshotTimestamp = new Date().toISOString();
+        const authoritativeDay = {
+          id: oldDayId,
+          businessDate: originalRemoteDate,
+          displayNumber: originalRemoteDay.display_number ?? originalRemoteDay.displayNumber,
+          status: String(originalRemoteDay.status || 'OPEN').toUpperCase(),
+          isClosed: false,
+          openedAt: originalRemoteDay.opened_at ?? originalRemoteDay.openedAt,
+          closedAt: originalRemoteDay.closed_at ?? originalRemoteDay.closedAt,
+          closedBy: originalRemoteDay.closed_by ?? originalRemoteDay.closedBy,
+          createdAt: String(originalRemoteDay.created_at || originalRemoteDay.createdAt || snapshotTimestamp),
+          updatedAt: String(originalRemoteDay.updated_at || originalRemoteDay.updatedAt || snapshotTimestamp),
+          version: Number(originalRemoteDay.version || 1),
+        };
+        await reconcileAcceptedBusinessDay({
+          commandId: '',
+          commandType: 'OPEN_DAY',
+          aggregateType: 'business_days',
+          aggregateId: oldDayId,
+          payload: { id: oldDayId, businessDate },
+          status: 'accepted',
+          retryCount: 0,
+          createdAt: snapshotTimestamp,
+          deviceId: '',
+          actorAdminId: currentAdminId,
+        } as OutboxRecord, {
+          success: true,
+          result: { businessDayId: oldDayId, businessDay: authoritativeDay },
+          rpcReached: true,
+        });
+        await refreshSyncData();
         showToast(locale === 'ar'
-          ? 'اليوم الأصلي موجود ومفتوح على الخادم. لم نغيّر شيئاً لأن سبب الرفض ليس حذف اليوم؛ صدّر ملف تشخيص المزامنة للمراجعة.'
-          : 'The original day exists and is open on the server. No changes were made because the rejection is not caused by a deleted day; export sync diagnostics for review.', 'error');
+          ? 'اليوم موجود ومؤكد على الخادم. تم تصحيح ربط الطلبات التابعة، وسيعاد فحص مزامنتها دون لمس الدفعات.'
+          : 'The day is confirmed on the server. Dependent orders were relinked and will be retried without touching payments.', 'success');
+        await globalSyncBridge.requestManualSync();
         return;
       }
       const matchingDay = matchingRemoteDay;
