@@ -291,8 +291,8 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
         }, adminId);
       }
 
-      const latestSession = await authService.getCurrentSession();
-      if (String((latestSession as any)?.userId ?? (latestSession as any)?.id ?? '') !== adminId) {
+      const verifiedSessionAfterSync = await authService.getCurrentSession();
+      if (String((verifiedSessionAfterSync as any)?.userId ?? (verifiedSessionAfterSync as any)?.id ?? '') !== adminId) {
         throw new Error('تغير الحساب بعد المزامنة؛ لم نعتمد نتيجة الإصلاح.');
       }
       await localDb.set('systemMetadata', 'day_sync_repair:' + dayId, {
