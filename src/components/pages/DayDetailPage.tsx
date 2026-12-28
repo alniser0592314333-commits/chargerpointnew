@@ -154,6 +154,7 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
         const adminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
         if (!adminId) throw new Error('تعذر تحديد الحساب الحالي.');
         const marker = await localDb.get<any>('systemMetadata', markerKey);
+        let latestMarker = marker;
         if (!marker || marker.adminId !== adminId || String(marker.serverDayId || '') !== dayId) {
           throw new Error('تأكيد فتح اليوم غير موجود أو لا يخص الحساب الحالي؛ لم نرسل أي طلب.');
         }
@@ -182,29 +183,32 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
         await globalSyncBridge.waitForIdle();
         await localDb.set('systemMetadata', markerKey, { ...marker, state: 'SYNCING', updatedAt: new Date().toISOString() });
         for (const order of ordered) {
+          if (!active) break;
           if (active) setRepairStates(current => ({ ...current, [order.id]: 'syncing' }));
           try {
             await syncAndVerifyDayOrder({ orderId: order.id, expectedDayId: dayId, expectedItemCount: order.items.length }, adminId);
           } catch (error: any) {
             const message = error?.message || 'تعذرت مزامنة الطلب والتحقق منه.';
-            await localDb.set('systemMetadata', markerKey, { ...marker, state: 'DAY_OPENED', lastError: message, updatedAt: new Date().toISOString() });
+            await localDb.set('systemMetadata', markerKey, { ...latestMarker, state: 'DAY_OPENED', lastError: message, updatedAt: new Date().toISOString() });
             if (active) {
               setRepairStates(current => ({ ...current, [order.id]: 'failed' }));
               setRepairProgress(current => ({ ...current, error: 'الطلب رقم ' + (order.orderNumber || '—') + ': ' + message }));
             }
             throw error;
           }
-          const completedOrderIds = [...new Set([...(marker.completedOrderIds || []), order.id])];
-          await localDb.set('systemMetadata', markerKey, { ...marker, state: 'SYNCING', completedOrderIds, updatedAt: new Date().toISOString() });
+          const completedOrderIds = [...new Set([...(latestMarker?.completedOrderIds || []), order.id])];
+          latestMarker = { ...latestMarker, state: 'SYNCING', completedOrderIds, updatedAt: new Date().toISOString() };
+          await localDb.set('systemMetadata', markerKey, latestMarker);
           if (active) {
             setRepairStates(current => ({ ...current, [order.id]: 'synced' }));
             setRepairProgress(current => ({ ...current, completed: current.completed + 1 }));
           }
         }
-        await localDb.set('systemMetadata', markerKey, {
-          ...marker, state: 'COMPLETE', completedOrderIds: ordered.map(order => order.id),
+        latestMarker = {
+          ...latestMarker, state: 'COMPLETE', completedOrderIds: ordered.map(order => order.id),
           completedAt: new Date().toISOString(), lastError: undefined,
-        });
+        };
+        await localDb.set('systemMetadata', markerKey, latestMarker);
         if (active) setRepairProgress({ completed: ordered.length, total: ordered.length, complete: true, error: '' });
       } catch (error: any) {
         const message = error?.message || 'تعذرت مزامنة هذا اليوم.';
@@ -544,7 +548,7 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
           <p className="text-sm font-medium text-gray-500 dark:text-[#8eb698]">
             {orders.length === 0 ? t('noOrdersForDay') : (locale === 'ar' ? 'لا توجد طلبات تطابق البحث' : 'No orders match your search')}
           </p>
-          <Button
+          {!syncRepairMode && <Button
             variant="primary"
             size="sm"
             onClick={() => onAddOrder && onAddOrder(dayId)}
@@ -552,7 +556,7 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
           >
             <Plus className="w-4 h-4" />
             <span>{t('addOrder')}</span>
-          </Button>
+          </Button>}
         </div>
       ) : (
         <div className="space-y-6">
@@ -655,7 +659,7 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
                   </div>
 
                   {/* 7. ORDER ACTIONS */}
-                  <div className="flex items-center justify-end gap-2 pt-1">
+                  {!syncRepairMode && <div className="flex items-center justify-end gap-2 pt-1">
                     <button
                       type="button"
                       onClick={() => onOpenOrderQr && onOpenOrderQr(dayId, order.id)}
@@ -673,7 +677,7 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
                       <Edit3 className="w-3.5 h-3.5 text-gray-500 dark:text-[#8eb698]" />
                       <span>{t('edit')}</span>
                     </button>
-                  </div>
+                  </div>}
                 </div>
 
                 {/* 8. ORDER SEPARATOR (Horizontal Divider Line between orders) */}
