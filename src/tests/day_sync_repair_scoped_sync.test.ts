@@ -8,7 +8,7 @@ import {
   SyncPullResponse,
 } from '../infrastructure/sync/syncEngine';
 import { initializeCanonicalSyncState, setTestAppAuthSession } from './utils/testSetup';
-import { createDayRepairSnapshot, isExplicitlyOpenBusinessDay, isOrderCreationCommand, matchesExpectedOrderItems, orderIdForCommand, shouldVerifyOnlyRepairOrder } from '../infrastructure/sync/dayRepairService';
+import { createDayRepairSnapshot, hasAcceptedDayCreatorEvidence, isExplicitlyOpenBusinessDay, isOrderCreationCommand, matchesExpectedOrderItems, orderIdForCommand, shouldVerifyOnlyRepairOrder } from '../infrastructure/sync/dayRepairService';
 import { isMissingDayCommand, resolveRepairDayId, resolveRepairOrderId } from '../components/settings/SyncErrorRepairPage';
 
 describe('Day repair scoped synchronization', () => {
@@ -143,6 +143,17 @@ describe('Day repair scoped synchronization', () => {
     expect(isOrderCreationCommand(command('PAYMENT_ALLOCATION'))).toBe(false);
     expect(isOrderCreationCommand(command('DELIVER_ORDER_ITEM'))).toBe(false);
     expect(isOrderCreationCommand(command('LEDGER_ENTRY'))).toBe(false);
+  });
+
+  it('requires consistent OPEN_DAY acceptance evidence before order synchronization', () => {
+    expect(hasAcceptedDayCreatorEvidence('accepted', 'SUCCESS')).toBe(true);
+    expect(hasAcceptedDayCreatorEvidence('accepted', 'SUCCEEDED')).toBe(true);
+    expect(hasAcceptedDayCreatorEvidence('accepted', null)).toBe(true);
+    expect(hasAcceptedDayCreatorEvidence(undefined, 'SUCCESS')).toBe(true);
+    expect(hasAcceptedDayCreatorEvidence('pending', 'SUCCESS')).toBe(false);
+    expect(hasAcceptedDayCreatorEvidence('accepted', 'FAILED')).toBe(false);
+    expect(hasAcceptedDayCreatorEvidence(undefined, 'PENDING')).toBe(false);
+    expect(hasAcceptedDayCreatorEvidence(undefined, undefined)).toBe(false);
   });
 
   it('resumes completed orders in verify-only mode and syncs unfinished orders', () => {
