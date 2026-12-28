@@ -130,12 +130,15 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
           const commands = owned.filter(item => getPayloadOrderId(item) === order.id && isOrderCreationCommand(item));
           const blockedCommand = commands.find(item => item.status === 'blocked');
           const latestCommand = commands.find(item => item.status !== 'accepted');
+          const relevantHistory = [historyByCommand.get(order.id), ...order.items.map(item => historyByCommand.get(item.id))].filter(Boolean) as any[];
+          const allHistorySucceeded = relevantHistory.length > 0 && relevantHistory.every(item => item.state === 'SUCCESS');
+          const historyDependency = relevantHistory.find(item => item.dependencyCommandId || item.dependencyCommandIds?.length);
           return {
             ...order,
             commandIds: commands.filter(item => item.status !== 'accepted').map(item => item.commandId),
             state: 'waiting',
-            shortStatus: blockedCommand ? statusLabel(blockedCommand.status, ar) : latestCommand ? statusLabel(latestCommand.status, ar) : (ar ? 'بانتظار التحقق' : 'Awaiting verification'),
-            dependencyHint: blockedCommand?.dependencyCommandId || blockedCommand?.dependencyCommandIds?.[0] || undefined,
+            shortStatus: blockedCommand ? statusLabel(blockedCommand.status, ar) : latestCommand ? statusLabel(latestCommand.status, ar) : allHistorySucceeded ? (ar ? 'تمت المزامنة' : 'Synced') : (ar ? 'بانتظار التحقق' : 'Awaiting verification'),
+            dependencyHint: blockedCommand?.dependencyCommandId || blockedCommand?.dependencyCommandIds?.[0] || historyDependency?.dependencyCommandId || historyDependency?.dependencyCommandIds?.[0] || undefined,
           };
         });
         const reason = roots.map(item => String(item.lastError || historyByCommand.get(item.commandId)?.errorMessage || '')).find(Boolean) ||
