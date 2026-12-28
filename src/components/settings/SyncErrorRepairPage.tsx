@@ -219,7 +219,8 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
 
       // The page list was collected before the repair lock. Re-read the local
       // day snapshot after background sync is idle and refuse to act on stale IDs.
-      const freshOrders = await getOrdersForDay(day.dayId, ar ? 'ar' : 'en');
+      const effectiveDayId = String(day.serverDayId || day.dayId);
+      const freshOrders = await getOrdersForDay(effectiveDayId, ar ? 'ar' : 'en');
       const sortedIds = (items: typeof freshOrders) => items.map(order => order.id).sort();
       const sameOrderSet = JSON.stringify(sortedIds(freshOrders)) === JSON.stringify(sortedIds(day.orders));
       const originalItemIds = day.orders.flatMap(order => order.items.map(item => item.id)).sort();
