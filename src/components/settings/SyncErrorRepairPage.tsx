@@ -28,6 +28,7 @@ interface RepairDay {
   expanded: boolean;
   syncing: boolean;
   repaired: boolean;
+  incompleteOrderIds: string[];
 }
 
 const getPayloadDayId = (item: OutboxRecord): string => {
@@ -122,6 +123,8 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
           : /^\d{4}-\d{2}-\d{2}$/.test(dayIdDate) ? dayIdDate : '';
         const effectiveDayId = String(marker?.serverDayId || dayId);
         const dayOrders = await getOrdersForDay(effectiveDayId, ar ? 'ar' : 'en');
+        const dayCreateCommands = owned.filter(item => item.commandType === 'CREATE_ORDER' && getPayloadDayId(item) === effectiveDayId);
+        const incompleteOrderIds = dayCreateCommands.map(getPayloadOrderId).filter(id => id && !dayOrders.some(order => order.id === id));
         const ordered = [...dayOrders].sort((a, b) => (a.orderNumber || 0) - (b.orderNumber || 0));
         const orders: RepairOrder[] = ordered.map(order => {
           const commands = owned.filter(item => getPayloadOrderId(item) === order.id && isOrderCreationCommand(item));
@@ -138,7 +141,7 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
         const reason = roots.map(item => String(item.lastError || historyByCommand.get(item.commandId)?.errorMessage || '')).find(Boolean) ||
           (ar ? 'الطلب مرتبط بيوم عمل لم يتأكد وجوده على الخادم.' : 'The order references a business day not confirmed on the server.');
         nextDays.push({
-          dayId, date, orders, reason, serverDayId: marker?.serverDayId, openedOnServer: Boolean(marker?.serverDayId), expanded: Boolean(marker?.serverDayId), syncing: false, repaired: Boolean(marker?.serverDayId),
+          dayId, date, orders, reason, serverDayId: marker?.serverDayId, openedOnServer: Boolean(marker?.serverDayId), expanded: Boolean(marker?.serverDayId), syncing: false, repaired: Boolean(marker?.serverDayId), incompleteOrderIds,
         });
       }
       nextDays.sort((a, b) => b.date.localeCompare(a.date));
@@ -285,6 +288,7 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
                       : day.reason}</p>
                     {!day.date && <p className="mt-2 text-xs font-semibold text-amber-700 dark:text-amber-300">{ar ? 'تاريخ اليوم الأصلي غير موجود في البيانات المحلية. أوقفنا الإنشاء حتى لا ننشئ اليوم بتاريخ خاطئ.' : 'The original business date is missing locally. Creation is disabled to avoid opening the wrong date.'}</p>}
                     {day.openedOnServer && <p className="mt-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400">{ar ? 'تمت إضافة اليوم على السيرفر بنجاح. يمكنك الآن الانتقال لمزامنة طلباته.' : 'The day was successfully confirmed on the server. You can now sync its orders.'}</p>}
+                    {day.incompleteOrderIds.length > 0 && <p className="mt-2 text-xs font-semibold text-rose-700 dark:text-rose-300">{ar ? 'هناك ' + day.incompleteOrderIds.length + ' طلبات مسجلة في Outbox ولا تظهر في بيانات اليوم المحلية. أوقفنا الإصلاح حتى لا نترك طلبات خارج التسلسل.' : day.incompleteOrderIds.length + ' orders exist in the Outbox but are missing from the local day list. Repair is paused to avoid skipping them.'}</p>}
                   </div>
                   <div className="divide-y divide-gray-100 dark:divide-[#24483f]">
                     {day.orders.map((order, index) => (
@@ -309,7 +313,7 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
                     ))}
                   </div>
                   {!day.openedOnServer ? (
-                    <Button type="button" onClick={() => void repairDay(day.dayId)} disabled={!day.date || !online || Boolean(busyDayId)} className="w-full">
+                    <Button type="button" onClick={() => void repairDay(day.dayId)} disabled={!day.date || day.incompleteOrderIds.length > 0 || !online || Boolean(busyDayId)} className="w-full">
                       {busyDayId === day.dayId ? <><Loader2 className="h-4 w-4 animate-spin" />{ar ? 'جارٍ فحص وفتح اليوم…' : 'Checking and opening day…'}</> : ar ? 'أصلح الآن' : 'Repair now'}
                     </Button>
                   ) : (
