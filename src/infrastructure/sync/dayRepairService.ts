@@ -67,6 +67,32 @@ const orderIdForCommand = (item: OutboxRecord): string => {
 
 const isOrderCreationCommand = (item: OutboxRecord): boolean =>
   item.commandType === 'CREATE_ORDER' || item.commandType === 'ADD_ORDER_ITEM';
+export const matchesExpectedOrderItems = (
+  serverRows: any[],
+  orderId: string,
+  expectedItems: Array<{ id: string; totalPriceMinor: number; hasCharger: boolean }>
+): boolean => {
+  const actualItems = serverRows.filter(row =>
+    String(row.order_id || row.orderId || '') === orderId &&
+    !row.deleted_at && !row.deletedAt &&
+    String(row.status || '').toLowerCase() !== 'cancelled'
+  );
+  const actualItemsById = new Map(actualItems.map(row => [String(row.id || ''), row]));
+  const expectedItemsById = new Map(expectedItems.map(item => [item.id, item]));
+  return actualItems.length === expectedItems.length &&
+    actualItemsById.size === expectedItems.length &&
+    expectedItemsById.size === expectedItems.length &&
+    expectedItems.every(expected => {
+      const actual = actualItemsById.get(expected.id);
+      if (!actual) return false;
+      const actualPrice = Number(actual.total_price_minor ?? actual.totalPriceMinor);
+      const actualHasCharger = actual.has_charger ?? actual.hasCharger;
+      return Number.isFinite(actualPrice) &&
+        actualPrice === expected.totalPriceMinor &&
+        actualHasCharger === expected.hasCharger;
+    });
+};
+
 
 export const syncAndVerifyDayOrder = async (
   order: DayRepairOrderCheck,
@@ -92,25 +118,8 @@ export const syncAndVerifyDayOrder = async (
   if (String((verifiedSession as any)?.userId ?? (verifiedSession as any)?.id ?? '') !== expectedAdminId) {
     throw new Error('تغير الحساب بعد قراءة نتيجة الخادم؛ لم نعتمد نتيجة التحقق.');
   }
-  const serverOrder = serverOrders.find(row => String(row.id) === order.orderId && !row.deleted_at);
-  const actualItems = serverItems.filter(row =>
-    String(row.order_id || row.orderId || '') === order.orderId &&
-    !row.deleted_at && !row.deletedAt && String(row.status || '').toLowerCase() !== 'cancelled'
-  );
-  const actualItemsById = new Map(actualItems.map(row => [String(row.id || ''), row]));
-  const expectedItemsById = new Map(order.expectedItems.map(item => [item.id, item]));
-  const itemSetMatches = actualItems.length === order.expectedItems.length &&
-    actualItemsById.size === order.expectedItems.length &&
-    expectedItemsById.size === order.expectedItems.length &&
-    order.expectedItems.every(expected => {
-      const actual = actualItemsById.get(expected.id);
-      if (!actual) return false;
-      const actualPrice = Number(actual.total_price_minor ?? actual.totalPriceMinor);
-      const actualHasCharger = actual.has_charger ?? actual.hasCharger;
-      return Number.isFinite(actualPrice) &&
-        actualPrice === expected.totalPriceMinor &&
-        actualHasCharger === expected.hasCharger;
-    });
+  const serverOrder = serverOrders.find(row => String(row.id) === order.orderId && !row.deleted_at && !row.deletedAt);
+  const itemSetMatches = matchesExpectedOrderItems(serverItems, order.orderId, order.expectedItems);
   const latestCommands = (await localDb.listOutbox()).filter(item =>
     item.actorAdminId === expectedAdminId &&
     isOrderCreationCommand(item) &&
