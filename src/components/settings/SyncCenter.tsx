@@ -688,25 +688,53 @@ export const SyncCenter: React.FC = () => {
       if (String((latestSessionBeforeReconcile as any)?.userId ?? (latestSessionBeforeReconcile as any)?.id ?? '') !== currentAdminId) {
         throw new Error('ACCOUNT_CHANGED_DURING_BUSINESS_DAY_RECOVERY');
       }
-      const recoveryCommand = {
-        commandId: createdDayCommandId || '',
-        commandType: 'OPEN_DAY',
-        aggregateType: 'business_days',
-        aggregateId: oldDayId,
-        payload: { id: oldDayId, businessDate },
-        status: createdDayCommandId ? 'pending' : 'accepted',
-        retryCount: 0,
-        createdAt: new Date().toISOString(),
-        deviceId: '',
-        actorAdminId: currentAdminId,
-      } as OutboxRecord;
-      await reconcileAcceptedBusinessDay(recoveryCommand, {
-        success: true,
-        result: { businessDayId: targetDayId, businessDay: authoritativeDay || undefined },
-        rpcReached: true,
-      });
+      if (createdDayCommandId) {
+        // Creating the parent locally is NOT proof that the server accepted it.
+        // Keep every dependent order untouched until SyncEngine receives the
+        // successful OPEN_DAY response and invokes onCommandAccepted. Reconciling
+        // here used to clear MISSING_BUSINESS_DAY and move a large batch to pending
+        // before the parent existed remotely, leaving them blocked on its command.
+        const latestOutbox = await localDb.listOutbox();
+        const creator = latestOutbox.find(item => item.commandId === createdDayCommandId);
+        if (!creator || creator.actorAdminId !== currentAdminId ||
+            !['pending', 'syncing', 'accepted'].includes(creator.status)) {
+          throw new Error('RECOVERY_DAY_CREATOR_NOT_VERIFIABLE');
+        }
+        if (creator.status === 'accepted') {
+          throw new Error('RECOVERY_DAY_CREATOR_ACCEPTED_REQUIRES_AUTHORITATIVE_RECHECK');
+        }
+      } else {
+        // An already-existing, open canonical day was confirmed by the
+        // authoritative server read above. Only this path may reconcile now.
+        const recoveryCommand = {
+          commandId: '',
+          commandType: 'OPEN_DAY',
+          aggregateType: 'business_days',
+          aggregateId: oldDayId,
+          payload: { id: oldDayId, businessDate },
+          status: 'accepted',
+          retryCount: 0,
+          createdAt: new Date().toISOString(),
+          deviceId: '',
+          actorAdminId: currentAdminId,
+        } as OutboxRecord;
+        await reconcileAcceptedBusinessDay(recoveryCommand, {
+          success: true,
+          result: { businessDayId: targetDayId, businessDay: authoritativeDay || undefined },
+          rpcReached: true,
+        });
+      }
       await refreshSyncData();
-      showToast(locale === 'ar' ? 'تم تجهيز ' + affected.length + ' طلباً للاستعادة. جارٍ التحقق من المزامنة.' : 'Prepared ' + affected.length + ' orders for recovery. Verifying sync now.', 'success');
+      showToast(
+        locale === 'ar'
+          ? createdDayCommandId
+            ? 'تم وضع أمر إنشاء اليوم الأصلي في طابور المزامنة. لم نحرّر الطلبات التابعة؛ ستُستعاد فقط بعد تأكيد قبول اليوم من الخادم.'
+            : 'تم ربط الطلبات باليوم المفتوح الموجود على الخادم. جارٍ التحقق من المزامنة.'
+          : createdDayCommandId
+            ? 'The original day-creation command is queued. Dependent orders remain protected until the server confirms the day.'
+            : 'Orders were reattached to the existing open server day. Verifying sync now.',
+        'info'
+      );
       await globalSyncBridge.requestManualSync();
     } catch (err: any) {
       showToast(err?.message || (locale === 'ar' ? 'تعذرت استعادة اليوم والطلبات.' : 'Could not recover the day and queued orders.'), 'error');
