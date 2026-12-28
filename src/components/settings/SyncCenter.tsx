@@ -151,6 +151,7 @@ export const SyncCenter: React.FC = () => {
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [outboxRecords, setOutboxRecords] = useState<OutboxRecord[]>([]);
   const [historyRecords, setHistoryRecords] = useState<SyncHistoryRecord[]>([]);
+  const [localBusinessDays, setLocalBusinessDays] = useState<any[]>([]);
   const [lastPulledAt, setLastPulledAt] = useState<string | null>(null);
   const [isSuperAdmin, setIsSuperAdmin] = useState<boolean>(false);
   const [activeAdminId, setActiveAdminId] = useState<string>('');
@@ -175,8 +176,22 @@ export const SyncCenter: React.FC = () => {
       const dayId = String(payload.dayId || payload.day_id || payload.businessDayId || payload.business_day_id || '');
       if (dayId) groups.set(dayId, [...(groups.get(dayId) || []), item]);
     }
-    return Array.from(groups.entries()).map(([dayId, commands]) => ({ dayId, commands }));
-  }, [outboxRecords, activeAdminId]);
+    return Array.from(groups.entries()).map(([dayId, commands]) => {
+      const day = localBusinessDays.find(candidate => String(candidate.id) === dayId);
+      const firstPayload = (commands[0]?.payload || {}) as any;
+      const businessDate = String(
+        day?.businessDate || day?.business_date ||
+        firstPayload.businessDate || firstPayload.business_date || firstPayload.date || ''
+      );
+      return {
+        dayId,
+        commands,
+        businessDate,
+        displayNumber: day?.displayNumber ?? day?.display_number,
+        localStatus: String(day?.status || (day?.isClosed ? 'CLOSED' : day ? 'OPEN' : 'UNKNOWN')).toUpperCase(),
+      };
+    });
+  }, [outboxRecords, activeAdminId, localBusinessDays]);
 
   // Load active session to determine Super Admin diagnostic authorization
   useEffect(() => {
@@ -206,13 +221,15 @@ export const SyncCenter: React.FC = () => {
   // Fetch sync records & status from localDb
   const refreshSyncData = useCallback(async () => {
     try {
-      const [outbox, history, syncState] = await Promise.all([
+      const [outbox, history, syncState, businessDays] = await Promise.all([
         localDb.listOutbox(),
         localDb.listHistory(),
         localDb.getSyncState('global'),
+        localDb.list<any>('businessDays'),
       ]);
 
       setOutboxRecords(outbox);
+      setLocalBusinessDays(businessDays);
 
       // Sort history newest first
       const sortedHist = [...history].sort(
@@ -1903,11 +1920,11 @@ export const SyncCenter: React.FC = () => {
                 <ShieldAlert className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                 <div>
                   <h4 className="text-sm font-bold text-amber-900 dark:text-amber-200">
-                    {locale === 'ar' ? 'استعادة الطلبات المرتبطة بيوم محذوف' : 'Verify and recover orders linked to a business day'}
+                    {locale === 'ar' ? 'فحص الأيام المرتبطة بالطلبات المتوقفة' : 'Verify and recover orders linked to a business day'}
                   </h4>
                   <p className="text-xs text-amber-800 dark:text-amber-300 mt-1">
                     {locale === 'ar'
-                      ? 'هذه الطلبات محفوظة على هذا الجهاز. سنفحص اليوم الأصلي على الخادم؛ إذا تعثر أمر فتحه بسبب الاتصال سنعيد نفس الأمر بمعرّفه وبياناته، وإذا وُجد يوم قانوني سنعتمد نتيجته. لن نغيّر المبالغ أو نعيد الدفعات.'
+                      ? 'هذه الطلبات محفوظة على هذا الجهاز. تاريخ اليوم ورقمه أدناه من السجل المحلي، ووجود اليوم أو فقدانه لا يُحسم إلا بعد فحص الخادم؛ إذا تعثر أمر فتحه بسبب الاتصال سنعيد نفس الأمر بمعرّفه وبياناته، وإذا وُجد يوم قانوني سنعتمد نتيجته. لن نغيّر المبالغ أو نعيد الدفعات.'
                       : 'These orders are preserved on this device. We will verify the original day on the server; if its original OPEN_DAY failed at transport, we retry that same command identity and payload. Any canonical day mapping is taken from the server response. Payments and ledger entries are not replayed.'}
                   </p>
                 </div>
@@ -1916,10 +1933,17 @@ export const SyncCenter: React.FC = () => {
                 <div key={group.dayId} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg bg-white/80 dark:bg-[#071f1b] border border-amber-200 dark:border-amber-900/60 p-3">
                   <div className="min-w-0">
                     <div className="text-xs font-bold text-gray-900 dark:text-[#daf1de]">
-                      {locale === 'ar' ? group.commands.length + ' طلب بانتظار استعادة اليوم' : group.commands.length + ' order(s) waiting for day recovery'}
+                      {locale === 'ar' ? group.commands.length + ' طلب بانتظار فحص اليوم' : group.commands.length + ' order(s) waiting for day verification'}
+                    </div>
+                    <div className="text-xs text-gray-700 dark:text-[#c1d5c8]">
+                      {group.businessDate || (locale === 'ar' ? 'التاريخ غير متوفر محلياً' : 'Local date unavailable')}
+                      {group.displayNumber !== undefined && group.displayNumber !== null
+                        ? (locale === 'ar' ? ' — اليوم رقم ' : ' — Day #') + group.displayNumber
+                        : ''}
+                      {' · ' + (locale === 'ar' ? 'الحالة المحلية: ' : 'Local status: ') + group.localStatus}
                     </div>
                     <div className="text-[10px] text-gray-500 dark:text-[#8eb698] truncate" dir="ltr">
-                      {group.dayId}
+                      ID: {group.dayId}
                     </div>
                   </div>
                   <Button
