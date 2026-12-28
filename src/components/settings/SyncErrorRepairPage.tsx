@@ -130,6 +130,9 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
         localDb.list<any>('orders'),
         localDb.list<any>('orderItems'),
       ]);
+      const verifiedSession = await authService.getCurrentSession();
+      const verifiedAdminId = String((verifiedSession as any)?.userId ?? (verifiedSession as any)?.id ?? '');
+      if (verifiedAdminId !== adminId) throw new Error('تغير الحساب أثناء فحص الأخطاء؛ لم نعرض نتائج الحساب السابق.');
       const historyByCommand = new Map(history.map(item => [item.commandId, item]));
       const owned = outbox.filter(item => item.actorAdminId === adminId);
       const outboxById = new Map(owned.map(item => [item.commandId, item]));
