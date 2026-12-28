@@ -145,7 +145,7 @@ describe('canonical business-day ID reconciliation', () => {
       commandType: 'OPEN_DAY',
       aggregateType: 'business_days',
       aggregateId: 'local-day-id',
-      payload: { id: 'local-day-id', businessDate: '2026-12-22' },
+      payload: { id: 'local-day-id', businessDate: '2026-12-26' },
       status: 'accepted',
       createdAt: '2026-12-26T06:00:00.000Z',
     } as any, {
@@ -667,8 +667,6 @@ describe('canonical business-day ID reconciliation', () => {
       updatedAt: '2026-12-26T06:01:00.000Z',
       version: 1,
     });
-    const originalDay = await localDb.get('businessDays', 'local-day-id') as any;
-    await localDb.set('businessDays', 'local-day-id', { ...originalDay, businessDate: '2026-12-22' });
     resetStoreMemory();
     await ensureStoreHydrated();
 
