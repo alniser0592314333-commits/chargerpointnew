@@ -641,11 +641,12 @@ export class SyncEngine {
     });
   }
 
-  async resumePendingOutbox(activeAdminId: string | undefined = getActiveAdminIdForSync()): Promise<number> {
+  async resumePendingOutbox(activeAdminId: string | undefined = getActiveAdminIdForSync(), commandIds?: ReadonlySet<ID>): Promise<number> {
     if (!activeAdminId) return 0;
     const outboxItems = (await localDb.listOutbox()).filter(item => item.actorAdminId === activeAdminId);
     let count = 0;
     for (const item of outboxItems) {
+      if (commandIds && !commandIds.has(item.commandId)) continue;
       const history = await localDb.getHistoryByCommandId(item.commandId);
       const paymentProofRequired = isPaymentProofRequiredOutboxCommand(item, history?.attemptCount);
       if (
@@ -707,7 +708,7 @@ export class SyncEngine {
     return count;
   }
 
-  async synchronize(): Promise<{ pushed: number; pulled: number }> {
+  async synchronize(commandIds?: ReadonlySet<ID>): Promise<{ pushed: number; pulled: number }> {
     if (this.isSyncing) {
       throw new Error('Sync cycle already in progress');
     }
@@ -1056,7 +1057,7 @@ export class SyncEngine {
       // Running this inside the scheduler loop would immediately re-queue a
       // command that just failed and erase its failure evidence before the UI
       // or repair flow can inspect it.
-      await this.resumePendingOutbox(activeAdminId);
+      await this.resumePendingOutbox(activeAdminId, commandIds);
 
       // 1. Dependency-aware execution of Outbox commands
       const scheduler = new OutboxScheduler();
@@ -1069,6 +1070,7 @@ export class SyncEngine {
 
         const rawOutboxItems = (await localDb.listOutbox()).filter(item => Boolean(activeAdminId) && item.actorAdminId === activeAdminId);
         for (const item of rawOutboxItems) {
+          if (commandIds && !commandIds.has(item.commandId)) continue;
           if (
             item.status === 'pending' ||
             item.status === 'syncing' ||
@@ -1221,6 +1223,7 @@ export class SyncEngine {
         const candidates = outboxItems.filter(
           i =>
             Boolean(activeAdminId) && i.actorAdminId === activeAdminId &&
+            (!commandIds || commandIds.has(i.commandId)) &&
             !processedInCycle.has(i.commandId) &&
             !isBinRequiredOutboxCommand(i) &&
             !isPaymentProofRequiredOutboxCommand(i, paymentHistoryByCommandId.get(i.commandId)?.attemptCount) &&
