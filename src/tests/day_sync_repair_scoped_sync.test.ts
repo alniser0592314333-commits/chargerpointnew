@@ -8,7 +8,7 @@ import {
   SyncPullResponse,
 } from '../infrastructure/sync/syncEngine';
 import { initializeCanonicalSyncState, setTestAppAuthSession } from './utils/testSetup';
-import { isExplicitlyOpenBusinessDay, matchesExpectedOrderItems, shouldVerifyOnlyRepairOrder } from '../infrastructure/sync/dayRepairService';
+import { isExplicitlyOpenBusinessDay, isOrderCreationCommand, matchesExpectedOrderItems, shouldVerifyOnlyRepairOrder } from '../infrastructure/sync/dayRepairService';
 import { isMissingDayCommand, resolveRepairDayId } from '../components/settings/SyncErrorRepairPage';
 
 describe('Day repair scoped synchronization', () => {
@@ -99,6 +99,16 @@ describe('Day repair scoped synchronization', () => {
       lastError: 'MISSING_BUSINESS_DAY',
     } as any;
     expect(isMissingDayCommand(failedCreate, null, new Map(), [])).toBe(true);
+  });
+
+  it('keeps payment, ledger, delivery, and unrelated commands outside day repair scope', () => {
+    const command = (commandType: string) => ({ commandType } as any);
+    expect(isOrderCreationCommand(command('CREATE_ORDER'))).toBe(true);
+    expect(isOrderCreationCommand(command('ADD_ORDER_ITEM'))).toBe(true);
+    expect(isOrderCreationCommand(command('CREATE_PAYMENT'))).toBe(false);
+    expect(isOrderCreationCommand(command('PAYMENT_ALLOCATION'))).toBe(false);
+    expect(isOrderCreationCommand(command('DELIVER_ORDER_ITEM'))).toBe(false);
+    expect(isOrderCreationCommand(command('LEDGER_ENTRY'))).toBe(false);
   });
 
   it('resumes completed orders in verify-only mode and syncs unfinished orders', () => {
