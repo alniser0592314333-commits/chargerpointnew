@@ -210,10 +210,14 @@ export const SyncErrorRepairPage: React.FC = () => {
       if (!adminId || adminId !== activeAdminId) throw new Error('تم تغيير الحساب؛ أوقفنا الإصلاح لحماية البيانات.');
       const remoteDays = await readAuthoritativeCollection('business_days');
       const original = remoteDays.find(row => String(row.id) === dayId);
-      const matching = remoteDays.find(row => String(row.business_date || row.businessDate || '') === day.date);
+      const matchingDays = remoteDays.filter(row => String(row.business_date || row.businessDate || '') === day.date);
+      if (matchingDays.length > 1) throw new Error('وجد الخادم أكثر من يوم واحد بنفس التاريخ؛ أوقفنا الإصلاح لمنع ربط الطلبات بسجل غير صحيح.');
+      const matching = matchingDays[0];
       const serverDay = original || matching;
       if (serverDay) {
-        if (Boolean(serverDay.is_closed ?? serverDay.isClosed ?? String(serverDay.status || '').toUpperCase() === 'CLOSED')) {
+        const serverDate = String(serverDay.business_date || serverDay.businessDate || '');
+        if (serverDate !== day.date) throw new Error('معرّف اليوم الأصلي على الخادم مرتبط بتاريخ مختلف؛ لم نغيّر الطلبات.');
+        if (Boolean(serverDay.is_closed || serverDay.isClosed || String(serverDay.status || '').toUpperCase() === 'CLOSED')) {
           throw new Error('اليوم موجود على الخادم لكنه مغلق؛ لم نربط الطلبات به.');
         }
         const canonicalId = String(serverDay.id);
@@ -244,6 +248,9 @@ export const SyncErrorRepairPage: React.FC = () => {
       const created = afterDays.find(row => String(row.business_date || row.businessDate || '') === day.date);
       if (!created || String(created.business_date || created.businessDate || '') !== day.date) {
         throw new Error('لم يصل تأكيد موثوق من الخادم بإنشاء اليوم. بقيت الطلبات كما هي ولم نبدأ مزامنتها.');
+      }
+      if (Boolean(created.is_closed || created.isClosed || String(created.status || '').toUpperCase() === 'CLOSED')) {
+        throw new Error('أنشأ الخادم اليوم بحالة مغلقة؛ لم نبدأ مزامنة الطلبات.');
       }
       const currentCreator = (await localDb.getOutbox(restored.commandId));
       if (currentCreator && currentCreator.status !== 'accepted') {
