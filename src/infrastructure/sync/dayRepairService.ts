@@ -6,7 +6,7 @@ import { globalSyncBridge } from './syncBridge';
 export interface DayRepairOrderCheck {
   orderId: string;
   expectedDayId: string;
-  expectedItemCount: number;
+  expectedItems: Array<{ id: string; deviceTypeId?: string; totalPriceMinor: number; hasCharger: boolean }>;
 }
 
 const unwrap = (value: any) => Array.isArray(value) ? value[0] : value;
@@ -58,31 +58,136 @@ export const readAuthoritativeSyncCollection = async (entityType: string): Promi
   throw new Error('تجاوزت قراءة ' + entityType + ' الحد الآمن للصفحات.');
 };
 
-const orderIdForCommand = (item: OutboxRecord): string => {
+export const orderIdForCommand = (item: OutboxRecord, localOrderItems: any[] = []): string => {
   const payload = (item.payload || {}) as any;
-  return String(payload.orderId || payload.order_id ||
+  const directOrderId = String(payload.orderId || payload.order_id ||
     (item.aggregateType === 'orders' ? item.aggregateId : '') ||
     (item.commandType === 'CREATE_ORDER' ? item.aggregateId : ''));
+  if (directOrderId) return directOrderId;
+  if (item.commandType === 'ADD_ORDER_ITEM' && item.aggregateType === 'order_items') {
+    const localItem = localOrderItems.find(row => String(row.id) === String(item.aggregateId));
+    return String(localItem?.orderId || localItem?.order_id || '');
+  }
+  return '';
 };
 
-const isOrderCreationCommand = (item: OutboxRecord): boolean =>
+export const isOrderCreationCommand = (item: OutboxRecord): boolean =>
   item.commandType === 'CREATE_ORDER' || item.commandType === 'ADD_ORDER_ITEM';
+
+export const getPayloadDayId = (item: OutboxRecord): string => {
+  const payload = (item.payload || {}) as any;
+  return String(payload.dayId || payload.day_id || payload.businessDayId || payload.business_day_id || '');
+};
+
+export const resolveRepairOrderId = orderIdForCommand;
+
+export const resolveRepairDayId = (item: OutboxRecord, localOrders: any[], localOrderItems: any[] = []): string => {
+  const payloadDayId = getPayloadDayId(item);
+  if (payloadDayId) return payloadDayId;
+  const orderId = resolveRepairOrderId(item, localOrderItems);
+  const localOrder = localOrders.find(order => String(order.id) === orderId);
+  const localDayId = String(localOrder?.dayId || localOrder?.day_id || '');
+  return localDayId || 'unresolved:' + (orderId || item.commandId);
+};
+
+export const isMissingDayCommand = (
+  item: OutboxRecord,
+  history: any,
+  outboxById: Map<string, OutboxRecord>,
+  localOrders: any[],
+  localOrderItems: any[] = []
+): boolean => {
+  if (!isOrderCreationCommand(item) || item.status === 'accepted') return false;
+  const error = String(item.lastError || history?.errorMessage || '') + ' ' + String(history?.errorClass || '');
+  if (/MISSING_BUSINESS_DAY|business day not found|orders_day_id_fkey|missing business day/i.test(error)) return true;
+  const payload = (item.payload || {}) as any;
+  const orderId = resolveRepairOrderId(item, localOrderItems);
+  const localOrder = localOrders.find(order => String(order.id) === orderId);
+  const dayId = String(payload.dayId || payload.day_id || payload.businessDayId || payload.business_day_id || localOrder?.dayId || localOrder?.day_id || '');
+  const dependencyIds = [
+    item.dependencyCommandId,
+    ...(item.dependencyCommandIds || []),
+    ...((item.dependencies || []) as any[]).map(dependency => typeof dependency === 'string' ? dependency : dependency?.commandId),
+  ].filter(Boolean).map(String);
+  return Boolean(dayId) && dependencyIds.some(dependencyId => {
+    const parent = outboxById.get(dependencyId);
+    if (!parent || !['OPEN_DAY', 'CREATE_BUSINESS_DAY'].includes(parent.commandType)) return false;
+    const parentPayload = (parent.payload || {}) as any;
+    return String(parentPayload.id || parentPayload.businessDayId || parent.aggregateId || '') === dayId;
+  });
+};
+export const createDayRepairSnapshot = (orders: any[]) => orders.map(order => ({
+  id: String(order.id),
+  customerId: String(order.customerId || ''),
+  orderNumber: Number(order.orderNumber || 0),
+  note: String(order.note || ''),
+  items: (Array.isArray(order.items) ? order.items : []).map((item: any) => ({
+    id: String(item.id),
+    deviceTypeId: String(item.deviceTypeId || ''),
+    priceMinor: Number(item.priceMinor),
+    hasCharger: item.hasCharger === true,
+  })).sort((a: any, b: any) => a.id.localeCompare(b.id)),
+})).sort((a, b) => a.id.localeCompare(b.id));
+
+export const hasAcceptedDayCreatorEvidence = (outboxStatus?: string | null, historyState?: string | null): boolean => {
+  const historySucceeded = ['SUCCESS', 'SUCCEEDED'].includes(String(historyState || '').toUpperCase());
+  if (outboxStatus) return outboxStatus === 'accepted' && (!historyState || historySucceeded);
+  return historySucceeded;
+};
+
+export const shouldVerifyOnlyRepairOrder = (completedOrderIds: unknown, orderId: string): boolean =>
+  Array.isArray(completedOrderIds) && completedOrderIds.includes(orderId);
+
+export const matchesExpectedOrderItems = (
+  serverRows: any[],
+  orderId: string,
+  expectedItems: Array<{ id: string; deviceTypeId?: string; totalPriceMinor: number; hasCharger: boolean }>
+): boolean => {
+  const actualItems = serverRows.filter(row =>
+    String(row.order_id || row.orderId || '') === orderId &&
+    !row.deleted_at && !row.deletedAt &&
+    String(row.status || '').toLowerCase() !== 'cancelled'
+  );
+  const actualItemsById = new Map(actualItems.map(row => [String(row.id || ''), row]));
+  const expectedItemsById = new Map(expectedItems.map(item => [item.id, item]));
+  return expectedItems.length > 0 &&
+    actualItems.length === expectedItems.length &&
+    actualItemsById.size === expectedItems.length &&
+    expectedItemsById.size === expectedItems.length &&
+    expectedItems.every(expected => {
+      const actual = actualItemsById.get(expected.id);
+      if (!actual) return false;
+      const actualPrice = Number(actual.total_price_minor ?? actual.totalPriceMinor);
+      const actualHasCharger = actual.has_charger ?? actual.hasCharger;
+      const actualDeviceTypeId = actual.device_type_id ?? actual.deviceTypeId;
+      return Number.isSafeInteger(actualPrice) &&
+        Number.isSafeInteger(expected.totalPriceMinor) &&
+        actualPrice === expected.totalPriceMinor &&
+        actualHasCharger === expected.hasCharger &&
+        (!expected.deviceTypeId || String(actualDeviceTypeId || '') === expected.deviceTypeId);
+    });
+};
+
 
 export const syncAndVerifyDayOrder = async (
   order: DayRepairOrderCheck,
-  expectedAdminId: string
+  expectedAdminId: string,
+  options: { syncPendingCommands?: boolean } = {}
 ): Promise<void> => {
   const session = await authService.getCurrentSession();
   const activeAdminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
   if (!activeAdminId || activeAdminId !== expectedAdminId) throw new Error('تغير الحساب أثناء مزامنة اليوم؛ أوقفنا العملية.');
 
-  const commands = (await localDb.listOutbox()).filter(item =>
+  const [outboxSnapshot, localOrderItems] = await Promise.all([localDb.listOutbox(), localDb.list<any>('orderItems')]);
+  const commands = outboxSnapshot.filter(item =>
     item.actorAdminId === expectedAdminId &&
     isOrderCreationCommand(item) &&
-    orderIdForCommand(item) === order.orderId &&
+    orderIdForCommand(item, localOrderItems) === order.orderId &&
     item.status !== 'accepted'
   );
-  if (commands.length) await globalSyncBridge.requestManualSync(commands.map(item => item.commandId));
+  if (options.syncPendingCommands !== false && commands.length) {
+    await globalSyncBridge.requestManualSync(commands.map(item => item.commandId));
+  }
 
   const [serverOrders, serverItems] = await Promise.all([
     readAuthoritativeSyncCollection('orders'),
@@ -92,25 +197,23 @@ export const syncAndVerifyDayOrder = async (
   if (String((verifiedSession as any)?.userId ?? (verifiedSession as any)?.id ?? '') !== expectedAdminId) {
     throw new Error('تغير الحساب بعد قراءة نتيجة الخادم؛ لم نعتمد نتيجة التحقق.');
   }
-  const serverOrder = serverOrders.find(row => String(row.id) === order.orderId && !row.deleted_at);
-  const actualItemCount = serverItems.filter(row =>
-    String(row.order_id || row.orderId || '') === order.orderId &&
-    !row.deleted_at && String(row.status || '').toLowerCase() !== 'cancelled'
-  ).length;
-  const latestCommands = (await localDb.listOutbox()).filter(item =>
+  const serverOrder = serverOrders.find(row => String(row.id) === order.orderId && !row.deleted_at && !row.deletedAt);
+  const itemSetMatches = matchesExpectedOrderItems(serverItems, order.orderId, order.expectedItems);
+  const latestOutbox = await localDb.listOutbox();
+  const latestCommands = latestOutbox.filter(item =>
     item.actorAdminId === expectedAdminId &&
     isOrderCreationCommand(item) &&
-    orderIdForCommand(item) === order.orderId
+    orderIdForCommand(item, localOrderItems) === order.orderId
   );
   const unresolved = latestCommands.filter(item => item.status !== 'accepted');
   const serverOrderDayId = String(serverOrder?.day_id || serverOrder?.dayId || '');
-  if (!serverOrder || serverOrderDayId !== order.expectedDayId || actualItemCount !== order.expectedItemCount || unresolved.length > 0) {
+  if (!serverOrder || serverOrderDayId !== order.expectedDayId || !itemSetMatches || unresolved.length > 0) {
     const details = !serverOrder
       ? 'لم يظهر الطلب في قاعدة البيانات.'
       : serverOrderDayId !== order.expectedDayId
         ? 'الطلب موجود على الخادم لكنه مرتبط بيوم عمل مختلف.'
-        : actualItemCount !== order.expectedItemCount
-        ? 'عدد عناصر الطلب على الخادم لا يطابق العدد المحلي.'
+        : !itemSetMatches
+        ? 'معرّفات عناصر الطلب أو أسعارها أو بيانات الشاحن لا تطابق البيانات المحلية.'
         : 'بقيت أوامر إنشاء غير مقبولة: ' + unresolved.map(item => item.commandType + ' (' + item.status + ')').join('، ');
     throw new Error(details);
   }

@@ -8,9 +8,193 @@ import {
   SyncPullResponse,
 } from '../infrastructure/sync/syncEngine';
 import { initializeCanonicalSyncState, setTestAppAuthSession } from './utils/testSetup';
-import { isExplicitlyOpenBusinessDay } from '../infrastructure/sync/dayRepairService';
+import { createDayRepairSnapshot, hasAcceptedDayCreatorEvidence, isExplicitlyOpenBusinessDay, isMissingDayCommand, isOrderCreationCommand, matchesExpectedOrderItems, orderIdForCommand, resolveRepairDayId, resolveRepairOrderId, shouldVerifyOnlyRepairOrder } from '../infrastructure/sync/dayRepairService';
 
 describe('Day repair scoped synchronization', () => {
+  it('creates a stable repair snapshot and detects changed order item data', () => {
+    const original = [{
+      id: 'order-1', customerId: 'customer-1', orderNumber: 4, note: 'offline note',
+      items: [{ id: 'item-1', deviceTypeId: 'screen', priceMinor: 12000, hasCharger: true }],
+    }];
+    const reversed = [{
+      ...original[0],
+      items: [...original[0].items].reverse(),
+    }];
+    expect(createDayRepairSnapshot(original)).toEqual(createDayRepairSnapshot(reversed));
+    expect(createDayRepairSnapshot(original)).not.toEqual(createDayRepairSnapshot([{
+      ...original[0],
+      items: [{ ...original[0].items[0], priceMinor: 13000 }],
+    }]));
+  });
+
+  it('verifies order item IDs and key fields, not only the item count', () => {
+    const expected = [
+      { id: 'item-a', deviceTypeId: 'device-screen', totalPriceMinor: 12000, hasCharger: true },
+      { id: 'item-b', deviceTypeId: 'device-battery', totalPriceMinor: 8000, hasCharger: false },
+    ];
+    const matchingRows = [
+      { id: 'item-a', order_id: 'order-1', device_type_id: 'device-screen', total_price_minor: 12000, has_charger: true, status: 'pending' },
+      { id: 'item-b', order_id: 'order-1', device_type_id: 'device-battery', total_price_minor: 8000, has_charger: false, status: 'pending' },
+    ];
+    expect(matchesExpectedOrderItems(matchingRows, 'order-1', expected)).toBe(true);
+    expect(matchesExpectedOrderItems([
+      { ...matchingRows[0] },
+      { ...matchingRows[1], id: 'different-item' },
+    ], 'order-1', expected)).toBe(false);
+    expect(matchesExpectedOrderItems([
+      { ...matchingRows[0] },
+      { ...matchingRows[1], total_price_minor: 9999 },
+    ], 'order-1', expected)).toBe(false);
+    expect(matchesExpectedOrderItems([
+      { ...matchingRows[0] },
+      { ...matchingRows[1], has_charger: true },
+    ], 'order-1', expected)).toBe(false);
+    expect(matchesExpectedOrderItems([
+      { ...matchingRows[0] },
+      { ...matchingRows[1], device_type_id: 'device-screen' },
+    ], 'order-1', expected)).toBe(false);
+    expect(matchesExpectedOrderItems([], 'order-1', [])).toBe(false);
+    expect(matchesExpectedOrderItems([
+      { ...matchingRows[0], total_price_minor: 12000.5 },
+      { ...matchingRows[1] },
+    ], 'order-1', expected)).toBe(false);
+    expect(matchesExpectedOrderItems([
+      { ...matchingRows[0] },
+      { ...matchingRows[1] },
+      { ...matchingRows[1] },
+    ], 'order-1', expected)).toBe(false);
+  });
+
+  it('discovers missing-day dependencies on ADD_ORDER_ITEM using its local parent order', () => {
+    const parent = {
+      commandId: 'open-day-command',
+      commandType: 'OPEN_DAY',
+      aggregateType: 'business_days',
+      aggregateId: 'local-day-1',
+      payload: { id: 'local-day-1' },
+      actorAdminId: 'admin-1',
+      status: 'blocked',
+    } as any;
+    const addItem = {
+      commandId: 'add-item-command',
+      commandType: 'ADD_ORDER_ITEM',
+      aggregateType: 'order_items',
+      aggregateId: 'item-1',
+      payload: { orderId: 'order-1' },
+      actorAdminId: 'admin-1',
+      status: 'blocked',
+      dependencyCommandId: 'open-day-command',
+    } as any;
+    const localOrders = [{ id: 'order-1', dayId: 'local-day-1' }];
+    expect(isMissingDayCommand(addItem, null, new Map([[parent.commandId, parent]]), localOrders)).toBe(true);
+    expect(isMissingDayCommand(addItem, null, new Map([[parent.commandId, parent]]), [])).toBe(false);
+    const itemOnlyCommand = { ...addItem, payload: {} };
+    expect(isMissingDayCommand(
+      itemOnlyCommand,
+      null,
+      new Map([[parent.commandId, parent]]),
+      localOrders,
+      [{ id: 'item-1', orderId: 'order-1' }]
+    )).toBe(true);
+  });
+
+  it('keeps an unresolved-day command visible instead of dropping it from repair diagnostics', () => {
+    const addItem = {
+      commandId: 'add-item-without-parent',
+      commandType: 'ADD_ORDER_ITEM',
+      aggregateType: 'order_items',
+      aggregateId: 'item-1',
+      payload: {},
+      actorAdminId: 'admin-1',
+      status: 'rejected',
+    } as any;
+    expect(resolveRepairDayId(addItem, [])).toBe('unresolved:add-item-without-parent');
+    expect(resolveRepairDayId(addItem, [{ id: 'order-1', dayId: 'day-2026-12-23' }])).toBe('unresolved:add-item-without-parent');
+    const localOrderItems = [{ id: 'item-1', orderId: 'order-1' }];
+    expect(resolveRepairOrderId(addItem, localOrderItems)).toBe('order-1');
+    expect(resolveRepairDayId(addItem, [
+      { id: 'order-1', dayId: 'day-2026-12-23' },
+    ], localOrderItems)).toBe('day-2026-12-23');
+  });
+
+  it('resolves CREATE_ORDER day dependencies from the local order when payload dayId is absent', () => {
+    const parent = {
+      commandId: 'open-day-command',
+      commandType: 'OPEN_DAY',
+      aggregateType: 'business_days',
+      aggregateId: 'local-day-1',
+      payload: { id: 'local-day-1' },
+    } as any;
+    const createOrder = {
+      commandId: 'create-order-command',
+      commandType: 'CREATE_ORDER',
+      aggregateType: 'orders',
+      aggregateId: 'order-1',
+      payload: {},
+      status: 'blocked',
+      dependencyCommandId: 'open-day-command',
+    } as any;
+    expect(isMissingDayCommand(
+      createOrder,
+      null,
+      new Map([[parent.commandId, parent]]),
+      [{ id: 'order-1', dayId: 'local-day-1' }]
+    )).toBe(true);
+  });
+
+  it('classifies explicit missing business day failures without requiring a dependency record', () => {
+    const failedCreate = {
+      commandId: 'create-order-command',
+      commandType: 'CREATE_ORDER',
+      aggregateType: 'orders',
+      aggregateId: 'order-1',
+      payload: { dayId: 'local-day-1' },
+      actorAdminId: 'admin-1',
+      status: 'rejected',
+      lastError: 'MISSING_BUSINESS_DAY',
+    } as any;
+    expect(isMissingDayCommand(failedCreate, null, new Map(), [])).toBe(true);
+  });
+
+  it('resolves ADD_ORDER_ITEM ownership from its local item record when payload omits orderId', () => {
+    const addItem = {
+      commandType: 'ADD_ORDER_ITEM',
+      aggregateType: 'order_items',
+      aggregateId: 'item-1',
+      payload: {},
+    } as any;
+    expect(orderIdForCommand(addItem, [{ id: 'item-1', orderId: 'order-1' }])).toBe('order-1');
+    expect(orderIdForCommand(addItem, [])).toBe('');
+  });
+
+  it('keeps payment, ledger, delivery, and unrelated commands outside day repair scope', () => {
+    const command = (commandType: string) => ({ commandType } as any);
+    expect(isOrderCreationCommand(command('CREATE_ORDER'))).toBe(true);
+    expect(isOrderCreationCommand(command('ADD_ORDER_ITEM'))).toBe(true);
+    expect(isOrderCreationCommand(command('CREATE_PAYMENT'))).toBe(false);
+    expect(isOrderCreationCommand(command('PAYMENT_ALLOCATION'))).toBe(false);
+    expect(isOrderCreationCommand(command('DELIVER_ORDER_ITEM'))).toBe(false);
+    expect(isOrderCreationCommand(command('LEDGER_ENTRY'))).toBe(false);
+  });
+
+  it('requires consistent OPEN_DAY acceptance evidence before order synchronization', () => {
+    expect(hasAcceptedDayCreatorEvidence('accepted', 'SUCCESS')).toBe(true);
+    expect(hasAcceptedDayCreatorEvidence('accepted', 'SUCCEEDED')).toBe(true);
+    expect(hasAcceptedDayCreatorEvidence('accepted', null)).toBe(true);
+    expect(hasAcceptedDayCreatorEvidence(undefined, 'SUCCESS')).toBe(true);
+    expect(hasAcceptedDayCreatorEvidence('pending', 'SUCCESS')).toBe(false);
+    expect(hasAcceptedDayCreatorEvidence('accepted', 'FAILED')).toBe(false);
+    expect(hasAcceptedDayCreatorEvidence(undefined, 'PENDING')).toBe(false);
+    expect(hasAcceptedDayCreatorEvidence(undefined, undefined)).toBe(false);
+  });
+
+  it('resumes completed orders in verify-only mode and syncs unfinished orders', () => {
+    const completed = ['order-1', 'order-3'];
+    expect(shouldVerifyOnlyRepairOrder(completed, 'order-1')).toBe(true);
+    expect(shouldVerifyOnlyRepairOrder(completed, 'order-2')).toBe(false);
+    expect(shouldVerifyOnlyRepairOrder(undefined, 'order-1')).toBe(false);
+  });
+
   it('requires explicit evidence that the server business day is open', () => {
     expect(isExplicitlyOpenBusinessDay({ is_closed: false })).toBe(true);
     expect(isExplicitlyOpenBusinessDay({ status: 'OPEN' })).toBe(true);

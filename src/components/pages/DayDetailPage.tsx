@@ -18,7 +18,7 @@ import { checkDebtLimit } from '../../domain/rules';
 import { localDb } from '../../infrastructure/localDb/localDb';
 import { authService } from '../../services/auth/authService';
 import { globalSyncBridge } from '../../infrastructure/sync/syncBridge';
-import { isExplicitlyOpenBusinessDay, readAuthoritativeSyncCollection, syncAndVerifyDayOrder } from '../../infrastructure/sync/dayRepairService';
+import { createDayRepairSnapshot, isExplicitlyOpenBusinessDay, readAuthoritativeSyncCollection, shouldVerifyOnlyRepairOrder, syncAndVerifyDayOrder } from '../../infrastructure/sync/dayRepairService';
 
 // Normalize Arabic text for practical, forgiving search (hamza variants, diacritics and Arabic digits).
 const normalizeDaySearchText = (value: unknown): string =>
@@ -158,6 +158,15 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
         if (!marker || marker.adminId !== adminId || String(marker.serverDayId || '') !== dayId) {
           throw new Error('تأكيد فتح اليوم غير موجود أو لا يخص الحساب الحالي؛ لم نرسل أي طلب.');
         }
+        // Freeze background sync before taking the local repair snapshot. Otherwise
+        // a background cycle can mutate the orders/outbox while this repair is preparing.
+        releaseBackgroundSync = globalSyncBridge.suspendBackgroundSync();
+        await globalSyncBridge.waitForIdle();
+        if (!active) return;
+        const postIdleSession = await authService.getCurrentSession();
+        const postIdleAdminId = String((postIdleSession as any)?.userId ?? (postIdleSession as any)?.id ?? '');
+        if (postIdleAdminId !== adminId) throw new Error('تغير الحساب أثناء انتظار المزامنة؛ أوقفنا الإصلاح قبل قراءة الطلبات.');
+
         const localOrders = await getOrdersForDay(dayId, locale);
         const ordered = [...localOrders].sort((a, b) =>
           (a.orderNumber || Number.MAX_SAFE_INTEGER) - (b.orderNumber || Number.MAX_SAFE_INTEGER) ||
@@ -165,8 +174,11 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
         );
         const expectedOrderIds = Array.isArray(marker.orderIds) ? marker.orderIds.map(String) : [];
         const missingLocalOrderIds = expectedOrderIds.filter((id: string) => !ordered.some(order => order.id === id));
-        if (ordered.length === 0 || missingLocalOrderIds.length > 0) {
-          throw new Error('قائمة الطلبات المحلية غير مكتملة؛ لم نبدأ المزامنة حتى لا نعلن نجاحاً ناقصاً.');
+        const unexpectedLocalOrderIds = ordered.filter(order => !expectedOrderIds.includes(order.id)).map(order => order.id);
+        const orderSnapshotMatches = !Array.isArray(marker.orderSnapshot) ||
+          JSON.stringify(createDayRepairSnapshot(ordered)) === JSON.stringify(marker.orderSnapshot);
+        if (ordered.length === 0 || missingLocalOrderIds.length > 0 || unexpectedLocalOrderIds.length > 0 || !orderSnapshotMatches) {
+          throw new Error('تغيرت قائمة الطلبات أو بيانات عناصرها منذ اعتماد الإصلاح، أو أصبحت غير مكتملة؛ أوقفنا المزامنة حتى تعيد فحص اليوم.');
         }
         if (active) {
           setRepairProgress({ completed: 0, total: ordered.length, complete: false, error: '' });
@@ -180,18 +192,31 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
           throw new Error('تعذر إثبات وجود اليوم مفتوحاً على الخادم؛ أوقفنا مزامنة الطلبات.');
         }
 
-        releaseBackgroundSync = globalSyncBridge.suspendBackgroundSync();
-        await globalSyncBridge.waitForIdle();
-        if (!active) return;
         latestMarker = { ...latestMarker, state: 'SYNCING', updatedAt: new Date().toISOString() };
         await localDb.set('systemMetadata', markerKey, latestMarker);
         for (const order of ordered) {
           if (!active) break;
           if (active) setRepairStates(current => ({ ...current, [order.id]: 'syncing' }));
+          const wasPreviouslyCompleted = shouldVerifyOnlyRepairOrder(latestMarker?.completedOrderIds, order.id);
           try {
-            await syncAndVerifyDayOrder({ orderId: order.id, expectedDayId: dayId, expectedItemCount: order.items.length }, adminId);
+            await syncAndVerifyDayOrder({
+              orderId: order.id,
+              expectedDayId: dayId,
+              expectedItems: order.items.map(item => ({
+                id: item.id,
+                deviceTypeId: item.deviceTypeId,
+                totalPriceMinor: item.priceMinor,
+                hasCharger: item.hasCharger === true,
+              })),
+            }, adminId, { syncPendingCommands: !wasPreviouslyCompleted });
           } catch (error: any) {
             const message = error?.message || 'تعذرت مزامنة الطلب والتحقق منه.';
+            if (wasPreviouslyCompleted) {
+              latestMarker = {
+                ...latestMarker,
+                completedOrderIds: (latestMarker.completedOrderIds || []).filter((id: string) => id !== order.id),
+              };
+            }
             await localDb.set('systemMetadata', markerKey, { ...latestMarker, state: 'DAY_OPENED', lastError: message, updatedAt: new Date().toISOString() });
             if (active) {
               setRepairStates(current => ({ ...current, [order.id]: 'failed' }));
