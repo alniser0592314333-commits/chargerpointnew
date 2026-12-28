@@ -5,6 +5,7 @@ import { globalSyncBridge } from './syncBridge';
 
 export interface DayRepairOrderCheck {
   orderId: string;
+  expectedDayId: string;
   expectedItemCount: number;
 }
 
@@ -93,10 +94,13 @@ export const syncAndVerifyDayOrder = async (
     orderIdForCommand(item) === order.orderId
   );
   const unresolved = latestCommands.filter(item => item.status !== 'accepted');
-  if (!serverOrder || actualItemCount !== order.expectedItemCount || unresolved.length > 0) {
+  const serverOrderDayId = String(serverOrder?.day_id || serverOrder?.dayId || '');
+  if (!serverOrder || serverOrderDayId !== order.expectedDayId || actualItemCount !== order.expectedItemCount || unresolved.length > 0) {
     const details = !serverOrder
       ? 'لم يظهر الطلب في قاعدة البيانات.'
-      : actualItemCount !== order.expectedItemCount
+      : serverOrderDayId !== order.expectedDayId
+        ? 'الطلب موجود على الخادم لكنه مرتبط بيوم عمل مختلف.'
+        : actualItemCount !== order.expectedItemCount
         ? 'عدد عناصر الطلب على الخادم لا يطابق العدد المحلي.'
         : 'بقيت أوامر إنشاء غير مقبولة: ' + unresolved.map(item => item.commandType + ' (' + item.status + ')').join('، ');
     throw new Error(details);
