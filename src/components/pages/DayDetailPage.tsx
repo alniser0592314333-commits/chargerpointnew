@@ -191,6 +191,8 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
         for (const order of ordered) {
           if (!active) break;
           if (active) setRepairStates(current => ({ ...current, [order.id]: 'syncing' }));
+          const wasPreviouslyCompleted = Array.isArray(latestMarker?.completedOrderIds) &&
+            latestMarker.completedOrderIds.includes(order.id);
           try {
             await syncAndVerifyDayOrder({
               orderId: order.id,
@@ -201,9 +203,15 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
                 totalPriceMinor: item.priceMinor,
                 hasCharger: item.hasCharger === true,
               })),
-            }, adminId);
+            }, adminId, { syncPendingCommands: !wasPreviouslyCompleted });
           } catch (error: any) {
             const message = error?.message || 'تعذرت مزامنة الطلب والتحقق منه.';
+            if (wasPreviouslyCompleted) {
+              latestMarker = {
+                ...latestMarker,
+                completedOrderIds: (latestMarker.completedOrderIds || []).filter((id: string) => id !== order.id),
+              };
+            }
             await localDb.set('systemMetadata', markerKey, { ...latestMarker, state: 'DAY_OPENED', lastError: message, updatedAt: new Date().toISOString() });
             if (active) {
               setRepairStates(current => ({ ...current, [order.id]: 'failed' }));
