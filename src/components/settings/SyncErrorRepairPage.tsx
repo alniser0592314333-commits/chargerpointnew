@@ -331,7 +331,7 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
                   <span className="mt-1 block text-xs text-gray-500 dark:text-[#a8c5b5]">{day.orders.length} {ar ? 'طلبات' : 'orders'}</span>
                 </span>
                 {day.repaired
-                  ? <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400"><CheckCircle2 className="h-4 w-4" />{ar ? 'اليوم مؤكد على الخادم' : 'Day confirmed'}</span>
+                  ? <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400"><CheckCircle2 className="h-4 w-4" />{ar ? 'سبق تأكيد فتح اليوم' : 'Previously confirmed'}</span>
                   : <span className="inline-flex items-center gap-1 text-xs font-semibold text-rose-700 dark:text-rose-400"><AlertTriangle className="h-4 w-4" />{ar ? 'يحتاج إصلاحاً' : 'Needs repair'}</span>}
                 {day.expanded ? <ChevronUp className="h-4 w-4 shrink-0" /> : <ChevronDown className="h-4 w-4 shrink-0" />}
               </button>
@@ -343,7 +343,7 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
                       ? (ar ? 'الطلبات تشير إلى يوم عمل غير موجود أو غير مؤكد على الخادم.' : 'The orders reference a business day that is missing or not confirmed on the server.')
                       : day.reason}</p>
                     {!day.date && <p className="mt-2 text-xs font-semibold text-amber-700 dark:text-amber-300">{ar ? 'تاريخ اليوم الأصلي غير موجود في البيانات المحلية. أوقفنا الإنشاء حتى لا ننشئ اليوم بتاريخ خاطئ.' : 'The original business date is missing locally. Creation is disabled to avoid opening the wrong date.'}</p>}
-                    {day.openedOnServer && <p className="mt-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400">{ar ? 'تمت إضافة اليوم على السيرفر بنجاح. يمكنك الآن الانتقال لمزامنة طلباته.' : 'The day was successfully confirmed on the server. You can now sync its orders.'}</p>}
+                    {day.openedOnServer && <p className="mt-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400">{ar ? 'سبق تأكيد وجود اليوم على الخادم. سيعاد التحقق منه قبل إرسال أي طلب.' : 'The day was previously confirmed on the server. It will be re-verified before any order is sent.'}</p>}
                     {day.incompleteOrderIds.length > 0 && <p className="mt-2 text-xs font-semibold text-rose-700 dark:text-rose-300">{ar ? 'هناك ' + day.incompleteOrderIds.length + ' طلبات مسجلة في Outbox ولا تظهر في بيانات اليوم المحلية. أوقفنا الإصلاح حتى لا نترك طلبات خارج التسلسل.' : day.incompleteOrderIds.length + ' orders exist in the Outbox but are missing from the local day list. Repair is paused to avoid skipping them.'}</p>}
                   </div>
                   <div className="divide-y divide-gray-100 dark:divide-[#24483f]">
@@ -374,7 +374,7 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
                     </Button>
                   ) : (
                     <div className="space-y-2">
-                      <div className="flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400"><ShieldCheck className="h-4 w-4" />{ar ? 'تم تأكيد وجود اليوم على الخادم' : 'The day is confirmed on the server'}</div>
+                      <div className="flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400"><ShieldCheck className="h-4 w-4" />{ar ? 'يوجد تأكيد سابق لليوم؛ سيعاد فحصه قبل المزامنة' : 'Prior day confirmation exists; it will be checked again before sync'}</div>
                       <Button type="button" onClick={() => onOpenDay(day.serverDayId || day.dayId, day.dayId)} disabled={day.incompleteOrderIds.length > 0 || !online || Boolean(busyDayId) || day.syncing} className="w-full">
                         {busyDayId === day.dayId ? <><Loader2 className="h-4 w-4 animate-spin" />{ar ? 'جارٍ مزامنة الطلبات بالتسلسل…' : 'Syncing orders in sequence…'}</> : <><RefreshCw className="h-4 w-4" />{ar ? 'مزامنة اليوم' : 'Sync day'}</>}
                       </Button>
