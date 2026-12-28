@@ -154,7 +154,7 @@ export const syncAndVerifyDayOrder = async (
   const latestCommands = latestOutbox.filter(item =>
     item.actorAdminId === expectedAdminId &&
     isOrderCreationCommand(item) &&
-    orderIdForCommand(item) === order.orderId
+    orderIdForCommand(item, localOrderItems) === order.orderId
   );
   const unresolved = latestCommands.filter(item => item.status !== 'accepted');
   const serverOrderDayId = String(serverOrder?.day_id || serverOrder?.dayId || '');
