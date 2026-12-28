@@ -18,7 +18,7 @@ import { checkDebtLimit } from '../../domain/rules';
 import { localDb } from '../../infrastructure/localDb/localDb';
 import { authService } from '../../services/auth/authService';
 import { globalSyncBridge } from '../../infrastructure/sync/syncBridge';
-import { isExplicitlyOpenBusinessDay, readAuthoritativeSyncCollection, shouldVerifyOnlyRepairOrder, syncAndVerifyDayOrder } from '../../infrastructure/sync/dayRepairService';
+import { createDayRepairSnapshot, isExplicitlyOpenBusinessDay, readAuthoritativeSyncCollection, shouldVerifyOnlyRepairOrder, syncAndVerifyDayOrder } from '../../infrastructure/sync/dayRepairService';
 
 // Normalize Arabic text for practical, forgiving search (hamza variants, diacritics and Arabic digits).
 const normalizeDaySearchText = (value: unknown): string =>
@@ -171,8 +171,11 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
         );
         const expectedOrderIds = Array.isArray(marker.orderIds) ? marker.orderIds.map(String) : [];
         const missingLocalOrderIds = expectedOrderIds.filter((id: string) => !ordered.some(order => order.id === id));
-        if (ordered.length === 0 || missingLocalOrderIds.length > 0) {
-          throw new Error('قائمة الطلبات المحلية غير مكتملة؛ لم نبدأ المزامنة حتى لا نعلن نجاحاً ناقصاً.');
+        const unexpectedLocalOrderIds = ordered.filter(order => !expectedOrderIds.includes(order.id)).map(order => order.id);
+        const orderSnapshotMatches = !Array.isArray(marker.orderSnapshot) ||
+          JSON.stringify(createDayRepairSnapshot(ordered)) === JSON.stringify(marker.orderSnapshot);
+        if (ordered.length === 0 || missingLocalOrderIds.length > 0 || unexpectedLocalOrderIds.length > 0 || !orderSnapshotMatches) {
+          throw new Error('تغيرت قائمة الطلبات أو بيانات عناصرها منذ اعتماد الإصلاح، أو أصبحت غير مكتملة؛ أوقفنا المزامنة حتى تعيد فحص اليوم.');
         }
         if (active) {
           setRepairProgress({ completed: 0, total: ordered.length, complete: false, error: '' });
