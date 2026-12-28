@@ -95,7 +95,8 @@ export const matchesExpectedOrderItems = (
   );
   const actualItemsById = new Map(actualItems.map(row => [String(row.id || ''), row]));
   const expectedItemsById = new Map(expectedItems.map(item => [item.id, item]));
-  return actualItems.length === expectedItems.length &&
+  return expectedItems.length > 0 &&
+    actualItems.length === expectedItems.length &&
     actualItemsById.size === expectedItems.length &&
     expectedItemsById.size === expectedItems.length &&
     expectedItems.every(expected => {
@@ -104,7 +105,8 @@ export const matchesExpectedOrderItems = (
       const actualPrice = Number(actual.total_price_minor ?? actual.totalPriceMinor);
       const actualHasCharger = actual.has_charger ?? actual.hasCharger;
       const actualDeviceTypeId = actual.device_type_id ?? actual.deviceTypeId;
-      return Number.isFinite(actualPrice) &&
+      return Number.isSafeInteger(actualPrice) &&
+        Number.isSafeInteger(expected.totalPriceMinor) &&
         actualPrice === expected.totalPriceMinor &&
         actualHasCharger === expected.hasCharger &&
         (!expected.deviceTypeId || String(actualDeviceTypeId || '') === expected.deviceTypeId);
