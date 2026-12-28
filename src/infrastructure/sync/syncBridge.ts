@@ -71,12 +71,19 @@ export class SyncBridge {
    */
   suspendBackgroundSync(): () => void {
     this.backgroundSyncSuspensions += 1;
+    this.pendingWorkNotify = false;
     let released = false;
     return () => {
       if (released) return;
       released = true;
       this.backgroundSyncSuspensions = Math.max(0, this.backgroundSyncSuspensions - 1);
     };
+  }
+
+  async waitForIdle(): Promise<void> {
+    while (this.isSyncing && this.activeSyncPromise) {
+      try { await this.activeSyncPromise; } catch {}
+    }
   }
 
   async requestManualSync(commandIds?: string[]): Promise<{ pushed: number; pulled: number }> {
