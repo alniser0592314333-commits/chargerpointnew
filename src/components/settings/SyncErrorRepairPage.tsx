@@ -205,6 +205,7 @@ export const SyncErrorRepairPage: React.FC = () => {
     setBusyDayId(dayId);
     const releaseBackgroundSync = globalSyncBridge.suspendBackgroundSync();
     try {
+      await globalSyncBridge.waitForIdle();
       const latestSession = await authService.getCurrentSession();
       const adminId = String((latestSession as any)?.userId ?? (latestSession as any)?.id ?? '');
       if (!adminId || adminId !== activeAdminId) throw new Error('تم تغيير الحساب؛ أوقفنا الإصلاح لحماية البيانات.');
@@ -267,6 +268,7 @@ export const SyncErrorRepairPage: React.FC = () => {
     setBusyDayId(dayId);
     const releaseBackgroundSync = globalSyncBridge.suspendBackgroundSync();
     try {
+      await globalSyncBridge.waitForIdle();
       const remoteDays = await readAuthoritativeCollection('business_days');
       const canonicalDay = remoteDays.find(row => String(row.id) === day.serverDayId || String(row.business_date || '') === day.date);
       if (!canonicalDay || String(canonicalDay.id) !== day.serverDayId) {
