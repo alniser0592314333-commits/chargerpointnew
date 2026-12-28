@@ -41,24 +41,34 @@ const getPayloadOrderId = (item: OutboxRecord): string => {
     (item.aggregateType === 'orders' ? item.aggregateId : '') ||
     (item.commandType === 'CREATE_ORDER' ? item.aggregateId : ''));
 };
+
+export const resolveRepairOrderId = (item: OutboxRecord, localOrderItems: any[]): string => {
+  const payloadOrderId = getPayloadOrderId(item);
+  if (payloadOrderId) return payloadOrderId;
+  if (item.commandType === 'ADD_ORDER_ITEM' && item.aggregateType === 'order_items') {
+    const localItem = localOrderItems.find(row => String(row.id) === String(item.aggregateId));
+    return String(localItem?.orderId || localItem?.order_id || '');
+  }
+  return '';
+};
 const isOrderCreationCommand = (item: OutboxRecord): boolean =>
   item.commandType === 'CREATE_ORDER' || item.commandType === 'ADD_ORDER_ITEM';
 
-export const resolveRepairDayId = (item: OutboxRecord, localOrders: any[]): string => {
+export const resolveRepairDayId = (item: OutboxRecord, localOrders: any[], localOrderItems: any[] = []): string => {
   const payloadDayId = getPayloadDayId(item);
   if (payloadDayId) return payloadDayId;
-  const orderId = getPayloadOrderId(item);
+  const orderId = resolveRepairOrderId(item, localOrderItems);
   const localOrder = localOrders.find(order => String(order.id) === orderId);
   const localDayId = String(localOrder?.dayId || localOrder?.day_id || '');
   return localDayId || 'unresolved:' + (orderId || item.commandId);
 };
 
-export const isMissingDayCommand = (item: OutboxRecord, history: any, outboxById: Map<string, OutboxRecord>, localOrders: any[]): boolean => {
+export const isMissingDayCommand = (item: OutboxRecord, history: any, outboxById: Map<string, OutboxRecord>, localOrders: any[], localOrderItems: any[] = []): boolean => {
   if (!['CREATE_ORDER', 'ADD_ORDER_ITEM'].includes(item.commandType) || item.status === 'accepted') return false;
   const error = String(item.lastError || history?.errorMessage || '') + ' ' + String(history?.errorClass || '');
   if (/MISSING_BUSINESS_DAY|business day not found|orders_day_id_fkey|missing business day/i.test(error)) return true;
   const payload = (item.payload || {}) as any;
-  const orderId = getPayloadOrderId(item);
+  const orderId = resolveRepairOrderId(item, localOrderItems);
   const localOrder = item.commandType === 'ADD_ORDER_ITEM'
     ? localOrders.find(order => String(order.id) === orderId)
     : undefined;
@@ -112,22 +122,23 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       const adminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
       if (!adminId) throw new Error('تعذر تحديد الحساب الحالي.');
       setActiveAdminId(adminId);
-      const [outbox, history, localDays, metadata, localOrders] = await Promise.all([
+      const [outbox, history, localDays, metadata, localOrders, localOrderItems] = await Promise.all([
         localDb.listOutbox(),
         localDb.listHistory(),
         localDb.list<any>('businessDays'),
         localDb.list<any>('systemMetadata'),
         localDb.list<any>('orders'),
+        localDb.list<any>('orderItems'),
       ]);
       const historyByCommand = new Map(history.map(item => [item.commandId, item]));
       const owned = outbox.filter(item => item.actorAdminId === adminId);
       const outboxById = new Map(owned.map(item => [item.commandId, item]));
       const dayGroups = new Map<string, OutboxRecord[]>();
       for (const item of owned) {
-        if (!isMissingDayCommand(item, historyByCommand.get(item.commandId), outboxById, localOrders)) continue;
+        if (!isMissingDayCommand(item, historyByCommand.get(item.commandId), outboxById, localOrders, localOrderItems)) continue;
         // Resolve order-item commands through their local parent order. If no
         // day can be established, keep a visible non-repairable diagnostic row.
-        const dayId = resolveRepairDayId(item, localOrders);
+        const dayId = resolveRepairDayId(item, localOrders, localOrderItems);
         dayGroups.set(dayId, [...(dayGroups.get(dayId) || []), item]);
       }
       const repairMarkers = metadata.filter(item => String(item.key || '').startsWith('day_sync_repair:') && item.adminId === adminId && item.state !== 'COMPLETE');
@@ -155,15 +166,15 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
         const dayOrders = await getOrdersForDay(effectiveDayId, ar ? 'ar' : 'en');
         const dayOrderCommands = owned.filter(item => {
           if (!isOrderCreationCommand(item)) return false;
-          const orderId = getPayloadOrderId(item);
+          const orderId = resolveRepairOrderId(item, localOrderItems);
           const localOrder = localOrders.find(order => String(order.id) === orderId);
           const commandDayId = getPayloadDayId(item) || String(localOrder?.dayId || localOrder?.day_id || '');
           return commandDayId === effectiveDayId || (commandDayId === dayId && effectiveDayId === dayId);
         });
-        const incompleteOrderIds = Array.from(new Set(dayOrderCommands.map(getPayloadOrderId).filter(id => id && !dayOrders.some(order => order.id === id))));
+        const incompleteOrderIds = Array.from(new Set(dayOrderCommands.map(item => resolveRepairOrderId(item, localOrderItems)).filter(id => id && !dayOrders.some(order => order.id === id))));
         const ordered = [...dayOrders].sort((a, b) => (a.orderNumber || 0) - (b.orderNumber || 0));
         const orders: RepairOrder[] = ordered.map(order => {
-          const commands = owned.filter(item => getPayloadOrderId(item) === order.id && isOrderCreationCommand(item));
+          const commands = owned.filter(item => resolveRepairOrderId(item, localOrderItems) === order.id && isOrderCreationCommand(item));
           const blockedCommand = commands.find(item => item.status === 'blocked');
           const latestCommand = commands.find(item => item.status !== 'accepted');
           const relevantHistory = [historyByCommand.get(order.id), ...order.items.map(item => historyByCommand.get(item.id))].filter(Boolean) as any[];
