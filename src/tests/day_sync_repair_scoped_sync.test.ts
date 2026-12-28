@@ -13,12 +13,12 @@ import { isExplicitlyOpenBusinessDay, matchesExpectedOrderItems } from '../infra
 describe('Day repair scoped synchronization', () => {
   it('verifies order item IDs and key fields, not only the item count', () => {
     const expected = [
-      { id: 'item-a', totalPriceMinor: 12000, hasCharger: true },
-      { id: 'item-b', totalPriceMinor: 8000, hasCharger: false },
+      { id: 'item-a', deviceTypeId: 'device-screen', totalPriceMinor: 12000, hasCharger: true },
+      { id: 'item-b', deviceTypeId: 'device-battery', totalPriceMinor: 8000, hasCharger: false },
     ];
     const matchingRows = [
-      { id: 'item-a', order_id: 'order-1', total_price_minor: 12000, has_charger: true, status: 'pending' },
-      { id: 'item-b', order_id: 'order-1', total_price_minor: 8000, has_charger: false, status: 'pending' },
+      { id: 'item-a', order_id: 'order-1', device_type_id: 'device-screen', total_price_minor: 12000, has_charger: true, status: 'pending' },
+      { id: 'item-b', order_id: 'order-1', device_type_id: 'device-battery', total_price_minor: 8000, has_charger: false, status: 'pending' },
     ];
     expect(matchesExpectedOrderItems(matchingRows, 'order-1', expected)).toBe(true);
     expect(matchesExpectedOrderItems([
@@ -32,6 +32,15 @@ describe('Day repair scoped synchronization', () => {
     expect(matchesExpectedOrderItems([
       { ...matchingRows[0] },
       { ...matchingRows[1], has_charger: true },
+    ], 'order-1', expected)).toBe(false);
+    expect(matchesExpectedOrderItems([
+      { ...matchingRows[0] },
+      { ...matchingRows[1], device_type_id: 'device-screen' },
+    ], 'order-1', expected)).toBe(false);
+    expect(matchesExpectedOrderItems([
+      { ...matchingRows[0] },
+      { ...matchingRows[1] },
+      { ...matchingRows[1] },
     ], 'order-1', expected)).toBe(false);
   });
 
