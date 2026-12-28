@@ -139,6 +139,79 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
     };
   }, [loadOrders, storeVersion, debtWarningVersion]);
 
+  useEffect(() => {
+    if (!syncRepairMode || repairRunStarted.current) return;
+    repairRunStarted.current = true;
+    let active = true;
+    const runDayRepairSync = async () => {
+      let releaseBackgroundSync: (() => void) | null = null;
+      const markerKey = syncRepairDayId ? 'day_sync_repair:' + syncRepairDayId : '';
+      try {
+        if (!syncRepairDayId) throw new Error('معرّف يوم الإصلاح الأصلي غير موجود في الرابط.');
+        const session = await authService.getCurrentSession();
+        const adminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
+        if (!adminId) throw new Error('تعذر تحديد الحساب الحالي.');
+        const marker = await localDb.get<any>('systemMetadata', markerKey);
+        if (!marker || marker.adminId !== adminId || String(marker.serverDayId || '') !== dayId) {
+          throw new Error('تأكيد فتح اليوم غير موجود أو لا يخص الحساب الحالي؛ لم نرسل أي طلب.');
+        }
+        const localOrders = await getOrdersForDay(dayId, locale);
+        const ordered = [...localOrders].sort((a, b) =>
+          (a.orderNumber || Number.MAX_SAFE_INTEGER) - (b.orderNumber || Number.MAX_SAFE_INTEGER) ||
+          (Date.parse(a.createdAt || '') || 0) - (Date.parse(b.createdAt || '') || 0)
+        );
+        if (active) {
+          setRepairProgress({ completed: 0, total: ordered.length, complete: marker.state === 'COMPLETE', error: '' });
+          setRepairStates(Object.fromEntries(ordered.map(order => [order.id, marker.state === 'COMPLETE' ? 'synced' : 'waiting'])));
+        }
+        if (marker.state === 'COMPLETE') return;
+
+        const remoteDays = await readAuthoritativeSyncCollection('business_days');
+        const remoteDay = remoteDays.find(row => String(row.id) === dayId);
+        if (!remoteDay || String(remoteDay.business_date || remoteDay.businessDate || '') !== String(marker.date || '') ||
+            Boolean(remoteDay.is_closed || remoteDay.isClosed || String(remoteDay.status || '').toUpperCase() === 'CLOSED')) {
+          throw new Error('اليوم لم يعد موجوداً ومفتوحاً على الخادم؛ أوقفنا مزامنة الطلبات.');
+        }
+
+        releaseBackgroundSync = globalSyncBridge.suspendBackgroundSync();
+        await globalSyncBridge.waitForIdle();
+        await localDb.set('systemMetadata', markerKey, { ...marker, state: 'SYNCING', updatedAt: new Date().toISOString() });
+        for (const order of ordered) {
+          if (active) setRepairStates(current => ({ ...current, [order.id]: 'syncing' }));
+          try {
+            await syncAndVerifyDayOrder({ orderId: order.id, expectedItemCount: order.items.length }, adminId);
+          } catch (error: any) {
+            const message = error?.message || 'تعذرت مزامنة الطلب والتحقق منه.';
+            await localDb.set('systemMetadata', markerKey, { ...marker, state: 'DAY_OPENED', lastError: message, updatedAt: new Date().toISOString() });
+            if (active) {
+              setRepairStates(current => ({ ...current, [order.id]: 'failed' }));
+              setRepairProgress(current => ({ ...current, error: 'الطلب رقم ' + (order.orderNumber || '—') + ': ' + message }));
+            }
+            throw error;
+          }
+          const completedOrderIds = [...new Set([...(marker.completedOrderIds || []), order.id])];
+          await localDb.set('systemMetadata', markerKey, { ...marker, state: 'SYNCING', completedOrderIds, updatedAt: new Date().toISOString() });
+          if (active) {
+            setRepairStates(current => ({ ...current, [order.id]: 'synced' }));
+            setRepairProgress(current => ({ ...current, completed: current.completed + 1 }));
+          }
+        }
+        await localDb.set('systemMetadata', markerKey, {
+          ...marker, state: 'COMPLETE', completedOrderIds: ordered.map(order => order.id),
+          completedAt: new Date().toISOString(), lastError: undefined,
+        });
+        if (active) setRepairProgress({ completed: ordered.length, total: ordered.length, complete: true, error: '' });
+      } catch (error: any) {
+        const message = error?.message || 'تعذرت مزامنة هذا اليوم.';
+        if (active) setRepairProgress(current => ({ ...current, error: message }));
+      } finally {
+        releaseBackgroundSync?.();
+      }
+    };
+    void runDayRepairSync();
+    return () => { active = false; };
+  }, [syncRepairMode, syncRepairDayId, dayId, locale]);
+
   // Restore scroll position to target order if hash exists
   useEffect(() => {
     if (orders.length > 0) {
