@@ -1,0 +1,85 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { localDb } from '../infrastructure/localDb/localDb';
+import {
+  ServerSyncTransport,
+  SyncCommandRequest,
+  SyncCommandResponse,
+  SyncEngine,
+  SyncPullResponse,
+} from '../infrastructure/sync/syncEngine';
+import { initializeCanonicalSyncState, setTestAppAuthSession } from './utils/testSetup';
+import { isExplicitlyOpenBusinessDay } from '../infrastructure/sync/dayRepairService';
+
+describe('Day repair scoped synchronization', () => {
+  it('requires explicit evidence that the server business day is open', () => {
+    expect(isExplicitlyOpenBusinessDay({ is_closed: false })).toBe(true);
+    expect(isExplicitlyOpenBusinessDay({ status: 'OPEN' })).toBe(true);
+    expect(isExplicitlyOpenBusinessDay({ is_closed: true, status: 'CLOSED' })).toBe(false);
+    expect(isExplicitlyOpenBusinessDay({ is_closed: true, status: 'OPEN' })).toBe(false);
+    expect(isExplicitlyOpenBusinessDay({ is_closed: false, status: 'CLOSED' })).toBe(false);
+    expect(isExplicitlyOpenBusinessDay({})).toBe(false);
+    expect(isExplicitlyOpenBusinessDay({ status: 'UNKNOWN' })).toBe(false);
+  });
+
+  beforeEach(async () => {
+    await localDb.clear();
+    setTestAppAuthSession();
+    await initializeCanonicalSyncState();
+  });
+
+  it('pushes only the explicitly selected day command and leaves unrelated outbox work untouched', async () => {
+    const pushed: string[] = [];
+    const transport: ServerSyncTransport = {
+      pushCommand: async (request: SyncCommandRequest): Promise<SyncCommandResponse> => {
+        pushed.push(request.commandId);
+        return { success: true, serverVersion: 1, rpcReached: true };
+      },
+      pullChanges: async (cursor: number): Promise<SyncPullResponse> => ({
+        changes: [],
+        latestSequence: cursor,
+        serverResetGeneration: 1,
+      }),
+    };
+    const engine = new SyncEngine(transport);
+
+    await engine.queueCommand('11111111-1111-4111-8111-111111111111', 'OPEN_DAY', 'business_days', '22222222-2222-4222-8222-222222222222', {
+      id: '22222222-2222-4222-8222-222222222222', businessDate: '2026-12-23',
+    }, 'device-1', 'admin_test_session');
+    await engine.queueCommand('33333333-3333-4333-8333-333333333333', 'UPDATE_CUSTOMER', 'customers', '44444444-4444-4444-8444-444444444444', {
+      id: '44444444-4444-4444-8444-444444444444', name: 'Unrelated',
+    }, 'device-1', 'admin_test_session');
+
+    const result = await engine.synchronize(new Set(['11111111-1111-4111-8111-111111111111']));
+
+    expect(result.pushed).toBe(1);
+    expect(pushed).toEqual(['11111111-1111-4111-8111-111111111111']);
+    expect((await localDb.getOutbox('11111111-1111-4111-8111-111111111111'))?.status).toBe('accepted');
+    expect((await localDb.getOutbox('33333333-3333-4333-8333-333333333333'))?.status).toBe('pending');
+  });
+
+  it('resumes only selected commands when a day-specific sync is requested', async () => {
+    const transport: ServerSyncTransport = {
+      pushCommand: async (): Promise<SyncCommandResponse> => ({
+        success: true, serverVersion: 1, rpcReached: true,
+      }),
+      pullChanges: async (cursor: number): Promise<SyncPullResponse> => ({
+        changes: [], latestSequence: cursor, serverResetGeneration: 1,
+      }),
+    };
+    const engine = new SyncEngine(transport);
+    await engine.queueCommand('55555555-5555-4555-8555-555555555555', 'CREATE_ORDER', 'orders', '66666666-6666-4666-8666-666666666666', {}, 'device-1', 'admin_test_session');
+    await engine.queueCommand('77777777-7777-4777-8777-777777777777', 'CREATE_ORDER', 'orders', '88888888-8888-4888-8888-888888888888', {}, 'device-1', 'admin_test_session');
+
+    const selected = await localDb.getOutbox('55555555-5555-4555-8555-555555555555');
+    const unrelated = await localDb.getOutbox('77777777-7777-4777-8777-777777777777');
+    expect(selected).toBeDefined();
+    expect(unrelated).toBeDefined();
+    await localDb.saveOutbox({ ...selected!, status: 'syncing', lastError: 'Interrupted attempt' });
+    await localDb.saveOutbox({ ...unrelated!, status: 'syncing', lastError: 'Interrupted attempt' });
+
+    await engine.resumePendingOutbox('admin_test_session', new Set(['55555555-5555-4555-8555-555555555555']));
+
+    expect((await localDb.getOutbox('55555555-5555-4555-8555-555555555555'))?.status).toBe('pending');
+    expect((await localDb.getOutbox('77777777-7777-4777-8777-777777777777'))?.status).toBe('syncing');
+  });
+});

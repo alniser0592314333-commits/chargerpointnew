@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
 import { Input } from '../ui/Input';
-import { Plus, QrCode, Edit3, CheckCircle2, AlertCircle, Search, X } from 'lucide-react';
+import { Plus, QrCode, Edit3, CheckCircle2, AlertCircle, Search, X, Loader2 } from 'lucide-react';
 import { useI18n } from '../../i18n/i18nContext';
 import { 
   getOrdersForDay, 
@@ -15,6 +15,10 @@ import {
 } from './dayOrdersStore';
 import { BusinessDayEntity } from '../../domain/models';
 import { checkDebtLimit } from '../../domain/rules';
+import { localDb } from '../../infrastructure/localDb/localDb';
+import { authService } from '../../services/auth/authService';
+import { globalSyncBridge } from '../../infrastructure/sync/syncBridge';
+import { isExplicitlyOpenBusinessDay, readAuthoritativeSyncCollection, syncAndVerifyDayOrder } from '../../infrastructure/sync/dayRepairService';
 
 // Normalize Arabic text for practical, forgiving search (hamza variants, diacritics and Arabic digits).
 const normalizeDaySearchText = (value: unknown): string =>
@@ -38,6 +42,8 @@ export interface DayDetailPageProps {
   onAddOrder?: (dayId: string) => void;
   onOpenOrderQr?: (dayId: string, orderId: string) => void;
   onEditOrder?: (dayId: string, orderId: string) => void;
+  syncRepairMode?: boolean;
+  syncRepairDayId?: string;
 }
 
 export const DayDetailPage: React.FC<DayDetailPageProps> = ({
@@ -46,6 +52,8 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
   onAddOrder,
   onOpenOrderQr,
   onEditOrder,
+  syncRepairMode = false,
+  syncRepairDayId,
 }) => {
   const { locale, t, formatDate, formatWeekday, formatTime, formatCurrency } = useI18n();
   const isSuperAdmin = (() => {
@@ -82,6 +90,9 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
   const [binInput, setBinInput] = useState('');
   const [binError, setBinError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [repairStates, setRepairStates] = useState<Record<string, 'waiting' | 'syncing' | 'synced' | 'failed'>>({});
+  const [repairProgress, setRepairProgress] = useState({ completed: 0, total: 0, complete: false, error: '' });
+  const repairRunKey = useRef('');
 
   const loadOrders = useCallback(async (isActive: () => boolean = () => true) => {
     let data: UIDayOrderDetail[];
@@ -128,6 +139,96 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
     };
   }, [loadOrders, storeVersion, debtWarningVersion]);
 
+  useEffect(() => {
+    const currentRepairRunKey = syncRepairDayId ? syncRepairDayId + ':' + dayId : '';
+    if (!syncRepairMode || !currentRepairRunKey || repairRunKey.current === currentRepairRunKey) return;
+    repairRunKey.current = currentRepairRunKey;
+    let active = true;
+    const runDayRepairSync = async () => {
+      let releaseBackgroundSync: (() => void) | null = null;
+      const markerKey = syncRepairDayId ? 'day_sync_repair:' + syncRepairDayId : '';
+      try {
+        if (!syncRepairDayId) throw new Error('معرّف يوم الإصلاح الأصلي غير موجود في الرابط.');
+        getCurrentAdminAuthorizationContext().assertPermission('settings:manage');
+        const session = await authService.getCurrentSession();
+        const adminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
+        if (!adminId) throw new Error('تعذر تحديد الحساب الحالي.');
+        const marker = await localDb.get<any>('systemMetadata', markerKey);
+        let latestMarker = marker;
+        if (!marker || marker.adminId !== adminId || String(marker.serverDayId || '') !== dayId) {
+          throw new Error('تأكيد فتح اليوم غير موجود أو لا يخص الحساب الحالي؛ لم نرسل أي طلب.');
+        }
+        const localOrders = await getOrdersForDay(dayId, locale);
+        const ordered = [...localOrders].sort((a, b) =>
+          (a.orderNumber || Number.MAX_SAFE_INTEGER) - (b.orderNumber || Number.MAX_SAFE_INTEGER) ||
+          (Date.parse(a.createdAt || '') || 0) - (Date.parse(b.createdAt || '') || 0)
+        );
+        const expectedOrderIds = Array.isArray(marker.orderIds) ? marker.orderIds.map(String) : [];
+        const missingLocalOrderIds = expectedOrderIds.filter((id: string) => !ordered.some(order => order.id === id));
+        if (ordered.length === 0 || missingLocalOrderIds.length > 0) {
+          throw new Error('قائمة الطلبات المحلية غير مكتملة؛ لم نبدأ المزامنة حتى لا نعلن نجاحاً ناقصاً.');
+        }
+        if (active) {
+          setRepairProgress({ completed: 0, total: ordered.length, complete: false, error: '' });
+          setRepairStates(Object.fromEntries(ordered.map(order => [order.id, 'waiting'])));
+        }
+        const remoteDays = await readAuthoritativeSyncCollection('business_days');
+        if (!active) return;
+        const remoteDay = remoteDays.find(row => String(row.id) === dayId);
+        if (!remoteDay || String(remoteDay.business_date || remoteDay.businessDate || '') !== String(marker.date || '') ||
+            !isExplicitlyOpenBusinessDay(remoteDay)) {
+          throw new Error('تعذر إثبات وجود اليوم مفتوحاً على الخادم؛ أوقفنا مزامنة الطلبات.');
+        }
+
+        releaseBackgroundSync = globalSyncBridge.suspendBackgroundSync();
+        await globalSyncBridge.waitForIdle();
+        if (!active) return;
+        latestMarker = { ...latestMarker, state: 'SYNCING', updatedAt: new Date().toISOString() };
+        await localDb.set('systemMetadata', markerKey, latestMarker);
+        for (const order of ordered) {
+          if (!active) break;
+          if (active) setRepairStates(current => ({ ...current, [order.id]: 'syncing' }));
+          try {
+            await syncAndVerifyDayOrder({ orderId: order.id, expectedDayId: dayId, expectedItemCount: order.items.length }, adminId);
+          } catch (error: any) {
+            const message = error?.message || 'تعذرت مزامنة الطلب والتحقق منه.';
+            await localDb.set('systemMetadata', markerKey, { ...latestMarker, state: 'DAY_OPENED', lastError: message, updatedAt: new Date().toISOString() });
+            if (active) {
+              setRepairStates(current => ({ ...current, [order.id]: 'failed' }));
+              setRepairProgress(current => ({ ...current, error: 'الطلب رقم ' + (order.orderNumber || '—') + ': ' + message }));
+            }
+            throw error;
+          }
+          const completedOrderIds = [...new Set([...(latestMarker?.completedOrderIds || []), order.id])];
+          latestMarker = { ...latestMarker, state: 'SYNCING', completedOrderIds, updatedAt: new Date().toISOString() };
+          await localDb.set('systemMetadata', markerKey, latestMarker);
+          if (active) {
+            setRepairStates(current => ({ ...current, [order.id]: 'synced' }));
+            setRepairProgress(current => ({ ...current, completed: current.completed + 1 }));
+          }
+        }
+        if (!active) return;
+        const verifiedCompletedIds = new Set(latestMarker?.completedOrderIds || []);
+        if (ordered.some(order => !verifiedCompletedIds.has(order.id))) {
+          throw new Error('توقفت عملية الإصلاح قبل التحقق من جميع الطلبات؛ لم نعلّم اليوم كمكتمل.');
+        }
+        latestMarker = {
+          ...latestMarker, state: 'COMPLETE', completedOrderIds: ordered.map(order => order.id),
+          completedAt: new Date().toISOString(), lastError: undefined,
+        };
+        await localDb.set('systemMetadata', markerKey, latestMarker);
+        if (active) setRepairProgress({ completed: ordered.length, total: ordered.length, complete: true, error: '' });
+      } catch (error: any) {
+        const message = error?.message || 'تعذرت مزامنة هذا اليوم.';
+        if (active) setRepairProgress(current => ({ ...current, error: message }));
+      } finally {
+        releaseBackgroundSync?.();
+      }
+    };
+    void runDayRepairSync();
+    return () => { active = false; };
+  }, [syncRepairMode, syncRepairDayId, dayId, locale]);
+
   // Restore scroll position to target order if hash exists
   useEffect(() => {
     if (orders.length > 0) {
@@ -145,6 +246,10 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
 
   // Sort valid order numbers NEWEST FIRST; keep malformed/legacy numbers at the bottom.
   const allSortedOrders = [...orders].sort((a, b) => {
+    if (syncRepairMode) {
+      return (a.orderNumber || Number.MAX_SAFE_INTEGER) - (b.orderNumber || Number.MAX_SAFE_INTEGER) ||
+        (Date.parse(a.createdAt || '') || 0) - (Date.parse(b.createdAt || '') || 0);
+    }
     const aHasValidNumber = Number.isInteger(a.orderNumber) && a.orderNumber > 0;
     const bHasValidNumber = Number.isInteger(b.orderNumber) && b.orderNumber > 0;
 
@@ -312,7 +417,7 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
             )}
           </div>
 
-          <Button
+          {!syncRepairMode && <Button
             variant="primary"
             size="sm"
             onClick={() => onAddOrder && onAddOrder(dayId)}
@@ -320,7 +425,7 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
           >
             <Plus className="w-4 h-4" />
             <span>{t('addOrder')}</span>
-          </Button>
+          </Button>}
         </div>
 
         {/* Small inline summary (No large KPI cards) */}
@@ -335,8 +440,25 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
         </div>
       </div>
 
+      {syncRepairMode && (
+        <div role="status" aria-live="polite" className={`border-s-2 ${repairProgress.error ? 'border-rose-500 bg-rose-50 dark:bg-rose-950/20' : repairProgress.complete ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/20' : 'border-sky-500 bg-sky-50 dark:bg-sky-950/20'} px-3 py-3`}>
+          <div className="flex items-center gap-2 text-sm font-semibold text-gray-900 dark:text-[#daf1de]">
+            {repairProgress.complete ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : repairProgress.error ? <AlertCircle className="h-4 w-4 text-rose-600" /> : <Loader2 className="h-4 w-4 animate-spin text-sky-600" />}
+            {repairProgress.complete
+              ? (locale === 'ar' ? 'اكتملت مزامنة جميع طلبات اليوم' : 'All day orders are synced')
+              : repairProgress.error
+                ? (locale === 'ar' ? 'توقفت المزامنة عند طلب يحتاج معالجة' : 'Sync stopped at an order that needs attention')
+                : (locale === 'ar' ? 'مزامنة طلبات اليوم بالتسلسل' : 'Syncing day orders in sequence')}
+          </div>
+          <p className="mt-1 text-xs text-gray-600 dark:text-[#a8c5b5]">
+            {locale === 'ar' ? repairProgress.completed + ' من ' + repairProgress.total + ' طلبات تمت مزامنتها' : repairProgress.completed + ' of ' + repairProgress.total + ' orders synced'}
+          </p>
+          {repairProgress.error && <p className="mt-2 text-xs text-rose-700 dark:text-rose-300">{repairProgress.error}</p>}
+        </div>
+      )}
+
       {/* Search and primary day action: display-only controls; delivery handler/authorization flow stays unchanged. */}
-      <div className="space-y-3">
+      {!syncRepairMode && <div className="space-y-3">
         <div className="relative">
           <Search className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-slate-400" />
           <input
@@ -395,7 +517,7 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
             </Button>
           )}
         </div>
-      </div>
+      </div>}
 
       {(numberingIssues.length > 0 || missingNumbers.length > 0) && (
         <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-100 space-y-2">
@@ -434,7 +556,7 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
           <p className="text-sm font-medium text-gray-500 dark:text-[#8eb698]">
             {orders.length === 0 ? t('noOrdersForDay') : (locale === 'ar' ? 'لا توجد طلبات تطابق البحث' : 'No orders match your search')}
           </p>
-          <Button
+          {!syncRepairMode && <Button
             variant="primary"
             size="sm"
             onClick={() => onAddOrder && onAddOrder(dayId)}
@@ -442,7 +564,7 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
           >
             <Plus className="w-4 h-4" />
             <span>{t('addOrder')}</span>
-          </Button>
+          </Button>}
         </div>
       ) : (
         <div className="space-y-6">
@@ -452,11 +574,11 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
             return (
               <React.Fragment key={order.id}>
                 {/* ORDER SECTION */}
-                <div id={`order-card-${order.id}`} className="space-y-3 pt-1">
+                <div id={`order-card-${order.id}`} className={`space-y-3 pt-3 ${syncRepairMode && repairStates[order.id] === 'synced' ? 'rounded-xl border border-emerald-300 bg-emerald-50/70 px-3 py-3 dark:border-emerald-800 dark:bg-emerald-950/20' : syncRepairMode && repairStates[order.id] === 'syncing' ? 'border-s border-sky-400 ps-3' : syncRepairMode && repairStates[order.id] === 'failed' ? 'rounded-xl border border-rose-300 bg-rose-50/70 px-3 py-3 dark:border-rose-800 dark:bg-rose-950/20' : ''}`}>
                   {/* 1. ORDER NUMBER + TIME */}
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-base font-bold font-mono text-gray-900 dark:text-[#daf1de]">
-                      {Number.isInteger(order.orderNumber) && order.orderNumber > 0 ? t('orderNumberShort', { number: order.orderNumber }) : (locale === 'ar' ? 'رقم غير محدد' : 'Number missing')}
+                      {Number.isInteger(order.orderNumber) && order.orderNumber > 0 ? t('orderNumberShort', { number: order.orderNumber }) : (locale === 'ar' ? 'رقم غير محدد' : 'Number missing')}{syncRepairMode && repairStates[order.id] === 'synced' && <span className="ms-2 inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400"><CheckCircle2 className="h-3.5 w-3.5" />{locale === 'ar' ? 'تمت المزامنة' : 'Synced'}</span>}{syncRepairMode && repairStates[order.id] === 'syncing' && <span className="ms-2 inline-flex items-center gap-1 text-[11px] text-sky-700 dark:text-sky-300"><Loader2 className="h-3.5 w-3.5 animate-spin" />{locale === 'ar' ? 'جارٍ الإرسال' : 'Syncing'}</span>}{syncRepairMode && repairStates[order.id] === 'failed' && <span className="ms-2 inline-flex items-center gap-1 text-[11px] text-rose-700 dark:text-rose-300"><AlertCircle className="h-3.5 w-3.5" />{locale === 'ar' ? 'تعذرت المزامنة' : 'Failed'}</span>}
                     </span>
                     <span className="text-xs text-gray-400 dark:text-[#8eb698]">
                       {formatTime(order.createdAt)}
@@ -545,7 +667,7 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
                   </div>
 
                   {/* 7. ORDER ACTIONS */}
-                  <div className="flex items-center justify-end gap-2 pt-1">
+                  {!syncRepairMode && <div className="flex items-center justify-end gap-2 pt-1">
                     <button
                       type="button"
                       onClick={() => onOpenOrderQr && onOpenOrderQr(dayId, order.id)}
@@ -563,7 +685,7 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
                       <Edit3 className="w-3.5 h-3.5 text-gray-500 dark:text-[#8eb698]" />
                       <span>{t('edit')}</span>
                     </button>
-                  </div>
+                  </div>}
                 </div>
 
                 {/* 8. ORDER SEPARATOR (Horizontal Divider Line between orders) */}

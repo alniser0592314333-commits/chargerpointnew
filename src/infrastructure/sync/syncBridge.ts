@@ -5,6 +5,7 @@ import { authService } from '../../services/auth/authService';
 export class SyncBridge {
   private isSyncing = false;
   private pendingWorkNotify = false;
+  private backgroundSyncSuspensions = 0;
   private activeSyncPromise: Promise<any> | null = null;
 
   constructor() {
@@ -30,6 +31,7 @@ export class SyncBridge {
    * - Prevents concurrent sync cycles. Coalesces if one is already running.
    */
   async notifyOutboxWorkAvailable(): Promise<void> {
+    if (this.backgroundSyncSuspensions > 0) return;
     if (this.isSyncing) {
       this.pendingWorkNotify = true;
       return;
@@ -67,7 +69,24 @@ export class SyncBridge {
    * 4. pull remote changes
    * 5. apply remote changes locally safely
    */
-  async requestManualSync(): Promise<{ pushed: number; pulled: number }> {
+  suspendBackgroundSync(): () => void {
+    this.backgroundSyncSuspensions += 1;
+    this.pendingWorkNotify = false;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.backgroundSyncSuspensions = Math.max(0, this.backgroundSyncSuspensions - 1);
+    };
+  }
+
+  async waitForIdle(): Promise<void> {
+    while (this.isSyncing && this.activeSyncPromise) {
+      try { await this.activeSyncPromise; } catch {}
+    }
+  }
+
+  async requestManualSync(commandIds?: string[]): Promise<{ pushed: number; pulled: number }> {
     // If another sync cycle is active, gracefully await its completion instead of throwing
     while (this.isSyncing && this.activeSyncPromise) {
       try {
@@ -78,8 +97,9 @@ export class SyncBridge {
     this.isSyncing = true;
     const syncExecution = (async () => {
       try {
-        await globalSyncEngine.resumePendingOutbox();
-        const result = await globalSyncEngine.synchronize();
+        const scopedCommandIds = commandIds ? new Set(commandIds) : undefined;
+        await globalSyncEngine.resumePendingOutbox(undefined, scopedCommandIds);
+        const result = await globalSyncEngine.synchronize(scopedCommandIds);
         return result;
       } finally {
         this.isSyncing = false;

@@ -36,6 +36,8 @@ export const MobileNav: React.FC<MobileNavProps> = ({ isOpen, onClose, currentPa
     { id: '/app/settings/qr', label: t('navQrDesign') },
     ...(hasAdminManage ? [{ id: '/app/settings/admins', label: t('navAdminMgmt') }] : []),
     { id: '/app/settings', label: t('navSettings') },
+    ...(isSuperAdmin || Boolean(userSession?.permissions?.includes('settings:manage')) ? [{ id: '/app/sync-repair', label: locale === 'ar' ? 'إصلاح أخطاء المزامنة' : 'Sync Error Repair' }] : []),
+    ...(isSuperAdmin || Boolean(userSession?.permissions?.some(permission => ['sync:manage', 'sync:view', 'settings:manage'].includes(permission))) ? [{ id: '/app/sync', label: locale === 'ar' ? 'المزامنة' : 'Sync' }] : []),
   ];
 
   return (
@@ -54,7 +56,9 @@ export const MobileNav: React.FC<MobileNavProps> = ({ isOpen, onClose, currentPa
               currentPath === item.id ||
               (item.id === '/app/days' && currentPath.startsWith('/app/days/')) ||
             (item.id === '/app/sarah' && currentPath.startsWith('/app/sarah')) ||
-              (item.id === '/app/purchases' && currentPath.startsWith('/app/purchases'));
+              (item.id === '/app/purchases' && currentPath.startsWith('/app/purchases')) ||
+            (item.id === '/app/sync-repair' && currentPath.startsWith('/app/sync-repair')) ||
+            (item.id === '/app/sync' && (currentPath === '/app/sync' || currentPath.startsWith('/app/sync?')));
             return (
               <button
                 key={item.id}

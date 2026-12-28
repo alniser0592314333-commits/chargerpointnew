@@ -4,7 +4,6 @@ import { useI18n } from "../../i18n/i18nContext";
 import { useTheme } from "../../theme/themeContext";
 import { AppLogo } from "../qr/AppLogo";
 import { BackupDataManagement } from "../settings/BackupDataManagement";
-import { SyncCenter } from "../settings/SyncCenter";
 import { AISettingsSection } from "../settings/AISettingsSection";
 import { WhatsAppAPISettingsSection } from "../settings/WhatsAppAPISettingsSection";
 import { AccountSessionsManager } from "../settings/AccountSessionsManager";
@@ -57,7 +56,6 @@ import {
   ListOrdered,
   LogOut,
   Database,
-  RefreshCw,
   Settings2,
   ArrowRightLeft,
 } from "lucide-react";
@@ -70,7 +68,7 @@ export interface SettingsPageProps {
 export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate, onLogout }) => {
   const { t, locale, setLocale, isRTL } = useI18n();
   const { theme, setTheme } = useTheme();
-  const [activeSettingsSection, setActiveSettingsSection] = useState<"personal" | "general" | "orders" | "backup" | "sync" | "account" | "about" | "releases" | "ai" | "whatsapp" | null>(null);
+  const [activeSettingsSection, setActiveSettingsSection] = useState<"personal" | "general" | "orders" | "backup" | "account" | "about" | "releases" | "ai" | "whatsapp" | null>(null);
   const [showLogoutOptions, setShowLogoutOptions] = useState(false);
   const [logoutBusy, setLogoutBusy] = useState(false);
   const [logoutError, setLogoutError] = useState("");
@@ -530,7 +528,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate, onLogout
             whatsapp: locale === "ar" ? "إعدادات WhatsApp API" : "WhatsApp API Settings",
             orders: locale === "ar" ? "إدارة الطلبات والأجهزة" : "Orders & Devices",
             backup: locale === "ar" ? "النسخ الاحتياطية وإدارة البيانات" : "Backups & Data Management",
-            sync: locale === "ar" ? "المزامنة وحالة النظام" : "Sync & System Status",
             account: locale === "ar" ? "الحسابات" : "Accounts",
             about: locale === "ar" ? "حول التطبيق" : "About the App",
             releases: locale === "ar" ? "إدارة إصدارات التطبيقات" : "App Release Management",
@@ -581,13 +578,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate, onLogout
                 <button type="button" onClick={() => setActiveSettingsSection("backup")} className="w-full py-4 flex items-center gap-3 text-start transition-colors group">
                   <span className="w-5 h-5 flex items-center justify-center text-emerald-700 dark:text-[#8eb698] shrink-0"><Database className="w-5 h-5" /></span>
                   <span className="flex-1 min-w-0"><span className="block text-sm font-bold text-gray-900 dark:text-[#daf1de]">{locale === "ar" ? "النسخ الاحتياطية وإدارة البيانات" : "Backups & Data Management"}</span><span className="block mt-1 text-xs text-gray-500 dark:text-[#8eb698]">{locale === "ar" ? "النسخ والاستعادة وإدارة البيانات المحلية والسحابية" : "Backups, restore and local/cloud data operations"}</span></span>
-                  <span className="text-gray-400 group-hover:text-emerald-600 dark:group-hover:text-[#daf1de]">{isRTL ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}</span>
-                </button>
-              )}
-              {(hasPermission("sync:manage") || hasPermission("sync:view") || hasPermission("settings:manage")) && (
-                <button type="button" onClick={() => setActiveSettingsSection("sync")} className="w-full py-4 flex items-center gap-3 text-start transition-colors group">
-                  <span className="w-5 h-5 flex items-center justify-center text-emerald-700 dark:text-[#8eb698] shrink-0"><RefreshCw className="w-5 h-5" /></span>
-                  <span className="flex-1 min-w-0"><span className="block text-sm font-bold text-gray-900 dark:text-[#daf1de]">{locale === "ar" ? "المزامنة وحالة النظام" : "Sync & System Status"}</span><span className="block mt-1 text-xs text-gray-500 dark:text-[#8eb698]">{locale === "ar" ? "حالة الاتصال والمزامنة والعمليات المعلقة" : "Connection, synchronization and pending operations"}</span></span>
                   <span className="text-gray-400 group-hover:text-emerald-600 dark:group-hover:text-[#daf1de]">{isRTL ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}</span>
                 </button>
               )}
@@ -1384,13 +1374,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate, onLogout
         {activeSettingsSection === "backup" && hasPermission("settings:manage") && (
           <section className="pb-6 border-b border-gray-200/80 dark:border-[#123832]">
             <BackupDataManagement />
-          </section>
-        )}
-
-        {/* GROUP 4: Central Sync Engine & Outbox (مركز المزامنة السحابية) */}
-        {activeSettingsSection === "sync" && (hasPermission("sync:manage") || hasPermission("sync:view") || hasPermission("settings:manage")) && (
-          <section className="pb-6 border-b border-gray-200/80 dark:border-[#123832]">
-            <SyncCenter />
           </section>
         )}
 
