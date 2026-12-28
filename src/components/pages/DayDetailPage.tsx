@@ -161,6 +161,11 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
           (a.orderNumber || Number.MAX_SAFE_INTEGER) - (b.orderNumber || Number.MAX_SAFE_INTEGER) ||
           (Date.parse(a.createdAt || '') || 0) - (Date.parse(b.createdAt || '') || 0)
         );
+        const expectedOrderIds = Array.isArray(marker.orderIds) ? marker.orderIds.map(String) : [];
+        const missingLocalOrderIds = expectedOrderIds.filter(id => !ordered.some(order => order.id === id));
+        if (ordered.length === 0 || missingLocalOrderIds.length > 0) {
+          throw new Error('قائمة الطلبات المحلية غير مكتملة؛ لم نبدأ المزامنة حتى لا نعلن نجاحاً ناقصاً.');
+        }
         if (active) {
           setRepairProgress({ completed: 0, total: ordered.length, complete: marker.state === 'COMPLETE', error: '' });
           setRepairStates(Object.fromEntries(ordered.map(order => [order.id, marker.state === 'COMPLETE' ? 'synced' : 'waiting'])));
