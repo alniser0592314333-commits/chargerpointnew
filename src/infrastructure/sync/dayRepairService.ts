@@ -98,7 +98,8 @@ export const matchesExpectedOrderItems = (
 
 export const syncAndVerifyDayOrder = async (
   order: DayRepairOrderCheck,
-  expectedAdminId: string
+  expectedAdminId: string,
+  options: { syncPendingCommands?: boolean } = {}
 ): Promise<void> => {
   const session = await authService.getCurrentSession();
   const activeAdminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
@@ -110,7 +111,9 @@ export const syncAndVerifyDayOrder = async (
     orderIdForCommand(item) === order.orderId &&
     item.status !== 'accepted'
   );
-  if (commands.length) await globalSyncBridge.requestManualSync(commands.map(item => item.commandId));
+  if (options.syncPendingCommands !== false && commands.length) {
+    await globalSyncBridge.requestManualSync(commands.map(item => item.commandId));
+  }
 
   const [serverOrders, serverItems] = await Promise.all([
     readAuthoritativeSyncCollection('orders'),
