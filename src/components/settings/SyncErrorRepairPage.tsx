@@ -198,6 +198,18 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       const latestSession = await authService.getCurrentSession();
       const adminId = String((latestSession as any)?.userId ?? (latestSession as any)?.id ?? '');
       if (!adminId || adminId !== activeAdminId) throw new Error('تم تغيير الحساب؛ أوقفنا الإصلاح لحماية البيانات.');
+
+      // The page list was collected before the repair lock. Re-read the local
+      // day snapshot after background sync is idle and refuse to act on stale IDs.
+      const freshOrders = await getOrdersForDay(day.dayId, ar ? 'ar' : 'en');
+      const sortedIds = (items: typeof freshOrders) => items.map(order => order.id).sort();
+      const sameOrderSet = JSON.stringify(sortedIds(freshOrders)) === JSON.stringify(sortedIds(day.orders));
+      const originalItemIds = day.orders.flatMap(order => order.items.map(item => item.id)).sort();
+      const freshItemIds = freshOrders.flatMap(order => order.items.map(item => item.id)).sort();
+      if (!sameOrderSet || JSON.stringify(originalItemIds) !== JSON.stringify(freshItemIds) || freshOrders.length === 0) {
+        throw new Error('تغيرت قائمة الطلبات أو عناصرها منذ تحميل الصفحة؛ أوقفنا الإصلاح. حدّث القائمة وأعد الفحص.');
+      }
+
       const remoteDays = await readAuthoritativeSyncCollection('business_days');
       const original = remoteDays.find(row => String(row.id) === dayId);
       const matchingDays = remoteDays.filter(row => String(row.business_date || row.businessDate || '') === day.date);
@@ -226,7 +238,7 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
           } },
           rpcReached: true,
         });
-        await localDb.set('systemMetadata', 'day_sync_repair:' + dayId, { key: 'day_sync_repair:' + dayId, dayId, date: day.date, serverDayId: canonicalId, adminId, orderIds: day.orders.map(order => order.id), state: 'DAY_OPENED', updatedAt: new Date().toISOString() });
+        await localDb.set('systemMetadata', 'day_sync_repair:' + dayId, { key: 'day_sync_repair:' + dayId, dayId, date: day.date, serverDayId: canonicalId, adminId, orderIds: freshOrders.map(order => order.id), state: 'DAY_OPENED', updatedAt: new Date().toISOString() });
         setDays(current => current.map(item => item.dayId === dayId
           ? { ...item, serverDayId: canonicalId, openedOnServer: true, repaired: true } : item));
         return;
