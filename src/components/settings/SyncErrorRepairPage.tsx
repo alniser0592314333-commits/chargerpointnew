@@ -204,7 +204,7 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
           } },
           rpcReached: true,
         });
-        await localDb.set('systemMetadata', 'day_sync_repair:' + dayId, { key: 'day_sync_repair:' + dayId, dayId, date: day.date, serverDayId: canonicalId, adminId, state: 'DAY_OPENED', updatedAt: new Date().toISOString() });
+        await localDb.set('systemMetadata', 'day_sync_repair:' + dayId, { key: 'day_sync_repair:' + dayId, dayId, date: day.date, serverDayId: canonicalId, adminId, orderIds: day.orders.map(order => order.id), state: 'DAY_OPENED', updatedAt: new Date().toISOString() });
         setDays(current => current.map(item => item.dayId === dayId
           ? { ...item, serverDayId: canonicalId, openedOnServer: true, repaired: true } : item));
         return;
@@ -225,7 +225,7 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       if (currentCreator && currentCreator.status !== 'accepted') {
         throw new Error('الخادم لم يؤكد قبول أمر فتح اليوم؛ حالة الأمر: ' + currentCreator.status + '.');
       }
-      await localDb.set('systemMetadata', 'day_sync_repair:' + dayId, { key: 'day_sync_repair:' + dayId, dayId, date: day.date, serverDayId: String(created.id), adminId, state: 'DAY_OPENED', updatedAt: new Date().toISOString() });
+      await localDb.set('systemMetadata', 'day_sync_repair:' + dayId, { key: 'day_sync_repair:' + dayId, dayId, date: day.date, serverDayId: String(created.id), adminId, orderIds: day.orders.map(order => order.id), state: 'DAY_OPENED', updatedAt: new Date().toISOString() });
       setDays(current => current.map(item => item.dayId === dayId
         ? { ...item, serverDayId: String(created.id), openedOnServer: true, repaired: true } : item));
     } catch (error: any) {
