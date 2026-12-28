@@ -198,7 +198,7 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
               expectedItems: order.items.map(item => ({
                 id: item.id,
                 totalPriceMinor: item.priceMinor,
-                hasCharger: item.hasCharger,
+                hasCharger: item.hasCharger === true,
               })),
             }, adminId);
           } catch (error: any) {
