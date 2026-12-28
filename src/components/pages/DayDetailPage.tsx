@@ -18,7 +18,7 @@ import { checkDebtLimit } from '../../domain/rules';
 import { localDb } from '../../infrastructure/localDb/localDb';
 import { authService } from '../../services/auth/authService';
 import { globalSyncBridge } from '../../infrastructure/sync/syncBridge';
-import { readAuthoritativeSyncCollection, syncAndVerifyDayOrder } from '../../infrastructure/sync/dayRepairService';
+import { isExplicitlyOpenBusinessDay, readAuthoritativeSyncCollection, syncAndVerifyDayOrder } from '../../infrastructure/sync/dayRepairService';
 
 // Normalize Arabic text for practical, forgiving search (hamza variants, diacritics and Arabic digits).
 const normalizeDaySearchText = (value: unknown): string =>
@@ -176,8 +176,8 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
         if (!active) return;
         const remoteDay = remoteDays.find(row => String(row.id) === dayId);
         if (!remoteDay || String(remoteDay.business_date || remoteDay.businessDate || '') !== String(marker.date || '') ||
-            Boolean(remoteDay.is_closed || remoteDay.isClosed || String(remoteDay.status || '').toUpperCase() === 'CLOSED')) {
-          throw new Error('اليوم لم يعد موجوداً ومفتوحاً على الخادم؛ أوقفنا مزامنة الطلبات.');
+            !isExplicitlyOpenBusinessDay(remoteDay)) {
+          throw new Error('تعذر إثبات وجود اليوم مفتوحاً على الخادم؛ أوقفنا مزامنة الطلبات.');
         }
 
         releaseBackgroundSync = globalSyncBridge.suspendBackgroundSync();
