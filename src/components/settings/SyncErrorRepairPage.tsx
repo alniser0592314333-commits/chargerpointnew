@@ -44,10 +44,23 @@ const getPayloadOrderId = (item: OutboxRecord): string => {
 const isOrderCreationCommand = (item: OutboxRecord): boolean =>
   item.commandType === 'CREATE_ORDER' || item.commandType === 'ADD_ORDER_ITEM';
 
-const isMissingDayCommand = (item: OutboxRecord, history?: any): boolean => {
+const isMissingDayCommand = (item: OutboxRecord, history: any, outboxById: Map<string, OutboxRecord>): boolean => {
   if (item.commandType !== 'CREATE_ORDER' || item.status === 'accepted') return false;
   const error = String(item.lastError || history?.errorMessage || '') + ' ' + String(history?.errorClass || '');
-  return /MISSING_BUSINESS_DAY|business day not found|orders_day_id_fkey|missing business day/i.test(error);
+  if (/MISSING_BUSINESS_DAY|business day not found|orders_day_id_fkey|missing business day/i.test(error)) return true;
+  const payload = (item.payload || {}) as any;
+  const dayId = String(payload.dayId || payload.day_id || payload.businessDayId || payload.business_day_id || '');
+  const dependencyIds = [
+    item.dependencyCommandId,
+    ...(item.dependencyCommandIds || []),
+    ...((item.dependencies || []) as any[]).map(dependency => typeof dependency === 'string' ? dependency : dependency?.commandId),
+  ].filter(Boolean).map(String);
+  return Boolean(dayId) && dependencyIds.some(dependencyId => {
+    const parent = outboxById.get(dependencyId);
+    if (!parent || !['OPEN_DAY', 'CREATE_BUSINESS_DAY'].includes(parent.commandType)) return false;
+    const parentPayload = (parent.payload || {}) as any;
+    return String(parentPayload.id || parentPayload.businessDayId || parent.aggregateId || '') === dayId;
+  });
 };
 
 const statusLabel = (status: OutboxRecord['status'], ar: boolean): string => {
@@ -92,9 +105,10 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       ]);
       const historyByCommand = new Map(history.map(item => [item.commandId, item]));
       const owned = outbox.filter(item => item.actorAdminId === adminId);
+      const outboxById = new Map(owned.map(item => [item.commandId, item]));
       const dayGroups = new Map<string, OutboxRecord[]>();
       for (const item of owned) {
-        if (!isMissingDayCommand(item, historyByCommand.get(item.commandId))) continue;
+        if (!isMissingDayCommand(item, historyByCommand.get(item.commandId), outboxById)) continue;
         const dayId = getPayloadDayId(item);
         if (!dayId) continue;
         dayGroups.set(dayId, [...(dayGroups.get(dayId) || []), item]);
