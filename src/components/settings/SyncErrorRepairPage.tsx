@@ -138,7 +138,7 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
         const reason = roots.map(item => String(item.lastError || historyByCommand.get(item.commandId)?.errorMessage || '')).find(Boolean) ||
           (ar ? 'الطلب مرتبط بيوم عمل لم يتأكد وجوده على الخادم.' : 'The order references a business day not confirmed on the server.');
         nextDays.push({
-          dayId, date, orders, reason, serverDayId: marker?.serverDayId, openedOnServer: Boolean(marker?.serverDayId), expanded: false, syncing: false, repaired: Boolean(marker?.serverDayId),
+          dayId, date, orders, reason, serverDayId: marker?.serverDayId, openedOnServer: Boolean(marker?.serverDayId), expanded: Boolean(marker?.serverDayId), syncing: false, repaired: Boolean(marker?.serverDayId),
         });
       }
       nextDays.sort((a, b) => b.date.localeCompare(a.date));
