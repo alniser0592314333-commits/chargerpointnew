@@ -129,6 +129,23 @@ export function classifySyncError(response: Partial<SyncCommandResponse>): Struc
     }
   }
 
+  if (
+    sqlstate === 'P0409' ||
+    code === 'P0409' ||
+    code === 'CUSTOMER_PHONE_IDENTITY_REVIEW_REQUIRED' ||
+    code === 'CUSTOMER_IDENTITY_REVIEW_REQUIRED' ||
+    err.includes('customer_phone_identity_review_required') ||
+    err.includes('customer_identity_review_required')
+  ) {
+    return {
+      errorClass: 'CONFLICT',
+      failureStage: 'REMOTE_EXECUTION',
+      retryEligible: false,
+      httpStatus: status || 409,
+      postgresSqlstate: sqlstate,
+    };
+  }
+
   // 2. Structured Code classification
   if (code === 'DATABASE_CONSTRAINT') {
     return {

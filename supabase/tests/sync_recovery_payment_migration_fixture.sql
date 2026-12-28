@@ -25,7 +25,14 @@ CREATE TABLE public.admins (
   is_active BOOLEAN NOT NULL DEFAULT TRUE
 );
 CREATE TABLE public.customers (
-  id UUID PRIMARY KEY
+  id UUID PRIMARY KEY,
+  name TEXT NOT NULL DEFAULT '',
+  phone TEXT,
+  status TEXT NOT NULL DEFAULT 'ACTIVE',
+  notes TEXT NOT NULL DEFAULT '',
+  debt_limit_minor BIGINT NOT NULL DEFAULT 0,
+  charger_fee_exempt BOOLEAN NOT NULL DEFAULT FALSE,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE
 );
 CREATE TABLE public.change_log (
   sequence_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -55,6 +62,50 @@ AS $$
     'deviceId', p_device_id,
     'authUserId', p_actor_id
   );
+$$;
+
+CREATE OR REPLACE FUNCTION public.execute_canonical_sync_command_unlocked(
+  p_command_id UUID,
+  p_command_type TEXT,
+  p_payload JSONB,
+  p_payload_hash TEXT,
+  p_device_id TEXT,
+  p_actor_id UUID
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF p_command_type = 'CREATE_CUSTOMER' AND p_payload ? 'id' THEN
+    INSERT INTO public.customers (
+      id, name, phone, status, notes, debt_limit_minor, charger_fee_exempt, is_active
+    ) VALUES (
+      (p_payload->>'id')::UUID,
+      COALESCE(p_payload->>'name', ''),
+      NULLIF(p_payload->>'phone', ''),
+      'ACTIVE',
+      COALESCE(p_payload->>'notes', ''),
+      COALESCE((p_payload->>'debtLimitMinor')::BIGINT, 0),
+      COALESCE((p_payload->>'chargerFeeExempt')::BOOLEAN, FALSE),
+      TRUE
+    )
+    ON CONFLICT (id) DO UPDATE SET
+      name = EXCLUDED.name,
+      phone = EXCLUDED.phone,
+      notes = EXCLUDED.notes,
+      debt_limit_minor = EXCLUDED.debt_limit_minor,
+      charger_fee_exempt = EXCLUDED.charger_fee_exempt;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'commandId', p_command_id,
+    'commandType', p_command_type,
+    'payload', p_payload,
+    'payloadHash', p_payload_hash,
+    'deviceId', p_device_id,
+    'actorId', p_actor_id
+  );
+END;
 $$;
 
 -- Match the public RPC wrapper in production: the wrapper delegates to the
