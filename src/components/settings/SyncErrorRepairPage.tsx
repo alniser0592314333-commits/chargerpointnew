@@ -44,6 +44,15 @@ const getPayloadOrderId = (item: OutboxRecord): string => {
 const isOrderCreationCommand = (item: OutboxRecord): boolean =>
   item.commandType === 'CREATE_ORDER' || item.commandType === 'ADD_ORDER_ITEM';
 
+export const resolveRepairDayId = (item: OutboxRecord, localOrders: any[]): string => {
+  const payloadDayId = getPayloadDayId(item);
+  if (payloadDayId) return payloadDayId;
+  const orderId = getPayloadOrderId(item);
+  const localOrder = localOrders.find(order => String(order.id) === orderId);
+  const localDayId = String(localOrder?.dayId || localOrder?.day_id || '');
+  return localDayId || 'unresolved:' + (orderId || item.commandId);
+};
+
 export const isMissingDayCommand = (item: OutboxRecord, history: any, outboxById: Map<string, OutboxRecord>, localOrders: any[]): boolean => {
   if (!['CREATE_ORDER', 'ADD_ORDER_ITEM'].includes(item.commandType) || item.status === 'accepted') return false;
   const error = String(item.lastError || history?.errorMessage || '') + ' ' + String(history?.errorClass || '');
@@ -116,15 +125,9 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       const dayGroups = new Map<string, OutboxRecord[]>();
       for (const item of owned) {
         if (!isMissingDayCommand(item, historyByCommand.get(item.commandId), outboxById, localOrders)) continue;
-        let dayId = getPayloadDayId(item);
-        // ADD_ORDER_ITEM payloads may identify only the order. Resolve its day
-        // from the local canonical order record instead of silently missing it.
-        if (!dayId && item.commandType === 'ADD_ORDER_ITEM') {
-          const orderId = getPayloadOrderId(item);
-          const localOrder = localOrders.find(order => String(order.id) === orderId);
-          dayId = String(localOrder?.dayId || localOrder?.day_id || '');
-        }
-        if (!dayId) dayId = 'unresolved:' + (getPayloadOrderId(item) || item.commandId);
+        // Resolve order-item commands through their local parent order. If no
+        // day can be established, keep a visible non-repairable diagnostic row.
+        const dayId = resolveRepairDayId(item, localOrders);
         dayGroups.set(dayId, [...(dayGroups.get(dayId) || []), item]);
       }
       const repairMarkers = metadata.filter(item => String(item.key || '').startsWith('day_sync_repair:') && item.adminId === adminId && item.state !== 'COMPLETE');
