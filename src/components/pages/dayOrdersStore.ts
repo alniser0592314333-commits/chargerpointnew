@@ -1608,7 +1608,16 @@ export const reconcileAcceptedBusinessDay = async (
     throw new Error('OPEN_DAY_AUTHORITATIVE_SNAPSHOT_MISMATCH');
   }
   const rawOutboxRecords = await localDb.listOutbox();
+  const isFinancialCommand = (record: OutboxRecord): boolean => {
+    const aggregateType = String(record.aggregateType || '').toLowerCase();
+    const commandType = String(record.commandType || '').toUpperCase();
+    return (
+      ['payments', 'payment', 'payment_allocations', 'paymentallocations', 'financial_ledger', 'financialledger'].includes(aggregateType) ||
+      /PAYMENT|LEDGER/.test(commandType)
+    );
+  };
   const referencesTargetDay = (record: OutboxRecord): boolean => {
+    if (isFinancialCommand(record)) return false;
     const recordPayload = (record.payload || {}) as Record<string, any>;
     const explicitDayReference = [
       recordPayload.dayId,
@@ -1676,15 +1685,9 @@ export const reconcileAcceptedBusinessDay = async (
   const historiesToUpdate: SyncHistoryRecord[] = [];
   for (const record of allOutboxRecords) {
     if (record.commandId === command.commandId) continue;
-    // Day recovery is deliberately limited to the business-day/order dependency chain.
-    // Financial commands can carry a day reference for reporting, but that does not
-    // make them part of structural day recovery or authorize rewriting their payloads.
-    const normalizedAggregateType = String(record.aggregateType || '').toLowerCase();
-    const normalizedCommandType = String(record.commandType || '').toUpperCase();
-    const isFinancialCommand =
-      ['payments', 'payment', 'payment_allocations', 'paymentallocations', 'financial_ledger', 'financialledger'].includes(normalizedAggregateType) ||
-      /PAYMENT|LEDGER/.test(normalizedCommandType);
-    if (isFinancialCommand) continue;
+    // Financial commands may reference a day for reporting, but are not part
+    // of structural day recovery and must never be rewritten by this operation.
+    if (isFinancialCommand(record)) continue;
     const currentPayload = record.payload && typeof record.payload === 'object'
       ? record.payload as Record<string, any>
       : {};
