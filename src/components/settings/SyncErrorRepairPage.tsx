@@ -290,7 +290,7 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
         const creatorState = currentCreator?.status || creatorHistory?.state || 'NOT_FOUND';
         throw new Error('لم نجد دليلاً محلياً موثوقاً على قبول أمر فتح اليوم؛ حالة الأمر: ' + creatorState + '. لم نبدأ مزامنة الطلبات.');
       }
-      await localDb.set('systemMetadata', 'day_sync_repair:' + dayId, { key: 'day_sync_repair:' + dayId, dayId, date: day.date, serverDayId: String(created.id), adminId, orderIds: freshOrders.map(order => order.id), state: 'DAY_OPENED', updatedAt: new Date().toISOString() });
+      await localDb.set('systemMetadata', 'day_sync_repair:' + dayId, { key: 'day_sync_repair:' + dayId, dayId, date: day.date, serverDayId: String(created.id), adminId, orderIds: freshOrders.map(order => order.id), orderSnapshot: createDayRepairSnapshot(freshOrders), state: 'DAY_OPENED', updatedAt: new Date().toISOString() });
       setDays(current => current.map(item => item.dayId === dayId
         ? { ...item, serverDayId: String(created.id), openedOnServer: true, repaired: true } : item));
     } catch (error: any) {
