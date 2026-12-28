@@ -8,10 +8,26 @@ import {
   SyncPullResponse,
 } from '../infrastructure/sync/syncEngine';
 import { initializeCanonicalSyncState, setTestAppAuthSession } from './utils/testSetup';
-import { isExplicitlyOpenBusinessDay, isOrderCreationCommand, matchesExpectedOrderItems, shouldVerifyOnlyRepairOrder } from '../infrastructure/sync/dayRepairService';
+import { createDayRepairSnapshot, isExplicitlyOpenBusinessDay, isOrderCreationCommand, matchesExpectedOrderItems, shouldVerifyOnlyRepairOrder } from '../infrastructure/sync/dayRepairService';
 import { isMissingDayCommand, resolveRepairDayId } from '../components/settings/SyncErrorRepairPage';
 
 describe('Day repair scoped synchronization', () => {
+  it('creates a stable repair snapshot and detects changed order item data', () => {
+    const original = [{
+      id: 'order-1', customerId: 'customer-1', orderNumber: 4, note: 'offline note',
+      items: [{ id: 'item-1', deviceTypeId: 'screen', priceMinor: 12000, hasCharger: true }],
+    }];
+    const reversed = [{
+      ...original[0],
+      items: [...original[0].items].reverse(),
+    }];
+    expect(createDayRepairSnapshot(original)).toEqual(createDayRepairSnapshot(reversed));
+    expect(createDayRepairSnapshot(original)).not.toEqual(createDayRepairSnapshot([{
+      ...original[0],
+      items: [{ ...original[0].items[0], priceMinor: 13000 }],
+    }]));
+  });
+
   it('verifies order item IDs and key fields, not only the item count', () => {
     const expected = [
       { id: 'item-a', deviceTypeId: 'device-screen', totalPriceMinor: 12000, hasCharger: true },
