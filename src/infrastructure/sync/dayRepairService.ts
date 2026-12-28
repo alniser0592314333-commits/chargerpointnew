@@ -6,7 +6,7 @@ import { globalSyncBridge } from './syncBridge';
 export interface DayRepairOrderCheck {
   orderId: string;
   expectedDayId: string;
-  expectedItemCount: number;
+  expectedItems: Array<{ id: string; totalPriceMinor: number; hasCharger: boolean }>;
 }
 
 const unwrap = (value: any) => Array.isArray(value) ? value[0] : value;
@@ -93,10 +93,24 @@ export const syncAndVerifyDayOrder = async (
     throw new Error('تغير الحساب بعد قراءة نتيجة الخادم؛ لم نعتمد نتيجة التحقق.');
   }
   const serverOrder = serverOrders.find(row => String(row.id) === order.orderId && !row.deleted_at);
-  const actualItemCount = serverItems.filter(row =>
+  const actualItems = serverItems.filter(row =>
     String(row.order_id || row.orderId || '') === order.orderId &&
-    !row.deleted_at && String(row.status || '').toLowerCase() !== 'cancelled'
-  ).length;
+    !row.deleted_at && !row.deletedAt && String(row.status || '').toLowerCase() !== 'cancelled'
+  );
+  const actualItemsById = new Map(actualItems.map(row => [String(row.id || ''), row]));
+  const expectedItemsById = new Map(order.expectedItems.map(item => [item.id, item]));
+  const itemSetMatches = actualItems.length === order.expectedItems.length &&
+    actualItemsById.size === order.expectedItems.length &&
+    expectedItemsById.size === order.expectedItems.length &&
+    order.expectedItems.every(expected => {
+      const actual = actualItemsById.get(expected.id);
+      if (!actual) return false;
+      const actualPrice = Number(actual.total_price_minor ?? actual.totalPriceMinor);
+      const actualHasCharger = actual.has_charger ?? actual.hasCharger;
+      return Number.isFinite(actualPrice) &&
+        actualPrice === expected.totalPriceMinor &&
+        actualHasCharger === expected.hasCharger;
+    });
   const latestCommands = (await localDb.listOutbox()).filter(item =>
     item.actorAdminId === expectedAdminId &&
     isOrderCreationCommand(item) &&
@@ -104,13 +118,13 @@ export const syncAndVerifyDayOrder = async (
   );
   const unresolved = latestCommands.filter(item => item.status !== 'accepted');
   const serverOrderDayId = String(serverOrder?.day_id || serverOrder?.dayId || '');
-  if (!serverOrder || serverOrderDayId !== order.expectedDayId || actualItemCount !== order.expectedItemCount || unresolved.length > 0) {
+  if (!serverOrder || serverOrderDayId !== order.expectedDayId || !itemSetMatches || unresolved.length > 0) {
     const details = !serverOrder
       ? 'لم يظهر الطلب في قاعدة البيانات.'
       : serverOrderDayId !== order.expectedDayId
         ? 'الطلب موجود على الخادم لكنه مرتبط بيوم عمل مختلف.'
-        : actualItemCount !== order.expectedItemCount
-        ? 'عدد عناصر الطلب على الخادم لا يطابق العدد المحلي.'
+        : !itemSetMatches
+        ? 'معرّفات عناصر الطلب أو أسعارها أو بيانات الشاحن لا تطابق البيانات المحلية.'
         : 'بقيت أوامر إنشاء غير مقبولة: ' + unresolved.map(item => item.commandType + ' (' + item.status + ')').join('، ');
     throw new Error(details);
   }
