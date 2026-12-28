@@ -163,6 +163,9 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
         releaseBackgroundSync = globalSyncBridge.suspendBackgroundSync();
         await globalSyncBridge.waitForIdle();
         if (!active) return;
+        const postIdleSession = await authService.getCurrentSession();
+        const postIdleAdminId = String((postIdleSession as any)?.userId ?? (postIdleSession as any)?.id ?? '');
+        if (postIdleAdminId !== adminId) throw new Error('تغير الحساب أثناء انتظار المزامنة؛ أوقفنا الإصلاح قبل قراءة الطلبات.');
 
         const localOrders = await getOrdersForDay(dayId, locale);
         const ordered = [...localOrders].sort((a, b) =>
