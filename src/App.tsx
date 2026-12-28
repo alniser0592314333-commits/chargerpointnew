@@ -872,7 +872,7 @@ export default function App() {
         return <WhatsAppRecoveryInboxPage onBack={() => navigate('/app/settings')} />;
       }
       case '/app/sync-repair': {
-        const canRepairSync = Boolean(userSession && (String(userSession.role || '').toUpperCase().replace(/\\s+/g, '_') === 'SUPER_ADMIN' || userSession.permissions.includes('settings:manage')));
+        const canRepairSync = Boolean(userSession && (String(userSession.role || '').toUpperCase().replace(/\s+/g, '_') === 'SUPER_ADMIN' || userSession.permissions.includes('settings:manage')));
         if (!userSession || !canRepairSync) return <UnauthorizedPage />;
         return <SyncErrorRepairPage />;
       }
