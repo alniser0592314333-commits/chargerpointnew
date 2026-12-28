@@ -849,4 +849,102 @@ describe('canonical business-day ID reconciliation', () => {
     expect(await localDb.get('orders', 'local-order-id')).toMatchObject({ dayId: 'local-day-id' });
   });
 
+
+  it('repairs only the selected missing-day group and preserves other day groups unchanged', async () => {
+    for (const day of [
+      { id: 'local-day-2', businessDate: '2026-12-23', orderId: 'local-order-2' },
+      { id: 'local-day-3', businessDate: '2026-12-24', orderId: 'local-order-3' },
+    ]) {
+      await localDb.set('businessDays', day.id, {
+        id: day.id,
+        businessDate: day.businessDate,
+        isClosed: false,
+        createdAt: day.businessDate + 'T06:00:00.000Z',
+        updatedAt: day.businessDate + 'T06:00:00.000Z',
+        version: 1,
+      });
+      await localDb.set('orders', day.orderId, {
+        id: day.orderId,
+        dayId: day.id,
+        customerId: 'customer-1',
+        displayNumber: 1,
+        internalSequence: 1,
+        status: 'pending',
+        createdAt: day.businessDate + 'T06:05:00.000Z',
+        updatedAt: day.businessDate + 'T06:05:00.000Z',
+        version: 1,
+      });
+    }
+    resetStoreMemory();
+    await ensureStoreHydrated();
+
+    const engine = new SyncEngine({
+      pushCommand: async (): Promise<SyncCommandResponse> => ({ success: true, rpcReached: true }),
+      pullChanges: async (cursor: number): Promise<SyncPullResponse> => ({
+        changes: [],
+        latestSequence: cursor,
+        serverResetGeneration: 1,
+      }),
+    });
+
+    const commands = [
+      { commandId: 'day-1-order-command', orderId: 'local-order-id', dayId: 'local-day-id' },
+      { commandId: 'day-2-order-command', orderId: 'local-order-2', dayId: 'local-day-2' },
+      { commandId: 'day-3-order-command', orderId: 'local-order-3', dayId: 'local-day-3' },
+    ];
+    for (const command of commands) {
+      await engine.queueCommand(
+        command.commandId,
+        'CREATE_ORDER',
+        'orders',
+        command.orderId,
+        { id: command.orderId, dayId: command.dayId, customerId: 'customer-1' },
+        'device-1',
+        'admin-1'
+      );
+      const queued = await localDb.getOutbox(command.commandId);
+      queued!.status = 'blocked';
+      queued!.lastError = 'MISSING_BUSINESS_DAY: ' + command.dayId;
+      await localDb.saveOutbox(queued!);
+      const history = await localDb.getHistoryByCommandId(command.commandId);
+      history!.state = 'BLOCKED';
+      history!.errorClass = 'MISSING_BUSINESS_DAY';
+      history!.errorMessage = queued!.lastError;
+      await localDb.saveHistory(history!);
+    }
+
+    await reconcileAcceptedBusinessDay({
+      commandId: 'recovered-day-1-command',
+      actorAdminId: 'admin-1',
+      commandType: 'OPEN_DAY',
+      aggregateType: 'business_days',
+      aggregateId: 'local-day-id',
+      payload: { id: 'local-day-id', businessDate: '2026-12-26' },
+      status: 'accepted',
+      createdAt: '2026-12-26T06:00:00.000Z',
+    } as any, {
+      success: true,
+      result: { businessDayId: 'server-day-1-id' },
+      rpcReached: true,
+    });
+
+    expect(await localDb.get('orders', 'local-order-id')).toMatchObject({ dayId: 'server-day-1-id' });
+    expect(await localDb.getOutbox('day-1-order-command')).toMatchObject({
+      status: 'pending',
+      payload: { dayId: 'server-day-1-id' },
+    });
+
+    for (const command of commands.slice(1)) {
+      expect(await localDb.get('orders', command.orderId)).toMatchObject({ dayId: command.dayId });
+      expect(await localDb.getOutbox(command.commandId)).toMatchObject({
+        status: 'blocked',
+        lastError: 'MISSING_BUSINESS_DAY: ' + command.dayId,
+        payload: { dayId: command.dayId },
+      });
+      expect((await localDb.getHistoryByCommandId(command.commandId))?.state).toBe('BLOCKED');
+    }
+    expect(await localDb.get('businessDays', 'local-day-2')).toMatchObject({ businessDate: '2026-12-23' });
+    expect(await localDb.get('businessDays', 'local-day-3')).toMatchObject({ businessDate: '2026-12-24' });
+  });
+
 });
