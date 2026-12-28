@@ -4,7 +4,7 @@ import { localDb, OutboxRecord } from '../../infrastructure/localDb/localDb';
 import { authService } from '../../services/auth/authService';
 import { globalSyncBridge } from '../../infrastructure/sync/syncBridge';
 import { getOrdersForDay, reconcileAcceptedBusinessDay, restoreMissingBusinessDay } from '../pages/dayOrdersStore';
-import { isExplicitlyOpenBusinessDay, readAuthoritativeSyncCollection } from '../../infrastructure/sync/dayRepairService';
+import { createDayRepairSnapshot, isExplicitlyOpenBusinessDay, readAuthoritativeSyncCollection } from '../../infrastructure/sync/dayRepairService';
 import { useI18n } from '../../i18n/i18nContext';
 import { Button } from '../ui/Button';
 
@@ -226,19 +226,7 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       // day snapshot after background sync is idle and refuse to act on stale IDs.
       const effectiveDayId = String(day.serverDayId || day.dayId);
       const freshOrders = await getOrdersForDay(effectiveDayId, ar ? 'ar' : 'en');
-      const snapshotFingerprint = (items: typeof freshOrders) => items.map(order => ({
-        id: order.id,
-        customerId: order.customerId,
-        orderNumber: order.orderNumber,
-        note: order.note || '',
-        items: order.items.map(item => ({
-          id: item.id,
-          deviceTypeId: item.deviceTypeId || '',
-          priceMinor: item.priceMinor,
-          hasCharger: item.hasCharger === true,
-        })).sort((a, b) => a.id.localeCompare(b.id)),
-      })).sort((a, b) => a.id.localeCompare(b.id));
-      const sameSnapshot = JSON.stringify(snapshotFingerprint(freshOrders)) === JSON.stringify(snapshotFingerprint(day.orders));
+      const sameSnapshot = JSON.stringify(createDayRepairSnapshot(freshOrders)) === JSON.stringify(createDayRepairSnapshot(day.orders));
       if (!sameSnapshot || freshOrders.length === 0) {
         throw new Error('تغيرت قائمة الطلبات أو عناصرها منذ تحميل الصفحة؛ أوقفنا الإصلاح. حدّث القائمة وأعد الفحص.');
       }
@@ -271,7 +259,7 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
           } },
           rpcReached: true,
         });
-        await localDb.set('systemMetadata', 'day_sync_repair:' + dayId, { key: 'day_sync_repair:' + dayId, dayId, date: day.date, serverDayId: canonicalId, adminId, orderIds: freshOrders.map(order => order.id), state: 'DAY_OPENED', updatedAt: new Date().toISOString() });
+        await localDb.set('systemMetadata', 'day_sync_repair:' + dayId, { key: 'day_sync_repair:' + dayId, dayId, date: day.date, serverDayId: canonicalId, adminId, orderIds: freshOrders.map(order => order.id), orderSnapshot: createDayRepairSnapshot(freshOrders), state: 'DAY_OPENED', updatedAt: new Date().toISOString() });
         setDays(current => current.map(item => item.dayId === dayId
           ? { ...item, serverDayId: canonicalId, openedOnServer: true, repaired: true } : item));
         return;
