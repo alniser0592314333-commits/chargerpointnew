@@ -23,10 +23,18 @@ export const readAuthoritativeSyncCollection = async (entityType: string): Promi
   const rows: any[] = [];
   let cursor: string | null = null;
   for (let pageNo = 0; pageNo < 10000; pageNo++) {
+    const beforePageSession = await authService.getCurrentSession();
+    if (String((beforePageSession as any)?.userId ?? (beforePageSession as any)?.id ?? '') !== activeAdminId) {
+      throw new Error('تغير الحساب أثناء قراءة البيانات الأصلية؛ أوقفنا التحقق.');
+    }
     const { data, error } = await invokeSupabaseRpc<any>('read_sync_bootstrap_page', {
       p_entity_type: entityType, p_after_id: cursor, p_limit: 500,
     });
     if (error) throw new Error('تعذرت قراءة ' + entityType + ' من قاعدة البيانات الأصلية.');
+    const afterPageSession = await authService.getCurrentSession();
+    if (String((afterPageSession as any)?.userId ?? (afterPageSession as any)?.id ?? '') !== activeAdminId) {
+      throw new Error('تغير الحساب أثناء قراءة البيانات الأصلية؛ لم نستخدم نتيجة الطلب.');
+    }
     const page = unwrap(data);
     if (!page || page.entity_type !== entityType || !Array.isArray(page.rows) || typeof page.has_more !== 'boolean') {
       throw new Error('استجابة ' + entityType + ' من الخادم غير مكتملة.');
@@ -70,6 +78,10 @@ export const syncAndVerifyDayOrder = async (
     readAuthoritativeSyncCollection('orders'),
     readAuthoritativeSyncCollection('order_items'),
   ]);
+  const verifiedSession = await authService.getCurrentSession();
+  if (String((verifiedSession as any)?.userId ?? (verifiedSession as any)?.id ?? '') !== expectedAdminId) {
+    throw new Error('تغير الحساب بعد قراءة نتيجة الخادم؛ لم نعتمد نتيجة التحقق.');
+  }
   const serverOrder = serverOrders.find(row => String(row.id) === order.orderId && !row.deleted_at);
   const actualItemCount = serverItems.filter(row =>
     String(row.order_id || row.orderId || '') === order.orderId &&
