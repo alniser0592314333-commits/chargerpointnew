@@ -102,9 +102,7 @@ export const isMissingDayCommand = (
   if (/MISSING_BUSINESS_DAY|business day not found|orders_day_id_fkey|missing business day/i.test(error)) return true;
   const payload = (item.payload || {}) as any;
   const orderId = resolveRepairOrderId(item, localOrderItems);
-  const localOrder = item.commandType === 'ADD_ORDER_ITEM'
-    ? localOrders.find(order => String(order.id) === orderId)
-    : undefined;
+  const localOrder = localOrders.find(order => String(order.id) === orderId);
   const dayId = String(payload.dayId || payload.day_id || payload.businessDayId || payload.business_day_id || localOrder?.dayId || localOrder?.day_id || '');
   const dependencyIds = [
     item.dependencyCommandId,
