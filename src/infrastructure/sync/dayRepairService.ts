@@ -11,6 +11,11 @@ export interface DayRepairOrderCheck {
 
 const unwrap = (value: any) => Array.isArray(value) ? value[0] : value;
 
+export const isExplicitlyOpenBusinessDay = (day: any): boolean =>
+  day?.is_closed === false ||
+  day?.isClosed === false ||
+  String(day?.status || '').toUpperCase() === 'OPEN';
+
 export const readAuthoritativeSyncCollection = async (entityType: string): Promise<any[]> => {
   const { data: manifestData, error: manifestError } = await invokeSupabaseRpc<any>('begin_sync_bootstrap', {});
   if (manifestError) throw new Error('تعذر التحقق من قاعدة البيانات الأصلية.');
