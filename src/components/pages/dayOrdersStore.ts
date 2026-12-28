@@ -76,6 +76,7 @@ const cloneForTransactionRollback = <T>(value: T): T => {
 export interface UIOrderDeviceItem {
   id: string;
   deviceName: string;
+  deviceTypeId?: string;
   priceMinor: number;
   hasCharger?: boolean;
 }
@@ -4886,6 +4887,7 @@ export const getOrdersForDay = async (
         return {
           id: item.id,
           deviceName: devName,
+          deviceTypeId: item.deviceTypeId,
           priceMinor: Number.isFinite(priceMinor) ? priceMinor : 0,
           hasCharger: item.hasCharger === true,
         };
