@@ -4,7 +4,6 @@ import { localDb, OutboxRecord } from '../../infrastructure/localDb/localDb';
 import { authService } from '../../services/auth/authService';
 import { invokeSupabaseRpc } from '../../services/supabase/client';
 import { globalSyncBridge } from '../../infrastructure/sync/syncBridge';
-import { getLocalBusinessDateStr } from '../../utils/dateFormatter';
 import { getOrdersForDay, reconcileAcceptedBusinessDay, restoreMissingBusinessDay } from '../pages/dayOrdersStore';
 import { useI18n } from '../../i18n/i18nContext';
 import { Button } from '../ui/Button';
@@ -144,13 +143,10 @@ export const SyncErrorRepairPage: React.FC = () => {
         const explicitDate = String(marker?.date || localDay?.businessDate || localDay?.business_date ||
           creatorPayload.businessDate || creatorPayload.business_date ||
           rootPayload.businessDate || rootPayload.business_date || '');
-        const createdAt = String(localDay?.createdAt || localDay?.created_at ||
-          creatorPayload.createdAt || rootPayload.createdAt || roots[0]?.createdAt || '');
+        const dayIdDate = dayId.startsWith('day-') ? dayId.slice(4) : '';
         const date = /^\d{4}-\d{2}-\d{2}$/.test(explicitDate)
           ? explicitDate
-          : createdAt && Number.isFinite(Date.parse(createdAt))
-            ? getLocalBusinessDateStr(new Date(createdAt)) : '';
-        if (!date) continue;
+          : /^\d{4}-\d{2}-\d{2}$/.test(dayIdDate) ? dayIdDate : '';
         const effectiveDayId = String(marker?.serverDayId || dayId);
         const dayOrders = await getOrdersForDay(effectiveDayId, ar ? 'ar' : 'en');
         const ordered = [...dayOrders].sort((a, b) => (a.orderNumber || 0) - (b.orderNumber || 0));
@@ -200,7 +196,7 @@ export const SyncErrorRepairPage: React.FC = () => {
 
   const repairDay = async (dayId: string) => {
     const day = days.find(item => item.dayId === dayId);
-    if (!day || !online || busyDayId) return;
+    if (!day || !day.date || !online || busyDayId) return;
     setBusyDayId(dayId);
     const releaseBackgroundSync = globalSyncBridge.suspendBackgroundSync();
     try {
@@ -366,7 +362,7 @@ export const SyncErrorRepairPage: React.FC = () => {
             <section key={day.dayId} className="overflow-hidden border-b border-gray-200 dark:border-[#24483f]">
               <button type="button" onClick={() => toggleDay(day.dayId)} className="flex w-full items-center justify-between gap-3 py-4 text-start">
                 <span className="min-w-0">
-                  <span className="block text-base font-bold text-gray-900 dark:text-[#daf1de]">{new Date(day.date + 'T12:00:00').toLocaleDateString(ar ? 'ar' : 'en', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })}</span>
+                  <span className="block text-base font-bold text-gray-900 dark:text-[#daf1de]">{day.date ? new Date(day.date + 'T12:00:00').toLocaleDateString(ar ? 'ar' : 'en', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : (ar ? 'تاريخ اليوم غير محدد' : 'Business date unavailable')}</span>
                   <span className="mt-1 block text-xs text-gray-500 dark:text-[#a8c5b5]">{day.orders.length} {ar ? 'طلبات' : 'orders'}</span>
                 </span>
                 {day.repaired
@@ -405,7 +401,7 @@ export const SyncErrorRepairPage: React.FC = () => {
                     ))}
                   </div>
                   {!day.openedOnServer ? (
-                    <Button type="button" onClick={() => void repairDay(day.dayId)} disabled={!online || Boolean(busyDayId)} className="w-full">
+                    <Button type="button" onClick={() => void repairDay(day.dayId)} disabled={!day.date || !online || Boolean(busyDayId)} className="w-full">
                       {busyDayId === day.dayId ? <><Loader2 className="h-4 w-4 animate-spin" />{ar ? 'جارٍ فحص وفتح اليوم…' : 'Checking and opening day…'}</> : ar ? 'أصلح الآن' : 'Repair now'}
                     </Button>
                   ) : (
