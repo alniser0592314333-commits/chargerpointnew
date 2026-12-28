@@ -67,6 +67,19 @@ const orderIdForCommand = (item: OutboxRecord): string => {
 
 export const isOrderCreationCommand = (item: OutboxRecord): boolean =>
   item.commandType === 'CREATE_ORDER' || item.commandType === 'ADD_ORDER_ITEM';
+export const createDayRepairSnapshot = (orders: any[]) => orders.map(order => ({
+  id: String(order.id),
+  customerId: String(order.customerId || ''),
+  orderNumber: Number(order.orderNumber || 0),
+  note: String(order.note || ''),
+  items: (Array.isArray(order.items) ? order.items : []).map((item: any) => ({
+    id: String(item.id),
+    deviceTypeId: String(item.deviceTypeId || ''),
+    priceMinor: Number(item.priceMinor),
+    hasCharger: item.hasCharger === true,
+  })).sort((a: any, b: any) => a.id.localeCompare(b.id)),
+})).sort((a, b) => a.id.localeCompare(b.id));
+
 export const shouldVerifyOnlyRepairOrder = (completedOrderIds: unknown, orderId: string): boolean =>
   Array.isArray(completedOrderIds) && completedOrderIds.includes(orderId);
 
