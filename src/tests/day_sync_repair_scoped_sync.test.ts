@@ -16,6 +16,7 @@ describe('Day repair scoped synchronization', () => {
     expect(isExplicitlyOpenBusinessDay({ status: 'OPEN' })).toBe(true);
     expect(isExplicitlyOpenBusinessDay({ is_closed: true, status: 'CLOSED' })).toBe(false);
     expect(isExplicitlyOpenBusinessDay({ is_closed: true, status: 'OPEN' })).toBe(false);
+    expect(isExplicitlyOpenBusinessDay({ is_closed: false, status: 'CLOSED' })).toBe(false);
     expect(isExplicitlyOpenBusinessDay({})).toBe(false);
     expect(isExplicitlyOpenBusinessDay({ status: 'UNKNOWN' })).toBe(false);
   });
