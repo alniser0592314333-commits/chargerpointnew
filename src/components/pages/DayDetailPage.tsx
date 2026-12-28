@@ -179,7 +179,7 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
         for (const order of ordered) {
           if (active) setRepairStates(current => ({ ...current, [order.id]: 'syncing' }));
           try {
-            await syncAndVerifyDayOrder({ orderId: order.id, expectedItemCount: order.items.length }, adminId);
+            await syncAndVerifyDayOrder({ orderId: order.id, expectedDayId: dayId, expectedItemCount: order.items.length }, adminId);
           } catch (error: any) {
             const message = error?.message || 'تعذرت مزامنة الطلب والتحقق منه.';
             await localDb.set('systemMetadata', markerKey, { ...marker, state: 'DAY_OPENED', lastError: message, updatedAt: new Date().toISOString() });
