@@ -676,6 +676,22 @@ describe('canonical business-day ID reconciliation', () => {
       }],
     });
 
+    await engine.queueCommand(
+      'other-account-payment-command',
+      'CREATE_PAYMENT',
+      'payments',
+      'other-payment-1',
+      {
+        id: 'other-payment-1',
+        orderId: 'other-order-id',
+        dayId: 'local-day-id',
+        amount: 80,
+        currency: 'ILS',
+      },
+      'device-2',
+      'admin-2'
+    );
+    const beforeOtherAccountPayment = await localDb.getOutbox('other-account-payment-command');
     const beforeOutbox = await localDb.getOutbox('independent-payment-command');
     const beforeHistory = await localDb.getHistoryByCommandId('independent-payment-command');
     const beforeOverlay = await localDb.getOverlay('independent-payment-command');
@@ -700,6 +716,7 @@ describe('canonical business-day ID reconciliation', () => {
     expect(await localDb.getHistoryByCommandId('independent-payment-command')).toEqual(beforeHistory);
     expect(await localDb.getOverlay('independent-payment-command')).toEqual(beforeOverlay);
     expect(await localDb.getMutationSnapshot('independent-payment-command')).toEqual(beforeSnapshot);
+    expect(await localDb.getOutbox('other-account-payment-command')).toEqual(beforeOtherAccountPayment);
   });
 
   it('fails closed when another admin has an outbox command referencing the same day ID', async () => {
