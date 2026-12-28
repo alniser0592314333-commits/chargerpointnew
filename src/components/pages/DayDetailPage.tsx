@@ -148,6 +148,7 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
       const markerKey = syncRepairDayId ? 'day_sync_repair:' + syncRepairDayId : '';
       try {
         if (!syncRepairDayId) throw new Error('معرّف يوم الإصلاح الأصلي غير موجود في الرابط.');
+        getCurrentAdminAuthorizationContext().assertPermission('settings:manage');
         const session = await authService.getCurrentSession();
         const adminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
         if (!adminId) throw new Error('تعذر تحديد الحساب الحالي.');
