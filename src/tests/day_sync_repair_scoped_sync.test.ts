@@ -31,19 +31,19 @@ describe('Day repair scoped synchronization', () => {
     };
     const engine = new SyncEngine(transport);
 
-    await engine.queueCommand('repair-open-day', 'OPEN_DAY', 'business_days', 'day-23', {
-      id: 'day-23', businessDate: '2026-12-23',
+    await engine.queueCommand('11111111-1111-4111-8111-111111111111', 'OPEN_DAY', 'business_days', '22222222-2222-4222-8222-222222222222', {
+      id: '22222222-2222-4222-8222-222222222222', businessDate: '2026-12-23',
     }, 'device-1', 'admin_test_session');
-    await engine.queueCommand('unrelated-customer', 'UPDATE_CUSTOMER', 'customers', 'customer-2', {
-      id: 'customer-2', name: 'Unrelated',
+    await engine.queueCommand('33333333-3333-4333-8333-333333333333', 'UPDATE_CUSTOMER', 'customers', '44444444-4444-4444-8444-444444444444', {
+      id: '44444444-4444-4444-8444-444444444444', name: 'Unrelated',
     }, 'device-1', 'admin_test_session');
 
-    const result = await engine.synchronize(new Set(['repair-open-day']));
+    const result = await engine.synchronize(new Set(['11111111-1111-4111-8111-111111111111']));
 
     expect(result.pushed).toBe(1);
-    expect(pushed).toEqual(['repair-open-day']);
-    expect((await localDb.getOutbox('repair-open-day'))?.status).toBe('accepted');
-    expect((await localDb.getOutbox('unrelated-customer'))?.status).toBe('pending');
+    expect(pushed).toEqual(['11111111-1111-4111-8111-111111111111']);
+    expect((await localDb.getOutbox('11111111-1111-4111-8111-111111111111'))?.status).toBe('accepted');
+    expect((await localDb.getOutbox('33333333-3333-4333-8333-333333333333'))?.status).toBe('pending');
   });
 
   it('resumes only selected commands when a day-specific sync is requested', async () => {
@@ -56,19 +56,19 @@ describe('Day repair scoped synchronization', () => {
       }),
     };
     const engine = new SyncEngine(transport);
-    await engine.queueCommand('selected-retry', 'CREATE_ORDER', 'orders', 'order-1', {}, 'device-1', 'admin_test_session');
-    await engine.queueCommand('other-retry', 'CREATE_ORDER', 'orders', 'order-2', {}, 'device-1', 'admin_test_session');
+    await engine.queueCommand('55555555-5555-4555-8555-555555555555', 'CREATE_ORDER', 'orders', '66666666-6666-4666-8666-666666666666', {}, 'device-1', 'admin_test_session');
+    await engine.queueCommand('77777777-7777-4777-8777-777777777777', 'CREATE_ORDER', 'orders', '88888888-8888-4888-8888-888888888888', {}, 'device-1', 'admin_test_session');
 
-    const selected = await localDb.getOutbox('selected-retry');
-    const unrelated = await localDb.getOutbox('other-retry');
+    const selected = await localDb.getOutbox('55555555-5555-4555-8555-555555555555');
+    const unrelated = await localDb.getOutbox('77777777-7777-4777-8777-777777777777');
     expect(selected).toBeDefined();
     expect(unrelated).toBeDefined();
     await localDb.saveOutbox({ ...selected!, status: 'syncing', lastError: 'Interrupted attempt' });
     await localDb.saveOutbox({ ...unrelated!, status: 'syncing', lastError: 'Interrupted attempt' });
 
-    await engine.resumePendingOutbox('admin_test_session', new Set(['selected-retry']));
+    await engine.resumePendingOutbox('admin_test_session', new Set(['55555555-5555-4555-8555-555555555555']));
 
-    expect((await localDb.getOutbox('selected-retry'))?.status).toBe('pending');
-    expect((await localDb.getOutbox('other-retry'))?.status).toBe('syncing');
+    expect((await localDb.getOutbox('55555555-5555-4555-8555-555555555555'))?.status).toBe('pending');
+    expect((await localDb.getOutbox('77777777-7777-4777-8777-777777777777'))?.status).toBe('syncing');
   });
 });
