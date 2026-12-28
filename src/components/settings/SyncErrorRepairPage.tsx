@@ -4,7 +4,7 @@ import { localDb, OutboxRecord } from '../../infrastructure/localDb/localDb';
 import { authService } from '../../services/auth/authService';
 import { globalSyncBridge } from '../../infrastructure/sync/syncBridge';
 import { getOrdersForDay, reconcileAcceptedBusinessDay, restoreMissingBusinessDay } from '../pages/dayOrdersStore';
-import { readAuthoritativeSyncCollection } from '../../infrastructure/sync/dayRepairService';
+import { isExplicitlyOpenBusinessDay, readAuthoritativeSyncCollection } from '../../infrastructure/sync/dayRepairService';
 import { useI18n } from '../../i18n/i18nContext';
 import { Button } from '../ui/Button';
 
@@ -205,10 +205,11 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       if (serverDay) {
         const serverDate = String(serverDay.business_date || serverDay.businessDate || '');
         if (serverDate !== day.date) throw new Error('معرّف اليوم الأصلي على الخادم مرتبط بتاريخ مختلف؛ لم نغيّر الطلبات.');
-        if (Boolean(serverDay.is_closed || serverDay.isClosed || String(serverDay.status || '').toUpperCase() === 'CLOSED')) {
-          throw new Error('اليوم موجود على الخادم لكنه مغلق؛ لم نربط الطلبات به.');
+        if (!isExplicitlyOpenBusinessDay(serverDay)) {
+          throw new Error('تعذر إثبات أن اليوم مفتوح على الخادم؛ لم نربط الطلبات به.');
         }
-        const canonicalId = String(serverDay.id);
+        const canonicalId = String(serverDay.id || '').trim();
+        if (!canonicalId) throw new Error('سجل اليوم على الخادم لا يحتوي على معرّف صالح؛ أوقفنا الإصلاح.');
         const now = new Date().toISOString();
         await reconcileAcceptedBusinessDay({
           commandId: '', commandType: 'OPEN_DAY', aggregateType: 'business_days', aggregateId: dayId,
@@ -243,8 +244,8 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       if (!String(created.id || '').trim() || String(created.business_date || created.businessDate || '') !== day.date) {
         throw new Error('سجل اليوم الذي أعاده الخادم غير مكتمل؛ لم نبدأ مزامنة الطلبات.');
       }
-      if (Boolean(created.is_closed || created.isClosed || String(created.status || '').toUpperCase() === 'CLOSED')) {
-        throw new Error('أنشأ الخادم اليوم بحالة مغلقة؛ لم نبدأ مزامنة الطلبات.');
+      if (!isExplicitlyOpenBusinessDay(created)) {
+        throw new Error('لم نستطع إثبات أن اليوم الذي أنشأه الخادم مفتوح؛ لم نبدأ مزامنة الطلبات.');
       }
       const currentCreator = (await localDb.getOutbox(restored.commandId));
       if (currentCreator && currentCreator.status !== 'accepted') {
