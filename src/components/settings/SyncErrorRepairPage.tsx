@@ -120,6 +120,25 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
         }
       }
 
+      // Also detect orders whose local business-day parent is missing entirely.
+      // This preserves visibility when an accepted Outbox command outlives its day row.
+      for (const localOrder of localOrders) {
+        const orderId = String(localOrder.id || '');
+        const localDayId = String(localOrder.dayId || localOrder.day_id || '');
+        if (!orderId || !localDayId || (!ownedOrderIds.has(orderId) && !markedOrderIds.has(orderId) && String(localOrder.adminId || localOrder.actorAdminId || '') !== adminId)) continue;
+        if (dayGroups.has(localDayId)) continue;
+        const localDay = localDays.find(day => String(day.id || '') === localDayId);
+        const relatedCommands = owned.filter(item => isOrderCreationCommand(item) && resolveRepairOrderId(item, localOrderItems) === orderId);
+        const relatedMarker = allRepairMarkers.find(marker => String(marker.dayId || '') === localDayId);
+        const relatedPayload = (relatedCommands[0]?.payload || {}) as any;
+        const candidateDate = String(localDay?.businessDate || localDay?.business_date || localDay?.date || relatedMarker?.date || relatedPayload.businessDate || relatedPayload.business_date || (localDayId.startsWith('day-') ? localDayId.slice(4) : ''));
+        const existsOnServer = serverDays.some(serverDay =>
+          String(serverDay.id || '') === localDayId ||
+          (candidateDate && String(serverDay.business_date || serverDay.businessDate || '') === candidateDate)
+        );
+        if (!existsOnServer) dayGroups.set(localDayId, relatedCommands);
+      }
+
       const nextDays: RepairDay[] = [];
       for (const [dayId, roots] of dayGroups) {
         const localDay = localDays.find(day => String(day.id) === dayId);
