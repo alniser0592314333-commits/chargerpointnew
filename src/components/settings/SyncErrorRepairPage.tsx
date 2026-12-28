@@ -45,7 +45,7 @@ const isOrderCreationCommand = (item: OutboxRecord): boolean =>
   item.commandType === 'CREATE_ORDER' || item.commandType === 'ADD_ORDER_ITEM';
 
 const isMissingDayCommand = (item: OutboxRecord, history: any, outboxById: Map<string, OutboxRecord>): boolean => {
-  if (item.commandType !== 'CREATE_ORDER' || item.status === 'accepted') return false;
+  if (!['CREATE_ORDER', 'ADD_ORDER_ITEM'].includes(item.commandType) || item.status === 'accepted') return false;
   const error = String(item.lastError || history?.errorMessage || '') + ' ' + String(history?.errorClass || '');
   if (/MISSING_BUSINESS_DAY|business day not found|orders_day_id_fkey|missing business day/i.test(error)) return true;
   const payload = (item.payload || {}) as any;
@@ -99,11 +99,12 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       const adminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
       if (!adminId) throw new Error('تعذر تحديد الحساب الحالي.');
       setActiveAdminId(adminId);
-      const [outbox, history, localDays, metadata] = await Promise.all([
+      const [outbox, history, localDays, metadata, localOrders] = await Promise.all([
         localDb.listOutbox(),
         localDb.listHistory(),
         localDb.list<any>('businessDays'),
         localDb.list<any>('systemMetadata'),
+        localDb.list<any>('orders'),
       ]);
       const historyByCommand = new Map(history.map(item => [item.commandId, item]));
       const owned = outbox.filter(item => item.actorAdminId === adminId);
@@ -111,7 +112,14 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       const dayGroups = new Map<string, OutboxRecord[]>();
       for (const item of owned) {
         if (!isMissingDayCommand(item, historyByCommand.get(item.commandId), outboxById)) continue;
-        const dayId = getPayloadDayId(item);
+        let dayId = getPayloadDayId(item);
+        // ADD_ORDER_ITEM payloads may identify only the order. Resolve its day
+        // from the local canonical order record instead of silently missing it.
+        if (!dayId && item.commandType === 'ADD_ORDER_ITEM') {
+          const orderId = getPayloadOrderId(item);
+          const localOrder = localOrders.find(order => String(order.id) === orderId);
+          dayId = String(localOrder?.dayId || localOrder?.day_id || '');
+        }
         if (!dayId) continue;
         dayGroups.set(dayId, [...(dayGroups.get(dayId) || []), item]);
       }
