@@ -797,9 +797,12 @@ export default function App() {
 
     if (pathname.startsWith('/app/days/') && pathname !== '/app/days') {
       const dayId = pathname.replace('/app/days/', '');
+      const routeParams = new URLSearchParams(search);
       return (
         <DayDetailPage
           dayId={dayId}
+          syncRepairMode={routeParams.get('syncRepair') === '1'}
+          syncRepairDayId={routeParams.get('repairDayId') || undefined}
           onBack={() => goBack('/app/days')}
           onAddOrder={(dId) => navigate(`/app/days/${dId}/add-order`)}
           onOpenOrderQr={(dId, oId) => navigate(`/app/days/${dId}/orders/${oId}/qr`)}
@@ -874,7 +877,7 @@ export default function App() {
       case '/app/sync-repair': {
         const canRepairSync = Boolean(userSession && (String(userSession.role || '').toUpperCase().replace(/\s+/g, '_') === 'SUPER_ADMIN' || userSession.permissions.includes('settings:manage')));
         if (!userSession || !canRepairSync) return <UnauthorizedPage />;
-        return <SyncErrorRepairPage />;
+        return <SyncErrorRepairPage onOpenDay={(serverDayId, originalDayId) => navigate(`/app/days/${serverDayId}?syncRepair=1&repairDayId=${encodeURIComponent(originalDayId)}`)} />;
       }
       case '/app/settings':
         return <SettingsPage onNavigate={(path) => navigate(path)} onLogout={async (mode) => {
