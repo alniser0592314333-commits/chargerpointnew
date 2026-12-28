@@ -1,0 +1,92 @@
+import { localDb, OutboxRecord } from '../localDb/localDb';
+import { authService } from '../../services/auth/authService';
+import { invokeSupabaseRpc } from '../../services/supabase/client';
+import { globalSyncBridge } from './syncBridge';
+
+export interface DayRepairOrderCheck {
+  orderId: string;
+  expectedItemCount: number;
+}
+
+const unwrap = (value: any) => Array.isArray(value) ? value[0] : value;
+
+export const readAuthoritativeSyncCollection = async (entityType: string): Promise<any[]> => {
+  const { data: manifestData, error: manifestError } = await invokeSupabaseRpc<any>('begin_sync_bootstrap', {});
+  if (manifestError) throw new Error('تعذر التحقق من قاعدة البيانات الأصلية.');
+  const manifest = unwrap(manifestData);
+  if (Number(manifest?.schema_version) !== 2 || typeof manifest?.admin_id !== 'string' || !manifest.admin_id) {
+    throw new Error('استجابة تعريف قاعدة البيانات غير صالحة.');
+  }
+  const session = await authService.getCurrentSession();
+  const activeAdminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
+  if (!activeAdminId || activeAdminId !== manifest.admin_id) throw new Error('الحساب الحالي لا يطابق الحساب الذي أجاب عنه الخادم.');
+  const rows: any[] = [];
+  let cursor: string | null = null;
+  for (let pageNo = 0; pageNo < 10000; pageNo++) {
+    const { data, error } = await invokeSupabaseRpc<any>('read_sync_bootstrap_page', {
+      p_entity_type: entityType, p_after_id: cursor, p_limit: 500,
+    });
+    if (error) throw new Error('تعذرت قراءة ' + entityType + ' من قاعدة البيانات الأصلية.');
+    const page = unwrap(data);
+    if (!page || page.entity_type !== entityType || !Array.isArray(page.rows) || typeof page.has_more !== 'boolean') {
+      throw new Error('استجابة ' + entityType + ' من الخادم غير مكتملة.');
+    }
+    rows.push(...page.rows);
+    if (!page.has_more) return rows;
+    const next = typeof page.next_cursor === 'string' ? page.next_cursor : null;
+    if (!next || next === cursor || page.rows.length !== 500) throw new Error('توقف ترقيم صفحات ' + entityType + ' بشكل غير آمن.');
+    cursor = next;
+  }
+  throw new Error('تجاوزت قراءة ' + entityType + ' الحد الآمن للصفحات.');
+};
+
+const orderIdForCommand = (item: OutboxRecord): string => {
+  const payload = (item.payload || {}) as any;
+  return String(payload.orderId || payload.order_id ||
+    (item.aggregateType === 'orders' ? item.aggregateId : '') ||
+    (item.commandType === 'CREATE_ORDER' ? item.aggregateId : ''));
+};
+
+const isOrderCreationCommand = (item: OutboxRecord): boolean =>
+  item.commandType === 'CREATE_ORDER' || item.commandType === 'ADD_ORDER_ITEM';
+
+export const syncAndVerifyDayOrder = async (
+  order: DayRepairOrderCheck,
+  expectedAdminId: string
+): Promise<void> => {
+  const session = await authService.getCurrentSession();
+  const activeAdminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
+  if (!activeAdminId || activeAdminId !== expectedAdminId) throw new Error('تغير الحساب أثناء مزامنة اليوم؛ أوقفنا العملية.');
+
+  const commands = (await localDb.listOutbox()).filter(item =>
+    item.actorAdminId === expectedAdminId &&
+    isOrderCreationCommand(item) &&
+    orderIdForCommand(item) === order.orderId &&
+    item.status !== 'accepted'
+  );
+  if (commands.length) await globalSyncBridge.requestManualSync(commands.map(item => item.commandId));
+
+  const [serverOrders, serverItems] = await Promise.all([
+    readAuthoritativeSyncCollection('orders'),
+    readAuthoritativeSyncCollection('order_items'),
+  ]);
+  const serverOrder = serverOrders.find(row => String(row.id) === order.orderId && !row.deleted_at);
+  const actualItemCount = serverItems.filter(row =>
+    String(row.order_id || row.orderId || '') === order.orderId &&
+    !row.deleted_at && String(row.status || '').toLowerCase() !== 'cancelled'
+  ).length;
+  const latestCommands = (await localDb.listOutbox()).filter(item =>
+    item.actorAdminId === expectedAdminId &&
+    isOrderCreationCommand(item) &&
+    orderIdForCommand(item) === order.orderId
+  );
+  const unresolved = latestCommands.filter(item => item.status !== 'accepted');
+  if (!serverOrder || actualItemCount !== order.expectedItemCount || unresolved.length > 0) {
+    const details = !serverOrder
+      ? 'لم يظهر الطلب في قاعدة البيانات.'
+      : actualItemCount !== order.expectedItemCount
+        ? 'عدد عناصر الطلب على الخادم لا يطابق العدد المحلي.'
+        : 'بقيت أوامر إنشاء غير مقبولة: ' + unresolved.map(item => item.commandType + ' (' + item.status + ')').join('، ');
+    throw new Error(details);
+  }
+};
