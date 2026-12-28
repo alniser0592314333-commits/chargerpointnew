@@ -12,9 +12,12 @@ export interface DayRepairOrderCheck {
 const unwrap = (value: any) => Array.isArray(value) ? value[0] : value;
 
 export const isExplicitlyOpenBusinessDay = (day: any): boolean => {
-  if (typeof day?.is_closed === 'boolean') return day.is_closed === false;
-  if (typeof day?.isClosed === 'boolean') return day.isClosed === false;
-  return String(day?.status || '').toUpperCase() === 'OPEN';
+  const status = String(day?.status || '').toUpperCase();
+  const closedFlag = typeof day?.is_closed === 'boolean'
+    ? day.is_closed
+    : typeof day?.isClosed === 'boolean' ? day.isClosed : undefined;
+  if (closedFlag === true || status === 'CLOSED') return false;
+  return closedFlag === false || status === 'OPEN';
 };
 
 export const readAuthoritativeSyncCollection = async (entityType: string): Promise<any[]> => {
