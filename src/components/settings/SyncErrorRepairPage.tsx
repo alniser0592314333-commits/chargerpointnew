@@ -44,7 +44,7 @@ const getPayloadOrderId = (item: OutboxRecord): string => {
 const isOrderCreationCommand = (item: OutboxRecord): boolean =>
   item.commandType === 'CREATE_ORDER' || item.commandType === 'ADD_ORDER_ITEM';
 
-const isMissingDayCommand = (item: OutboxRecord, history: any, outboxById: Map<string, OutboxRecord>, localOrders: any[]): boolean => {
+export const isMissingDayCommand = (item: OutboxRecord, history: any, outboxById: Map<string, OutboxRecord>, localOrders: any[]): boolean => {
   if (!['CREATE_ORDER', 'ADD_ORDER_ITEM'].includes(item.commandType) || item.status === 'accepted') return false;
   const error = String(item.lastError || history?.errorMessage || '') + ' ' + String(history?.errorClass || '');
   if (/MISSING_BUSINESS_DAY|business day not found|orders_day_id_fkey|missing business day/i.test(error)) return true;
