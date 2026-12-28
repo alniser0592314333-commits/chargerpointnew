@@ -86,6 +86,12 @@ export const createDayRepairSnapshot = (orders: any[]) => orders.map(order => ({
   })).sort((a: any, b: any) => a.id.localeCompare(b.id)),
 })).sort((a, b) => a.id.localeCompare(b.id));
 
+export const hasAcceptedDayCreatorEvidence = (outboxStatus?: string | null, historyState?: string | null): boolean => {
+  const historySucceeded = ['SUCCESS', 'SUCCEEDED'].includes(String(historyState || '').toUpperCase());
+  if (outboxStatus) return outboxStatus === 'accepted' && (!historyState || historySucceeded);
+  return historySucceeded;
+};
+
 export const shouldVerifyOnlyRepairOrder = (completedOrderIds: unknown, orderId: string): boolean =>
   Array.isArray(completedOrderIds) && completedOrderIds.includes(orderId);
 
