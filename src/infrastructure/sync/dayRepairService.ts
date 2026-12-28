@@ -67,6 +67,9 @@ const orderIdForCommand = (item: OutboxRecord): string => {
 
 const isOrderCreationCommand = (item: OutboxRecord): boolean =>
   item.commandType === 'CREATE_ORDER' || item.commandType === 'ADD_ORDER_ITEM';
+export const shouldVerifyOnlyRepairOrder = (completedOrderIds: unknown, orderId: string): boolean =>
+  Array.isArray(completedOrderIds) && completedOrderIds.includes(orderId);
+
 export const matchesExpectedOrderItems = (
   serverRows: any[],
   orderId: string,
