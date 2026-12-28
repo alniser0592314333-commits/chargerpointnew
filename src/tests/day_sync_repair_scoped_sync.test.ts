@@ -8,9 +8,33 @@ import {
   SyncPullResponse,
 } from '../infrastructure/sync/syncEngine';
 import { initializeCanonicalSyncState, setTestAppAuthSession } from './utils/testSetup';
-import { isExplicitlyOpenBusinessDay } from '../infrastructure/sync/dayRepairService';
+import { isExplicitlyOpenBusinessDay, matchesExpectedOrderItems } from '../infrastructure/sync/dayRepairService';
 
 describe('Day repair scoped synchronization', () => {
+  it('verifies order item IDs and key fields, not only the item count', () => {
+    const expected = [
+      { id: 'item-a', totalPriceMinor: 12000, hasCharger: true },
+      { id: 'item-b', totalPriceMinor: 8000, hasCharger: false },
+    ];
+    const matchingRows = [
+      { id: 'item-a', order_id: 'order-1', total_price_minor: 12000, has_charger: true, status: 'pending' },
+      { id: 'item-b', order_id: 'order-1', total_price_minor: 8000, has_charger: false, status: 'pending' },
+    ];
+    expect(matchesExpectedOrderItems(matchingRows, 'order-1', expected)).toBe(true);
+    expect(matchesExpectedOrderItems([
+      { ...matchingRows[0] },
+      { ...matchingRows[1], id: 'different-item' },
+    ], 'order-1', expected)).toBe(false);
+    expect(matchesExpectedOrderItems([
+      { ...matchingRows[0] },
+      { ...matchingRows[1], total_price_minor: 9999 },
+    ], 'order-1', expected)).toBe(false);
+    expect(matchesExpectedOrderItems([
+      { ...matchingRows[0] },
+      { ...matchingRows[1], has_charger: true },
+    ], 'order-1', expected)).toBe(false);
+  });
+
   it('requires explicit evidence that the server business day is open', () => {
     expect(isExplicitlyOpenBusinessDay({ is_closed: false })).toBe(true);
     expect(isExplicitlyOpenBusinessDay({ status: 'OPEN' })).toBe(true);
