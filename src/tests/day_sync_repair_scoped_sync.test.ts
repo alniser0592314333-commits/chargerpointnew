@@ -89,6 +89,14 @@ describe('Day repair scoped synchronization', () => {
     const localOrders = [{ id: 'order-1', dayId: 'local-day-1' }];
     expect(isMissingDayCommand(addItem, null, new Map([[parent.commandId, parent]]), localOrders)).toBe(true);
     expect(isMissingDayCommand(addItem, null, new Map([[parent.commandId, parent]]), [])).toBe(false);
+    const itemOnlyCommand = { ...addItem, payload: {} };
+    expect(isMissingDayCommand(
+      itemOnlyCommand,
+      null,
+      new Map([[parent.commandId, parent]]),
+      localOrders,
+      [{ id: 'item-1', orderId: 'order-1' }]
+    )).toBe(true);
   });
 
   it('keeps an unresolved-day command visible instead of dropping it from repair diagnostics', () => {
