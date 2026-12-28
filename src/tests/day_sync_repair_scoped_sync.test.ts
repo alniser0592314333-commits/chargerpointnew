@@ -8,8 +8,17 @@ import {
   SyncPullResponse,
 } from '../infrastructure/sync/syncEngine';
 import { initializeCanonicalSyncState, setTestAppAuthSession } from './utils/testSetup';
+import { isExplicitlyOpenBusinessDay } from '../infrastructure/sync/dayRepairService';
 
 describe('Day repair scoped synchronization', () => {
+  it('requires explicit evidence that the server business day is open', () => {
+    expect(isExplicitlyOpenBusinessDay({ is_closed: false })).toBe(true);
+    expect(isExplicitlyOpenBusinessDay({ status: 'OPEN' })).toBe(true);
+    expect(isExplicitlyOpenBusinessDay({ is_closed: true, status: 'CLOSED' })).toBe(false);
+    expect(isExplicitlyOpenBusinessDay({})).toBe(false);
+    expect(isExplicitlyOpenBusinessDay({ status: 'UNKNOWN' })).toBe(false);
+  });
+
   beforeEach(async () => {
     await localDb.clear();
     setTestAppAuthSession();
