@@ -883,7 +883,7 @@ export default function App() {
         const canViewSync = Boolean(userSession && (String(userSession.role || '').toUpperCase().replace(/\s+/g, '_') === 'SUPER_ADMIN' || userSession.permissions.includes('sync:manage') || userSession.permissions.includes('sync:view') || userSession.permissions.includes('settings:manage')));
         if (!userSession || !canViewSync) return <UnauthorizedPage />;
         const canManageRepair = Boolean(userSession && (String(userSession.role || '').toUpperCase().replace(/\s+/g, '_') === 'SUPER_ADMIN' || userSession.permissions.includes('settings:manage')));
-        return <SyncCenterPage canManageRepair onOpenDay={(serverDayId, originalDayId) => navigate(`/app/days/${serverDayId}?syncRepair=1&repairDayId=${encodeURIComponent(originalDayId)}`)} />;
+        return <SyncCenterPage canManageRepair={canManageRepair} onOpenDay={(serverDayId, originalDayId) => navigate(`/app/days/${serverDayId}?syncRepair=1&repairDayId=${encodeURIComponent(originalDayId)}`)} />;
       }
       case '/app/settings':
         return <SettingsPage onNavigate={(path) => navigate(path)} onLogout={async (mode) => {
