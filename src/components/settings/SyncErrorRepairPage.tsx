@@ -44,12 +44,16 @@ const getPayloadOrderId = (item: OutboxRecord): string => {
 const isOrderCreationCommand = (item: OutboxRecord): boolean =>
   item.commandType === 'CREATE_ORDER' || item.commandType === 'ADD_ORDER_ITEM';
 
-const isMissingDayCommand = (item: OutboxRecord, history: any, outboxById: Map<string, OutboxRecord>): boolean => {
+const isMissingDayCommand = (item: OutboxRecord, history: any, outboxById: Map<string, OutboxRecord>, localOrders: any[]): boolean => {
   if (!['CREATE_ORDER', 'ADD_ORDER_ITEM'].includes(item.commandType) || item.status === 'accepted') return false;
   const error = String(item.lastError || history?.errorMessage || '') + ' ' + String(history?.errorClass || '');
   if (/MISSING_BUSINESS_DAY|business day not found|orders_day_id_fkey|missing business day/i.test(error)) return true;
   const payload = (item.payload || {}) as any;
-  const dayId = String(payload.dayId || payload.day_id || payload.businessDayId || payload.business_day_id || '');
+  const orderId = getPayloadOrderId(item);
+  const localOrder = item.commandType === 'ADD_ORDER_ITEM'
+    ? localOrders.find(order => String(order.id) === orderId)
+    : undefined;
+  const dayId = String(payload.dayId || payload.day_id || payload.businessDayId || payload.business_day_id || localOrder?.dayId || localOrder?.day_id || '');
   const dependencyIds = [
     item.dependencyCommandId,
     ...(item.dependencyCommandIds || []),
@@ -111,7 +115,7 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       const outboxById = new Map(owned.map(item => [item.commandId, item]));
       const dayGroups = new Map<string, OutboxRecord[]>();
       for (const item of owned) {
-        if (!isMissingDayCommand(item, historyByCommand.get(item.commandId), outboxById)) continue;
+        if (!isMissingDayCommand(item, historyByCommand.get(item.commandId), outboxById, localOrders)) continue;
         let dayId = getPayloadDayId(item);
         // ADD_ORDER_ITEM payloads may identify only the order. Resolve its day
         // from the local canonical order record instead of silently missing it.
@@ -146,15 +150,21 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
           : /^\d{4}-\d{2}-\d{2}$/.test(dayIdDate) ? dayIdDate : '';
         const effectiveDayId = String(marker?.serverDayId || dayId);
         const dayOrders = await getOrdersForDay(effectiveDayId, ar ? 'ar' : 'en');
-        const dayCreateCommands = owned.filter(item => item.commandType === 'CREATE_ORDER' && getPayloadDayId(item) === effectiveDayId);
-        const incompleteOrderIds = dayCreateCommands.map(getPayloadOrderId).filter(id => id && !dayOrders.some(order => order.id === id));
+        const dayOrderCommands = owned.filter(item => {
+          if (!isOrderCreationCommand(item)) return false;
+          const orderId = getPayloadOrderId(item);
+          const localOrder = localOrders.find(order => String(order.id) === orderId);
+          const commandDayId = getPayloadDayId(item) || String(localOrder?.dayId || localOrder?.day_id || '');
+          return commandDayId === effectiveDayId || (commandDayId === dayId && effectiveDayId === dayId);
+        });
+        const incompleteOrderIds = Array.from(new Set(dayOrderCommands.map(getPayloadOrderId).filter(id => id && !dayOrders.some(order => order.id === id))));
         const ordered = [...dayOrders].sort((a, b) => (a.orderNumber || 0) - (b.orderNumber || 0));
         const orders: RepairOrder[] = ordered.map(order => {
           const commands = owned.filter(item => getPayloadOrderId(item) === order.id && isOrderCreationCommand(item));
           const blockedCommand = commands.find(item => item.status === 'blocked');
           const latestCommand = commands.find(item => item.status !== 'accepted');
           const relevantHistory = [historyByCommand.get(order.id), ...order.items.map(item => historyByCommand.get(item.id))].filter(Boolean) as any[];
-          const allHistorySucceeded = relevantHistory.length > 0 && relevantHistory.every(item => item.state === 'SUCCESS');
+          const allHistorySucceeded = relevantHistory.length > 0 && relevantHistory.every(item => ['SUCCESS', 'SUCCEEDED'].includes(String(item.state).toUpperCase()));
           const historyDependency = relevantHistory.find(item => item.dependencyCommandId || item.dependencyCommandIds?.length);
           return {
             ...order,
