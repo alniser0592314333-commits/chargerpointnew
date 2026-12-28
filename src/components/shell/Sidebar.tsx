@@ -33,6 +33,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentPath, userSession, onNa
     { id: '/app/settings/qr', label: t('navQrDesign') },
     ...(hasAdminManage ? [{ id: '/app/settings/admins', label: t('navAdminMgmt') }] : []),
     { id: '/app/settings', label: t('navSettings') },
+    ...(isSuperAdmin || Boolean(userSession?.permissions?.includes('settings:manage')) ? [{ id: '/app/sync-repair', label: locale === 'ar' ? 'إصلاح أخطاء المزامنة' : 'Sync Error Repair' }] : []),
   ];
 
   return (
@@ -49,7 +50,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentPath, userSession, onNa
             currentPath === item.id ||
             (item.id === '/app/days' && currentPath.startsWith('/app/days/')) ||
             (item.id === '/app/sarah' && currentPath.startsWith('/app/sarah')) ||
-            (item.id === '/app/purchases' && currentPath.startsWith('/app/purchases'));
+            (item.id === '/app/purchases' && currentPath.startsWith('/app/purchases')) ||
+            (item.id === '/app/sync-repair' && currentPath.startsWith('/app/sync-repair'));
           return (
             <button
               key={item.id}
