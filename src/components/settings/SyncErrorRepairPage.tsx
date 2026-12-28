@@ -284,6 +284,7 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
                       ? (ar ? 'الطلبات تشير إلى يوم عمل غير موجود أو غير مؤكد على الخادم.' : 'The orders reference a business day that is missing or not confirmed on the server.')
                       : day.reason}</p>
                     {!day.date && <p className="mt-2 text-xs font-semibold text-amber-700 dark:text-amber-300">{ar ? 'تاريخ اليوم الأصلي غير موجود في البيانات المحلية. أوقفنا الإنشاء حتى لا ننشئ اليوم بتاريخ خاطئ.' : 'The original business date is missing locally. Creation is disabled to avoid opening the wrong date.'}</p>}
+                    {day.openedOnServer && <p className="mt-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400">{ar ? 'تمت إضافة اليوم على السيرفر بنجاح. يمكنك الآن الانتقال لمزامنة طلباته.' : 'The day was successfully confirmed on the server. You can now sync its orders.'}</p>}
                   </div>
                   <div className="divide-y divide-gray-100 dark:divide-[#24483f]">
                     {day.orders.map((order, index) => (
