@@ -72,9 +72,8 @@ const getPayloadOrderId = (item: OutboxRecord): string => {
     (item.aggregateType === 'orders' ? item.aggregateId : '') ||
     (item.commandType === 'CREATE_ORDER' ? item.aggregateId : ''));
 };
-const isFinancialCommand = (item: OutboxRecord): boolean =>
-  /PAYMENT|LEDGER|CREDIT|ALLOCATION/i.test(String(item.commandType || '')) ||
-  /payment|ledger/i.test(String(item.aggregateType || ''));
+const isOrderCreationCommand = (item: OutboxRecord): boolean =>
+  item.commandType === 'CREATE_ORDER' || item.commandType === 'ADD_ORDER_ITEM';
 
 const isMissingDayCommand = (item: OutboxRecord, history?: any): boolean => {
   if (item.commandType !== 'CREATE_ORDER' || item.status === 'accepted') return false;
@@ -156,7 +155,7 @@ export const SyncErrorRepairPage: React.FC = () => {
         const dayOrders = await getOrdersForDay(effectiveDayId, ar ? 'ar' : 'en');
         const ordered = [...dayOrders].sort((a, b) => (a.orderNumber || 0) - (b.orderNumber || 0));
         const orders: RepairOrder[] = ordered.map(order => {
-          const commands = owned.filter(item => getPayloadOrderId(item) === order.id && !isFinancialCommand(item));
+          const commands = owned.filter(item => getPayloadOrderId(item) === order.id && isOrderCreationCommand(item));
           const blockedCommand = commands.find(item => item.status === 'blocked');
           const latestCommand = commands.find(item => item.status !== 'accepted');
           return {
@@ -284,7 +283,7 @@ export const SyncErrorRepairPage: React.FC = () => {
         const currentAdminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
         if (currentAdminId !== activeAdminId) throw new Error('تغير الحساب أثناء مزامنة اليوم؛ أوقفنا العملية.');
         const allCommands = (await localDb.listOutbox()).filter(item =>
-          item.actorAdminId === activeAdminId && !isFinancialCommand(item) &&
+          item.actorAdminId === activeAdminId && isOrderCreationCommand(item) &&
           getPayloadOrderId(item) === order.id &&
           item.status !== 'accepted'
         );
