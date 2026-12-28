@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
 import { Input } from '../ui/Input';
-import { Plus, QrCode, Edit3, CheckCircle2, AlertCircle, Search, X } from 'lucide-react';
+import { Plus, QrCode, Edit3, CheckCircle2, AlertCircle, Search, X, Loader2 } from 'lucide-react';
 import { useI18n } from '../../i18n/i18nContext';
 import { 
   getOrdersForDay, 
@@ -229,6 +229,10 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
 
   // Sort valid order numbers NEWEST FIRST; keep malformed/legacy numbers at the bottom.
   const allSortedOrders = [...orders].sort((a, b) => {
+    if (syncRepairMode) {
+      return (a.orderNumber || Number.MAX_SAFE_INTEGER) - (b.orderNumber || Number.MAX_SAFE_INTEGER) ||
+        (Date.parse(a.createdAt || '') || 0) - (Date.parse(b.createdAt || '') || 0);
+    }
     const aHasValidNumber = Number.isInteger(a.orderNumber) && a.orderNumber > 0;
     const bHasValidNumber = Number.isInteger(b.orderNumber) && b.orderNumber > 0;
 
@@ -396,7 +400,7 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
             )}
           </div>
 
-          <Button
+          {!syncRepairMode && <Button
             variant="primary"
             size="sm"
             onClick={() => onAddOrder && onAddOrder(dayId)}
@@ -404,7 +408,7 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
           >
             <Plus className="w-4 h-4" />
             <span>{t('addOrder')}</span>
-          </Button>
+          </Button>}
         </div>
 
         {/* Small inline summary (No large KPI cards) */}
@@ -419,8 +423,25 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
         </div>
       </div>
 
+      {syncRepairMode && (
+        <div role="status" aria-live="polite" className={`border-s-2 ${repairProgress.error ? 'border-rose-500 bg-rose-50 dark:bg-rose-950/20' : repairProgress.complete ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/20' : 'border-sky-500 bg-sky-50 dark:bg-sky-950/20'} px-3 py-3`}>
+          <div className="flex items-center gap-2 text-sm font-semibold text-gray-900 dark:text-[#daf1de]">
+            {repairProgress.complete ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : repairProgress.error ? <AlertCircle className="h-4 w-4 text-rose-600" /> : <Loader2 className="h-4 w-4 animate-spin text-sky-600" />}
+            {repairProgress.complete
+              ? (locale === 'ar' ? 'اكتملت مزامنة جميع طلبات اليوم' : 'All day orders are synced')
+              : repairProgress.error
+                ? (locale === 'ar' ? 'توقفت المزامنة عند طلب يحتاج معالجة' : 'Sync stopped at an order that needs attention')
+                : (locale === 'ar' ? 'مزامنة طلبات اليوم بالتسلسل' : 'Syncing day orders in sequence')}
+          </div>
+          <p className="mt-1 text-xs text-gray-600 dark:text-[#a8c5b5]">
+            {locale === 'ar' ? repairProgress.completed + ' من ' + repairProgress.total + ' طلبات تمت مزامنتها' : repairProgress.completed + ' of ' + repairProgress.total + ' orders synced'}
+          </p>
+          {repairProgress.error && <p className="mt-2 text-xs text-rose-700 dark:text-rose-300">{repairProgress.error}</p>}
+        </div>
+      )}
+
       {/* Search and primary day action: display-only controls; delivery handler/authorization flow stays unchanged. */}
-      <div className="space-y-3">
+      {!syncRepairMode && <div className="space-y-3">
         <div className="relative">
           <Search className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-slate-400" />
           <input
@@ -479,7 +500,7 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
             </Button>
           )}
         </div>
-      </div>
+      </div>}
 
       {(numberingIssues.length > 0 || missingNumbers.length > 0) && (
         <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-100 space-y-2">
@@ -536,11 +557,11 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
             return (
               <React.Fragment key={order.id}>
                 {/* ORDER SECTION */}
-                <div id={`order-card-${order.id}`} className="space-y-3 pt-1">
+                <div id={`order-card-${order.id}`} className={`space-y-3 pt-3 ${syncRepairMode && repairStates[order.id] === 'synced' ? 'rounded-xl border border-emerald-300 bg-emerald-50/70 px-3 py-3 dark:border-emerald-800 dark:bg-emerald-950/20' : syncRepairMode && repairStates[order.id] === 'syncing' ? 'border-s border-sky-400 ps-3' : syncRepairMode && repairStates[order.id] === 'failed' ? 'rounded-xl border border-rose-300 bg-rose-50/70 px-3 py-3 dark:border-rose-800 dark:bg-rose-950/20' : ''}`}>
                   {/* 1. ORDER NUMBER + TIME */}
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-base font-bold font-mono text-gray-900 dark:text-[#daf1de]">
-                      {Number.isInteger(order.orderNumber) && order.orderNumber > 0 ? t('orderNumberShort', { number: order.orderNumber }) : (locale === 'ar' ? 'رقم غير محدد' : 'Number missing')}
+                      {Number.isInteger(order.orderNumber) && order.orderNumber > 0 ? t('orderNumberShort', { number: order.orderNumber }) : (locale === 'ar' ? 'رقم غير محدد' : 'Number missing')}{syncRepairMode && repairStates[order.id] === 'synced' && <span className="ms-2 inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400"><CheckCircle2 className="h-3.5 w-3.5" />{locale === 'ar' ? 'تمت المزامنة' : 'Synced'}</span>}{syncRepairMode && repairStates[order.id] === 'syncing' && <span className="ms-2 inline-flex items-center gap-1 text-[11px] text-sky-700 dark:text-sky-300"><Loader2 className="h-3.5 w-3.5 animate-spin" />{locale === 'ar' ? 'جارٍ الإرسال' : 'Syncing'}</span>}{syncRepairMode && repairStates[order.id] === 'failed' && <span className="ms-2 inline-flex items-center gap-1 text-[11px] text-rose-700 dark:text-rose-300"><AlertCircle className="h-3.5 w-3.5" />{locale === 'ar' ? 'تعذرت المزامنة' : 'Failed'}</span>}
                     </span>
                     <span className="text-xs text-gray-400 dark:text-[#8eb698]">
                       {formatTime(order.createdAt)}
