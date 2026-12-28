@@ -91,7 +91,8 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
         const dayId = resolveRepairDayId(item, localOrders, localOrderItems);
         dayGroups.set(dayId, [...(dayGroups.get(dayId) || []), item]);
       }
-      const repairMarkers = metadata.filter(item => String(item.key || '').startsWith('day_sync_repair:') && item.adminId === adminId && item.state !== 'COMPLETE');
+      const allRepairMarkers = metadata.filter(item => String(item.key || '').startsWith('day_sync_repair:') && item.adminId === adminId);
+      const repairMarkers = allRepairMarkers.filter(item => item.state !== 'COMPLETE');
       for (const marker of repairMarkers) {
         const dayId = String(marker.dayId || '');
         if (!dayId || dayGroups.has(dayId)) continue;
@@ -100,13 +101,14 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       // Do not rely only on failed Outbox commands: accepted commands and COMPLETE
       // markers can still hide a locally populated day that is absent on the server.
       const ownedOrderIds = new Set(owned.filter(isOrderCreationCommand).map(item => resolveRepairOrderId(item, localOrderItems)).filter(Boolean));
+      const markedOrderIds = new Set(allRepairMarkers.flatMap(marker => Array.isArray(marker.orderIds) ? marker.orderIds.map(String) : []));
       for (const localDay of localDays) {
         const localDayId = String(localDay.id || '');
         if (!localDayId) continue;
         const localDate = String(localDay.businessDate || localDay.business_date || localDay.date || (localDayId.startsWith('day-') ? localDayId.slice(4) : ''));
         if (!/^\d{4}-\d{2}-\d{2}$/.test(localDate)) continue;
         const dayOrders = localOrders.filter(order => String(order.dayId || order.day_id || '') === localDayId);
-        if (!dayOrders.some(order => ownedOrderIds.has(String(order.id)) || String(order.adminId || order.actorAdminId || '') === adminId)) continue;
+        if (!dayOrders.some(order => ownedOrderIds.has(String(order.id)) || markedOrderIds.has(String(order.id)) || String(order.adminId || order.actorAdminId || '') === adminId)) continue;
         const existsOnServer = serverDays.some(serverDay =>
           String(serverDay.id || '') === localDayId ||
           String(serverDay.business_date || serverDay.businessDate || '') === localDate
