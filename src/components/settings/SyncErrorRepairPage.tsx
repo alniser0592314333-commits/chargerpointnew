@@ -249,9 +249,13 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       if (!isExplicitlyOpenBusinessDay(created)) {
         throw new Error('لم نستطع إثبات أن اليوم الذي أنشأه الخادم مفتوح؛ لم نبدأ مزامنة الطلبات.');
       }
-      const currentCreator = (await localDb.getOutbox(restored.commandId));
-      if (currentCreator && currentCreator.status !== 'accepted') {
-        throw new Error('الخادم لم يؤكد قبول أمر فتح اليوم؛ حالة الأمر: ' + currentCreator.status + '.');
+      const currentCreator = await localDb.getOutbox(restored.commandId);
+      const creatorHistory = await localDb.getHistoryByCommandId(restored.commandId);
+      const creatorAccepted = currentCreator?.status === 'accepted' ||
+        (!currentCreator && ['SUCCESS', 'SUCCEEDED'].includes(String(creatorHistory?.state || '').toUpperCase()));
+      if (!creatorAccepted) {
+        const creatorState = currentCreator?.status || creatorHistory?.state || 'NOT_FOUND';
+        throw new Error('لم نجد دليلاً محلياً موثوقاً على قبول أمر فتح اليوم؛ حالة الأمر: ' + creatorState + '. لم نبدأ مزامنة الطلبات.');
       }
       await localDb.set('systemMetadata', 'day_sync_repair:' + dayId, { key: 'day_sync_repair:' + dayId, dayId, date: day.date, serverDayId: String(created.id), adminId, orderIds: day.orders.map(order => order.id), state: 'DAY_OPENED', updatedAt: new Date().toISOString() });
       setDays(current => current.map(item => item.dayId === dayId
