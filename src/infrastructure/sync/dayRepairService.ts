@@ -58,7 +58,7 @@ export const readAuthoritativeSyncCollection = async (entityType: string): Promi
   throw new Error('تجاوزت قراءة ' + entityType + ' الحد الآمن للصفحات.');
 };
 
-const orderIdForCommand = (item: OutboxRecord, localOrderItems: any[] = []): string => {
+export const orderIdForCommand = (item: OutboxRecord, localOrderItems: any[] = []): string => {
   const payload = (item.payload || {}) as any;
   const directOrderId = String(payload.orderId || payload.order_id ||
     (item.aggregateType === 'orders' ? item.aggregateId : '') ||
