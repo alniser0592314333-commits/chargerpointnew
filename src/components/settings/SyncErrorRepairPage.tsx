@@ -104,7 +104,7 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
         const localDayId = String(localDay.id || '');
         if (!localDayId) continue;
         const localDate = String(localDay.businessDate || localDay.business_date || localDay.date || (localDayId.startsWith('day-') ? localDayId.slice(4) : ''));
-        if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(localDate)) continue;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(localDate)) continue;
         const dayOrders = localOrders.filter(order => String(order.dayId || order.day_id || '') === localDayId);
         if (!dayOrders.some(order => ownedOrderIds.has(String(order.id)) || String(order.adminId || order.actorAdminId || '') === adminId)) continue;
         const existsOnServer = serverDays.some(serverDay =>
