@@ -145,7 +145,7 @@ describe('canonical business-day ID reconciliation', () => {
       commandType: 'OPEN_DAY',
       aggregateType: 'business_days',
       aggregateId: 'local-day-id',
-      payload: { id: 'local-day-id', businessDate: '2026-12-26' },
+      payload: { id: 'local-day-id', businessDate: '2026-12-22' },
       status: 'accepted',
       createdAt: '2026-12-26T06:00:00.000Z',
     } as any, {
@@ -667,6 +667,8 @@ describe('canonical business-day ID reconciliation', () => {
       updatedAt: '2026-12-26T06:01:00.000Z',
       version: 1,
     });
+    const originalDay = await localDb.get('businessDays', 'local-day-id') as any;
+    await localDb.set('businessDays', 'local-day-id', { ...originalDay, businessDate: '2026-12-22' });
     resetStoreMemory();
     await ensureStoreHydrated();
 
@@ -853,7 +855,7 @@ describe('canonical business-day ID reconciliation', () => {
   it('repairs only the selected missing-day group and preserves other day groups unchanged', async () => {
     for (const day of [
       { id: 'local-day-2', businessDate: '2026-12-23', orderId: 'local-order-2' },
-      { id: 'local-day-3', businessDate: '2026-12-24', orderId: 'local-order-3' },
+      { id: 'server-day-24', businessDate: '2026-12-24', orderId: 'local-order-3' },
     ]) {
       await localDb.set('businessDays', day.id, {
         id: day.id,
@@ -903,12 +905,12 @@ describe('canonical business-day ID reconciliation', () => {
         'admin-1'
       );
       const queued = await localDb.getOutbox(command.commandId);
-      queued!.status = 'blocked';
-      queued!.lastError = 'MISSING_BUSINESS_DAY: ' + command.dayId;
+      queued!.status = command.dayId === 'server-day-24' ? 'accepted' : 'blocked';
+      queued!.lastError = command.dayId === 'server-day-24' ? undefined : 'MISSING_BUSINESS_DAY: ' + command.dayId;
       await localDb.saveOutbox(queued!);
       const history = await localDb.getHistoryByCommandId(command.commandId);
-      history!.state = 'BLOCKED';
-      history!.errorClass = 'MISSING_BUSINESS_DAY';
+      history!.state = command.dayId === 'server-day-24' ? 'SUCCESS' : 'BLOCKED';
+      history!.errorClass = command.dayId === 'server-day-24' ? undefined : 'MISSING_BUSINESS_DAY';
       history!.errorMessage = queued!.lastError;
       await localDb.saveHistory(history!);
     }
@@ -921,30 +923,33 @@ describe('canonical business-day ID reconciliation', () => {
       aggregateId: 'local-day-id',
       payload: { id: 'local-day-id', businessDate: '2026-12-26' },
       status: 'accepted',
-      createdAt: '2026-12-26T06:00:00.000Z',
+      createdAt: '2026-12-22T06:00:00.000Z',
     } as any, {
       success: true,
-      result: { businessDayId: 'server-day-1-id' },
+      result: { businessDayId: 'server-day-22-id' },
       rpcReached: true,
     });
 
-    expect(await localDb.get('orders', 'local-order-id')).toMatchObject({ dayId: 'server-day-1-id' });
+    expect(await localDb.get('orders', 'local-order-id')).toMatchObject({ dayId: 'server-day-22-id' });
     expect(await localDb.getOutbox('day-1-order-command')).toMatchObject({
       status: 'pending',
       payload: { dayId: 'server-day-1-id' },
     });
 
-    for (const command of commands.slice(1)) {
-      expect(await localDb.get('orders', command.orderId)).toMatchObject({ dayId: command.dayId });
-      expect(await localDb.getOutbox(command.commandId)).toMatchObject({
-        status: 'blocked',
-        lastError: 'MISSING_BUSINESS_DAY: ' + command.dayId,
-        payload: { dayId: command.dayId },
-      });
-      expect((await localDb.getHistoryByCommandId(command.commandId))?.state).toBe('BLOCKED');
-    }
+    const missingDayTwo = commands[1];
+    expect(await localDb.get('orders', missingDayTwo.orderId)).toMatchObject({ dayId: 'local-day-2' });
+    expect(await localDb.getOutbox(missingDayTwo.commandId)).toMatchObject({
+      status: 'blocked',
+      lastError: 'MISSING_BUSINESS_DAY: local-day-2',
+      payload: { dayId: 'local-day-2' },
+    });
+    expect((await localDb.getHistoryByCommandId(missingDayTwo.commandId))?.state).toBe('BLOCKED');
+    const existingDayThree = commands[2];
+    expect(await localDb.get('orders', existingDayThree.orderId)).toMatchObject({ dayId: 'server-day-24' });
+    expect(await localDb.getOutbox(existingDayThree.commandId)).toMatchObject({ status: 'accepted', payload: { dayId: 'server-day-24' } });
+    expect((await localDb.getHistoryByCommandId(existingDayThree.commandId))?.state).toBe('SUCCESS');
     expect(await localDb.get('businessDays', 'local-day-2')).toMatchObject({ businessDate: '2026-12-23' });
-    expect(await localDb.get('businessDays', 'local-day-3')).toMatchObject({ businessDate: '2026-12-24' });
+    expect(await localDb.get('businessDays', 'server-day-24')).toMatchObject({ businessDate: '2026-12-24', isClosed: false });
   });
 
 });
