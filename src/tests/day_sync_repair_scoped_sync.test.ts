@@ -9,7 +9,7 @@ import {
 } from '../infrastructure/sync/syncEngine';
 import { initializeCanonicalSyncState, setTestAppAuthSession } from './utils/testSetup';
 import { isExplicitlyOpenBusinessDay, matchesExpectedOrderItems, shouldVerifyOnlyRepairOrder } from '../infrastructure/sync/dayRepairService';
-import { isMissingDayCommand } from '../components/settings/SyncErrorRepairPage';
+import { isMissingDayCommand, resolveRepairDayId } from '../components/settings/SyncErrorRepairPage';
 
 describe('Day repair scoped synchronization', () => {
   it('verifies order item IDs and key fields, not only the item count', () => {
@@ -68,6 +68,23 @@ describe('Day repair scoped synchronization', () => {
     const localOrders = [{ id: 'order-1', dayId: 'local-day-1' }];
     expect(isMissingDayCommand(addItem, null, new Map([[parent.commandId, parent]]), localOrders)).toBe(true);
     expect(isMissingDayCommand(addItem, null, new Map([[parent.commandId, parent]]), [])).toBe(false);
+  });
+
+  it('keeps an unresolved-day command visible instead of dropping it from repair diagnostics', () => {
+    const addItem = {
+      commandId: 'add-item-without-parent',
+      commandType: 'ADD_ORDER_ITEM',
+      aggregateType: 'order_items',
+      aggregateId: 'item-1',
+      payload: {},
+      actorAdminId: 'admin-1',
+      status: 'rejected',
+    } as any;
+    expect(resolveRepairDayId(addItem, [])).toBe('unresolved:add-item-without-parent');
+    expect(resolveRepairDayId(addItem, [{ id: 'order-1', dayId: 'day-2026-12-23' }])).toBe('unresolved:add-item-without-parent');
+    expect(resolveRepairDayId({ ...addItem, payload: { orderId: 'order-1' } }, [
+      { id: 'order-1', dayId: 'day-2026-12-23' },
+    ])).toBe('day-2026-12-23');
   });
 
   it('classifies explicit missing business day failures without requiring a dependency record', () => {
