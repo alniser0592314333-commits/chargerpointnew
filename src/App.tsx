@@ -801,7 +801,7 @@ export default function App() {
       return (
         <DayDetailPage
           dayId={dayId}
-          syncRepairMode={routeParams.get('syncRepair') === '1'}
+          syncRepairMode={routeParams.get('syncRepair') === '1' && Boolean(userSession && (String(userSession.role || '').toUpperCase().replace(/\s+/g, '_') === 'SUPER_ADMIN' || userSession.permissions.includes('settings:manage')))}
           syncRepairDayId={routeParams.get('repairDayId') || undefined}
           onBack={() => goBack('/app/days')}
           onAddOrder={(dId) => navigate(`/app/days/${dId}/add-order`)}
