@@ -158,6 +158,12 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
         if (!marker || marker.adminId !== adminId || String(marker.serverDayId || '') !== dayId) {
           throw new Error('تأكيد فتح اليوم غير موجود أو لا يخص الحساب الحالي؛ لم نرسل أي طلب.');
         }
+        // Freeze background sync before taking the local repair snapshot. Otherwise
+        // a background cycle can mutate the orders/outbox while this repair is preparing.
+        releaseBackgroundSync = globalSyncBridge.suspendBackgroundSync();
+        await globalSyncBridge.waitForIdle();
+        if (!active) return;
+
         const localOrders = await getOrdersForDay(dayId, locale);
         const ordered = [...localOrders].sort((a, b) =>
           (a.orderNumber || Number.MAX_SAFE_INTEGER) - (b.orderNumber || Number.MAX_SAFE_INTEGER) ||
@@ -180,9 +186,6 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
           throw new Error('تعذر إثبات وجود اليوم مفتوحاً على الخادم؛ أوقفنا مزامنة الطلبات.');
         }
 
-        releaseBackgroundSync = globalSyncBridge.suspendBackgroundSync();
-        await globalSyncBridge.waitForIdle();
-        if (!active) return;
         latestMarker = { ...latestMarker, state: 'SYNCING', updatedAt: new Date().toISOString() };
         await localDb.set('systemMetadata', markerKey, latestMarker);
         for (const order of ordered) {
