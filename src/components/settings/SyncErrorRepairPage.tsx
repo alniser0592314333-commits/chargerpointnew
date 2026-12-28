@@ -4,7 +4,7 @@ import { localDb, OutboxRecord } from '../../infrastructure/localDb/localDb';
 import { authService } from '../../services/auth/authService';
 import { globalSyncBridge } from '../../infrastructure/sync/syncBridge';
 import { getOrdersForDay, reconcileAcceptedBusinessDay, restoreMissingBusinessDay } from '../pages/dayOrdersStore';
-import { createDayRepairSnapshot, isExplicitlyOpenBusinessDay, readAuthoritativeSyncCollection } from '../../infrastructure/sync/dayRepairService';
+import { createDayRepairSnapshot, hasAcceptedDayCreatorEvidence, isExplicitlyOpenBusinessDay, readAuthoritativeSyncCollection } from '../../infrastructure/sync/dayRepairService';
 import { useI18n } from '../../i18n/i18nContext';
 import { Button } from '../ui/Button';
 
@@ -295,8 +295,7 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       }
       const currentCreator = await localDb.getOutbox(restored.commandId);
       const creatorHistory = await localDb.getHistoryByCommandId(restored.commandId);
-      const creatorAccepted = currentCreator?.status === 'accepted' ||
-        (!currentCreator && ['SUCCESS', 'SUCCEEDED'].includes(String(creatorHistory?.state || '').toUpperCase()));
+      const creatorAccepted = hasAcceptedDayCreatorEvidence(currentCreator?.status, creatorHistory?.state);
       if (!creatorAccepted) {
         const creatorState = currentCreator?.status || creatorHistory?.state || 'NOT_FOUND';
         throw new Error('لم نجد دليلاً محلياً موثوقاً على قبول أمر فتح اليوم؛ حالة الأمر: ' + creatorState + '. لم نبدأ مزامنة الطلبات.');
