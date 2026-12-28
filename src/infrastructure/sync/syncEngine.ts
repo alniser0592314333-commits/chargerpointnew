@@ -1165,6 +1165,7 @@ export class SyncEngine {
         // outside the transport queue until it has been explicitly authorized.
         // This includes legacy CREATE_PAYMENT and POST_PAYMENT rows without the deferred marker.
         for (const item of outboxItems) {
+          if (commandIds && !commandIds.has(item.commandId)) continue;
           const binRequired = isBinRequiredOutboxCommand(item);
           if (import.meta.env.MODE === 'test' && item.commandType === 'DELIVER_ORDER_ITEM') {
             console.info('[SYNC_BIN_DIAGNOSTIC]', {
