@@ -8,7 +8,7 @@ import {
   SyncPullResponse,
 } from '../infrastructure/sync/syncEngine';
 import { initializeCanonicalSyncState, setTestAppAuthSession } from './utils/testSetup';
-import { createDayRepairSnapshot, isExplicitlyOpenBusinessDay, isOrderCreationCommand, matchesExpectedOrderItems, shouldVerifyOnlyRepairOrder } from '../infrastructure/sync/dayRepairService';
+import { createDayRepairSnapshot, isExplicitlyOpenBusinessDay, isOrderCreationCommand, matchesExpectedOrderItems, orderIdForCommand, shouldVerifyOnlyRepairOrder } from '../infrastructure/sync/dayRepairService';
 import { isMissingDayCommand, resolveRepairDayId, resolveRepairOrderId } from '../components/settings/SyncErrorRepairPage';
 
 describe('Day repair scoped synchronization', () => {
@@ -122,6 +122,17 @@ describe('Day repair scoped synchronization', () => {
       lastError: 'MISSING_BUSINESS_DAY',
     } as any;
     expect(isMissingDayCommand(failedCreate, null, new Map(), [])).toBe(true);
+  });
+
+  it('resolves ADD_ORDER_ITEM ownership from its local item record when payload omits orderId', () => {
+    const addItem = {
+      commandType: 'ADD_ORDER_ITEM',
+      aggregateType: 'order_items',
+      aggregateId: 'item-1',
+      payload: {},
+    } as any;
+    expect(orderIdForCommand(addItem, [{ id: 'item-1', orderId: 'order-1' }])).toBe('order-1');
+    expect(orderIdForCommand(addItem, [])).toBe('');
   });
 
   it('keeps payment, ledger, delivery, and unrelated commands outside day repair scope', () => {
