@@ -323,6 +323,7 @@ export const SyncErrorRepairPage: React.FC = () => {
     } catch (error: any) {
       window.alert(error?.message || 'تعذرت مزامنة هذا اليوم بالكامل.');
     } finally {
+      setDays(current => current.map(item => item.dayId === dayId ? { ...item, syncing: false } : item));
       releaseBackgroundSync();
       setBusyDayId(null);
     }
