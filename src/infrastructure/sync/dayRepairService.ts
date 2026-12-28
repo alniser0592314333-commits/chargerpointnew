@@ -6,7 +6,7 @@ import { globalSyncBridge } from './syncBridge';
 export interface DayRepairOrderCheck {
   orderId: string;
   expectedDayId: string;
-  expectedItems: Array<{ id: string; totalPriceMinor: number; hasCharger: boolean }>;
+  expectedItems: Array<{ id: string; deviceTypeId?: string; totalPriceMinor: number; hasCharger: boolean }>;
 }
 
 const unwrap = (value: any) => Array.isArray(value) ? value[0] : value;
@@ -70,7 +70,7 @@ const isOrderCreationCommand = (item: OutboxRecord): boolean =>
 export const matchesExpectedOrderItems = (
   serverRows: any[],
   orderId: string,
-  expectedItems: Array<{ id: string; totalPriceMinor: number; hasCharger: boolean }>
+  expectedItems: Array<{ id: string; deviceTypeId?: string; totalPriceMinor: number; hasCharger: boolean }>
 ): boolean => {
   const actualItems = serverRows.filter(row =>
     String(row.order_id || row.orderId || '') === orderId &&
@@ -87,9 +87,11 @@ export const matchesExpectedOrderItems = (
       if (!actual) return false;
       const actualPrice = Number(actual.total_price_minor ?? actual.totalPriceMinor);
       const actualHasCharger = actual.has_charger ?? actual.hasCharger;
+      const actualDeviceTypeId = actual.device_type_id ?? actual.deviceTypeId;
       return Number.isFinite(actualPrice) &&
         actualPrice === expected.totalPriceMinor &&
-        actualHasCharger === expected.hasCharger;
+        actualHasCharger === expected.hasCharger &&
+        (!expected.deviceTypeId || String(actualDeviceTypeId || '') === expected.deviceTypeId);
     });
 };
 
