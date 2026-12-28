@@ -18,7 +18,7 @@ import { checkDebtLimit } from '../../domain/rules';
 import { localDb } from '../../infrastructure/localDb/localDb';
 import { authService } from '../../services/auth/authService';
 import { globalSyncBridge } from '../../infrastructure/sync/syncBridge';
-import { isExplicitlyOpenBusinessDay, readAuthoritativeSyncCollection, syncAndVerifyDayOrder } from '../../infrastructure/sync/dayRepairService';
+import { isExplicitlyOpenBusinessDay, readAuthoritativeSyncCollection, shouldVerifyOnlyRepairOrder, syncAndVerifyDayOrder } from '../../infrastructure/sync/dayRepairService';
 
 // Normalize Arabic text for practical, forgiving search (hamza variants, diacritics and Arabic digits).
 const normalizeDaySearchText = (value: unknown): string =>
@@ -191,8 +191,7 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
         for (const order of ordered) {
           if (!active) break;
           if (active) setRepairStates(current => ({ ...current, [order.id]: 'syncing' }));
-          const wasPreviouslyCompleted = Array.isArray(latestMarker?.completedOrderIds) &&
-            latestMarker.completedOrderIds.includes(order.id);
+          const wasPreviouslyCompleted = shouldVerifyOnlyRepairOrder(latestMarker?.completedOrderIds, order.id);
           try {
             await syncAndVerifyDayOrder({
               orderId: order.id,
