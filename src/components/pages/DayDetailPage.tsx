@@ -173,6 +173,7 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
           setRepairStates(Object.fromEntries(ordered.map(order => [order.id, 'waiting'])));
         }
         const remoteDays = await readAuthoritativeSyncCollection('business_days');
+        if (!active) return;
         const remoteDay = remoteDays.find(row => String(row.id) === dayId);
         if (!remoteDay || String(remoteDay.business_date || remoteDay.businessDate || '') !== String(marker.date || '') ||
             Boolean(remoteDay.is_closed || remoteDay.isClosed || String(remoteDay.status || '').toUpperCase() === 'CLOSED')) {
@@ -181,7 +182,9 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
 
         releaseBackgroundSync = globalSyncBridge.suspendBackgroundSync();
         await globalSyncBridge.waitForIdle();
-        await localDb.set('systemMetadata', markerKey, { ...marker, state: 'SYNCING', updatedAt: new Date().toISOString() });
+        if (!active) return;
+        latestMarker = { ...latestMarker, state: 'SYNCING', updatedAt: new Date().toISOString() };
+        await localDb.set('systemMetadata', markerKey, latestMarker);
         for (const order of ordered) {
           if (!active) break;
           if (active) setRepairStates(current => ({ ...current, [order.id]: 'syncing' }));
@@ -203,6 +206,11 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
             setRepairStates(current => ({ ...current, [order.id]: 'synced' }));
             setRepairProgress(current => ({ ...current, completed: current.completed + 1 }));
           }
+        }
+        if (!active) return;
+        const verifiedCompletedIds = new Set(latestMarker?.completedOrderIds || []);
+        if (ordered.some(order => !verifiedCompletedIds.has(order.id))) {
+          throw new Error('توقفت عملية الإصلاح قبل التحقق من جميع الطلبات؛ لم نعلّم اليوم كمكتمل.');
         }
         latestMarker = {
           ...latestMarker, state: 'COMPLETE', completedOrderIds: ordered.map(order => order.id),
