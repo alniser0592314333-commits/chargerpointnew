@@ -7,7 +7,7 @@ import { globalSyncBridge } from '../../infrastructure/sync/syncBridge';
 import { syncEventEmitter } from '../../infrastructure/sync/syncEngine';
 import { getLocalBusinessDateStr } from '../../utils/dateFormatter';
 import { getOrdersForDay, reconcileAcceptedBusinessDay, restoreMissingBusinessDay } from '../pages/dayOrdersStore';
-import { useI18n } from '../i18n/i18nContext';
+import { useI18n } from '../../i18n/i18nContext';
 import { Button } from '../ui/Button';
 
 type DayOrder = Awaited<ReturnType<typeof getOrdersForDay>>[number];
