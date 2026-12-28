@@ -956,4 +956,67 @@ describe('canonical business-day ID reconciliation', () => {
     expect(await localDb.get('businessDays', 'server-day-24')).toMatchObject({ businessDate: '2026-12-24', isClosed: true, status: 'CLOSED' });
   });
 
+
+  it('releases dependent orders only after the real OPEN_DAY server response is accepted', async () => {
+    const pushed: string[] = [];
+    const engine = new SyncEngine({
+      pushCommand: async (request: SyncCommandRequest): Promise<SyncCommandResponse> => {
+        pushed.push(request.commandType);
+        if (request.commandType === 'OPEN_DAY') {
+          return {
+            success: true,
+            result: { businessDayId: 'server-day-id' },
+            rpcReached: true,
+          };
+        }
+        return { success: true, rpcReached: true };
+      },
+      pullChanges: async (cursor: number): Promise<SyncPullResponse> => ({
+        changes: [],
+        latestSequence: cursor,
+        serverResetGeneration: 1,
+      }),
+    });
+    engine.onCommandAccepted = reconcileAcceptedBusinessDay;
+
+    await engine.queueCommand(
+      'open-day-command',
+      'OPEN_DAY',
+      'business_days',
+      'local-day-id',
+      { id: 'local-day-id', businessDate: '2026-12-26' },
+      'device-1',
+      'admin-1'
+    );
+    await engine.queueCommand(
+      'create-order-command',
+      'CREATE_ORDER',
+      'orders',
+      'local-order-id',
+      { id: 'local-order-id', dayId: 'local-day-id', customerId: 'customer-1' },
+      'device-1',
+      'admin-1'
+    );
+
+    const blockedOrder = await localDb.getOutbox('create-order-command');
+    blockedOrder!.status = 'blocked';
+    blockedOrder!.lastError = 'MISSING_BUSINESS_DAY: local-day-id';
+    await localDb.saveOutbox(blockedOrder!);
+    const blockedHistory = await localDb.getHistoryByCommandId('create-order-command');
+    blockedHistory!.state = 'BLOCKED';
+    blockedHistory!.errorClass = 'MISSING_BUSINESS_DAY';
+    blockedHistory!.errorMessage = blockedOrder!.lastError;
+    await localDb.saveHistory(blockedHistory!);
+
+    await engine.synchronize();
+
+    expect(pushed).toEqual(['OPEN_DAY', 'CREATE_ORDER']);
+    expect(await localDb.getOutbox('open-day-command')).toMatchObject({ status: 'accepted' });
+    expect(await localDb.getOutbox('create-order-command')).toMatchObject({
+      status: 'accepted',
+      payload: { dayId: 'server-day-id' },
+    });
+    expect(await localDb.get('orders', 'local-order-id')).toMatchObject({ dayId: 'server-day-id' });
+  });
+
 });
