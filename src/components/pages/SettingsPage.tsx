@@ -56,7 +56,6 @@ import {
   ListOrdered,
   LogOut,
   Database,
-  RefreshCw,
   Settings2,
   ArrowRightLeft,
 } from "lucide-react";
