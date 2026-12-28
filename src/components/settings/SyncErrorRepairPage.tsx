@@ -233,9 +233,15 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       if (!restored.commandId) throw new Error('تم إنشاء أمر فتح اليوم محلياً دون معرّف يمكن تتبعه؛ أوقفنا المتابعة.');
       await globalSyncBridge.requestManualSync([restored.commandId]);
       const afterDays = await readAuthoritativeSyncCollection('business_days');
-      const created = afterDays.find(row => String(row.business_date || row.businessDate || '') === day.date);
-      if (!created || String(created.business_date || created.businessDate || '') !== day.date) {
-        throw new Error('لم يصل تأكيد موثوق من الخادم بإنشاء اليوم. بقيت الطلبات كما هي ولم نبدأ مزامنتها.');
+      const createdMatches = afterDays.filter(row => String(row.business_date || row.businessDate || '') === day.date);
+      if (createdMatches.length !== 1) {
+        throw new Error(createdMatches.length > 1
+          ? 'ظهر أكثر من يوم بنفس التاريخ بعد محاولة الإصلاح؛ أوقفنا الربط لمنع التكرار.'
+          : 'لم يصل تأكيد موثوق من الخادم بإنشاء اليوم. بقيت الطلبات كما هي ولم نبدأ مزامنتها.');
+      }
+      const created = createdMatches[0];
+      if (!String(created.id || '').trim() || String(created.business_date || created.businessDate || '') !== day.date) {
+        throw new Error('سجل اليوم الذي أعاده الخادم غير مكتمل؛ لم نبدأ مزامنة الطلبات.');
       }
       if (Boolean(created.is_closed || created.isClosed || String(created.status || '').toUpperCase() === 'CLOSED')) {
         throw new Error('أنشأ الخادم اليوم بحالة مغلقة؛ لم نبدأ مزامنة الطلبات.');
