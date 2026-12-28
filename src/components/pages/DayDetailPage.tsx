@@ -162,7 +162,7 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
           (Date.parse(a.createdAt || '') || 0) - (Date.parse(b.createdAt || '') || 0)
         );
         const expectedOrderIds = Array.isArray(marker.orderIds) ? marker.orderIds.map(String) : [];
-        const missingLocalOrderIds = expectedOrderIds.filter(id => !ordered.some(order => order.id === id));
+        const missingLocalOrderIds = expectedOrderIds.filter((id: string) => !ordered.some(order => order.id === id));
         if (ordered.length === 0 || missingLocalOrderIds.length > 0) {
           throw new Error('قائمة الطلبات المحلية غير مكتملة؛ لم نبدأ المزامنة حتى لا نعلن نجاحاً ناقصاً.');
         }
