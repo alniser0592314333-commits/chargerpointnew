@@ -2,9 +2,9 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, Clock3, Loader2, RefreshCw, ShieldCheck } from 'lucide-react';
 import { localDb, OutboxRecord } from '../../infrastructure/localDb/localDb';
 import { authService } from '../../services/auth/authService';
-import { invokeSupabaseRpc } from '../../services/supabase/client';
 import { globalSyncBridge } from '../../infrastructure/sync/syncBridge';
 import { getOrdersForDay, reconcileAcceptedBusinessDay, restoreMissingBusinessDay } from '../pages/dayOrdersStore';
+import { readAuthoritativeSyncCollection } from '../../infrastructure/sync/dayRepairService';
 import { useI18n } from '../../i18n/i18nContext';
 import { Button } from '../ui/Button';
 
@@ -29,37 +29,6 @@ interface RepairDay {
   syncing: boolean;
   repaired: boolean;
 }
-
-const readAuthoritativeCollection = async (entityType: string): Promise<any[]> => {
-  const unwrap = (value: any) => Array.isArray(value) ? value[0] : value;
-  const { data: manifestData, error: manifestError } = await invokeSupabaseRpc<any>('begin_sync_bootstrap', {});
-  if (manifestError) throw new Error('تعذر التحقق من قاعدة البيانات الأصلية.');
-  const manifest = unwrap(manifestData);
-  if (Number(manifest?.schema_version) !== 2 || typeof manifest?.admin_id !== 'string' || !manifest.admin_id) {
-    throw new Error('استجابة تعريف قاعدة البيانات غير صالحة.');
-  }
-  const session = await authService.getCurrentSession();
-  const activeAdminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
-  if (!activeAdminId || activeAdminId !== manifest.admin_id) throw new Error('الحساب الحالي لا يطابق الحساب الذي أجاب عنه الخادم.');
-  const rows: any[] = [];
-  let cursor: string | null = null;
-  for (let pageNo = 0; pageNo < 10000; pageNo++) {
-    const { data, error } = await invokeSupabaseRpc<any>('read_sync_bootstrap_page', {
-      p_entity_type: entityType, p_after_id: cursor, p_limit: 500,
-    });
-    if (error) throw new Error('تعذرت قراءة ' + entityType + ' من قاعدة البيانات الأصلية.');
-    const page = unwrap(data);
-    if (!page || page.entity_type !== entityType || !Array.isArray(page.rows) || typeof page.has_more !== 'boolean') {
-      throw new Error('استجابة ' + entityType + ' من الخادم غير مكتملة.');
-    }
-    rows.push(...page.rows);
-    if (!page.has_more) return rows;
-    const next = typeof page.next_cursor === 'string' ? page.next_cursor : null;
-    if (!next || next === cursor || page.rows.length !== 500) throw new Error('توقف ترقيم صفحات ' + entityType + ' بشكل غير آمن.');
-    cursor = next;
-  }
-  throw new Error('تجاوزت قراءة ' + entityType + ' الحد الآمن للصفحات.');
-};
 
 const getPayloadDayId = (item: OutboxRecord): string => {
   const payload = (item.payload || {}) as any;
@@ -95,7 +64,11 @@ const statusLabel = (status: OutboxRecord['status'], ar: boolean): string => {
   return labels[String(status)]?.[ar ? 0 : 1] || String(status);
 };
 
-export const SyncErrorRepairPage: React.FC = () => {
+interface SyncErrorRepairPageProps {
+  onOpenDay: (serverDayId: string, originalDayId: string) => void;
+}
+
+export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpenDay }) => {
   const { locale } = useI18n();
   const ar = locale === 'ar';
   const [days, setDays] = useState<RepairDay[]>([]);
@@ -204,7 +177,7 @@ export const SyncErrorRepairPage: React.FC = () => {
       const latestSession = await authService.getCurrentSession();
       const adminId = String((latestSession as any)?.userId ?? (latestSession as any)?.id ?? '');
       if (!adminId || adminId !== activeAdminId) throw new Error('تم تغيير الحساب؛ أوقفنا الإصلاح لحماية البيانات.');
-      const remoteDays = await readAuthoritativeCollection('business_days');
+      const remoteDays = await readAuthoritativeSyncCollection('business_days');
       const original = remoteDays.find(row => String(row.id) === dayId);
       const matchingDays = remoteDays.filter(row => String(row.business_date || row.businessDate || '') === day.date);
       if (matchingDays.length > 1) throw new Error('وجد الخادم أكثر من يوم واحد بنفس التاريخ؛ أوقفنا الإصلاح لمنع ربط الطلبات بسجل غير صحيح.');
@@ -240,7 +213,7 @@ export const SyncErrorRepairPage: React.FC = () => {
       const restored = await restoreMissingBusinessDay(day.date, dayId, adminId);
       if (!restored.commandId) throw new Error('تم إنشاء أمر فتح اليوم محلياً دون معرّف يمكن تتبعه؛ أوقفنا المتابعة.');
       await globalSyncBridge.requestManualSync([restored.commandId]);
-      const afterDays = await readAuthoritativeCollection('business_days');
+      const afterDays = await readAuthoritativeSyncCollection('business_days');
       const created = afterDays.find(row => String(row.business_date || row.businessDate || '') === day.date);
       if (!created || String(created.business_date || created.businessDate || '') !== day.date) {
         throw new Error('لم يصل تأكيد موثوق من الخادم بإنشاء اليوم. بقيت الطلبات كما هي ولم نبدأ مزامنتها.');
@@ -261,73 +234,6 @@ export const SyncErrorRepairPage: React.FC = () => {
       releaseBackgroundSync();
       setBusyDayId(null);
       await loadDays();
-    }
-  };
-
-  const syncDay = async (dayId: string) => {
-    const day = days.find(item => item.dayId === dayId);
-    if (!day || !day.openedOnServer || !online || busyDayId) return;
-    setBusyDayId(dayId);
-    const releaseBackgroundSync = globalSyncBridge.suspendBackgroundSync();
-    try {
-      await globalSyncBridge.waitForIdle();
-      const remoteDays = await readAuthoritativeCollection('business_days');
-      const canonicalDay = remoteDays.find(row => String(row.id) === day.serverDayId || String(row.business_date || '') === day.date);
-      if (!canonicalDay || String(canonicalDay.id) !== day.serverDayId) {
-        throw new Error('لم يعد اليوم مؤكداً على الخادم؛ أوقفنا إرسال الطلبات.');
-      }
-      const refreshedOrders = await getOrdersForDay(day.serverDayId || dayId, ar ? 'ar' : 'en');
-      const sortedOrders = [...refreshedOrders].sort((a, b) => (a.orderNumber || 0) - (b.orderNumber || 0));
-      setDays(current => current.map(item => item.dayId === dayId
-        ? { ...item, syncing: true, orders: item.orders.map(order => ({ ...order, state: 'waiting', error: undefined })) } : item));
-
-      for (const order of sortedOrders) {
-        const session = await authService.getCurrentSession();
-        const currentAdminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
-        if (currentAdminId !== activeAdminId) throw new Error('تغير الحساب أثناء مزامنة اليوم؛ أوقفنا العملية.');
-        const allCommands = (await localDb.listOutbox()).filter(item =>
-          item.actorAdminId === activeAdminId && isOrderCreationCommand(item) &&
-          getPayloadOrderId(item) === order.id &&
-          item.status !== 'accepted'
-        );
-        const commandIds = allCommands.map(item => item.commandId);
-        setDays(current => current.map(item => item.dayId === dayId
-          ? { ...item, orders: item.orders.map(row => row.id === order.id ? { ...row, state: 'syncing' } : row) } : item));
-        if (commandIds.length) await globalSyncBridge.requestManualSync(commandIds);
-
-        const [serverOrders, serverItems] = await Promise.all([
-          readAuthoritativeCollection('orders'),
-          readAuthoritativeCollection('order_items'),
-        ]);
-        const serverOrder = serverOrders.find(row => String(row.id) === order.id && !row.deleted_at);
-        const expectedItemCount = order.items.filter(item => item && item.id).length;
-        const actualItemCount = serverItems.filter(row =>
-          String(row.order_id || row.orderId || '') === order.id &&
-          !row.deleted_at && String(row.status || '').toLowerCase() !== 'cancelled'
-        ).length;
-        const latestCommands = (await localDb.listOutbox()).filter(item =>
-          item.actorAdminId === activeAdminId && !isFinancialCommand(item) && getPayloadOrderId(item) === order.id
-        );
-        const unresolved = latestCommands.filter(item => item.status !== 'accepted');
-        if (!serverOrder || actualItemCount !== expectedItemCount || unresolved.length > 0) {
-          const details = !serverOrder ? 'لم يظهر الطلب في قاعدة البيانات.' :
-            actualItemCount !== expectedItemCount ? 'عدد عناصر الطلب على الخادم لا يطابق العدد المحلي.' :
-              'بقيت أوامر تابعة غير مقبولة: ' + unresolved.map(item => item.commandType + ' (' + item.status + ')').join('، ');
-          setDays(current => current.map(item => item.dayId === dayId
-            ? { ...item, orders: item.orders.map(row => row.id === order.id ? { ...row, state: 'failed', error: details } : row) } : item));
-          throw new Error('تعذرت مزامنة الطلب رقم ' + (order.orderNumber || '—') + ': ' + details);
-        }
-        setDays(current => current.map(item => item.dayId === dayId
-          ? { ...item, orders: item.orders.map(row => row.id === order.id ? { ...row, state: 'synced', error: undefined } : row) } : item));
-      }
-      await localDb.remove('systemMetadata', 'day_sync_repair:' + dayId);
-      setDays(current => current.map(item => item.dayId === dayId ? { ...item, syncing: false, repaired: true } : item));
-    } catch (error: any) {
-      window.alert(error?.message || 'تعذرت مزامنة هذا اليوم بالكامل.');
-    } finally {
-      setDays(current => current.map(item => item.dayId === dayId ? { ...item, syncing: false } : item));
-      releaseBackgroundSync();
-      setBusyDayId(null);
     }
   };
 
@@ -408,7 +314,7 @@ export const SyncErrorRepairPage: React.FC = () => {
                   ) : (
                     <div className="space-y-2">
                       <div className="flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400"><ShieldCheck className="h-4 w-4" />{ar ? 'تم تأكيد وجود اليوم على الخادم' : 'The day is confirmed on the server'}</div>
-                      <Button type="button" onClick={() => void syncDay(day.dayId)} disabled={!online || Boolean(busyDayId) || day.syncing} className="w-full">
+                      <Button type="button" onClick={() => onOpenDay(day.serverDayId || day.dayId, day.dayId)} disabled={!online || Boolean(busyDayId) || day.syncing} className="w-full">
                         {busyDayId === day.dayId ? <><Loader2 className="h-4 w-4 animate-spin" />{ar ? 'جارٍ مزامنة الطلبات بالتسلسل…' : 'Syncing orders in sequence…'}</> : <><RefreshCw className="h-4 w-4" />{ar ? 'مزامنة اليوم' : 'Sync day'}</>}
                       </Button>
                     </div>
