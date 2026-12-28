@@ -46,9 +46,8 @@ const isOrderCreationCommand = (item: OutboxRecord): boolean =>
 
 const isMissingDayCommand = (item: OutboxRecord, history?: any): boolean => {
   if (item.commandType !== 'CREATE_ORDER' || item.status === 'accepted') return false;
-  const error = String(item.lastError || history?.errorMessage || '');
-  return /MISSING_BUSINESS_DAY|business day not found|orders_day_id_fkey|missing business day/i.test(error) ||
-    (item.status === 'blocked' && Boolean(getPayloadDayId(item)) && /waiting for dependencies/i.test(error));
+  const error = String(item.lastError || history?.errorMessage || '') + ' ' + String(history?.errorClass || '');
+  return /MISSING_BUSINESS_DAY|business day not found|orders_day_id_fkey|missing business day/i.test(error);
 };
 
 const statusLabel = (status: OutboxRecord['status'], ar: boolean): string => {
