@@ -1250,22 +1250,10 @@ export const SyncCenter: React.FC = () => {
           }
         }
 
-        // Re-discover missing days after each sync pass; a transport retry can expose
-        // a new authoritative missing-parent error that was not visible initially.
-        outbox = await localDb.listOutbox();
-        const missingDayIds = Array.from(new Set(outbox
-          .filter(item => item.actorAdminId === currentAdminId && isMissingBusinessDayRecoveryItem(item))
-          .map(item => {
-            const payload = (item.payload || {}) as Record<string, unknown>;
-            return String(payload.dayId || payload.day_id || payload.businessDayId || payload.business_day_id || '');
-          })
-          .filter(dayId => Boolean(dayId) && !attemptedDayIds.has(dayId))));
-        for (const dayId of missingDayIds) {
-          attemptedDayIds.add(dayId);
-          await handleRecoverMissingBusinessDay(dayId);
-          didWork = true;
-        }
-
+        // Missing-business-day recovery is deliberately user-selected per day.
+        // Never sweep every affected day from the general repair action: the
+        // dedicated day card invokes handleRecoverMissingBusinessDay(dayId) for
+        // exactly one selected parent and its dependent order/item chain.
         // Retry every safe transport root once in this repair run. The dependency
         // scheduler preserves FIFO within causal order/customer streams while allowing
         // independent aggregates to continue past an unrelated permanent blocker.
