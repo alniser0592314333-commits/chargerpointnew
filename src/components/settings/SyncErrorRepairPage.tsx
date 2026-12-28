@@ -152,7 +152,8 @@ export const SyncErrorRepairPage: React.FC = () => {
           : createdAt && Number.isFinite(Date.parse(createdAt))
             ? getLocalBusinessDateStr(new Date(createdAt)) : '';
         if (!date) continue;
-        const dayOrders = await getOrdersForDay(dayId, ar ? 'ar' : 'en');
+        const effectiveDayId = String(marker?.serverDayId || dayId);
+        const dayOrders = await getOrdersForDay(effectiveDayId, ar ? 'ar' : 'en');
         const ordered = [...dayOrders].sort((a, b) => (a.orderNumber || 0) - (b.orderNumber || 0));
         const orders: RepairOrder[] = ordered.map(order => {
           const commands = owned.filter(item => getPayloadOrderId(item) === order.id && !isFinancialCommand(item));
@@ -192,7 +193,7 @@ export const SyncErrorRepairPage: React.FC = () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
     };
-  }, [loadDays]);
+  }, []);
 
   const toggleDay = (dayId: string) => setDays(current => current.map(day =>
     day.dayId === dayId ? { ...day, expanded: !day.expanded } : day
@@ -241,7 +242,7 @@ export const SyncErrorRepairPage: React.FC = () => {
       await globalSyncBridge.requestManualSync([restored.commandId]);
       const afterDays = await readAuthoritativeCollection('business_days');
       const created = afterDays.find(row => String(row.business_date || row.businessDate || '') === day.date);
-      if (!created || String(created.id || '') !== restored.dayId) {
+      if (!created || String(created.business_date || created.businessDate || '') !== day.date) {
         throw new Error('لم يصل تأكيد موثوق من الخادم بإنشاء اليوم. بقيت الطلبات كما هي ولم نبدأ مزامنتها.');
       }
       const currentCreator = (await localDb.getOutbox(restored.commandId));
@@ -271,7 +272,7 @@ export const SyncErrorRepairPage: React.FC = () => {
       if (!canonicalDay || String(canonicalDay.id) !== day.serverDayId) {
         throw new Error('لم يعد اليوم مؤكداً على الخادم؛ أوقفنا إرسال الطلبات.');
       }
-      const refreshedOrders = await getOrdersForDay(dayId, ar ? 'ar' : 'en');
+      const refreshedOrders = await getOrdersForDay(day.serverDayId || dayId, ar ? 'ar' : 'en');
       const sortedOrders = [...refreshedOrders].sort((a, b) => (a.orderNumber || 0) - (b.orderNumber || 0));
       setDays(current => current.map(item => item.dayId === dayId
         ? { ...item, syncing: true, orders: item.orders.map(order => ({ ...order, state: 'waiting', error: undefined })) } : item));
