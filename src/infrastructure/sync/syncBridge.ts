@@ -80,9 +80,23 @@ export class SyncBridge {
     };
   }
 
-  async waitForIdle(): Promise<void> {
+  async waitForIdle(timeoutMs = 15000): Promise<void> {
+    const deadline = Date.now() + Math.max(1, timeoutMs);
     while (this.isSyncing && this.activeSyncPromise) {
-      try { await this.activeSyncPromise; } catch {}
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw new Error('SYNC_IDLE_TIMEOUT: تعذّر انتظار انتهاء دورة المزامنة خلال المهلة المحددة. لم نبدأ الإصلاح.');
+      const active = this.activeSyncPromise;
+      let timeout: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          active.catch(() => undefined),
+          new Promise<never>((_, reject) => {
+            timeout = setTimeout(() => reject(new Error('SYNC_IDLE_TIMEOUT: تعذّر انتظار انتهاء دورة المزامنة خلال المهلة المحددة. لم نبدأ الإصلاح.')), remaining);
+          }),
+        ]);
+      } finally {
+        if (timeout) clearTimeout(timeout);
+      }
     }
   }
 
