@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
 import { Input } from '../ui/Input';
@@ -15,6 +15,10 @@ import {
 } from './dayOrdersStore';
 import { BusinessDayEntity } from '../../domain/models';
 import { checkDebtLimit } from '../../domain/rules';
+import { localDb } from '../../infrastructure/localDb/localDb';
+import { authService } from '../../services/auth/authService';
+import { globalSyncBridge } from '../../infrastructure/sync/syncBridge';
+import { readAuthoritativeSyncCollection, syncAndVerifyDayOrder } from '../../infrastructure/sync/dayRepairService';
 
 // Normalize Arabic text for practical, forgiving search (hamza variants, diacritics and Arabic digits).
 const normalizeDaySearchText = (value: unknown): string =>
@@ -38,6 +42,8 @@ export interface DayDetailPageProps {
   onAddOrder?: (dayId: string) => void;
   onOpenOrderQr?: (dayId: string, orderId: string) => void;
   onEditOrder?: (dayId: string, orderId: string) => void;
+  syncRepairMode?: boolean;
+  syncRepairDayId?: string;
 }
 
 export const DayDetailPage: React.FC<DayDetailPageProps> = ({
@@ -46,6 +52,8 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
   onAddOrder,
   onOpenOrderQr,
   onEditOrder,
+  syncRepairMode = false,
+  syncRepairDayId,
 }) => {
   const { locale, t, formatDate, formatWeekday, formatTime, formatCurrency } = useI18n();
   const isSuperAdmin = (() => {
@@ -82,6 +90,9 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
   const [binInput, setBinInput] = useState('');
   const [binError, setBinError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [repairStates, setRepairStates] = useState<Record<string, 'waiting' | 'syncing' | 'synced' | 'failed'>>({});
+  const [repairProgress, setRepairProgress] = useState({ completed: 0, total: 0, complete: false, error: '' });
+  const repairRunStarted = useRef(false);
 
   const loadOrders = useCallback(async (isActive: () => boolean = () => true) => {
     let data: UIDayOrderDetail[];
