@@ -319,7 +319,7 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
                   ) : (
                     <div className="space-y-2">
                       <div className="flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400"><ShieldCheck className="h-4 w-4" />{ar ? 'تم تأكيد وجود اليوم على الخادم' : 'The day is confirmed on the server'}</div>
-                      <Button type="button" onClick={() => onOpenDay(day.serverDayId || day.dayId, day.dayId)} disabled={!online || Boolean(busyDayId) || day.syncing} className="w-full">
+                      <Button type="button" onClick={() => onOpenDay(day.serverDayId || day.dayId, day.dayId)} disabled={day.incompleteOrderIds.length > 0 || !online || Boolean(busyDayId) || day.syncing} className="w-full">
                         {busyDayId === day.dayId ? <><Loader2 className="h-4 w-4 animate-spin" />{ar ? 'جارٍ مزامنة الطلبات بالتسلسل…' : 'Syncing orders in sequence…'}</> : <><RefreshCw className="h-4 w-4" />{ar ? 'مزامنة اليوم' : 'Sync day'}</>}
                       </Button>
                     </div>
