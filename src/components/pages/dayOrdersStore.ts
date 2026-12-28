@@ -1676,6 +1676,15 @@ export const reconcileAcceptedBusinessDay = async (
   const historiesToUpdate: SyncHistoryRecord[] = [];
   for (const record of allOutboxRecords) {
     if (record.commandId === command.commandId) continue;
+    // Day recovery is deliberately limited to the business-day/order dependency chain.
+    // Financial commands can carry a day reference for reporting, but that does not
+    // make them part of structural day recovery or authorize rewriting their payloads.
+    const normalizedAggregateType = String(record.aggregateType || '').toLowerCase();
+    const normalizedCommandType = String(record.commandType || '').toUpperCase();
+    const isFinancialCommand =
+      ['payments', 'payment', 'payment_allocations', 'paymentallocations', 'financial_ledger', 'financialledger'].includes(normalizedAggregateType) ||
+      /PAYMENT|LEDGER/.test(normalizedCommandType);
+    if (isFinancialCommand) continue;
     const currentPayload = record.payload && typeof record.payload === 'object'
       ? record.payload as Record<string, any>
       : {};
