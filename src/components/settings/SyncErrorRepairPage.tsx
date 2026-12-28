@@ -86,12 +86,14 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
   const ar = locale === 'ar';
   const [days, setDays] = useState<RepairDay[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [busyDayId, setBusyDayId] = useState<string | null>(null);
   const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
   const [activeAdminId, setActiveAdminId] = useState('');
 
   const loadDays = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const session = await authService.getCurrentSession();
       const adminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
@@ -164,7 +166,7 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       setDays(nextDays);
     } catch (error: any) {
       console.error('Could not load day sync repair workspace:', error);
-      setDays([]);
+      setLoadError(error?.message || (ar ? 'تعذر تحميل بيانات الإصلاح. لم يكتمل الفحص.' : 'Unable to load repair data. The scan did not complete.'));
     } finally {
       setLoading(false);
     }
@@ -283,6 +285,13 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
 
       {loading ? (
         <div className="py-16 text-center text-sm text-gray-500"><Loader2 className="mx-auto mb-2 h-6 w-6 animate-spin" />{ar ? 'جارٍ قراءة الأيام المتأثرة…' : 'Loading affected days…'}</div>
+      ) : loadError ? (
+        <div role="alert" className="border-y border-rose-300 dark:border-rose-900 py-8 text-center space-y-3">
+          <AlertTriangle className="mx-auto h-7 w-7 text-rose-600" />
+          <p className="font-semibold text-rose-800 dark:text-rose-300">{ar ? 'تعذر إكمال فحص الإصلاح' : 'Repair scan could not be completed'}</p>
+          <p className="text-sm text-gray-600 dark:text-gray-300">{loadError}</p>
+          <Button variant="outline" size="sm" onClick={() => void loadDays()}>{ar ? 'إعادة المحاولة' : 'Try again'}</Button>
+        </div>
       ) : days.length === 0 ? (
         <div className="border-y border-emerald-200 dark:border-emerald-900 py-8 text-center">
           <CheckCircle2 className="mx-auto mb-2 h-7 w-7 text-emerald-600" />
