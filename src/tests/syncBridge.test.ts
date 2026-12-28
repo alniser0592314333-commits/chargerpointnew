@@ -564,4 +564,30 @@ describe('CENTRAL SYNC BRIDGE + CUSTOMERS PILOT TESTS', () => {
       expect(syncSpy).not.toHaveBeenCalled();
     });
   });
+  it('bounds waitForIdle when an active sync cycle never settles', async () => {
+    let finish!: () => void;
+    const stalled = new Promise<void>(resolve => { finish = resolve; });
+    (globalSyncBridge as any).isSyncing = true;
+    (globalSyncBridge as any).activeSyncPromise = stalled;
+    try {
+      await expect(globalSyncBridge.waitForIdle(10)).rejects.toThrow('SYNC_IDLE_TIMEOUT');
+    } finally {
+      finish();
+      (globalSyncBridge as any).isSyncing = false;
+      (globalSyncBridge as any).activeSyncPromise = null;
+    }
+  });
+
+  it('waitForIdle returns after the active sync cycle settles', async () => {
+    let finish!: () => void;
+    const active = new Promise<void>(resolve => { finish = resolve; });
+    (globalSyncBridge as any).isSyncing = true;
+    (globalSyncBridge as any).activeSyncPromise = active;
+    const waiting = globalSyncBridge.waitForIdle(1000);
+    finish();
+    (globalSyncBridge as any).isSyncing = false;
+    (globalSyncBridge as any).activeSyncPromise = null;
+    await expect(waiting).resolves.toBeUndefined();
+  });
+
 });
