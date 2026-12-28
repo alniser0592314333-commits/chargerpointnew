@@ -264,9 +264,9 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
   const orderCount = useMemo(() => days.reduce((sum, day) => sum + day.orders.length, 0), [days]);
 
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-5" dir={ar ? 'rtl' : 'ltr'}>
-      <header className="space-y-1 border-b border-gray-200 dark:border-[#24483f] pb-4">
-        <h1 className="text-xl font-bold text-gray-900 dark:text-[#daf1de]">{ar ? 'إصلاح أخطاء المزامنة' : 'Sync Error Repair'}</h1>
+    <div className="mx-auto w-full max-w-5xl space-y-4" dir={ar ? 'rtl' : 'ltr'}>
+      <header className="space-y-1 pb-1">
+        <h2 className="text-lg font-semibold text-gray-900 dark:text-[#daf1de]">{ar ? 'صيانة أخطاء المزامنة' : 'Sync error maintenance'}</h2>
         <p className="text-sm text-gray-500 dark:text-[#a8c5b5]">{ar ? 'اختر اليوم المتأثر، ثم افتحه على الخادم قبل مزامنة طلباته بالتسلسل.' : 'Choose an affected day, confirm it on the server, then sync its orders in sequence.'}</p>
       </header>
 
@@ -293,10 +293,10 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
           <p className="font-semibold text-gray-800 dark:text-[#daf1de]">{ar ? 'لا توجد أيام تحتاج إصلاحاً حالياً' : 'No days currently need repair'}</p>
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="space-y-0">
           {days.map(day => (
-            <section key={day.dayId} className="overflow-hidden border-b border-gray-200 dark:border-[#24483f]">
-              <button type="button" onClick={() => toggleDay(day.dayId)} className="flex w-full items-center justify-between gap-3 py-4 text-start">
+            <section key={day.dayId} className="overflow-hidden border-b border-gray-200/70 dark:border-[#24483f]/65">
+              <button type="button" onClick={() => toggleDay(day.dayId)} className="flex w-full items-center justify-between gap-3 py-3.5 text-start hover:bg-gray-100/40 dark:hover:bg-[#0c312b]/35 transition-colors">
                 <span className="min-w-0">
                   <span className="block text-base font-bold text-gray-900 dark:text-[#daf1de]">{day.date ? new Date(day.date + 'T12:00:00').toLocaleDateString(ar ? 'ar' : 'en', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : (ar ? 'تاريخ اليوم غير محدد' : 'Business date unavailable')}</span>
                   <span className="mt-1 block text-xs text-gray-500 dark:text-[#a8c5b5]">{day.orders.length} {ar ? 'طلبات' : 'orders'}</span>
@@ -307,9 +307,9 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
                 {day.expanded ? <ChevronUp className="h-4 w-4 shrink-0" /> : <ChevronDown className="h-4 w-4 shrink-0" />}
               </button>
               {day.expanded && (
-                <div className="space-y-4 pb-5">
-                  <div className="border-t-2 border-rose-400/80 bg-rose-50/70 dark:bg-rose-950/15 px-3 py-3">
-                    <p className="text-xs font-semibold text-rose-800 dark:text-rose-300">{ar ? 'سبب تعطل مزامنة هذا اليوم' : 'Why this day is not syncing'}</p>
+                <div className="space-y-3 pb-4">
+                  <div className="border-t border-gray-200/70 dark:border-[#24483f]/70 px-1 py-3">
+                    <p className="text-xs font-semibold text-gray-700 dark:text-[#c4ddce]">{ar ? 'سبب تعطل مزامنة هذا اليوم' : 'Why this day is not syncing'}</p>
                     <p className="mt-1 text-sm text-gray-700 dark:text-gray-200">{/MISSING_BUSINESS_DAY|business day not found|orders_day_id_fkey/i.test(day.reason)
                       ? (ar ? 'الطلبات تشير إلى يوم عمل غير موجود أو غير مؤكد على الخادم.' : 'The orders reference a business day that is missing or not confirmed on the server.')
                       : day.reason}</p>
@@ -317,9 +317,9 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
                     {day.openedOnServer && <p className="mt-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400">{ar ? 'سبق تأكيد وجود اليوم على الخادم. سيعاد التحقق منه قبل إرسال أي طلب.' : 'The day was previously confirmed on the server. It will be re-verified before any order is sent.'}</p>}
                     {day.incompleteOrderIds.length > 0 && <p className="mt-2 text-xs font-semibold text-rose-700 dark:text-rose-300">{ar ? 'هناك ' + day.incompleteOrderIds.length + ' طلبات مسجلة في Outbox ولا تظهر في بيانات اليوم المحلية. أوقفنا الإصلاح حتى لا نترك طلبات خارج التسلسل.' : day.incompleteOrderIds.length + ' orders exist in the Outbox but are missing from the local day list. Repair is paused to avoid skipping them.'}</p>}
                   </div>
-                  <div className="divide-y divide-gray-100 dark:divide-[#24483f]">
+                  <div className="divide-y divide-gray-100/80 dark:divide-[#24483f]/55">
                     {day.orders.map((order, index) => (
-                      <div key={order.id} className={'flex items-center justify-between gap-3 py-3 ' + (order.state === 'synced' ? 'bg-emerald-50/60 dark:bg-emerald-950/15 px-2 rounded-md' : '')}>
+                      <div key={order.id} className={'flex items-center justify-between gap-3 py-3 ' + (order.state === 'synced' ? 'px-1' : '')}>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
                             <span className="text-xs font-bold text-gray-500 tabular-nums">#{order.orderNumber || index + 1}</span>
@@ -344,8 +344,8 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
                       {busyDayId === day.dayId ? <><Loader2 className="h-4 w-4 animate-spin" />{ar ? 'جارٍ فحص وفتح اليوم…' : 'Checking and opening day…'}</> : ar ? 'أصلح الآن' : 'Repair now'}
                     </Button>
                   ) : (
-                    <div className="space-y-2">
-                      <div className="flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400"><ShieldCheck className="h-4 w-4" />{ar ? 'يوجد تأكيد سابق لليوم؛ سيعاد فحصه قبل المزامنة' : 'Prior day confirmation exists; it will be checked again before sync'}</div>
+                    <div className="space-y-2 pt-1">
+                      <div className="flex items-center gap-2 text-xs font-medium text-emerald-700 dark:text-emerald-400"><ShieldCheck className="h-4 w-4" />{ar ? 'يوجد تأكيد سابق لليوم؛ سيعاد فحصه قبل المزامنة' : 'Prior day confirmation exists; it will be checked again before sync'}</div>
                       <Button type="button" onClick={() => onOpenDay(day.serverDayId || day.dayId, day.dayId)} disabled={day.incompleteOrderIds.length > 0 || !online || Boolean(busyDayId) || day.syncing} className="w-full">
                         {busyDayId === day.dayId ? <><Loader2 className="h-4 w-4 animate-spin" />{ar ? 'جارٍ مزامنة الطلبات بالتسلسل…' : 'Syncing orders in sequence…'}</> : <><RefreshCw className="h-4 w-4" />{ar ? 'مزامنة اليوم' : 'Sync day'}</>}
                       </Button>
