@@ -73,6 +73,51 @@ export const orderIdForCommand = (item: OutboxRecord, localOrderItems: any[] = [
 
 export const isOrderCreationCommand = (item: OutboxRecord): boolean =>
   item.commandType === 'CREATE_ORDER' || item.commandType === 'ADD_ORDER_ITEM';
+
+export const getPayloadDayId = (item: OutboxRecord): string => {
+  const payload = (item.payload || {}) as any;
+  return String(payload.dayId || payload.day_id || payload.businessDayId || payload.business_day_id || '');
+};
+
+export const resolveRepairOrderId = orderIdForCommand;
+
+export const resolveRepairDayId = (item: OutboxRecord, localOrders: any[], localOrderItems: any[] = []): string => {
+  const payloadDayId = getPayloadDayId(item);
+  if (payloadDayId) return payloadDayId;
+  const orderId = resolveRepairOrderId(item, localOrderItems);
+  const localOrder = localOrders.find(order => String(order.id) === orderId);
+  const localDayId = String(localOrder?.dayId || localOrder?.day_id || '');
+  return localDayId || 'unresolved:' + (orderId || item.commandId);
+};
+
+export const isMissingDayCommand = (
+  item: OutboxRecord,
+  history: any,
+  outboxById: Map<string, OutboxRecord>,
+  localOrders: any[],
+  localOrderItems: any[] = []
+): boolean => {
+  if (!isOrderCreationCommand(item) || item.status === 'accepted') return false;
+  const error = String(item.lastError || history?.errorMessage || '') + ' ' + String(history?.errorClass || '');
+  if (/MISSING_BUSINESS_DAY|business day not found|orders_day_id_fkey|missing business day/i.test(error)) return true;
+  const payload = (item.payload || {}) as any;
+  const orderId = resolveRepairOrderId(item, localOrderItems);
+  const localOrder = item.commandType === 'ADD_ORDER_ITEM'
+    ? localOrders.find(order => String(order.id) === orderId)
+    : undefined;
+  const dayId = String(payload.dayId || payload.day_id || payload.businessDayId || payload.business_day_id || localOrder?.dayId || localOrder?.day_id || '');
+  const dependencyIds = [
+    item.dependencyCommandId,
+    ...(item.dependencyCommandIds || []),
+    ...((item.dependencies || []) as any[]).map(dependency => typeof dependency === 'string' ? dependency : dependency?.commandId),
+  ].filter(Boolean).map(String);
+  return Boolean(dayId) && dependencyIds.some(dependencyId => {
+    const parent = outboxById.get(dependencyId);
+    if (!parent || !['OPEN_DAY', 'CREATE_BUSINESS_DAY'].includes(parent.commandType)) return false;
+    const parentPayload = (parent.payload || {}) as any;
+    return String(parentPayload.id || parentPayload.businessDayId || parent.aggregateId || '') === dayId;
+  });
+};
 export const createDayRepairSnapshot = (orders: any[]) => orders.map(order => ({
   id: String(order.id),
   customerId: String(order.customerId || ''),
