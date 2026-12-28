@@ -117,6 +117,31 @@ describe('Day repair scoped synchronization', () => {
     ], localOrderItems)).toBe('day-2026-12-23');
   });
 
+  it('resolves CREATE_ORDER day dependencies from the local order when payload dayId is absent', () => {
+    const parent = {
+      commandId: 'open-day-command',
+      commandType: 'OPEN_DAY',
+      aggregateType: 'business_days',
+      aggregateId: 'local-day-1',
+      payload: { id: 'local-day-1' },
+    } as any;
+    const createOrder = {
+      commandId: 'create-order-command',
+      commandType: 'CREATE_ORDER',
+      aggregateType: 'orders',
+      aggregateId: 'order-1',
+      payload: {},
+      status: 'blocked',
+      dependencyCommandId: 'open-day-command',
+    } as any;
+    expect(isMissingDayCommand(
+      createOrder,
+      null,
+      new Map([[parent.commandId, parent]]),
+      [{ id: 'order-1', dayId: 'local-day-1' }]
+    )).toBe(true);
+  });
+
   it('classifies explicit missing business day failures without requiring a dependency record', () => {
     const failedCreate = {
       commandId: 'create-order-command',
