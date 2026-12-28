@@ -58,11 +58,17 @@ export const readAuthoritativeSyncCollection = async (entityType: string): Promi
   throw new Error('تجاوزت قراءة ' + entityType + ' الحد الآمن للصفحات.');
 };
 
-const orderIdForCommand = (item: OutboxRecord): string => {
+const orderIdForCommand = (item: OutboxRecord, localOrderItems: any[] = []): string => {
   const payload = (item.payload || {}) as any;
-  return String(payload.orderId || payload.order_id ||
+  const directOrderId = String(payload.orderId || payload.order_id ||
     (item.aggregateType === 'orders' ? item.aggregateId : '') ||
     (item.commandType === 'CREATE_ORDER' ? item.aggregateId : ''));
+  if (directOrderId) return directOrderId;
+  if (item.commandType === 'ADD_ORDER_ITEM' && item.aggregateType === 'order_items') {
+    const localItem = localOrderItems.find(row => String(row.id) === String(item.aggregateId));
+    return String(localItem?.orderId || localItem?.order_id || '');
+  }
+  return '';
 };
 
 export const isOrderCreationCommand = (item: OutboxRecord): boolean =>
@@ -123,10 +129,11 @@ export const syncAndVerifyDayOrder = async (
   const activeAdminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
   if (!activeAdminId || activeAdminId !== expectedAdminId) throw new Error('تغير الحساب أثناء مزامنة اليوم؛ أوقفنا العملية.');
 
-  const commands = (await localDb.listOutbox()).filter(item =>
+  const [outboxSnapshot, localOrderItems] = await Promise.all([localDb.listOutbox(), localDb.list<any>('orderItems')]);
+  const commands = outboxSnapshot.filter(item =>
     item.actorAdminId === expectedAdminId &&
     isOrderCreationCommand(item) &&
-    orderIdForCommand(item) === order.orderId &&
+    orderIdForCommand(item, localOrderItems) === order.orderId &&
     item.status !== 'accepted'
   );
   if (options.syncPendingCommands !== false && commands.length) {
@@ -143,7 +150,8 @@ export const syncAndVerifyDayOrder = async (
   }
   const serverOrder = serverOrders.find(row => String(row.id) === order.orderId && !row.deleted_at && !row.deletedAt);
   const itemSetMatches = matchesExpectedOrderItems(serverItems, order.orderId, order.expectedItems);
-  const latestCommands = (await localDb.listOutbox()).filter(item =>
+  const latestOutbox = await localDb.listOutbox();
+  const latestCommands = latestOutbox.filter(item =>
     item.actorAdminId === expectedAdminId &&
     isOrderCreationCommand(item) &&
     orderIdForCommand(item) === order.orderId
