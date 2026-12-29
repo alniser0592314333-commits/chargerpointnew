@@ -11,6 +11,16 @@
 import { ID } from '../../types/common';
 import { localDb, OutboxRecord, SyncHistoryRecord } from '../localDb/localDb';
 
+export interface SchedulerDiagnosticEvent {
+  stage: string;
+  commandId?: ID;
+  dependencyId?: ID;
+  candidateIndex?: number;
+  candidateCount?: number;
+  dependencyIndex?: number;
+  dependencyCount?: number;
+}
+
 export interface SchedulerResult {
   ready: OutboxRecord[];
   blocked: Map<ID, { record: OutboxRecord; unsatisfiedDependencies: ID[]; reason?: string }>;
@@ -354,7 +364,8 @@ export class OutboxScheduler {
   async schedule(
     candidates: OutboxRecord[],
     allOutbox: OutboxRecord[],
-    historyLookup?: (id: ID) => Promise<SyncHistoryRecord | null>
+    historyLookup?: (id: ID) => Promise<SyncHistoryRecord | null>,
+    onDiagnostic?: (event: SchedulerDiagnosticEvent) => void
   ): Promise<SchedulerResult> {
     const candidateIds = candidates.map(c => c.commandId);
     const candidateMap = new Map<ID, OutboxRecord>(candidates.map(c => [c.commandId, c]));
@@ -384,8 +395,10 @@ export class OutboxScheduler {
     };
 
     // 3. Evaluate each candidate
-    for (const candidate of candidates) {
+    for (let candidateIndex = 0; candidateIndex < candidates.length; candidateIndex++) {
+      const candidate = candidates[candidateIndex];
       const id = candidate.commandId;
+      onDiagnostic?.({ stage: 'candidate.start', commandId: id, candidateIndex: candidateIndex + 1, candidateCount: candidates.length });
 
       if (cyclic.has(id)) {
         blocked.set(id, {
@@ -399,7 +412,9 @@ export class OutboxScheduler {
       const deps = depMap.get(id) || [];
       const unsatisfied: ID[] = [];
 
-      for (const depId of deps) {
+      for (let dependencyIndex = 0; dependencyIndex < deps.length; dependencyIndex++) {
+        const depId = deps[dependencyIndex];
+        onDiagnostic?.({ stage: 'dependency.start', commandId: id, dependencyId: depId, candidateIndex: candidateIndex + 1, candidateCount: candidates.length, dependencyIndex: dependencyIndex + 1, dependencyCount: deps.length });
         // extractCommandDependencies converts valid creator dependencies to command IDs.
         // Remaining IDs may be structural entity references (e.g. an existing order item),
         // so resolving those by aggregateId would incorrectly make two concurrent mutations
@@ -413,7 +428,9 @@ export class OutboxScheduler {
           }
         } else {
           // 2. Check local history (by commandId or entityId/aggregateId)
+          onDiagnostic?.({ stage: 'dependency.history_lookup.start', commandId: id, dependencyId: depId, candidateIndex: candidateIndex + 1, candidateCount: candidates.length, dependencyIndex: dependencyIndex + 1, dependencyCount: deps.length });
           const historyDep = await getHistory(depId);
+          onDiagnostic?.({ stage: 'dependency.history_lookup.complete', commandId: id, dependencyId: depId, candidateIndex: candidateIndex + 1, candidateCount: candidates.length, dependencyIndex: dependencyIndex + 1, dependencyCount: deps.length });
           const isOwnCommandHistory = Boolean(
             historyDep &&
             (historyDep.commandId === candidate.commandId || historyDep.historyId === candidate.commandId)
@@ -429,6 +446,7 @@ export class OutboxScheduler {
             // No prior prerequisite history exists. Ignore this candidate's own
             // history row and check whether the referenced entity is already local.
             // Check if the entity already exists locally in DB (e.g. existing order, day, customer, device, item)
+            onDiagnostic?.({ stage: 'dependency.local_entity_lookup.start', commandId: id, dependencyId: depId, candidateIndex: candidateIndex + 1, candidateCount: candidates.length, dependencyIndex: dependencyIndex + 1, dependencyCount: deps.length });
             const [
               existsInDays,
               existsInOrders,
@@ -447,6 +465,7 @@ export class OutboxScheduler {
               localDb.get('goalRequests', depId).catch(() => null),
             ]);
 
+            onDiagnostic?.({ stage: 'dependency.local_entity_lookup.complete', commandId: id, dependencyId: depId, candidateIndex: candidateIndex + 1, candidateCount: candidates.length, dependencyIndex: dependencyIndex + 1, dependencyCount: deps.length });
             const entityExistsLocally = Boolean(
               existsInDays ||
               existsInOrders ||
@@ -491,6 +510,7 @@ export class OutboxScheduler {
         }
       }
 
+      onDiagnostic?.({ stage: 'candidate.complete', commandId: id, candidateIndex: candidateIndex + 1, candidateCount: candidates.length, dependencyCount: deps.length });
       if (unsatisfied.length === 0) {
         ready.push(candidate);
       } else {
@@ -501,6 +521,8 @@ export class OutboxScheduler {
         });
       }
     }
+
+    onDiagnostic?.({ stage: 'scheduler.complete', candidateCount: candidates.length });
 
     // 4. Sort ready commands by priority descending, then createdAt FIFO
     const sortedReady = sortReadyCommands(ready);
