@@ -270,6 +270,43 @@ export const orderIdForCommand = (item: OutboxRecord, localOrderItems: any[] = [
 export const isOrderCreationCommand = (item: OutboxRecord): boolean =>
   item.commandType === 'CREATE_ORDER' || item.commandType === 'ADD_ORDER_ITEM';
 
+/**
+ * The repair worker deliberately sends only order creation and item-add
+ * commands. Other order mutations (delivery, cancellation, edits) can carry
+ * BIN or financial side effects, so they must be surfaced rather than silently
+ * counted as repaired.
+ */
+export const findPendingUnsupportedDayOrderCommands = async (
+  orderIds: string[],
+  expectedAdminId: string
+): Promise<OutboxRecord[]> => {
+  if (!orderIds.length || !expectedAdminId) return [];
+  const selectedOrderIds = new Set(orderIds);
+  const [outbox, localItems] = await Promise.all([
+    localDb.listOutbox(),
+    localDb.list<any>('orderItems'),
+  ]);
+  const selectedItemToOrder = new Map<string, string>();
+  for (const item of localItems) {
+    const itemId = String(item?.id || '');
+    const orderId = String(item?.orderId || item?.order_id || '');
+    if (itemId && selectedOrderIds.has(orderId)) selectedItemToOrder.set(itemId, orderId);
+  }
+  return outbox.filter(record => {
+    if (record.actorAdminId !== expectedAdminId || record.status === 'accepted' || isOrderCreationCommand(record)) return false;
+    const aggregateType = String(record.aggregateType || '').toLowerCase();
+    if (!['orders', 'order', 'order_items', 'orderitems'].includes(aggregateType)) return false;
+    const payload = (record.payload || {}) as any;
+    const payloadOrderId = String(payload.orderId || payload.order_id || '');
+    const payloadItemId = String(payload.itemId || payload.orderItemId || payload.order_item_id || '');
+    const aggregateId = String(record.aggregateId || '');
+    if (selectedOrderIds.has(payloadOrderId)) return true;
+    if (aggregateType === 'orders' || aggregateType === 'order') return selectedOrderIds.has(aggregateId);
+    if (selectedOrderIds.has(selectedItemToOrder.get(payloadItemId) || selectedItemToOrder.get(aggregateId) || '')) return true;
+    return false;
+  });
+};
+
 export const getPayloadDayId = (item: OutboxRecord): string => {
   const payload = (item.payload || {}) as any;
   return String(payload.dayId || payload.day_id || payload.businessDayId || payload.business_day_id || '');
