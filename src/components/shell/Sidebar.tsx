@@ -49,7 +49,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentPath, userSession, onNa
             currentPath === item.id ||
             (item.id === '/app/days' && currentPath.startsWith('/app/days/')) ||
             (item.id === '/app/sarah' && currentPath.startsWith('/app/sarah')) ||
-            (item.id === '/app/purchases' && currentPath.startsWith('/app/purchases')) ||
+            (item.id === '/app/purchases' && currentPath.startsWith('/app/purchases'));
 
           return (
             <button
