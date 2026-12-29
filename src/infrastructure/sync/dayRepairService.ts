@@ -147,11 +147,15 @@ export const restoreMissingBusinessDayOnServer = async (
   // or inserted a safe superseded result for it. Reflect that server proof in
   // the local queue so an old OPEN_DAY cannot remain visibly pending.
   const completedAt = new Date().toISOString();
-  for (const supersededId of creators.map(item => item.commandId)) {
-    const current = await localDb.getOutbox(supersededId);
-    if (!current || current.actorAdminId !== expectedAdminId) continue;
-    const history = await localDb.getHistoryByCommandId(supersededId);
-    await localDb.runTransaction(['outbox', 'syncHistory'], 'readwrite', tx => {
+  const creatorReconciliations = await Promise.all(creators.map(async item => ({
+    current: await localDb.getOutbox(item.commandId),
+    history: await localDb.getHistoryByCommandId(item.commandId),
+    commandId: item.commandId,
+  })));
+  await localDb.runTransaction(['outbox', 'syncHistory'], 'readwrite', tx => {
+    for (const entry of creatorReconciliations) {
+      const current = entry.current;
+      if (!current || current.actorAdminId !== expectedAdminId) continue;
       localDb.saveOutboxWithTx(tx, {
         ...current,
         status: 'accepted',
@@ -159,9 +163,9 @@ export const restoreMissingBusinessDayOnServer = async (
         nextRetryAt: undefined,
         serverProcessedAt,
       });
-      if (history) {
+      if (entry.history) {
         localDb.saveHistoryWithTx(tx, {
-          ...history,
+          ...entry.history,
           state: 'SUCCESS',
           updatedAt: completedAt,
           completedAt: serverProcessedAt,
@@ -175,8 +179,8 @@ export const restoreMissingBusinessDayOnServer = async (
           rpcReached: true,
         });
       }
-    });
-  }
+    }
+  });
 
   return {
     commandId,
