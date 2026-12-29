@@ -725,6 +725,37 @@ export class IndexedDBLocalDatabase {
     });
   }
 
+  /** Clear active engine queues only after a verified archive exists; keep pull cursors/reset generation. */
+  async clearSyncEngineActiveStateAfterArchive(archiveId: string): Promise<void> {
+    const archive = await this.getSyncEngineRecoveryArchive(archiveId);
+    if (!archive) throw new Error('SYNC_RECOVERY_ARCHIVE_REQUIRED');
+    const expected = archive.counts;
+    const [outbox, history, snapshots, overlays] = await Promise.all([
+      this.listOutbox(), this.listHistory(), this.listMutationSnapshots(), this.listOverlays(),
+    ]);
+    if (outbox.length !== expected.outbox || history.length !== expected.syncHistory ||
+        snapshots.length !== expected.mutationSnapshots || overlays.length !== expected.optimisticOverlays) {
+      throw new Error('SYNC_ENGINE_CHANGED_AFTER_ARCHIVE');
+    }
+    if (!this.db) throw new Error('SYNC_ENGINE_PERSISTENCE_UNAVAILABLE');
+    const stores = ['outbox', 'syncHistory', 'mutationSnapshots', 'optimisticOverlays']
+      .filter(name => this.db!.objectStoreNames.contains(name));
+    await new Promise<void>((resolve, reject) => {
+      try {
+        const tx = this.db!.transaction(stores, 'readwrite');
+        for (const name of stores) tx.objectStore(name).clear();
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error || new Error('SYNC_ENGINE_CLEAR_FAILED'));
+        tx.onabort = () => reject(tx.error || new Error('SYNC_ENGINE_CLEAR_ABORTED'));
+      } catch (error) { reject(error); }
+    });
+    this.memoryOutbox.clear();
+    this.memorySyncHistory.clear();
+    this.memoryMutationSnapshots.clear();
+    this.memoryOverlays.clear();
+    this.historyHydrationComplete = true;
+  }
+
   async listSyncEngineRecoveryArchives(): Promise<SyncEngineRecoveryArchive[]> {
     await this.ensureHydrated();
     if (!this.db || !this.db.objectStoreNames.contains('syncEngineArchives')) return [];
