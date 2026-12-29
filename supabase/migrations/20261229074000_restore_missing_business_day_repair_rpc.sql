@@ -172,9 +172,9 @@ BEGIN
           'originalDayId', v_day_id
         );
         INSERT INTO public.processed_commands (
-          command_id, command_type, actor_admin_id, payload_hash, result_payload, created_at
+          command_id, command_type, aggregate_type, aggregate_id, actor_admin_id, payload_hash, result_payload, created_at
         ) VALUES (
-          v_old_command_id, v_old_command->>'commandType', v_admin_id, v_old_hash, v_old_result, now()
+          v_old_command_id, v_old_command->>'commandType', 'business_days', v_day.id, v_admin_id, v_old_hash, v_old_result, now()
         );
       END IF;
     END LOOP;
@@ -211,9 +211,9 @@ BEGIN
   );
 
   INSERT INTO public.processed_commands (
-    command_id, command_type, actor_admin_id, payload_hash, result_payload, created_at
+    command_id, command_type, aggregate_type, aggregate_id, actor_admin_id, payload_hash, result_payload, created_at
   ) VALUES (
-    p_command_id, 'RESTORE_MISSING_BUSINESS_DAY', v_admin_id, v_payload_hash, v_old_result, now()
+    p_command_id, 'RESTORE_MISSING_BUSINESS_DAY', 'business_days', v_day.id, v_admin_id, v_payload_hash, v_old_result, now()
   );
 
   RETURN jsonb_build_object(
