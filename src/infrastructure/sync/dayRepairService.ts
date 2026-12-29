@@ -106,6 +106,39 @@ export const restoreMissingBusinessDayOnServer = async (
     throw new Error('تغير الحساب بعد ترميم اليوم؛ لم نعتمد نتيجة العملية.');
   }
 
+  // The RPC transaction either verified each prior creator's idempotency row
+  // or inserted a safe superseded result for it. Reflect that server proof in
+  // the local queue so an old OPEN_DAY cannot remain visibly pending.
+  const completedAt = new Date().toISOString();
+  for (const supersededId of creators.map(item => item.commandId)) {
+    const current = await localDb.getOutbox(supersededId);
+    if (!current || current.actorAdminId !== expectedAdminId) continue;
+    await localDb.saveOutbox({
+      ...current,
+      status: 'accepted',
+      lastError: undefined,
+      nextRetryAt: undefined,
+      serverProcessedAt: completedAt,
+    });
+    const history = await localDb.getHistoryByCommandId(supersededId);
+    if (history) {
+      await localDb.saveHistory({
+        ...history,
+        state: 'SUCCESS',
+        updatedAt: completedAt,
+        completedAt,
+        errorClass: undefined,
+        errorMessage: undefined,
+        errorDetails: undefined,
+        errorHint: undefined,
+        failureStage: undefined,
+        retryEligible: undefined,
+        nextRetryAt: undefined,
+        rpcReached: true,
+      });
+    }
+  }
+
   return {
     commandId,
     dayId,
