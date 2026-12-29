@@ -2,6 +2,7 @@ import { localDb, OutboxRecord } from '../localDb/localDb';
 import { authService } from '../../services/auth/authService';
 import { invokeSupabaseRpc } from '../../services/supabase/client';
 import { globalSyncBridge } from './syncBridge';
+import { isMissingBusinessDayRecoveryItem } from './syncRecovery';
 
 export interface DayRepairOrderCheck {
   orderId: string;
@@ -339,9 +340,9 @@ export const isMissingDayCommand = (
   localOrders: any[],
   localOrderItems: any[] = []
 ): boolean => {
-  if (!isOrderCreationCommand(item) || item.status === 'accepted') return false;
-  const error = String(item.lastError || history?.errorMessage || '') + ' ' + String(history?.errorClass || '');
-  if (/MISSING_BUSINESS_DAY|business day not found|orders_day_id_fkey|missing business day/i.test(error)) return true;
+  if (!isOrderCreationCommand(item)) return false;
+  if (isMissingBusinessDayRecoveryItem(item, history)) return true;
+  if (item.status === 'accepted') return false;
   const payload = (item.payload || {}) as any;
   const orderId = resolveRepairOrderId(item, localOrderItems);
   const localOrder = localOrders.find(order => String(order.id) === orderId);
