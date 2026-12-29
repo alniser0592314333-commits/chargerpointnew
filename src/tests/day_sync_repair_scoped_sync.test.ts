@@ -54,6 +54,8 @@ describe('Day repair scoped synchronization', () => {
       { ...matchingRows[1], device_type_id: 'device-screen' },
     ], 'order-1', expected)).toBe(false);
     expect(matchesExpectedOrderItems([], 'order-1', [])).toBe(false);
+    expect(matchesExpectedOrderItems([], 'order-1', [], true)).toBe(true);
+    expect(matchesExpectedOrderItems([matchingRows[0]], 'order-1', [], true)).toBe(false);
     expect(matchesExpectedOrderItems([
       { ...matchingRows[0], total_price_minor: 12000.5 },
       { ...matchingRows[1] },
