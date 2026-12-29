@@ -224,6 +224,7 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
     setBusyDayId(dayId);
     const releaseBackgroundSync = globalSyncBridge.suspendBackgroundSync();
     let activeOrderId: string | null = null;
+    let localRelinkCompleted = false;
     let canonicalDayId = '';
     let repairCommandId = '';
     let repairServerProcessedAt = '';
@@ -282,6 +283,7 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
         result: { businessDayId: canonicalDayId, businessDay: restored.businessDay },
         rpcReached: true,
       });
+      localRelinkCompleted = true;
 
       // Persist the canonical server ID immediately after local relinking so
       // a later failure can reload the same local orders and resume safely.
@@ -373,7 +375,7 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
         if (existingMarker && existingMarker.adminId === activeAdminId) {
           await localDb.set('systemMetadata', repairMarkerKey, {
             ...existingMarker,
-            serverDayId: canonicalDayId || existingMarker.serverDayId,
+            serverDayId: localRelinkCompleted ? canonicalDayId : existingMarker.serverDayId,
             repairCommandId: repairCommandId || existingMarker.repairCommandId,
             repairServerProcessedAt: repairServerProcessedAt || existingMarker.repairServerProcessedAt,
             dayCreatedByRepair,
