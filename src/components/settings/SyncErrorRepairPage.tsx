@@ -231,44 +231,34 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       if (!adminId || adminId !== activeAdminId) throw new Error('تم تغيير الحساب؛ أوقفنا الإصلاح لحماية البيانات.');
 
       const effectiveDayId = String(day.serverDayId || day.dayId);
-      const localDayCandidates = await Promise.all([
-        localDb.get<any>('businessDays', day.dayId),
-        day.serverDayId && day.serverDayId !== day.dayId
-          ? localDb.get<any>('businessDays', day.serverDayId)
-          : Promise.resolve(null),
-      ]);
-      for (const localDay of localDayCandidates.filter(Boolean) as any[]) {
-        const localDate = String(localDay.businessDate || localDay.business_date || '');
-        if (localDate && localDate !== day.date) throw new Error('LOCAL_BUSINESS_DAY_DATE_MISMATCH');
-        if (localDay.isClosed === true || localDay.is_closed === true || String(localDay.status || '').toUpperCase() === 'CLOSED') {
-          throw new Error('اليوم مغلق محلياً؛ لن نعيد فتحه أو نرسل طلباته ضمن إصلاح يوم مفتوح.');
-        }
-      }
       const freshOrders = await getOrdersForDay(effectiveDayId, ar ? 'ar' : 'en');
       const sameSnapshot = JSON.stringify(createDayRepairSnapshot(freshOrders)) === JSON.stringify(createDayRepairSnapshot(day.orders));
       if (!sameSnapshot || freshOrders.length === 0) {
         throw new Error('تغيرت قائمة الطلبات أو عناصرها منذ تحميل الصفحة؛ أوقفنا الإصلاح. حدّث القائمة وأعد الفحص.');
       }
 
-      const remoteDays = await readAuthoritativeSyncCollection('business_days');
-      const original = remoteDays.find(row => String(row.id) === dayId);
-      const matchingDays = remoteDays.filter(row => String(row.business_date || row.businessDate || '') === day.date);
-      if (matchingDays.length > 1) throw new Error('وجد الخادم أكثر من يوم واحد بنفس التاريخ؛ أوقفنا الإصلاح لمنع ربط الطلبات بسجل غير صحيح.');
-      const serverDay = original || matchingDays[0];
+      // Keep the selected day visible across reloads if any step fails.
+      const repairMarkerKey = 'day_sync_repair:' + dayId;
+      await localDb.set('systemMetadata', repairMarkerKey, {
+        key: repairMarkerKey,
+        dayId,
+        date: day.date,
+        adminId,
+        orderIds: day.orders.map(order => order.id),
+        orderSnapshot: createDayRepairSnapshot(day.orders),
+        state: 'IN_PROGRESS',
+        updatedAt: new Date().toISOString(),
+      });
+
       let canonicalDayId = '';
       let repairCommandId = '';
       let repairServerProcessedAt = '';
       let dayCreatedByRepair = false;
       let supersededDayCommandIds: string[] = [];
 
-      if (serverDay) {
-        const serverDate = String(serverDay.business_date || serverDay.businessDate || '');
-        if (serverDate !== day.date) throw new Error('معرّف اليوم الأصلي على الخادم مرتبط بتاريخ مختلف؛ لم نغيّر الطلبات.');
-        if (!isExplicitlyOpenBusinessDay(serverDay)) throw new Error('تعذر إثبات أن اليوم مفتوح على الخادم؛ لن نعيد فتحه.');
-      }
-
-      // Always pass through the same transactional server gate, whether the
-      // day was found in the preliminary read or created concurrently.
+      // The server transaction itself decides whether this date is absent,
+      // already open under another UUID, or closed. No stale client read is
+      // allowed to decide whether to create/reopen the parent day.
       const restored = await restoreMissingBusinessDayOnServer(day.date, dayId, adminId);
       canonicalDayId = restored.dayId;
       repairCommandId = restored.commandId;
