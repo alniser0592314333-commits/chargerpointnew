@@ -4,20 +4,21 @@ import { useI18n } from '../../i18n/i18nContext';
 
 interface SyncSettingsPageProps {
   onNavigate: (path: string) => void;
+  canManageRepair: boolean;
 }
 
-export const SyncSettingsPage: React.FC<SyncSettingsPageProps> = ({ onNavigate }) => {
+export const SyncSettingsPage: React.FC<SyncSettingsPageProps> = ({ onNavigate, canManageRepair }) => {
   const { locale, isRTL } = useI18n();
   const ar = locale === 'ar';
   const Arrow = isRTL ? ChevronLeft : ChevronRight;
 
   const options = [
-    {
+    ...(canManageRepair ? [{
       title: ar ? 'صيانة الأخطاء' : 'Error maintenance',
       description: ar ? 'عرض الأيام المتأثرة وتشخيص أخطاء المزامنة ومعالجتها.' : 'Review affected days, diagnose sync errors, and repair them.',
       icon: Wrench,
       path: '/app/sync-repair',
-    },
+    }] : []),
     {
       title: ar ? 'إدارة المزامنة' : 'Sync management',
       description: ar ? 'متابعة حالة المزامنة والعمليات والبيانات المرتبطة بها.' : 'View sync status, operations, and related data.',
