@@ -653,6 +653,38 @@ export class IndexedDBLocalDatabase {
   }
 
 
+  async captureSyncEngineRecoveryArchive(
+    archiveId: string,
+    diagnosticJournal: Array<{ recordedAt: string; event: unknown }> = []
+  ): Promise<SyncEngineRecoveryArchive> {
+    await this.ensureHydrated();
+    if (!archiveId.trim()) throw new Error('SYNC_RECOVERY_ARCHIVE_ID_REQUIRED');
+    const [outbox, syncHistory, mutationSnapshots, optimisticOverlays] = await Promise.all([
+      this.listOutbox(), this.listHistory(), this.listMutationSnapshots(), this.listOverlays(),
+    ]);
+    const syncState = Array.from(this.memorySyncState.values()).map(cloneForRollback);
+    const archive: SyncEngineRecoveryArchive = {
+      archiveId,
+      createdAt: new Date().toISOString(),
+      schemaVersion: 1,
+      outbox: outbox.map(cloneForRollback),
+      syncHistory: syncHistory.map(cloneForRollback),
+      syncState,
+      mutationSnapshots: mutationSnapshots.map(cloneForRollback),
+      optimisticOverlays: optimisticOverlays.map(cloneForRollback),
+      diagnosticJournal: diagnosticJournal.map(cloneForRollback),
+      counts: {
+        outbox: outbox.length,
+        syncHistory: syncHistory.length,
+        syncState: syncState.length,
+        mutationSnapshots: mutationSnapshots.length,
+        optimisticOverlays: optimisticOverlays.length,
+        diagnosticJournal: diagnosticJournal.length,
+      },
+    };
+    return archive;
+  }
+
   /** Persist a forensic copy of engine-only state outside active sync stores. */
   async saveSyncEngineRecoveryArchive(archive: SyncEngineRecoveryArchive): Promise<void> {
     await this.ensureHydrated();
