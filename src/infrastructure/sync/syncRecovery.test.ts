@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { OutboxRecord } from '../localDb/localDb';
+import { OutboxRecord, SyncHistoryRecord } from '../localDb/localDb';
 import { VerifyProcessedPaymentRecoveryResult } from '../../services/supabase/client';
 import { assessCustomerCreateRecovery, getOldestFirstSafeRetryCommands, isCanonicalPaymentLedgerRow, isIsoBusinessDate, isMissingBusinessDayRecoveryItem, isPaymentReconciliationCandidate, normalizeCustomerPhoneForRecovery, verifyAppliedPaymentEvidence } from './syncRecovery';
 import { classifySyncError, isRetryableOutboxError, isSafeTransportRetryError } from './syncEngine';
