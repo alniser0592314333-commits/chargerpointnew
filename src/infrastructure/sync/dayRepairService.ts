@@ -51,13 +51,6 @@ export const restoreMissingBusinessDayOnServer = async (
   }
 
   const localDay = await localDb.get<any>('businessDays', originalDayId);
-  if (localDay) {
-    const localDate = String(localDay.businessDate || localDay.business_date || '');
-    if (localDate && localDate !== date) throw new Error('LOCAL_BUSINESS_DAY_DATE_MISMATCH');
-    if (localDay.isClosed === true || localDay.is_closed === true || String(localDay.status || '').toUpperCase() === 'CLOSED') {
-      throw new Error('LOCAL_BUSINESS_DAY_IS_CLOSED; repair will not create or reopen it automatically.');
-    }
-  }
   const localDisplayNumberValue = Number(localDay?.displayNumber ?? localDay?.display_number ?? 0);
   const hasLocalDisplayNumber = Number.isSafeInteger(localDisplayNumberValue) && localDisplayNumberValue > 0;
   let displayNumber = hasLocalDisplayNumber ? localDisplayNumberValue : 1;
@@ -68,7 +61,7 @@ export const restoreMissingBusinessDayOnServer = async (
     return ['payments', 'payment', 'payment_allocations', 'paymentallocations', 'financial_ledger', 'financialledger'].includes(aggregateType)
       || /PAYMENT|LEDGER/i.test(item.commandType);
   };
-  const foreignReference = outbox.some(item => {
+  const hasForeignReference = outbox.some(item => {
     if (item.actorAdminId === expectedAdminId || isFinancialCommand(item)) return false;
     const payload = (item.payload || {}) as any;
     const explicitDayReference = [payload.dayId, payload.day_id, payload.businessDayId, payload.business_day_id]
@@ -80,18 +73,52 @@ export const restoreMissingBusinessDayOnServer = async (
       String(payload.id || payload.businessDayId || payload.business_day_id || '') === originalDayId;
     return explicitDayReference || aggregateReference || payloadIdReference;
   });
-  if (foreignReference) throw new Error('BUSINESS_DAY_ID_CROSSES_ACCOUNT_BOUNDARY');
-
   const creators = outbox.filter(item => {
     if (item.actorAdminId !== expectedAdminId ||
         !['OPEN_DAY', 'CREATE_BUSINESS_DAY'].includes(item.commandType)) return false;
     const payload = (item.payload || {}) as any;
     const id = String(payload.id || payload.businessDayId || payload.business_day_id || item.aggregateId || '');
-    const creatorDate = String(payload.businessDate || payload.business_date || payload.date || '');
     if (id !== originalDayId) return false;
-    if (creatorDate !== date) throw new Error('DAY_CREATOR_DATE_MISMATCH: ' + item.commandId);
     return true;
   });
+
+  const creatorReconciliations = await Promise.all(creators.map(async item => ({
+    current: await localDb.getOutbox(item.commandId),
+    history: await localDb.getHistoryByCommandId(item.commandId),
+    commandId: item.commandId,
+  })));
+
+  // Hold legacy OPEN_DAY creators before any remote repair attempt. If the RPC
+  // times out or rejects, ordinary background sync must not race the repair
+  // by replaying the dangerous OPEN_DAY upsert.
+  if (creatorReconciliations.length > 0) {
+    await localDb.runTransaction(['outbox', 'syncHistory'], 'readwrite', tx => {
+      for (const entry of creatorReconciliations) {
+        const current = entry.current;
+        if (!current || current.actorAdminId !== expectedAdminId || current.status === 'accepted') continue;
+        localDb.saveOutboxWithTx(tx, {
+          ...current,
+          status: 'blocked',
+          lastError: 'BUSINESS_DAY_REPAIR_IN_PROGRESS',
+          nextRetryAt: undefined,
+        });
+      }
+    });
+  }
+
+  if (localDay) {
+    const localDate = String(localDay.businessDate || localDay.business_date || '');
+    if (localDate && localDate !== date) throw new Error('LOCAL_BUSINESS_DAY_DATE_MISMATCH');
+    if (localDay.isClosed === true || localDay.is_closed === true || String(localDay.status || '').toUpperCase() === 'CLOSED') {
+      throw new Error('LOCAL_BUSINESS_DAY_IS_CLOSED; repair will not create or reopen it automatically.');
+    }
+  }
+  if (hasForeignReference) throw new Error('BUSINESS_DAY_ID_CROSSES_ACCOUNT_BOUNDARY');
+  for (const creator of creators) {
+    const payload = (creator.payload || {}) as any;
+    const creatorDate = String(payload.businessDate || payload.business_date || payload.date || '');
+    if (creatorDate !== date) throw new Error('DAY_CREATOR_DATE_MISMATCH: ' + creator.commandId);
+  }
 
   if (!hasLocalDisplayNumber && creators.length > 0) {
     const creatorDisplayNumber = Number(((creators[0].payload || {}) as any).displayNumber);
@@ -148,11 +175,6 @@ export const restoreMissingBusinessDayOnServer = async (
   // or inserted a safe superseded result for it. Reflect that server proof in
   // the local queue so an old OPEN_DAY cannot remain visibly pending.
   const completedAt = new Date().toISOString();
-  const creatorReconciliations = await Promise.all(creators.map(async item => ({
-    current: await localDb.getOutbox(item.commandId),
-    history: await localDb.getHistoryByCommandId(item.commandId),
-    commandId: item.commandId,
-  })));
   await localDb.runTransaction(['outbox', 'syncHistory'], 'readwrite', tx => {
     for (const entry of creatorReconciliations) {
       const current = entry.current;
