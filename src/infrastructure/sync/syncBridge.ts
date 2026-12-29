@@ -7,6 +7,33 @@ export class SyncBridge {
   private pendingWorkNotify = false;
   private backgroundSyncSuspensions = 0;
   private activeSyncPromise: Promise<any> | null = null;
+  private activeSyncStartedAt: number | null = null;
+  private activeSyncKind: string | null = null;
+
+  getDiagnostics(): { isSyncing: boolean; activeSyncKind: string | null; activeSyncAgeMs: number | null; backgroundSyncSuspensions: number; pendingWorkNotify: boolean; hasActivePromise: boolean } {
+    return {
+      isSyncing: this.isSyncing,
+      activeSyncKind: this.activeSyncKind,
+      activeSyncAgeMs: this.activeSyncStartedAt === null ? null : Math.max(0, Date.now() - this.activeSyncStartedAt),
+      backgroundSyncSuspensions: this.backgroundSyncSuspensions,
+      pendingWorkNotify: this.pendingWorkNotify,
+      hasActivePromise: Boolean(this.activeSyncPromise),
+    };
+  }
+
+  private createIdleTimeoutError(waitedMs: number): Error {
+    const diagnostic = this.getDiagnostics();
+    return new Error(
+      'SYNC_IDLE_TIMEOUT: تعذّر انتظار انتهاء دورة المزامنة خلال المهلة المحددة. لم نبدأ الإصلاح.' +
+      ' | waitedMs=' + waitedMs +
+      ' | activeSyncKind=' + String(diagnostic.activeSyncKind || 'unknown') +
+      ' | activeSyncAgeMs=' + String(diagnostic.activeSyncAgeMs ?? 'unknown') +
+      ' | isSyncing=' + String(diagnostic.isSyncing) +
+      ' | backgroundSyncSuspensions=' + diagnostic.backgroundSyncSuspensions +
+      ' | pendingWorkNotify=' + String(diagnostic.pendingWorkNotify) +
+      ' | hasActivePromise=' + String(diagnostic.hasActivePromise)
+    );
+  }
 
   constructor() {
     // Wire up delta change applier to globalSyncEngine
@@ -38,6 +65,8 @@ export class SyncBridge {
     }
 
     this.isSyncing = true;
+    this.activeSyncStartedAt = Date.now();
+    this.activeSyncKind = 'background-sync';
     const workExecution = (async () => {
       try {
         do {
@@ -51,6 +80,8 @@ export class SyncBridge {
       } finally {
         this.isSyncing = false;
         this.activeSyncPromise = null;
+        this.activeSyncStartedAt = null;
+        this.activeSyncKind = null;
       }
     })();
 
@@ -84,7 +115,7 @@ export class SyncBridge {
     const deadline = Date.now() + Math.max(1, timeoutMs);
     while (this.isSyncing) {
       const remaining = deadline - Date.now();
-      if (remaining <= 0) throw new Error('SYNC_IDLE_TIMEOUT: تعذّر انتظار انتهاء دورة المزامنة خلال المهلة المحددة. لم نبدأ الإصلاح.');
+      if (remaining <= 0) throw this.createIdleTimeoutError(Math.max(0, Date.now() - (deadline - Math.max(1, timeoutMs))));
       const active = this.activeSyncPromise;
       let timeout: ReturnType<typeof setTimeout> | undefined;
       try {
@@ -92,7 +123,7 @@ export class SyncBridge {
           await Promise.race([
             active.catch(() => undefined),
             new Promise<never>((_, reject) => {
-              timeout = setTimeout(() => reject(new Error('SYNC_IDLE_TIMEOUT: تعذّر انتظار انتهاء دورة المزامنة خلال المهلة المحددة. لم نبدأ الإصلاح.')), remaining);
+              timeout = setTimeout(() => reject(this.createIdleTimeoutError(Math.max(0, Date.now() - (deadline - Math.max(1, timeoutMs))))), remaining);
             }),
           ]);
         } else {
@@ -129,6 +160,8 @@ export class SyncBridge {
     if (this.isSyncing) throw new Error('SYNC_IDLE_TIMEOUT: تعذّر حجز محرك المزامنة بأمان.');
 
     this.isSyncing = true;
+    this.activeSyncStartedAt = Date.now();
+    this.activeSyncKind = commandIds ? 'scoped-manual-sync' : 'manual-sync';
     const syncExecution = (async () => {
       try {
         const scopedCommandIds = commandIds ? new Set(commandIds) : undefined;
@@ -138,6 +171,8 @@ export class SyncBridge {
       } finally {
         this.isSyncing = false;
         this.activeSyncPromise = null;
+        this.activeSyncStartedAt = null;
+        this.activeSyncKind = null;
 
         // Preserve notifications received while manual sync owned the bridge.
         if (this.pendingWorkNotify) {
@@ -177,6 +212,8 @@ export class SyncBridge {
     }
 
     this.isSyncing = true;
+    this.activeSyncStartedAt = Date.now();
+    this.activeSyncKind = 'pull-only-reload';
     const reloadExecution = (async () => {
       let pulledCount = 0;
 
@@ -305,6 +342,8 @@ export class SyncBridge {
       } finally {
         this.isSyncing = false;
         this.activeSyncPromise = null;
+        this.activeSyncStartedAt = null;
+        this.activeSyncKind = null;
 
         // A local transaction may commit while pull-only reload owns the bridge.
         // notifyOutboxWorkAvailable coalesces that request into pendingWorkNotify;

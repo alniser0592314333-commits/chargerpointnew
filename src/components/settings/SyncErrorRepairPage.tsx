@@ -12,6 +12,13 @@ type DayOrder = Awaited<ReturnType<typeof getOrdersForDay>>[number];
 type RepairOrderState = 'waiting' | 'syncing' | 'synced' | 'failed';
 type RepairStepStatus = 'waiting' | 'active' | 'done' | 'failed';
 interface RepairProgressStep { id: string; title: string; detail: string; status: RepairStepStatus; }
+
+const currentRepairFailureStage = (message: string): string => {
+  if (message.includes('SYNC_IDLE_TIMEOUT')) return 'inspect.wait_for_sync_idle';
+  if (message.includes('restore_missing_business_day') || message.includes('ترميم اليوم')) return 'day.restore_on_server';
+  if (message.includes('verify') || message.includes('التحقق')) return 'sync.verify';
+  return 'repair.active_stage';
+};
 interface RepairProgress {
   dayId: string;
   date: string;
@@ -270,6 +277,21 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
     const repairMarkerKey = 'day_sync_repair:' + dayId;
     setDays(current => current.map(item => item.dayId === dayId ? { ...item, syncing: true, expanded: true } : item));
     try {
+      // Persist the attempt before waiting for the sync lock. A timeout here
+      // used to leave no durable repair record because the marker was created
+      // only after preflight; that hid the exact point where execution stopped.
+      const priorAttemptMarker = await localDb.get<any>('systemMetadata', repairMarkerKey);
+      await localDb.set('systemMetadata', repairMarkerKey, {
+        ...(priorAttemptMarker && priorAttemptMarker.adminId === activeAdminId ? priorAttemptMarker : {}),
+        key: repairMarkerKey,
+        dayId,
+        date: day.date,
+        adminId: activeAdminId,
+        state: 'IN_PROGRESS',
+        phase: 'WAITING_FOR_SYNC_IDLE',
+        startedAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
       // Suspend new background cycles first, then wait for the already-running
       // cycle to release its writer lock. Fifteen seconds was too short for a
       // slow LTE/Supabase round trip and made the first repair step fail before
@@ -567,11 +589,14 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       setRepairProgress(current => current ? { ...current, completed: true, serverDayId: canonicalDayId } : current);
     } catch (error: any) {
       const message = error?.message || 'تعذر إكمال إصلاح اليوم.';
+      const syncDiagnostics = globalSyncBridge.getDiagnostics();
+      const diagnosticDetail = ' | SYNC_DIAGNOSTICS=' + JSON.stringify(syncDiagnostics);
+      const detailedMessage = message + diagnosticDetail;
       setRepairProgress(current => current ? {
         ...current,
-        error: message,
+        error: detailedMessage,
         steps: current.steps.map(step => step.status === 'active'
-          ? { ...step, status: 'failed', detail: ar ? 'توقفت هذه المرحلة: ' + message : 'This step stopped: ' + message }
+          ? { ...step, status: 'failed', detail: ar ? 'توقفت هذه المرحلة: ' + detailedMessage : 'This step stopped: ' + detailedMessage }
           : step),
       } : current);
       try {
@@ -587,7 +612,10 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
             dayCreatedByRepair,
             supersededDayCommandIds: supersededDayCommandIds.length ? supersededDayCommandIds : existingMarker.supersededDayCommandIds,
             state: 'FAILED',
-            lastError: message,
+            lastError: detailedMessage,
+            failureStage: currentRepairFailureStage(message),
+            failureDiagnostics: syncDiagnostics,
+            failureRecordedAt: new Date().toISOString(),
             updatedAt: new Date().toISOString(),
           });
         }
@@ -599,7 +627,7 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
         reason: message,
         orders: item.orders.map(candidate =>
           candidate.id === activeOrderId || candidate.state === 'syncing'
-            ? { ...candidate, state: 'failed', shortStatus: ar ? 'فشل الإصلاح' : 'Repair failed', error: message }
+            ? { ...candidate, state: 'failed', shortStatus: ar ? 'فشل الإصلاح' : 'Repair failed', error: detailedMessage }
             : candidate
         ),
       } : item));
