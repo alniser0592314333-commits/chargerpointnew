@@ -40,7 +40,8 @@ export interface RestoredBusinessDayResult {
 export const restoreMissingBusinessDayOnServer = async (
   date: string,
   originalDayId: string,
-  expectedAdminId: string
+  expectedAdminId: string,
+  options: { commandId?: string } = {}
 ): Promise<RestoredBusinessDayResult> => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !originalDayId || !expectedAdminId) {
     throw new Error('INVALID_BUSINESS_DAY_REPAIR_INPUT');
@@ -134,7 +135,10 @@ export const restoreMissingBusinessDayOnServer = async (
     throw new Error('LOCAL_DAY_ID_IS_NOT_A_UUID_BUT_HAS_EXISTING_OPEN_DAY_COMMANDS; manual reconciliation is required.');
   }
 
-  const commandId = crypto.randomUUID();
+  const commandId = options.commandId || crypto.randomUUID();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(commandId)) {
+    throw new Error('INVALID_BUSINESS_DAY_REPAIR_COMMAND_ID');
+  }
   const supersededOpenDayCommands = creators.map(item => ({
     commandId: item.commandId,
     commandType: item.commandType,
