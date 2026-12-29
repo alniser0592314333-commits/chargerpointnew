@@ -8,7 +8,7 @@ import {
   SyncPullResponse,
 } from '../infrastructure/sync/syncEngine';
 import { initializeCanonicalSyncState, setTestAppAuthSession } from './utils/testSetup';
-import { createDayRepairSnapshot, hasAcceptedDayCreatorEvidence, isExplicitlyOpenBusinessDay, isMissingDayCommand, isOrderCreationCommand, matchesExpectedOrderItems, orderIdForCommand, resolveRepairDayId, resolveRepairOrderId, shouldVerifyOnlyRepairOrder } from '../infrastructure/sync/dayRepairService';
+import { createDayRepairSnapshot, findPendingUnsupportedDayOrderCommands, hasAcceptedDayCreatorEvidence, isExplicitlyOpenBusinessDay, isMissingDayCommand, isOrderCreationCommand, matchesExpectedOrderItems, orderIdForCommand, resolveRepairDayId, resolveRepairOrderId, shouldVerifyOnlyRepairOrder } from '../infrastructure/sync/dayRepairService';
 
 describe('Day repair scoped synchronization', () => {
   it('creates a stable repair snapshot and detects changed order item data', () => {
@@ -165,6 +165,22 @@ describe('Day repair scoped synchronization', () => {
     } as any;
     expect(orderIdForCommand(addItem, [{ id: 'item-1', orderId: 'order-1' }])).toBe('order-1');
     expect(orderIdForCommand(addItem, [])).toBe('');
+  });
+
+  it('blocks completion when selected orders still have pending non-creation mutations', async () => {
+    await localDb.set('orderItems', 'item-1', { id: 'item-1', orderId: 'order-1' } as any);
+    const make = (commandId: string, commandType: string, aggregateType: string, aggregateId: string, payload: any, actorAdminId = 'admin_test_session') => ({
+      commandId, commandType, aggregateType, aggregateId, payload,
+      status: 'pending', createdAt: '2026-12-29T08:00:00.000Z', actorAdminId,
+    } as any);
+    await localDb.saveOutbox(make('create-order', 'CREATE_ORDER', 'orders', 'order-1', { id: 'order-1' }));
+    await localDb.saveOutbox(make('deliver-item', 'DELIVER_ORDER_ITEM', 'order_items', 'item-1', { orderId: 'order-1', itemId: 'item-1' }));
+    await localDb.saveOutbox(make('cancel-order', 'CANCEL_ORDER', 'orders', 'order-1', { orderId: 'order-1' }));
+    await localDb.saveOutbox(make('unrelated', 'UPDATE_ORDER', 'orders', 'order-2', { orderId: 'order-2' }));
+    await localDb.saveOutbox(make('payment', 'CREATE_PAYMENT', 'payments', 'payment-1', { orderId: 'order-1' }));
+
+    const pending = await findPendingUnsupportedDayOrderCommands(['order-1'], 'admin_test_session');
+    expect(pending.map(item => item.commandId).sort()).toEqual(['cancel-order', 'deliver-item']);
   });
 
   it('keeps payment, ledger, delivery, and unrelated commands outside day repair scope', () => {
