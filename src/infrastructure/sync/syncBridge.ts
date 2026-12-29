@@ -108,12 +108,14 @@ export class SyncBridge {
     }
   }
 
-  async requestManualSync(commandIds?: string[]): Promise<{ pushed: number; pulled: number }> {
+  async requestManualSync(commandIds?: string[], idleTimeoutMs = 15000): Promise<{ pushed: number; pulled: number }> {
     // A manual/repair request must never wait forever behind a stalled cycle.
-    // Re-check after awaiting so two simultaneous manual requests cannot both
-    // acquire the bridge and start overlapping sync writers.
-    await this.waitForIdle(15000);
-    if (this.isSyncing) await this.waitForIdle(15000);
+    // Repair of older offline queues can involve slow LTE/Supabase round trips,
+    // so callers may request a longer bounded wait without weakening the
+    // single-writer check or bypassing an active sync cycle.
+    const safeIdleTimeoutMs = Math.max(1, Math.min(120000, Number(idleTimeoutMs) || 15000));
+    await this.waitForIdle(safeIdleTimeoutMs);
+    if (this.isSyncing) await this.waitForIdle(safeIdleTimeoutMs);
     if (this.isSyncing) throw new Error('SYNC_IDLE_TIMEOUT: تعذّر حجز محرك المزامنة بأمان.');
 
     this.isSyncing = true;
