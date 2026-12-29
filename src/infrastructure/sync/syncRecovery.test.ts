@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { OutboxRecord } from '../localDb/localDb';
 import { VerifyProcessedPaymentRecoveryResult } from '../../services/supabase/client';
-import { assessCustomerCreateRecovery, getOldestFirstSafeRetryCommands, isCanonicalPaymentLedgerRow, isIsoBusinessDate, isPaymentReconciliationCandidate, normalizeCustomerPhoneForRecovery, verifyAppliedPaymentEvidence } from './syncRecovery';
+import { assessCustomerCreateRecovery, getOldestFirstSafeRetryCommands, isCanonicalPaymentLedgerRow, isIsoBusinessDate, isMissingBusinessDayRecoveryItem, isPaymentReconciliationCandidate, normalizeCustomerPhoneForRecovery, verifyAppliedPaymentEvidence } from './syncRecovery';
 import { classifySyncError, isRetryableOutboxError, isSafeTransportRetryError } from './syncEngine';
 import { isMissingDayCommand } from './dayRepairService';
 
@@ -92,6 +92,55 @@ describe('missing business-day discovery across dependency chains', () => {
       [],
       [],
     )).toBe(false);
+  });
+});
+
+describe('shared missing business-day recovery classification', () => {
+  const dayId = '2926373f-ceae-45e2-8e62-d6fdd05b5f99';
+
+  it('recognizes a blocked CREATE_ORDER whose dependency error includes its day ID', () => {
+    const command = {
+      commandId: 'blocked-order',
+      commandType: 'CREATE_ORDER',
+      aggregateType: 'orders',
+      aggregateId: 'order-1',
+      payload: { id: 'order-1', dayId },
+      actorAdminId: 'admin-1',
+      status: 'blocked',
+      lastError: `Waiting for dependencies: prior-order, ${dayId}`,
+      createdAt: '2026-12-19T09:10:12.000Z',
+    } as OutboxRecord;
+
+    expect(isMissingBusinessDayRecoveryItem(command)).toBe(true);
+  });
+
+  it('uses history evidence and excludes accepted or unrelated blocked commands', () => {
+    const command = {
+      commandId: 'blocked-order',
+      commandType: 'CREATE_ORDER',
+      aggregateType: 'orders',
+      aggregateId: 'order-1',
+      payload: { id: 'order-1', dayId },
+      actorAdminId: 'admin-1',
+      status: 'blocked',
+      lastError: undefined,
+      createdAt: '2026-12-19T09:10:12.000Z',
+    } as OutboxRecord;
+
+    expect(isMissingBusinessDayRecoveryItem(command, {
+      errorMessage: 'Business day not found',
+      errorClass: 'MISSING_BUSINESS_DAY',
+    } as SyncHistoryRecord)).toBe(true);
+    expect(isMissingBusinessDayRecoveryItem({
+      ...command,
+      status: 'blocked',
+      lastError: 'Waiting for dependencies: unrelated-command',
+    } as OutboxRecord)).toBe(false);
+    expect(isMissingBusinessDayRecoveryItem({
+      ...command,
+      status: 'accepted',
+      lastError: 'MISSING_BUSINESS_DAY',
+    } as OutboxRecord)).toBe(false);
   });
 });
 
