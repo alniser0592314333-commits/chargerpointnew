@@ -48,7 +48,7 @@ export const SyncCenterPage: React.FC<SyncCenterPageProps> = ({
               {ar ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
             </button>
           )}
-          <h1 className="text-xl font-bold text-gray-900 dark:text-[#daf1de]">{title}</h1>
+          <h1 className="text-lg font-semibold tracking-tight text-gray-900 dark:text-[#daf1de]">{title}</h1>
         </div>
       </header>
 
