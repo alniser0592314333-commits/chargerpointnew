@@ -125,30 +125,32 @@ export const restoreMissingBusinessDayOnServer = async (
   for (const supersededId of creators.map(item => item.commandId)) {
     const current = await localDb.getOutbox(supersededId);
     if (!current || current.actorAdminId !== expectedAdminId) continue;
-    await localDb.saveOutbox({
-      ...current,
-      status: 'accepted',
-      lastError: undefined,
-      nextRetryAt: undefined,
-      serverProcessedAt: completedAt,
-    });
     const history = await localDb.getHistoryByCommandId(supersededId);
-    if (history) {
-      await localDb.saveHistory({
-        ...history,
-        state: 'SUCCESS',
-        updatedAt: completedAt,
-        completedAt,
-        errorClass: undefined,
-        errorMessage: undefined,
-        errorDetails: undefined,
-        errorHint: undefined,
-        failureStage: undefined,
-        retryEligible: undefined,
+    await localDb.runTransaction(['outbox', 'syncHistory'], 'readwrite', tx => {
+      localDb.saveOutboxWithTx(tx, {
+        ...current,
+        status: 'accepted',
+        lastError: undefined,
         nextRetryAt: undefined,
-        rpcReached: true,
+        serverProcessedAt: completedAt,
       });
-    }
+      if (history) {
+        localDb.saveHistoryWithTx(tx, {
+          ...history,
+          state: 'SUCCESS',
+          updatedAt: completedAt,
+          completedAt,
+          errorClass: undefined,
+          errorMessage: undefined,
+          errorDetails: undefined,
+          errorHint: undefined,
+          failureStage: undefined,
+          retryEligible: undefined,
+          nextRetryAt: undefined,
+          rpcReached: true,
+        });
+      }
+    });
   }
 
   return {
