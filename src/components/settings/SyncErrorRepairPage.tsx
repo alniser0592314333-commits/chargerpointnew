@@ -224,6 +224,12 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
     setBusyDayId(dayId);
     const releaseBackgroundSync = globalSyncBridge.suspendBackgroundSync();
     let activeOrderId: string | null = null;
+    let canonicalDayId = '';
+    let repairCommandId = '';
+    let repairServerProcessedAt = '';
+    let dayCreatedByRepair = false;
+    let supersededDayCommandIds: string[] = [];
+    const repairMarkerKey = 'day_sync_repair:' + dayId;
     setDays(current => current.map(item => item.dayId === dayId ? { ...item, syncing: true, expanded: true } : item));
     try {
       // A stalled background cycle must never leave the repair spinner running forever.
@@ -240,7 +246,6 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       }
 
       // Keep the selected day visible across reloads if any step fails.
-      const repairMarkerKey = 'day_sync_repair:' + dayId;
       await localDb.set('systemMetadata', repairMarkerKey, {
         key: repairMarkerKey,
         dayId,
@@ -251,12 +256,6 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
         state: 'IN_PROGRESS',
         updatedAt: new Date().toISOString(),
       });
-
-      let canonicalDayId = '';
-      let repairCommandId = '';
-      let repairServerProcessedAt = '';
-      let dayCreatedByRepair = false;
-      let supersededDayCommandIds: string[] = [];
 
       // The server transaction itself decides whether this date is absent,
       // already open under another UUID, or closed. No stale client read is
@@ -282,6 +281,24 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
         success: true,
         result: { businessDayId: canonicalDayId, businessDay: restored.businessDay },
         rpcReached: true,
+      });
+
+      // Persist the canonical server ID immediately after local relinking so
+      // a later failure can reload the same local orders and resume safely.
+      await localDb.set('systemMetadata', repairMarkerKey, {
+        key: repairMarkerKey,
+        dayId,
+        date: day.date,
+        serverDayId: canonicalDayId,
+        adminId,
+        repairCommandId,
+        repairServerProcessedAt,
+        dayCreatedByRepair,
+        supersededDayCommandIds,
+        orderIds: freshOrders.map(order => order.id),
+        orderSnapshot: createDayRepairSnapshot(freshOrders),
+        state: 'IN_PROGRESS',
+        updatedAt: new Date().toISOString(),
       });
 
       // Re-read after the transactional RPC; exactly one open row with the
@@ -356,6 +373,11 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
         if (existingMarker && existingMarker.adminId === activeAdminId) {
           await localDb.set('systemMetadata', repairMarkerKey, {
             ...existingMarker,
+            serverDayId: canonicalDayId || existingMarker.serverDayId,
+            repairCommandId: repairCommandId || existingMarker.repairCommandId,
+            repairServerProcessedAt: repairServerProcessedAt || existingMarker.repairServerProcessedAt,
+            dayCreatedByRepair,
+            supersededDayCommandIds: supersededDayCommandIds.length ? supersededDayCommandIds : existingMarker.supersededDayCommandIds,
             state: 'FAILED',
             lastError: message,
             updatedAt: new Date().toISOString(),
