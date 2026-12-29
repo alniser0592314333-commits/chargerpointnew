@@ -263,6 +263,7 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
     let localRelinkCompleted = false;
     let canonicalDayId = '';
     let repairCommandId = '';
+    let repairRequestedDayId = '';
     let repairServerProcessedAt = '';
     let dayCreatedByRepair = false;
     let supersededDayCommandIds: string[] = [];
@@ -291,12 +292,18 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
         ? String(previousRepairMarker?.repairCommandId || '')
         : '';
       repairCommandId = reusableRepairCommandId || crypto.randomUUID();
+      const reusableRequestedDayId = previousRepairMarker?.adminId === adminId && previousRepairMarker?.date === day.date
+        ? String(previousRepairMarker?.repairRequestedDayId || '')
+        : '';
+      const originalDayIdIsUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(dayId);
+      repairRequestedDayId = originalDayIdIsUuid ? dayId : (reusableRequestedDayId || crypto.randomUUID());
       await localDb.set('systemMetadata', repairMarkerKey, {
         key: repairMarkerKey,
         dayId,
         date: day.date,
         adminId,
         repairCommandId,
+        repairRequestedDayId,
         orderIds: day.orders.map(order => order.id),
         orderSnapshot: createDayRepairSnapshot(day.orders),
         state: 'IN_PROGRESS',
@@ -307,7 +314,10 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       // already open under another UUID, or closed. No stale client read is
       // allowed to decide whether to create/reopen the parent day.
       updateRepairStep('day', 'active', ar ? 'جارٍ سؤال Supabase: هل اليوم موجود ومفتوح أم يحتاج إنشاء؟' : 'Checking Supabase to determine whether the day exists and is open.');
-      const restored = await restoreMissingBusinessDayOnServer(day.date, dayId, adminId, { commandId: repairCommandId });
+      const restored = await restoreMissingBusinessDayOnServer(day.date, dayId, adminId, {
+        commandId: repairCommandId,
+        proposedDayId: repairRequestedDayId,
+      });
       canonicalDayId = restored.dayId;
       repairCommandId = restored.commandId;
       repairServerProcessedAt = restored.serverProcessedAt;
@@ -340,6 +350,7 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
         serverDayId: canonicalDayId,
         adminId,
         repairCommandId,
+        repairRequestedDayId,
         repairServerProcessedAt,
         dayCreatedByRepair,
         supersededDayCommandIds,
@@ -443,7 +454,7 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       }
       await localDb.set('systemMetadata', 'day_sync_repair:' + dayId, {
         key: 'day_sync_repair:' + dayId, dayId, date: day.date, serverDayId: canonicalDayId,
-        adminId, repairCommandId, repairServerProcessedAt, dayCreatedByRepair, supersededDayCommandIds,
+        adminId, repairCommandId, repairRequestedDayId, repairServerProcessedAt, dayCreatedByRepair, supersededDayCommandIds,
         orderIds: ordered.map(order => order.id), orderSnapshot: createDayRepairSnapshot(ordered),
         state: 'COMPLETE', updatedAt: new Date().toISOString(),
       });
@@ -466,6 +477,7 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
             ...existingMarker,
             serverDayId: localRelinkCompleted ? canonicalDayId : existingMarker.serverDayId,
             repairCommandId: repairCommandId || existingMarker.repairCommandId,
+            repairRequestedDayId: repairRequestedDayId || existingMarker.repairRequestedDayId,
             repairServerProcessedAt: repairServerProcessedAt || existingMarker.repairServerProcessedAt,
             dayCreatedByRepair,
             supersededDayCommandIds: supersededDayCommandIds.length ? supersededDayCommandIds : existingMarker.supersededDayCommandIds,
