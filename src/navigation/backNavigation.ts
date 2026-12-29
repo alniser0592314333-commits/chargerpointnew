@@ -15,6 +15,14 @@ export function resolveLogicalBackPath(pathAndHash: string): string | null {
 
   if (pathname === '/app' || pathname === '/login' || pathname === '/') return null;
 
+  // Sync settings has a deliberate three-level hierarchy:
+  // Settings -> Sync settings -> Management -> Queue / Diagnostics / Quick actions.
+  if (/^\/app\/sync\/(?:queue|diagnostics|actions)$/.test(pathname)) return '/app/sync';
+  if (pathname === '/app/sync') return '/app/settings/sync';
+  if (pathname === '/app/settings/sync') return '/app/settings';
+  if (/^\/app\/sync-repair\/[^/]+$/.test(pathname)) return '/app/sync-repair';
+  if (pathname === '/app/sync-repair') return '/app/settings/sync';
+
   const orderRoute = pathname.match(/^\/app\/days\/([^/]+)\/orders\/[^/]+\/(?:edit|qr)$/);
   if (orderRoute) return `/app/days/${orderRoute[1]}`;
 
