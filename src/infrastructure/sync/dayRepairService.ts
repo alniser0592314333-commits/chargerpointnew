@@ -58,7 +58,7 @@ export const restoreMissingBusinessDayOnServer = async (
     }
   }
   const displayNumberValue = Number(localDay?.displayNumber ?? localDay?.display_number ?? 1);
-  const displayNumber = Number.isSafeInteger(displayNumberValue) && displayNumberValue > 0 ? displayNumberValue : 1;
+  let displayNumber = Number.isSafeInteger(displayNumberValue) && displayNumberValue > 0 ? displayNumberValue : 1;
 
   const outbox = await localDb.listOutbox();
   const isFinancialCommand = (item: OutboxRecord): boolean => {
@@ -90,6 +90,11 @@ export const restoreMissingBusinessDayOnServer = async (
     if (creatorDate !== date) throw new Error('DAY_CREATOR_DATE_MISMATCH: ' + item.commandId);
     return true;
   });
+
+  if (!localDay && creators.length > 0) {
+    const creatorDisplayNumber = Number(((creators[0].payload || {}) as any).displayNumber);
+    if (Number.isSafeInteger(creatorDisplayNumber) && creatorDisplayNumber > 0) displayNumber = creatorDisplayNumber;
+  }
 
   const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(originalDayId);
   const serverDayId = isUuid ? originalDayId : crypto.randomUUID();
