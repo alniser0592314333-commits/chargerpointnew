@@ -79,7 +79,8 @@ BEGIN
       'success', true,
       'idempotent', true,
       'commandId', p_command_id,
-      'result', v_existing_command.result_payload
+      'result', v_existing_command.result_payload,
+      'serverProcessedAt', v_existing_command.processed_at
     );
   END IF;
 
