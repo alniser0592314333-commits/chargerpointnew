@@ -14,6 +14,17 @@ export interface DayRepairOrderCheck {
 
 const unwrap = (value: any) => Array.isArray(value) ? value[0] : value;
 
+const describeDayRepairRpcError = (error: any): string => {
+  if (!error) return 'Unknown Supabase RPC error';
+  const parts = [
+    error.code ? 'code=' + String(error.code) : '',
+    error.message ? String(error.message) : typeof error === 'string' ? error : '',
+    error.details ? 'details=' + String(error.details) : '',
+    error.hint ? 'hint=' + String(error.hint) : '',
+  ].filter(Boolean);
+  return (parts.join(' | ') || 'Unknown Supabase RPC error').slice(0, 700);
+};
+
 export const isExplicitlyOpenBusinessDay = (day: any): boolean => {
   const status = String(day?.status || '').toUpperCase();
   const closedFlag = typeof day?.is_closed === 'boolean'
@@ -163,7 +174,7 @@ export const restoreMissingBusinessDayOnServer = async (
       supersededOpenDayCommands,
     },
   });
-  if (error) throw new Error('تعذر تنفيذ ترميم اليوم على قاعدة البيانات: ' + String(error));
+  if (error) throw new Error('تعذر تنفيذ ترميم اليوم على قاعدة البيانات: ' + describeDayRepairRpcError(error));
 
   const response = unwrap(data);
   if (response?.success !== true) {
@@ -229,7 +240,7 @@ export const restoreMissingBusinessDayOnServer = async (
 
 export const readAuthoritativeSyncCollection = async (entityType: string): Promise<any[]> => {
   const { data: manifestData, error: manifestError } = await invokeSupabaseRpc<any>('begin_sync_bootstrap', {});
-  if (manifestError) throw new Error('تعذر التحقق من قاعدة البيانات الأصلية.');
+  if (manifestError) throw new Error('تعذر التحقق من قاعدة البيانات الأصلية: ' + describeDayRepairRpcError(manifestError));
   const manifest = unwrap(manifestData);
   if (Number(manifest?.schema_version) !== 2 || typeof manifest?.admin_id !== 'string' || !manifest.admin_id) {
     throw new Error('استجابة تعريف قاعدة البيانات غير صالحة.');
@@ -247,7 +258,7 @@ export const readAuthoritativeSyncCollection = async (entityType: string): Promi
     const { data, error } = await invokeSupabaseRpc<any>('read_sync_bootstrap_page', {
       p_entity_type: entityType, p_after_id: cursor, p_limit: 500,
     });
-    if (error) throw new Error('تعذرت قراءة ' + entityType + ' من قاعدة البيانات الأصلية.');
+    if (error) throw new Error('تعذرت قراءة ' + entityType + ' من قاعدة البيانات الأصلية: ' + describeDayRepairRpcError(error));
     const afterPageSession = await authService.getCurrentSession();
     if (String((afterPageSession as any)?.userId ?? (afterPageSession as any)?.id ?? '') !== activeAdminId) {
       throw new Error('تغير الحساب أثناء قراءة البيانات الأصلية؛ لم نستخدم نتيجة الطلب.');
