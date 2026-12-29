@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { localDb } from '../infrastructure/localDb/localDb';
 import {
   SyncEngine,
@@ -915,6 +915,32 @@ describe('Phase B.3: Real Dependency-Aware Outbox Scheduler + BLOCKED -> READY',
 
     const cyclic = detectCycles(commandIds, (id) => next.get(id) || []);
     expect(cyclic).toEqual(new Set(['node_1998', 'node_1999']));
+  });
+
+
+  it('history lookup uses the hydrated identity index without scanning all history for misses', async () => {
+    const history = {
+      historyId: 'history_indexed_lookup',
+      commandId: 'command_indexed_lookup',
+      commandType: 'CREATE_ORDER',
+      entityType: 'orders',
+      entityId: 'entity_indexed_lookup',
+      state: 'SUCCESS' as const,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      attemptCount: 1,
+    };
+    await localDb.saveHistory(history);
+    const listHistorySpy = vi.spyOn(localDb, 'listHistory');
+
+    await expect(localDb.getHistoryByCommandId('entity_indexed_lookup')).resolves.toMatchObject({
+      commandId: 'command_indexed_lookup',
+      entityId: 'entity_indexed_lookup',
+    });
+    await expect(localDb.getHistoryByCommandId('no_matching_history_identity')).resolves.toBeNull();
+    expect(listHistorySpy).not.toHaveBeenCalled();
+
+    listHistorySpy.mockRestore();
   });
 
 });
