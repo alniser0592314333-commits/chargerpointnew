@@ -52,7 +52,7 @@ BEGIN
   -- Include the exact set of superseded creator commands in this repair
   -- command's idempotency identity; exclude only authentication metadata.
   v_payload_hash := encode(
-    extensions.digest(
+    public.digest(
       convert_to((v_payload - '_expectedActorAdminId' - 'payloadHash')::text, 'UTF8'),
       'sha256'
     ),
@@ -144,7 +144,7 @@ BEGIN
       END IF;
 
       v_old_hash := encode(
-        extensions.digest(
+        public.digest(
           convert_to((v_old_payload - 'payloadHash' - '_expectedActorAdminId')::text, 'UTF8'),
           'sha256'
         ),
