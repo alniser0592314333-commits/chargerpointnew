@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, Loader2, RefreshCw, ShieldAlert, Trash2 } from 'lucide-react';
 import { localDb } from '../../infrastructure/localDb/localDb';
 import { globalSyncBridge } from '../../infrastructure/sync/syncBridge';
+import { globalSyncEngine } from '../pages/dayOrdersStore';
 import { clearSyncDiagnosticJournal } from '../../infrastructure/sync/syncDiagnosticJournal';
 import { useI18n } from '../../i18n/i18nContext';
 import { Button } from '../ui/Button';
@@ -90,14 +91,8 @@ export const SyncEngineCleanup: React.FC = () => {
       // safety checkpoints, not disposable cache; zeroing them would trigger a
       // full replay and could disturb the local read model.
       await localDb.clearSyncHistory();
+      globalSyncEngine.resetRuntimeDiagnosticsWhenIdle();
       clearSyncDiagnosticJournal();
-      if (state) {
-        await localDb.setSyncState({
-          ...state,
-          status: 'READY',
-          reconciliationRequired: false,
-        });
-      }
       setMessage(ar
         ? 'تم تنظيف سجل المزامنة والتشخيص. حُفظت بيانات التطبيق ونقاط التحقق الآمنة.'
         : 'Sync history and diagnostics were cleaned. App data and safety checkpoints were preserved.');
