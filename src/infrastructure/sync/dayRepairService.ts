@@ -293,10 +293,50 @@ export const isOrderCreationCommand = (item: OutboxRecord): boolean =>
   item.commandType === 'CREATE_ORDER' || item.commandType === 'ADD_ORDER_ITEM';
 
 /**
- * The repair worker deliberately sends only order creation and item-add
- * commands. Other order mutations (delivery, cancellation, edits) can carry
- * BIN or financial side effects, so they must be surfaced rather than silently
- * counted as repaired.
+ * A narrowly-scoped offline charger-selection edit is safe to replay as part
+ * of structural day recovery. The server RPC checks expectedVersion and only
+ * permits edits to undelivered, financially-unrecognized items; it recalculates
+ * the authoritative charge. Any extra field (manual price, status, discount,
+ * cancellation, etc.) keeps the command out of automatic day repair.
+ */
+export const isSafeDayRepairItemUpdate = (item: OutboxRecord): boolean => {
+  if (item.commandType !== 'UPDATE_ORDER_ITEM' ||
+      !['order_items', 'orderitems'].includes(String(item.aggregateType || '').toLowerCase())) return false;
+  const payload = item.payload && typeof item.payload === 'object' && !Array.isArray(item.payload)
+    ? item.payload as Record<string, unknown>
+    : {};
+  const allowedKeys = new Set([
+    'id', 'itemId', 'item_id', 'orderItemId', 'order_item_id',
+    'orderId', 'order_id', 'deviceTypeId', 'device_type_id',
+    'hasCharger', 'has_charger', 'expectedVersion', 'expected_version',
+    'resetGeneration', 'reset_generation',
+  ]);
+  if (Object.keys(payload).some(key => !allowedKeys.has(key))) return false;
+  const itemIds = [payload.id, payload.itemId, payload.item_id, payload.orderItemId, payload.order_item_id]
+    .filter(value => value !== undefined && value !== null && String(value).trim() !== '')
+    .map(String);
+  const orderId = String(payload.orderId || payload.order_id || '');
+  const deviceTypeId = String(payload.deviceTypeId || payload.device_type_id || '');
+  const hasCharger = payload.hasCharger ?? payload.has_charger;
+  const expectedVersion = Number(payload.expectedVersion ?? payload.expected_version);
+  const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  return Boolean(
+    itemIds.length > 0 &&
+    itemIds.every(id => id === itemIds[0] && uuidPattern.test(id)) &&
+    uuidPattern.test(orderId) &&
+    uuidPattern.test(deviceTypeId) &&
+    typeof hasCharger === 'boolean' &&
+    Number.isSafeInteger(expectedVersion) && expectedVersion > 0
+  );
+};
+
+export const isDayRepairOrderCommand = (item: OutboxRecord): boolean =>
+  isOrderCreationCommand(item) || isSafeDayRepairItemUpdate(item);
+
+/**
+ * The repair worker sends order creation, item-add, and only the narrowly
+ * validated charger-selection edit above. Delivery, cancellation, arbitrary
+ * edits and price overrides remain outside automatic repair.
  */
 export const findPendingUnsupportedDayOrderCommands = async (
   orderIds: string[],
@@ -315,7 +355,7 @@ export const findPendingUnsupportedDayOrderCommands = async (
     if (itemId && selectedOrderIds.has(orderId)) selectedItemToOrder.set(itemId, orderId);
   }
   return outbox.filter(record => {
-    if (record.actorAdminId !== expectedAdminId || record.status === 'accepted' || isOrderCreationCommand(record)) return false;
+    if (record.actorAdminId !== expectedAdminId || record.status === 'accepted' || isDayRepairOrderCommand(record)) return false;
     const aggregateType = String(record.aggregateType || '').toLowerCase();
     if (!['orders', 'order', 'order_items', 'orderitems'].includes(aggregateType)) return false;
     const payload = (record.payload || {}) as any;
@@ -441,7 +481,7 @@ export const syncPendingDayOrderCommands = async (
   ]);
   const commands = outboxSnapshot.filter(item =>
     item.actorAdminId === expectedAdminId &&
-    isOrderCreationCommand(item) &&
+    isDayRepairOrderCommand(item) &&
     orderIdForCommand(item, localOrderItems) === orderId &&
     item.status !== 'accepted'
   );
@@ -491,7 +531,7 @@ export const verifyDayRepairOrders = async (
     const statusMatches = !expectedStatus || actualStatus === expectedStatus;
     const latestCommands = latestOutbox.filter(item =>
       item.actorAdminId === expectedAdminId &&
-      isOrderCreationCommand(item) &&
+      isDayRepairOrderCommand(item) &&
       orderIdForCommand(item, localOrderItems) === order.orderId
     );
     latestCommandsByOrder.set(order.orderId, latestCommands);
