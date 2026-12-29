@@ -17,11 +17,117 @@ export interface SchedulerResult {
   cyclic: Set<ID>;
 }
 
+
+export interface OutboxDependencyIndex {
+  byReferenceId: Map<ID, OutboxRecord[]>;
+  byPayloadOrderId: Map<ID, OutboxRecord[]>;
+  byAggregateId: Map<ID, OutboxRecord[]>;
+  orderMutationsByOrderId: Map<ID, Array<{ record: OutboxRecord; createdAtMs: number }>>;
+  customerMutationsByCustomerId: Map<ID, Array<{ record: OutboxRecord; createdAtMs: number }>>;
+  positionByCommandId: Map<ID, number>;
+}
+
+const ORDER_MUTATION_TYPES = new Set([
+  'ADD_ORDER_ITEM', 'DELIVER_ORDER_ITEM', 'CANCEL_ORDER_ITEM', 'CANCEL_ORDER', 'UPDATE_ORDER',
+]);
+const CUSTOMER_MUTATION_TYPES = new Set([
+  'CREATE_CUSTOMER', 'UPDATE_CUSTOMER', 'EDIT_CUSTOMER', 'SOFT_DELETE_CUSTOMER',
+]);
+
+function appendIndexedRecord(map: Map<ID, OutboxRecord[]>, key: unknown, record: OutboxRecord): void {
+  if (typeof key !== 'string' || !key) return;
+  const records = map.get(key);
+  if (records) records.push(record);
+  else map.set(key, [record]);
+}
+
+function appendMutation(
+  map: Map<ID, Array<{ record: OutboxRecord; createdAtMs: number }>>,
+  key: unknown,
+  record: OutboxRecord,
+  createdAtMs: number
+): void {
+  if (typeof key !== 'string' || !key || !Number.isFinite(createdAtMs)) return;
+  const records = map.get(key);
+  const entry = { record, createdAtMs };
+  if (records) records.push(entry);
+  else map.set(key, [entry]);
+}
+
+/** Build immutable per-scheduler-pass indexes; no persisted state is changed. */
+export function buildOutboxDependencyIndex(allOutbox: OutboxRecord[]): OutboxDependencyIndex {
+  const index: OutboxDependencyIndex = {
+    byReferenceId: new Map(),
+    byPayloadOrderId: new Map(),
+    byAggregateId: new Map(),
+    orderMutationsByOrderId: new Map(),
+    customerMutationsByCustomerId: new Map(),
+    positionByCommandId: new Map(),
+  };
+
+  allOutbox.forEach((record, position) => {
+    index.positionByCommandId.set(record.commandId, position);
+    const payload = record.payload && typeof record.payload === 'object' ? record.payload as any : {};
+    const references = new Set<unknown>([record.commandId, record.aggregateId, payload.id]);
+    for (const reference of references) appendIndexedRecord(index.byReferenceId, reference, record);
+
+    appendIndexedRecord(index.byPayloadOrderId, payload.orderId, record);
+    appendIndexedRecord(index.byAggregateId, record.aggregateId, record);
+
+    const createdAtMs = new Date(record.createdAt || 0).getTime();
+    const orderId = typeof payload.orderId === 'string'
+      ? payload.orderId
+      : record.aggregateType === 'orders' && typeof record.aggregateId === 'string'
+        ? record.aggregateId
+        : undefined;
+    if (ORDER_MUTATION_TYPES.has(record.commandType) && orderId) {
+      appendMutation(index.orderMutationsByOrderId, orderId, record, createdAtMs);
+    }
+
+    const customerId = record.aggregateType === 'customers' && typeof record.aggregateId === 'string'
+      ? record.aggregateId
+      : typeof payload.id === 'string'
+        ? payload.id
+        : undefined;
+    if (CUSTOMER_MUTATION_TYPES.has(record.commandType) && customerId) {
+      appendMutation(index.customerMutationsByCustomerId, customerId, record, createdAtMs);
+    }
+  });
+
+  for (const mutations of index.orderMutationsByOrderId.values()) {
+    mutations.sort((a, b) => a.createdAtMs - b.createdAtMs);
+  }
+  for (const mutations of index.customerMutationsByCustomerId.values()) {
+    mutations.sort((a, b) => a.createdAtMs - b.createdAtMs);
+  }
+  return index;
+}
+
+function findPreviousMutation(
+  mutations: Array<{ record: OutboxRecord; createdAtMs: number }> | undefined,
+  currentCommandId: ID,
+  currentCreatedAtMs: number
+): OutboxRecord | undefined {
+  if (!mutations || !Number.isFinite(currentCreatedAtMs)) return undefined;
+  // Upper-bound search for the latest mutation strictly older than this command.
+  let low = 0;
+  let high = mutations.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (mutations[middle].createdAtMs < currentCreatedAtMs) low = middle + 1;
+    else high = middle;
+  }
+  for (let index = low - 1; index >= 0; index--) {
+    if (mutations[index].record.commandId !== currentCommandId) return mutations[index].record;
+  }
+  return undefined;
+}
+
 /**
  * Extracts all dependencies for a command from explicit declarations
  * and implicit domain entity relationships.
  */
-export function extractCommandDependencies(item: OutboxRecord, allOutbox: OutboxRecord[]): ID[] {
+export function extractCommandDependencies(\n  item: OutboxRecord,\n  allOutbox: OutboxRecord[],\n  dependencyIndex: OutboxDependencyIndex = buildOutboxDependencyIndex(allOutbox)\n): ID[] {
   const deps = new Set<ID>();
 
   // 1. Explicit single dependency ID on record
@@ -74,23 +180,18 @@ export function extractCommandDependencies(item: OutboxRecord, allOutbox: Outbox
     const checkCandidate = (candidateId: unknown, validTypes?: string[], isStructural: boolean = false) => {
       if (!candidateId || typeof candidateId !== 'string') return;
       let matchedInActiveOutbox = false;
-      for (const other of allOutbox) {
+      const matchingRecords = dependencyIndex.byReferenceId.get(candidateId) || [];
+      for (const other of matchingRecords) {
         if (other.commandId === item.commandId) continue;
         if (
-          other.commandId === candidateId ||
-          other.aggregateId === candidateId ||
-          (other.payload && (other.payload as any).id === candidateId)
+          !validTypes ||
+          // Dependency types describe prerequisite commands, not every command
+          // that happens to mutate the same aggregate. Matching aggregateType here
+          // incorrectly makes unrelated updates/closures block structural operations.
+          validTypes.includes(other.commandType)
         ) {
-          if (
-            !validTypes ||
-            // Dependency types describe prerequisite commands, not every command
-            // that happens to mutate the same aggregate. Matching aggregateType here
-            // incorrectly makes unrelated updates/closures block structural operations.
-            validTypes.includes(other.commandType)
-          ) {
-            deps.add(other.commandId);
-            matchedInActiveOutbox = true;
-          }
+          deps.add(other.commandId);
+          matchedInActiveOutbox = true;
         }
       }
       if (!matchedInActiveOutbox) {
@@ -122,7 +223,15 @@ export function extractCommandDependencies(item: OutboxRecord, allOutbox: Outbox
     // reference the same order, otherwise a late ADD_ORDER_ITEM could arrive
     // after the server has already cancelled the order.
     if (item.commandType === 'CANCEL_ORDER') {
-      for (const other of allOutbox) {
+      const related = new Map<ID, OutboxRecord>();
+      for (const other of dependencyIndex.byPayloadOrderId.get(payload.id) || []) related.set(other.commandId, other);
+      for (const other of dependencyIndex.byPayloadOrderId.get(payload.orderId) || []) related.set(other.commandId, other);
+      for (const other of dependencyIndex.byAggregateId.get(payload.id) || []) related.set(other.commandId, other);
+      const relatedInOutboxOrder = Array.from(related.values()).sort(
+        (a, b) => (dependencyIndex.positionByCommandId.get(a.commandId) ?? 0) -
+          (dependencyIndex.positionByCommandId.get(b.commandId) ?? 0)
+      );
+      for (const other of relatedInOutboxOrder) {
         if (other.commandId === item.commandId) continue;
         const op = other.payload as any;
         if (op?.orderId === payload.id || op?.orderId === payload.orderId || other.aggregateId === payload.id) {
@@ -199,27 +308,16 @@ export function extractCommandDependencies(item: OutboxRecord, allOutbox: Outbox
 
   if (currentOrderId && orderMutationTypes.has(item.commandType)) {
     const currentCreatedAt = new Date(item.createdAt || 0).getTime();
-    const previousOrderMutations = allOutbox
-      .filter(other => {
-        if (other.commandId === item.commandId || !orderMutationTypes.has(other.commandType)) return false;
-        const otherPayload = (other.payload || {}) as any;
-        const otherOrderId =
-          typeof otherPayload.orderId === 'string'
-            ? otherPayload.orderId
-            : other.aggregateType === 'orders' && typeof other.aggregateId === 'string'
-              ? other.aggregateId
-              : undefined;
-        if (otherOrderId !== currentOrderId) return false;
-        return new Date(other.createdAt || 0).getTime() < currentCreatedAt;
-      })
-      .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+    const previousOrderMutation = findPreviousMutation(
+      dependencyIndex.orderMutationsByOrderId.get(currentOrderId),
+      item.commandId,
+      currentCreatedAt
+    );
 
     // Depend only on the immediately preceding order mutation. If it is
     // accepted the dependency is satisfied; if it is blocked/failed, this
     // command remains blocked behind it instead of overtaking it.
-    if (previousOrderMutations.length > 0) {
-      deps.add(previousOrderMutations[0].commandId);
-    }
+    if (previousOrderMutation) deps.add(previousOrderMutation.commandId);
   }
 
   // 6. Serialize mutations within the same customer aggregate.
@@ -242,27 +340,16 @@ export function extractCommandDependencies(item: OutboxRecord, allOutbox: Outbox
 
   if (currentCustomerId && customerMutationTypes.has(item.commandType)) {
     const currentCreatedAt = new Date(item.createdAt || 0).getTime();
-    const previousCustomerMutations = allOutbox
-      .filter(other => {
-        if (other.commandId === item.commandId || !customerMutationTypes.has(other.commandType)) return false;
-        const otherPayload = (other.payload || {}) as any;
-        const otherCustomerId =
-          other.aggregateType === 'customers' && typeof other.aggregateId === 'string'
-            ? other.aggregateId
-            : typeof otherPayload.id === 'string'
-              ? otherPayload.id
-              : undefined;
-        if (otherCustomerId !== currentCustomerId) return false;
-        return new Date(other.createdAt || 0).getTime() < currentCreatedAt;
-      })
-      .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+    const previousCustomerMutation = findPreviousMutation(
+      dependencyIndex.customerMutationsByCustomerId.get(currentCustomerId),
+      item.commandId,
+      currentCreatedAt
+    );
 
     // Only the immediately preceding customer mutation is a dependency.
     // Accepted predecessors release the next command; failed/conflicted ones
     // keep later versions blocked until the earlier edit is repaired.
-    if (previousCustomerMutations.length > 0) {
-      deps.add(previousCustomerMutations[0].commandId);
-    }
+    if (previousCustomerMutation) deps.add(previousCustomerMutation.commandId);
   }
 
   // Remove self-references
@@ -358,13 +445,14 @@ export class OutboxScheduler {
     historyLookup?: (id: ID) => Promise<SyncHistoryRecord | null>
   ): Promise<SchedulerResult> {
     const candidateIds = candidates.map(c => c.commandId);
-    const candidateMap = new Map<ID, OutboxRecord>(candidates.map(c => [c.commandId, c]));
+    const candidateIdSet = new Set(candidateIds);
     const allOutboxMap = new Map<ID, OutboxRecord>(allOutbox.map(o => [o.commandId, o]));
+    const dependencyIndex = buildOutboxDependencyIndex(allOutbox);
 
-    // 1. Build dependency map for each candidate
+    // 1. Build dependency map for each candidate using one shared index.
     const depMap = new Map<ID, ID[]>();
     for (const candidate of candidates) {
-      const deps = extractCommandDependencies(candidate, allOutbox);
+      const deps = extractCommandDependencies(candidate, allOutbox, dependencyIndex);
       depMap.set(candidate.commandId, deps);
     }
 
