@@ -1778,7 +1778,7 @@ export const SyncCenter: React.FC<{ view?: 'management' | 'queue' | 'diagnostics
         <span className="text-xs text-gray-500 dark:text-[#8eb698]">{isOnline ? (locale === 'ar' ? 'متصل' : 'Online') : (locale === 'ar' ? 'غير متصل' : 'Offline')}</span>
       </div>
       <div className="divide-y divide-gray-200/70 border-y border-gray-200/70 dark:divide-[#24483f]/70 dark:border-[#24483f]/70">
-        <button type="button" onClick={() => onNavigate?.('/app/sync/queue')} className="flex w-full items-center justify-between gap-3 py-4 text-start text-sm text-gray-800 transition-colors hover:text-emerald-700 dark:text-[#daf1de] dark:hover:text-[#a9d4b2]"><span>{locale === 'ar' ? 'طابور المزامنة' : 'Sync queue'} <span className="ms-2 text-xs text-gray-500">{pendingCount + blockedCount + failedCount}</span></span><span aria-hidden="true">{isRTL ? '‹' : '›'}</span></button>
+        <button type="button" onClick={() => onNavigate?.('/app/sync/queue')} className="flex w-full items-center justify-between gap-3 py-4 text-start text-sm text-gray-800 transition-colors hover:text-emerald-700 dark:text-[#daf1de] dark:hover:text-[#a9d4b2]"><span>{locale === 'ar' ? 'طابور المزامنة' : 'Sync queue'}</span><span aria-hidden="true">{isRTL ? '‹' : '›'}</span></button>
         {isSuperAdmin && <button type="button" onClick={() => onNavigate?.('/app/sync/diagnostics')} className="flex w-full items-center justify-between gap-3 py-4 text-start text-sm text-gray-800 transition-colors hover:text-emerald-700 dark:text-[#daf1de] dark:hover:text-[#a9d4b2]"><span>{locale === 'ar' ? 'تشخيصات المطورين' : 'Developer diagnostics'}</span><span aria-hidden="true">{isRTL ? '‹' : '›'}</span></button>}
         <button type="button" onClick={() => onNavigate?.('/app/sync/actions')} className="flex w-full items-center justify-between gap-3 py-4 text-start text-sm text-gray-800 transition-colors hover:text-emerald-700 dark:text-[#daf1de] dark:hover:text-[#a9d4b2]"><span>{locale === 'ar' ? 'إجراءات المزامنة السريعة' : 'Quick sync actions'}</span><span aria-hidden="true">{isRTL ? '‹' : '›'}</span></button>
       </div>
@@ -1787,9 +1787,6 @@ export const SyncCenter: React.FC<{ view?: 'management' | 'queue' | 'diagnostics
 
 
       <div className="space-y-4" style={view === 'management' ? undefined : {}}>
-        {view === 'actions' && <div className="flex items-center justify-between gap-3">
-          <h3 className="text-base font-bold text-gray-900 dark:text-[#daf1de]">{locale === 'ar' ? 'إجراءات المزامنة السريعة' : 'Quick sync actions'}</h3>
-        </div>}
         <div className="space-y-5">
           
           {/* Top Control Action Bar */}
