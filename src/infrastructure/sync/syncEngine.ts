@@ -533,6 +533,28 @@ const isRejectedPurchaseCommandFromMissingDispatcher = (item: OutboxRecord): boo
 
 export class SyncEngine {
   private isSyncing = false;
+  private diagnosticStage = 'idle';
+  private diagnosticCommandId: ID | null = null;
+  private diagnosticStageStartedAt: number | null = null;
+  private diagnosticLastProgressAt: number | null = null;
+
+  getDiagnostics(): { isSyncing: boolean; stage: string; commandId: ID | null; stageAgeMs: number | null; lastProgressAt: string | null } {
+    return {
+      isSyncing: this.isSyncing,
+      stage: this.diagnosticStage,
+      commandId: this.diagnosticCommandId,
+      stageAgeMs: this.diagnosticStageStartedAt === null ? null : Math.max(0, Date.now() - this.diagnosticStageStartedAt),
+      lastProgressAt: this.diagnosticLastProgressAt === null ? null : new Date(this.diagnosticLastProgressAt).toISOString(),
+    };
+  }
+
+  private markDiagnosticStage(stage: string, commandId: ID | null = null): void {
+    this.diagnosticStage = stage;
+    this.diagnosticCommandId = commandId;
+    this.diagnosticStageStartedAt = Date.now();
+    this.diagnosticLastProgressAt = this.diagnosticStageStartedAt;
+    recordSyncDiagnosticEvent({ type: 'sync_diagnostic_stage', stage, commandId, timestamp: new Date(this.diagnosticStageStartedAt).toISOString() } as any);
+  }
   public onAuthoritativeReset?: () => void;
   public onDeltaApplied?: (change: ChangeLogEntry, tx?: IDBTransaction) => Promise<void> | void;
   /** Reconcile server-canonical identifiers before dependent outbox commands are scheduled. */
@@ -715,6 +737,7 @@ export class SyncEngine {
     }
 
     this.isSyncing = true;
+    this.markDiagnosticStage('sync.start');
     const activeAdminId = getActiveAdminIdForSync();
     const assertSyncAccount = async () => {
       if (!activeAdminId || getActiveAdminIdForSync() !== activeAdminId) {
@@ -755,6 +778,7 @@ export class SyncEngine {
       // keep the local dataset authoritative and block both push and pull until the
       // user explicitly performs Local -> Online replacement. Keep this read inside
       // the try/finally so an IndexedDB failure cannot leave the engine permanently locked.
+      this.markDiagnosticStage('sync.read_cloud_reset_state');
       const cloudResetState = await localDb.getSyncState('global');
       if (cloudResetState?.cloudResetPending || cloudResetState?.status === 'INITIALIZING') {
         // An interrupted or active bootstrap is a hard local barrier. Never run
@@ -764,6 +788,7 @@ export class SyncEngine {
       }
 
       // 0. Preflight Pull & Reset Generation Reconciliation (Must run before pushing outbox commands)
+      this.markDiagnosticStage('sync.read_local_sync_state');
       const syncState = (await localDb.getSyncState('global')) || {
         table: 'global',
         lastAppliedChangeSequence: 0,
@@ -775,6 +800,7 @@ export class SyncEngine {
 
       let pullRes;
       try {
+        this.markDiagnosticStage('sync.preflight_pull');
         pullRes = await pullForActiveAccount(syncState.lastAppliedChangeSequence);
       } catch (pullTransportErr) {
         if (String((pullTransportErr as any)?.message || pullTransportErr).includes('ACTIVE_ACCOUNT_CHANGED_DURING_SYNC')) throw pullTransportErr;
@@ -1058,6 +1084,7 @@ export class SyncEngine {
       // Running this inside the scheduler loop would immediately re-queue a
       // command that just failed and erase its failure evidence before the UI
       // or repair flow can inspect it.
+      this.markDiagnosticStage('outbox.resume_interrupted_commands');
       await this.resumePendingOutbox(activeAdminId, commandIds);
 
       // 1. Dependency-aware execution of Outbox commands
@@ -1066,9 +1093,11 @@ export class SyncEngine {
       const processedInCycle = new Set<ID>();
 
       while (true) {
+        this.markDiagnosticStage('outbox.read_sync_state');
         const currentSyncState = await localDb.getSyncState('global');
         const activeServerGen = currentSyncState?.resetGeneration !== undefined ? currentSyncState.resetGeneration : -1;
 
+        this.markDiagnosticStage('outbox.read_queue');
         const rawOutboxItems = (await localDb.listOutbox()).filter(item => Boolean(activeAdminId) && item.actorAdminId === activeAdminId);
         for (const item of rawOutboxItems) {
           if (commandIds && !commandIds.has(item.commandId)) continue;
@@ -1150,6 +1179,7 @@ export class SyncEngine {
           }
         }
 
+        this.markDiagnosticStage('outbox.read_queue_for_scheduler');
         const outboxItems = (await localDb.listOutbox()).filter(item => Boolean(activeAdminId) && item.actorAdminId === activeAdminId);
         const paymentHistoryByCommandId = new Map<string, SyncHistoryRecord | null>();
         await Promise.all(outboxItems
@@ -1240,6 +1270,7 @@ export class SyncEngine {
           break;
         }
 
+        this.markDiagnosticStage('outbox.schedule_dependencies');
         const scheduleResult = await scheduler.schedule(
           candidates,
           outboxItems,
@@ -1444,6 +1475,7 @@ export class SyncEngine {
         }
         processedInCycle.add(item.commandId);
 
+        this.markDiagnosticStage('command.read_history', item.commandId);
         let history = await localDb.getHistoryByCommandId(item.commandId);
         const now = new Date().toISOString();
         const currentAttempts = history?.attemptCount !== undefined ? history.attemptCount : (item.retryCount || 0);
@@ -1477,6 +1509,7 @@ export class SyncEngine {
         item.status = 'syncing';
         // Never persist a BIN, even while an RPC is in flight. Keep only a
         // non-secret marker so an interrupted attempt asks for fresh authorization.
+        this.markDiagnosticStage('command.persist_attempting', item.commandId);
         await this.persistCommandState({
           ...item,
           payload: redactBinCredentialFromPayload(item.payload),
@@ -1519,7 +1552,9 @@ export class SyncEngine {
           }
           // Revalidate the authoritative Supabase session immediately before
           // each command dispatch; the server independently enforces the actor ID.
+          this.markDiagnosticStage('command.verify_account_before_rpc', item.commandId);
           await assertSyncAccount();
+          this.markDiagnosticStage('command.rpc_in_flight', item.commandId);
           const res = await this.transport.pushCommand({
             commandId: item.commandId,
             commandType: item.commandType,
@@ -1574,7 +1609,8 @@ export class SyncEngine {
             history.failureStage = undefined;
             history.retryEligible = undefined;
             history.updatedAt = new Date().toISOString();
-            await this.persistCommandState(item, history);
+            this.markDiagnosticStage('command.persist_success', item.commandId);
+          await this.persistCommandState(item, history);
             pushedCount++;
 
             syncEventEmitter.emit({
@@ -1645,6 +1681,7 @@ export class SyncEngine {
                 ? 'CONFLICT'
                 : 'FAILED';
             history.updatedAt = new Date().toISOString();
+            this.markDiagnosticStage('command.persist_failure', item.commandId);
             await this.persistCommandState(
               item,
               history,
@@ -1807,6 +1844,7 @@ export class SyncEngine {
             });
           }
         } finally {
+          this.markDiagnosticStage('command.cleanup_credentials', item.commandId);
           // Credentials are single-attempt, memory-only values. Any retry must
           // obtain a fresh user authorization; the Outbox never contains the BIN.
           clearTransientBinCredential(item.commandId, item.actorAdminId);
@@ -1818,6 +1856,7 @@ export class SyncEngine {
       // before the cycle is considered fully synchronized. If this pull fails,
       // successful commands remain accepted and the next cycle retries the pull.
       try {
+        this.markDiagnosticStage('sync.final_authoritative_pull');
         let finalState = await localDb.getSyncState('global');
         let finalCursor = finalState?.lastAppliedChangeSequence ?? 0;
         let finalPull = await pullForActiveAccount(finalCursor);
@@ -1954,6 +1993,7 @@ export class SyncEngine {
       throw syncError;
     } finally {
       this.isSyncing = false;
+      this.markDiagnosticStage('sync.finished');
     }
   }
 }
