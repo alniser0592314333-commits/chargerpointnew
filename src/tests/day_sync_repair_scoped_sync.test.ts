@@ -8,7 +8,7 @@ import {
   SyncPullResponse,
 } from '../infrastructure/sync/syncEngine';
 import { initializeCanonicalSyncState, setTestAppAuthSession } from './utils/testSetup';
-import { createDayRepairSnapshot, findPendingUnsupportedDayOrderCommands, hasAcceptedDayCreatorEvidence, isExplicitlyOpenBusinessDay, isMissingDayCommand, isOrderCreationCommand, matchesExpectedOrderItems, orderIdForCommand, resolveRepairDayId, resolveRepairOrderId, shouldVerifyOnlyRepairOrder } from '../infrastructure/sync/dayRepairService';
+import { createDayRepairSnapshot, findPendingUnsupportedDayOrderCommands, hasAcceptedDayCreatorEvidence, isDayRepairOrderCommand, isExplicitlyOpenBusinessDay, isMissingDayCommand, isOrderCreationCommand, isSafeDayRepairItemUpdate, matchesExpectedOrderItems, orderIdForCommand, resolveRepairDayId, resolveRepairOrderId, shouldVerifyOnlyRepairOrder } from '../infrastructure/sync/dayRepairService';
 
 describe('Day repair scoped synchronization', () => {
   it('creates a stable repair snapshot and detects changed order item data', () => {
@@ -178,11 +178,44 @@ describe('Day repair scoped synchronization', () => {
     await localDb.saveOutbox(make('create-order', 'CREATE_ORDER', 'orders', 'order-1', { id: 'order-1' }));
     await localDb.saveOutbox(make('deliver-item', 'DELIVER_ORDER_ITEM', 'order_items', 'item-1', { orderId: 'order-1', itemId: 'item-1' }));
     await localDb.saveOutbox(make('cancel-order', 'CANCEL_ORDER', 'orders', 'order-1', { orderId: 'order-1' }));
+    await localDb.saveOutbox(make('safe-charger-update', 'UPDATE_ORDER_ITEM', 'order_items', 'item-1', {
+      id: 'item-1', itemId: 'item-1', orderItemId: 'item-1', orderId: 'order-1',
+      deviceTypeId: 'device-1', hasCharger: false, expectedVersion: 1, resetGeneration: 49,
+    }));
     await localDb.saveOutbox(make('unrelated', 'UPDATE_ORDER', 'orders', 'order-2', { orderId: 'order-2' }));
     await localDb.saveOutbox(make('payment', 'CREATE_PAYMENT', 'payments', 'payment-1', { orderId: 'order-1' }));
 
     const pending = await findPendingUnsupportedDayOrderCommands(['order-1'], 'admin_test_session');
     expect(pending.map(item => item.commandId).sort()).toEqual(['cancel-order', 'deliver-item']);
+  });
+
+  it('allows only a versioned charger-selection item update in day repair', () => {
+    const safeUpdate = {
+      commandId: 'safe-update',
+      commandType: 'UPDATE_ORDER_ITEM',
+      aggregateType: 'order_items',
+      aggregateId: 'order-1',
+      payload: {
+        id: '11111111-1111-4111-8111-111111111111',
+        itemId: '11111111-1111-4111-8111-111111111111',
+        orderItemId: '11111111-1111-4111-8111-111111111111',
+        orderId: '22222222-2222-4222-8222-222222222222',
+        deviceTypeId: '33333333-3333-4333-8333-333333333333',
+        hasCharger: false,
+        expectedVersion: 1,
+        resetGeneration: 49,
+      },
+    } as any;
+    expect(isSafeDayRepairItemUpdate(safeUpdate)).toBe(true);
+    expect(isDayRepairOrderCommand(safeUpdate)).toBe(true);
+    expect(isSafeDayRepairItemUpdate({
+      ...safeUpdate,
+      payload: { ...safeUpdate.payload, manualPriceMinor: 150 },
+    })).toBe(false);
+    expect(isSafeDayRepairItemUpdate({
+      ...safeUpdate,
+      payload: { ...safeUpdate.payload, status: 'delivered' },
+    })).toBe(false);
   });
 
   it('keeps payment, ledger, delivery, and unrelated commands outside day repair scope', () => {
