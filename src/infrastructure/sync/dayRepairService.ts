@@ -491,7 +491,7 @@ export const syncPendingDayOrderCommands = async (
     item.status !== 'accepted'
   );
   if (commands.length > 0) {
-    await globalSyncBridge.requestManualSync(commands.map(item => item.commandId), 60000);
+    await globalSyncBridge.requestManualSync(commands.map(item => item.commandId), 60000, true);
   }
 };
 
