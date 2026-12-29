@@ -14,6 +14,7 @@ export function isMissingBusinessDayRecoveryItem(
   command: OutboxRecord,
   history?: Pick<SyncHistoryRecord, 'errorMessage' | 'errorClass'> | null,
 ): boolean {
+  if (!['CREATE_ORDER', 'ADD_ORDER_ITEM'].includes(command.commandType)) return false;
   if (command.status === 'accepted' || command.status === 'syncing') return false;
   const error = [command.lastError, history?.errorMessage, history?.errorClass].map(value => String(value || '')).join(' ').trim();
   const payload = command.payload && typeof command.payload === 'object' && !Array.isArray(command.payload)
