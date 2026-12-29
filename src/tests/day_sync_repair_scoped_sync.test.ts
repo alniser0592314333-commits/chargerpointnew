@@ -39,21 +39,24 @@ describe('Day repair scoped synchronization', () => {
       return { data: null, error: new Error('Unexpected RPC: ' + String(name)) } as any;
     });
 
-    await verifyDayRepairOrders([
-      {
-        orderId: 'order-1', expectedDayId: 'day-1',
-        expectedItems: [{ id: 'item-1', deviceTypeId: 'device-1', totalPriceMinor: 100, hasCharger: true }],
-      },
-      {
-        orderId: 'order-2', expectedDayId: 'day-1',
-        expectedItems: [{ id: 'item-2', deviceTypeId: 'device-1', totalPriceMinor: 150, hasCharger: false }],
-      },
-    ], 'admin_test_session');
+    try {
+      await verifyDayRepairOrders([
+        {
+          orderId: 'order-1', expectedDayId: 'day-1',
+          expectedItems: [{ id: 'item-1', deviceTypeId: 'device-1', totalPriceMinor: 100, hasCharger: true }],
+        },
+        {
+          orderId: 'order-2', expectedDayId: 'day-1',
+          expectedItems: [{ id: 'item-2', deviceTypeId: 'device-1', totalPriceMinor: 150, hasCharger: false }],
+        },
+      ], 'admin_test_session');
 
-    const names = rpcSpy.mock.calls.map(([name]) => String(name));
-    expect(names.filter(name => name === 'begin_sync_bootstrap')).toHaveLength(2);
-    expect(names.filter(name => name === 'read_sync_bootstrap_page')).toHaveLength(2);
-    rpcSpy.mockRestore();
+      const names = rpcSpy.mock.calls.map(([name]) => String(name));
+      expect(names.filter(name => name === 'begin_sync_bootstrap')).toHaveLength(2);
+      expect(names.filter(name => name === 'read_sync_bootstrap_page')).toHaveLength(2);
+    } finally {
+      rpcSpy.mockRestore();
+    }
   });
 
   it('creates a stable repair snapshot and detects changed order item data', () => {
