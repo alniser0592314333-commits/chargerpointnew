@@ -9,6 +9,8 @@ import { Button } from '../ui/Button';
 
 type CleanupSnapshot = {
   outbox: number;
+  acceptedOutbox: number;
+  unsafeOutbox: number;
   mutationSnapshots: number;
   overlays: number;
   history: number;
@@ -37,6 +39,8 @@ export const SyncEngineCleanup: React.FC = () => {
       ]);
       setSnapshot({
         outbox: outbox.length,
+        acceptedOutbox: outbox.filter(item => item.status === 'accepted' && Boolean(item.serverProcessedAt)).length,
+        unsafeOutbox: outbox.filter(item => item.status !== 'accepted' || !item.serverProcessedAt).length,
         mutationSnapshots: snapshots.length,
         overlays: overlays.length,
         history: history.length,
@@ -53,14 +57,14 @@ export const SyncEngineCleanup: React.FC = () => {
 
   const blockedReason = !snapshot
     ? (ar ? 'تعذّر قراءة حالة المحرك.' : 'Could not inspect the engine.')
-    : snapshot.outbox > 0
-      ? (ar ? 'يوجد أوامر في طابور الإرسال. يجب مزامنتها أو مصالحتها أولاً.' : 'The Outbox is not empty. Sync or reconcile its commands first.')
+    : snapshot.unsafeOutbox > 0
+      ? (ar ? 'يوجد أوامر غير مؤكدة أو لم يثبت قبولها على الخادم. يجب مزامنتها أو مصالحتها أولاً.' : 'Unverified or unresolved Outbox commands remain. Sync or reconcile them first.')
       : snapshot.mutationSnapshots > 0
         ? (ar ? 'توجد لقطات تراجع مرتبطة بعمليات؛ لن نحذفها.' : 'Mutation recovery snapshots still exist; they will not be removed.')
         : snapshot.overlays > 0
           ? (ar ? 'توجد تغييرات تفاؤلية غير محسومة؛ لن نحذفها.' : 'Unresolved optimistic overlays still exist; they will not be removed.')
-          : ['INITIALIZING', 'CLOUD_RESET_PENDING', 'RECONCILIATION_REQUIRED'].includes(snapshot.syncState)
-            ? (ar ? 'المحرك في حالة مصالحة أو تهيئة؛ أكملها أولاً.' : 'The engine is reconciling or initializing; finish that first.')
+          : snapshot.syncState !== 'READY'
+            ? (ar ? 'يجب أن تكون آخر مزامنة مكتملة وحالة المحرك READY قبل التنظيف.' : 'The last sync must be complete and the engine state must be READY before cleanup.')
             : '';
 
   const runCleanup = async () => {
@@ -78,7 +82,7 @@ export const SyncEngineCleanup: React.FC = () => {
         localDb.listOverlays(),
         localDb.getSyncState('global'),
       ]);
-      if (outbox.length || snapshots.length || overlays.length) {
+      if (outbox.some(item => item.status !== 'accepted' || !item.serverProcessedAt) || snapshots.length || overlays.length || state?.status !== 'READY' || state?.reconciliationRequired || state?.cloudResetPending) {
         throw new Error(ar
           ? 'تغيرت حالة المحرك أثناء الفحص. أوقفنا التنظيف لحماية العمليات.'
           : 'Engine state changed during preflight. Cleanup was stopped to protect operations.');
@@ -90,12 +94,13 @@ export const SyncEngineCleanup: React.FC = () => {
       // Preserve the authoritative pull cursor and reset generation. They are
       // safety checkpoints, not disposable cache; zeroing them would trigger a
       // full replay and could disturb the local read model.
+      await localDb.deleteVerifiedAcceptedOutbox(outbox.map(item => item.commandId));
       await localDb.clearSyncHistory();
       globalSyncEngine.resetRuntimeDiagnosticsWhenIdle();
       clearSyncDiagnosticJournal();
       setMessage(ar
-        ? 'تم تنظيف سجل المزامنة والتشخيص. حُفظت بيانات التطبيق ونقاط التحقق الآمنة.'
-        : 'Sync history and diagnostics were cleaned. App data and safety checkpoints were preserved.');
+        ? 'تم تنظيف المحرك. حُذفت فقط سجلات Outbox التي ثبت قبولها بعد المزامنة النهائية، ونُظّف السجل والتشخيص. بقيت بيانات التطبيق ونقاط التحقق محفوظة.'
+        : 'Engine cleanup completed. Only Outbox entries proven accepted after final sync were removed; history and diagnostics were cleared. App data and safety checkpoints were preserved.');
       await inspect();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -125,6 +130,8 @@ export const SyncEngineCleanup: React.FC = () => {
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {[
             [ar ? 'أوامر Outbox' : 'Outbox commands', snapshot.outbox],
+            [ar ? 'مقبولة ومؤكدة' : 'Verified accepted', snapshot.acceptedOutbox],
+            [ar ? 'غير محسومة' : 'Unresolved', snapshot.unsafeOutbox],
             [ar ? 'لقطات الاستعادة' : 'Recovery snapshots', snapshot.mutationSnapshots],
             [ar ? 'الطبقات التفاؤلية' : 'Optimistic overlays', snapshot.overlays],
             [ar ? 'سجل المزامنة' : 'Sync history', snapshot.history],
