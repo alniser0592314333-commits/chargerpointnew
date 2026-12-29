@@ -50,11 +50,22 @@ export const restoreMissingBusinessDayOnServer = async (
   }
 
   const outbox = await localDb.listOutbox();
+  const isFinancialCommand = (item: OutboxRecord): boolean => {
+    const aggregateType = String(item.aggregateType || '').toLowerCase();
+    return ['payments', 'payment', 'payment_allocations', 'paymentallocations', 'financial_ledger', 'financialledger'].includes(aggregateType)
+      || /PAYMENT|LEDGER/i.test(item.commandType);
+  };
   const foreignReference = outbox.some(item => {
-    if (item.actorAdminId === expectedAdminId) return false;
+    if (item.actorAdminId === expectedAdminId || isFinancialCommand(item)) return false;
     const payload = (item.payload || {}) as any;
-    return ['OPEN_DAY', 'CREATE_BUSINESS_DAY'].includes(item.commandType) &&
-      String(payload.id || payload.businessDayId || payload.business_day_id || item.aggregateId || '') === originalDayId;
+    const explicitDayReference = [payload.dayId, payload.day_id, payload.businessDayId, payload.business_day_id]
+      .some(value => String(value || '') === originalDayId);
+    const isDayCommand = ['OPEN_DAY', 'CREATE_BUSINESS_DAY', 'CLOSE_DAY', 'CLOSE_BUSINESS_DAY', 'UPDATE_BUSINESS_DAY'].includes(item.commandType);
+    const isDayAggregate = ['business_days', 'businessdays'].includes(String(item.aggregateType || '').toLowerCase());
+    const aggregateReference = (isDayCommand || isDayAggregate) && String(item.aggregateId || '') === originalDayId;
+    const payloadIdReference = isDayCommand &&
+      String(payload.id || payload.businessDayId || payload.business_day_id || '') === originalDayId;
+    return explicitDayReference || aggregateReference || payloadIdReference;
   });
   if (foreignReference) throw new Error('BUSINESS_DAY_ID_CROSSES_ACCOUNT_BOUNDARY');
 
@@ -75,6 +86,7 @@ export const restoreMissingBusinessDayOnServer = async (
     commandType: item.commandType,
     aggregateId: item.aggregateId || null,
     resetGeneration: item.resetGeneration ?? null,
+    expectedVersion: item.expectedVersion ?? null,
     payload: item.payload || {},
   }));
 
