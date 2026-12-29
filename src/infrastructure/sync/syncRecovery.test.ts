@@ -127,10 +127,17 @@ describe('shared missing business-day recovery classification', () => {
       createdAt: '2026-12-19T09:10:12.000Z',
     } as OutboxRecord;
 
-    expect(isMissingBusinessDayRecoveryItem(command, {
+    expect(isMissingBusinessDayRecoveryItem({
+      ...command,
+      lastError: 'Waiting for dependencies: prior-command',
+    } as OutboxRecord, {
       errorMessage: 'Business day not found',
       errorClass: 'MISSING_BUSINESS_DAY',
     } as SyncHistoryRecord)).toBe(true);
+    expect(isMissingBusinessDayRecoveryItem({
+      ...command,
+      lastError: 'Business day not found or closed',
+    } as OutboxRecord)).toBe(true);
     expect(isMissingBusinessDayRecoveryItem({
       ...command,
       status: 'blocked',
