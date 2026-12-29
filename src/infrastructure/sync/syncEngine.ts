@@ -1180,7 +1180,9 @@ export class SyncEngine {
         }
 
         this.markDiagnosticStage('outbox.read_queue_for_scheduler');
-        const outboxItems = (await localDb.listOutbox()).filter(item => Boolean(activeAdminId) && item.actorAdminId === activeAdminId);
+        // Reuse the just-read queue snapshot. Quarantine writes above mutate these
+        // same in-memory records, so a second full Outbox read adds no new state.
+        const outboxItems = rawOutboxItems;
         const paymentHistoryByCommandId = new Map<string, SyncHistoryRecord | null>();
         await Promise.all(outboxItems
           .filter(item => isPaymentOutboxCommandType(item.commandType))
@@ -1439,8 +1441,11 @@ export class SyncEngine {
           break;
         }
 
-        // D. Pick the highest priority ready command
-        const item = scheduleResult.ready[0];
+        // D. Process every command that is already dependency-ready, in priority/FIFO
+        // order. Dependencies that are not yet accepted are absent from this batch
+        // and will be reconsidered on the next scheduler pass.
+        for (const item of scheduleResult.ready) {
+          if (processedInCycle.has(item.commandId)) continue;
 
         if (previouslyBlocked.has(item.commandId) || item.status === 'blocked') {
           item.status = 'pending';
@@ -1871,6 +1876,7 @@ export class SyncEngine {
           // Credentials are single-attempt, memory-only values. Any retry must
           // obtain a fresh user authorization; the Outbox never contains the BIN.
           clearTransientBinCredential(item.commandId, item.actorAdminId);
+        }
         }
       }
 
