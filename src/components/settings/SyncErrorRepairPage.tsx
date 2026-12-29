@@ -221,6 +221,8 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
     if (!day || !day.date || !online || busyDayId) return;
     setBusyDayId(dayId);
     const releaseBackgroundSync = globalSyncBridge.suspendBackgroundSync();
+    let activeOrderId: string | null = null;
+    setDays(current => current.map(item => item.dayId === dayId ? { ...item, syncing: true, expanded: true } : item));
     try {
       // A stalled background cycle must never leave the repair spinner running forever.
       await globalSyncBridge.waitForIdle(15000);
@@ -311,6 +313,13 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       for (const order of ordered) {
         if (String(order.status || '').toLowerCase() === 'cancelled') continue;
         if (!order.items.length) throw new Error('الطلب ' + order.orderNumber + ' لا يحتوي عناصر محلية قابلة للتحقق؛ أوقفنا الإصلاح.');
+        activeOrderId = order.id;
+        setDays(current => current.map(item => item.dayId === dayId ? {
+          ...item,
+          orders: item.orders.map(candidate => candidate.id === order.id
+            ? { ...candidate, state: 'syncing', shortStatus: ar ? 'جارٍ إرسال الطلب والتحقق منه' : 'Sending and verifying order', error: undefined }
+            : candidate),
+        } : item));
         await syncAndVerifyDayOrder({
           orderId: order.id,
           expectedDayId: canonicalDayId,
@@ -321,6 +330,13 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
             hasCharger: item.hasCharger === true,
           })),
         }, adminId);
+        setDays(current => current.map(item => item.dayId === dayId ? {
+          ...item,
+          orders: item.orders.map(candidate => candidate.id === order.id
+            ? { ...candidate, state: 'synced', shortStatus: ar ? 'تم التحقق من الطلب وعناصره على الخادم' : 'Order and items verified on server' }
+            : candidate),
+        } : item));
+        activeOrderId = null;
       }
 
       const verifiedSessionAfterSync = await authService.getCurrentSession();
@@ -335,9 +351,20 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       window.alert(ar ? 'اكتمل إصلاح اليوم والتحقق من طلباته وعناصرها على الخادم.' : 'Day repair completed and its orders and items were verified on the server.');
       onOpenDay(canonicalDayId, dayId);
     } catch (error: any) {
-      window.alert(error?.message || 'تعذر إكمال إصلاح اليوم.');
+      const message = error?.message || 'تعذر إكمال إصلاح اليوم.';
+      setDays(current => current.map(item => item.dayId === dayId ? {
+        ...item,
+        reason: message,
+        orders: activeOrderId
+          ? item.orders.map(candidate => candidate.id === activeOrderId
+            ? { ...candidate, state: 'failed', shortStatus: ar ? 'فشل الإصلاح' : 'Repair failed', error: message }
+            : candidate)
+          : item.orders,
+      } : item));
+      window.alert(message);
     } finally {
       releaseBackgroundSync();
+      setDays(current => current.map(item => item.dayId === dayId ? { ...item, syncing: false } : item));
       setBusyDayId(null);
       void loadDays();
     }
