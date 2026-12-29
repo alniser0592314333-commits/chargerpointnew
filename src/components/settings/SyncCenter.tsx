@@ -1791,13 +1791,7 @@ export const SyncCenter: React.FC<{ view?: 'management' | 'queue' | 'diagnostics
           
           {/* Top Control Action Bar */}
           {view === 'actions' && <>
-          <div className="flex flex-col gap-3 py-3 border-y border-gray-200/70 dark:border-[#24483f]/70 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-gray-700 dark:text-[#daf1de]">
-                {locale === 'ar' ? 'إجراءات المزامنة السريعة:' : 'Quick Sync Actions:'}
-              </span>
-            </div>
-
+          <div className="flex flex-wrap gap-2 py-3 border-y border-gray-200/70 dark:border-[#24483f]/70">
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 type="button"
