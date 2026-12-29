@@ -7,6 +7,8 @@ export interface DayRepairOrderCheck {
   orderId: string;
   expectedDayId: string;
   expectedItems: Array<{ id: string; deviceTypeId?: string; totalPriceMinor: number; hasCharger: boolean }>;
+  expectedStatus?: string;
+  allowEmptyItems?: boolean;
 }
 
 const unwrap = (value: any) => Array.isArray(value) ? value[0] : value;
@@ -374,7 +376,8 @@ export const shouldVerifyOnlyRepairOrder = (completedOrderIds: unknown, orderId:
 export const matchesExpectedOrderItems = (
   serverRows: any[],
   orderId: string,
-  expectedItems: Array<{ id: string; deviceTypeId?: string; totalPriceMinor: number; hasCharger: boolean }>
+  expectedItems: Array<{ id: string; deviceTypeId?: string; totalPriceMinor: number; hasCharger: boolean }>,
+  allowEmptyItems = false
 ): boolean => {
   const actualItems = serverRows.filter(row =>
     String(row.order_id || row.orderId || '') === orderId &&
@@ -383,7 +386,7 @@ export const matchesExpectedOrderItems = (
   );
   const actualItemsById = new Map(actualItems.map(row => [String(row.id || ''), row]));
   const expectedItemsById = new Map(expectedItems.map(item => [item.id, item]));
-  return expectedItems.length > 0 &&
+  return (expectedItems.length > 0 || (allowEmptyItems && actualItems.length === 0)) &&
     actualItems.length === expectedItems.length &&
     actualItemsById.size === expectedItems.length &&
     expectedItemsById.size === expectedItems.length &&
@@ -431,7 +434,10 @@ export const syncAndVerifyDayOrder = async (
     throw new Error('تغير الحساب بعد قراءة نتيجة الخادم؛ لم نعتمد نتيجة التحقق.');
   }
   const serverOrder = serverOrders.find(row => String(row.id) === order.orderId && !row.deleted_at && !row.deletedAt);
-  const itemSetMatches = matchesExpectedOrderItems(serverItems, order.orderId, order.expectedItems);
+  const itemSetMatches = matchesExpectedOrderItems(serverItems, order.orderId, order.expectedItems, order.allowEmptyItems === true);
+  const expectedStatus = String(order.expectedStatus || '').toLowerCase();
+  const actualStatus = String(serverOrder?.status || '').toLowerCase();
+  const statusMatches = !expectedStatus || actualStatus === expectedStatus;
   const latestOutbox = await localDb.listOutbox();
   const latestCommands = latestOutbox.filter(item =>
     item.actorAdminId === expectedAdminId &&
@@ -440,14 +446,16 @@ export const syncAndVerifyDayOrder = async (
   );
   const unresolved = latestCommands.filter(item => item.status !== 'accepted');
   const serverOrderDayId = String(serverOrder?.day_id || serverOrder?.dayId || '');
-  if (!serverOrder || serverOrderDayId !== order.expectedDayId || !itemSetMatches || unresolved.length > 0) {
+  if (!serverOrder || serverOrderDayId !== order.expectedDayId || !itemSetMatches || !statusMatches || unresolved.length > 0) {
     const details = !serverOrder
       ? 'لم يظهر الطلب في قاعدة البيانات.'
       : serverOrderDayId !== order.expectedDayId
         ? 'الطلب موجود على الخادم لكنه مرتبط بيوم عمل مختلف.'
         : !itemSetMatches
         ? 'معرّفات عناصر الطلب أو أسعارها أو بيانات الشاحن لا تطابق البيانات المحلية.'
-        : 'بقيت أوامر إنشاء غير مقبولة: ' + unresolved.map(item => item.commandType + ' (' + item.status + ')').join('، ');
+        : !statusMatches
+          ? 'حالة الطلب على الخادم لا تطابق الحالة المحلية المتوقعة.'
+          : 'بقيت أوامر إنشاء غير مقبولة: ' + unresolved.map(item => item.commandType + ' (' + item.status + ')').join('، ');
     throw new Error(details);
   }
 };
