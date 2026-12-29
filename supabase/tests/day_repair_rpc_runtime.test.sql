@@ -95,7 +95,7 @@ BEGIN
       ))
     )
   );
-  IF v_result->>'success' <> 'true' THEN
+  IF v_result->>'success' IS DISTINCT FROM 'true' THEN
     RAISE EXCEPTION 'Expected repair with superseded creator: %',v_result;
   END IF;
   IF NOT EXISTS (
