@@ -4,7 +4,7 @@ import { localDb, OutboxRecord } from '../../infrastructure/localDb/localDb';
 import { authService } from '../../services/auth/authService';
 import { globalSyncBridge } from '../../infrastructure/sync/syncBridge';
 import { getOrdersForDay, reconcileAcceptedBusinessDay } from '../pages/dayOrdersStore';
-import { createDayRepairSnapshot, getPayloadDayId, isExplicitlyOpenBusinessDay, isMissingDayCommand, isOrderCreationCommand, readAuthoritativeSyncCollection, resolveRepairDayId, resolveRepairOrderId, restoreMissingBusinessDayOnServer, syncAndVerifyDayOrder } from '../../infrastructure/sync/dayRepairService';
+import { createDayRepairSnapshot, getPayloadDayId, isExplicitlyOpenBusinessDay, isMissingDayCommand, isOrderCreationCommand, readAuthoritativeSyncCollection, resolveRepairDayId, resolveRepairOrderId, findPendingUnsupportedDayOrderCommands, restoreMissingBusinessDayOnServer, syncAndVerifyDayOrder } from '../../infrastructure/sync/dayRepairService';
 import { useI18n } from '../../i18n/i18nContext';
 import { Button } from '../ui/Button';
 
@@ -367,6 +367,19 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       updateRepairStep('link', 'done', ar
         ? 'تم اعتماد معرّف اليوم وربط جميع الطلبات المحلية المحددة به؛ العدد ' + ordered.length + '.'
         : 'All ' + ordered.length + ' selected local orders are linked to the canonical day.');
+
+      const unsupportedMutations = await findPendingUnsupportedDayOrderCommands(
+        ordered.map(order => order.id),
+        adminId
+      );
+      if (unsupportedMutations.length > 0) {
+        const details = unsupportedMutations
+          .map(item => item.commandType + ' [' + item.status + ']')
+          .join('، ');
+        throw new Error(ar
+          ? 'وجدنا أوامر تعديل أو إلغاء أو تسليم معلّقة داخل طلبات هذا اليوم (' + details + '). لم نعتبر اليوم مكتملاً؛ هذه الأوامر قد تحتاج BIN أو لها أثر مالي، ولن نرسلها ضمن إصلاح إنشاء الطلبات.'
+          : 'Pending order mutations were found (' + details + '). The day will not be marked complete; these commands may require BIN or have financial side effects and are not sent by the structural day-repair worker.');
+      }
 
       // One button now performs the complete safe sequence: open/confirm day,
       // send each order's own dependency chain, then verify server order + items.
