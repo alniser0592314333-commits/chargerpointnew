@@ -1800,8 +1800,11 @@ export const SyncCenter: React.FC<{ view?: 'management' | 'queue' | 'diagnostics
         </div>
       </div>
 
-      {/* Flat synchronization status section */}
-      <SyncRepairPanel records={outboxRecords} historyRecords={historyRecords} adminId={activeAdminId} locale={locale} online={isOnline} busy={isSyncing} onRepairAll={() => handleRepairAll()} onRecoverDay={handleRecoverMissingBusinessDay} onAuthorizeBin={handleProvideBinForCommands} onExportDiagnostics={handleExportDiagnostics} />
+      <div className="divide-y divide-gray-200/70 border-y border-gray-200/70 dark:divide-[#24483f]/70 dark:border-[#24483f]/70">
+        <button type="button" onClick={() => onNavigate?.('/app/sync/queue')} className="flex w-full items-center justify-between gap-3 py-4 text-start text-sm text-gray-800 transition-colors hover:text-emerald-700 dark:text-[#daf1de] dark:hover:text-[#a9d4b2]"><span>{locale === 'ar' ? 'طابور المزامنة' : 'Sync queue'} <span className="ms-2 text-xs text-gray-500">{pendingCount + blockedCount + failedCount}</span></span><span aria-hidden="true">{isRTL ? '‹' : '›'}</span></button>
+        {isSuperAdmin && <button type="button" onClick={() => onNavigate?.('/app/sync/diagnostics')} className="flex w-full items-center justify-between gap-3 py-4 text-start text-sm text-gray-800 transition-colors hover:text-emerald-700 dark:text-[#daf1de] dark:hover:text-[#a9d4b2]"><span>{locale === 'ar' ? 'تشخيصات المطورين' : 'Developer diagnostics'}</span><span aria-hidden="true">{isRTL ? '‹' : '›'}</span></button>}
+        {isSuperAdmin && <button type="button" onClick={() => onNavigate?.('/app/sync-repair')} className="flex w-full items-center justify-between gap-3 py-4 text-start text-sm text-gray-800 transition-colors hover:text-emerald-700 dark:text-[#daf1de] dark:hover:text-[#a9d4b2]"><span>{locale === 'ar' ? 'صيانة أخطاء المزامنة' : 'Sync error maintenance'}</span><span aria-hidden="true">{isRTL ? '‹' : '›'}</span></button>}
+      </div>
 
       </>}
 
