@@ -7274,6 +7274,7 @@ export interface UIFinancialsOverviewData {
   totalDebtMinor: number;
   totalCreditMinor: number;
   totalCollectedMinor: number;
+  totalOrdersCount: number;
   totalOrdersValueMinor: number;
 }
 
@@ -7299,6 +7300,7 @@ export const getFinancialsOverviewData = async (): Promise<UIFinancialsOverviewD
     }
   }
 
+  const totalOrdersCount = ordersMap.size;
   let totalOrdersValueMinor = 0;
   for (const itm of itemsMap.values()) {
     totalOrdersValueMinor += itm.totalPriceMinor;
@@ -7308,6 +7310,7 @@ export const getFinancialsOverviewData = async (): Promise<UIFinancialsOverviewD
     totalDebtMinor,
     totalCreditMinor,
     totalCollectedMinor,
+    totalOrdersCount,
     totalOrdersValueMinor,
   };
 };
