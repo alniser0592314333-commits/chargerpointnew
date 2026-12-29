@@ -575,7 +575,6 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
     } catch (error: any) {
       const message = error?.message || 'تعذر إكمال إصلاح اليوم.';
       const syncDiagnostics = globalSyncBridge.getDiagnostics();
-      const failureStage = repairProgressStageFromMessage(message);
       const diagnosticDetail = ' | SYNC_DIAGNOSTICS=' + JSON.stringify(syncDiagnostics);
       const detailedMessage = message + diagnosticDetail;
       setRepairProgress(current => current ? {
