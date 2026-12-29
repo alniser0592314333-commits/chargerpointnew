@@ -323,6 +323,12 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       repairServerProcessedAt = restored.serverProcessedAt;
       dayCreatedByRepair = restored.created;
       supersededDayCommandIds = restored.supersededCommandIds;
+      updateRepairStep('day', 'done', restored.created
+        ? (ar ? 'تم إنشاء اليوم على Supabase وتأكيد أنه مفتوح.' : 'The day was created on Supabase and verified open.')
+        : (ar ? 'اليوم موجود ومفتوح؛ تم اعتماد معرّفه الصحيح دون إعادة فتحه.' : 'The existing open day was confirmed without reopening it.'));
+      updateRepairStep('link', 'active', ar
+        ? 'جارٍ ربط اليوم والطلبات المحلية بمعرّف اليوم المعتمد على الخادم.'
+        : 'Linking the local day and its orders to the server-confirmed canonical ID.');
       await reconcileAcceptedBusinessDay({
         commandId: restored.commandId,
         commandType: 'OPEN_DAY',
@@ -372,10 +378,6 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       if (!isExplicitlyOpenBusinessDay(createdMatches[0])) {
         throw new Error('اليوم موجود على الخادم لكنه مغلق؛ لن نعيد فتحه ولن نرسل الطلبات.');
       }
-      updateRepairStep('day', 'done', restored.created
-        ? (ar ? 'تم إنشاء اليوم على Supabase وتأكيد أنه مفتوح.' : 'The day was created on Supabase and verified open.')
-        : (ar ? 'اليوم موجود ومفتوح؛ تم اعتماد معرّفه الصحيح دون إعادة فتحه.' : 'The existing open day was confirmed without reopening it.'));
-
       if (!canonicalDayId) throw new Error('لم نحصل على معرّف يوم موثوق من الخادم؛ أوقفنا مزامنة الطلبات.');
       const canonicalOrders = await getOrdersForDay(canonicalDayId, ar ? 'ar' : 'en');
       const originalOrderIds = new Set(freshOrders.map(order => order.id));
