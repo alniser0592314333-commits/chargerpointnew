@@ -590,6 +590,17 @@ describe('CENTRAL SYNC BRIDGE + CUSTOMERS PILOT TESTS', () => {
     await expect(waiting).resolves.toBeUndefined();
   });
 
+  it('times out if the bridge is marked busy without publishing an active promise', async () => {
+    (globalSyncBridge as any).isSyncing = true;
+    (globalSyncBridge as any).activeSyncPromise = null;
+    try {
+      await expect(globalSyncBridge.waitForIdle(10)).rejects.toThrow('SYNC_IDLE_TIMEOUT');
+    } finally {
+      (globalSyncBridge as any).isSyncing = false;
+      (globalSyncBridge as any).activeSyncPromise = null;
+    }
+  });
+
   it('does not start a manual sync when the previous cycle misses its idle deadline', async () => {
     const waitSpy = vi.spyOn(globalSyncBridge, 'waitForIdle').mockRejectedValue(new Error('SYNC_IDLE_TIMEOUT'));
     const resumeSpy = vi.spyOn(globalSyncEngine, 'resumePendingOutbox');
