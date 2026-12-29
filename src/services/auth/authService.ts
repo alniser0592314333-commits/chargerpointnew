@@ -206,6 +206,7 @@ export interface AuthService {
   hasPermission(session: UserSession | null, permission: Permission): boolean;
   hasRole(session: UserSession | null, role: UserRole): boolean;
   verifyBin(bin: string): boolean;
+  verifyCurrentAdminBin(bin: string): Promise<{ success: boolean; error: string | null; remainingAttempts?: number; failedAttempts?: number; status?: string }>;
   isSupabaseConfigured(): boolean;
   checkSystemBootstrapped(): Promise<boolean>;
   getAdminProfile(customAuthToken?: string): Promise<AdminProfileResult | null>;
@@ -1199,6 +1200,31 @@ class DefaultAuthService implements AuthService {
     const roleNormalized = String(session.role || '').toUpperCase().replace(/\s+/g, '_');
     if (roleNormalized === 'SUPER_ADMIN') return true;
     return roleNormalized === String(role).toUpperCase().replace(/\s+/g, '_');
+  }
+
+  async verifyCurrentAdminBin(bin: string): Promise<{ success: boolean; error: string | null; remainingAttempts?: number; failedAttempts?: number; status?: string }> {
+    const cleanBin = bin.trim();
+    if (!/^\\d{4,}$/.test(cleanBin)) return { success: false, error: 'WRONG_BIN' };
+    if (!this.isSupabaseConfigured()) return { success: false, error: 'SERVER_BIN_VERIFICATION_REQUIRED' };
+    const session = await this.getSupabaseAuthSession();
+    const token = getSupabaseAuthToken() || session?.access_token;
+    if (!session?.user?.id || !token) return { success: false, error: 'ACTIVE_ADMIN_SESSION_REQUIRED' };
+    try {
+      const result = await rpcVerifyAdminBinWithTracking(cleanBin, token);
+      if (result.success) return { success: true, error: null, status: result.status };
+      if (result.isTechnicalError || result.status === 'ERROR') {
+        return { success: false, error: 'BIN_VERIFICATION_UNAVAILABLE', status: result.status };
+      }
+      return {
+        success: false,
+        error: result.is_locked || result.status === 'LOCKED' ? 'BIN_LOCKED_FROZEN' : 'WRONG_BIN',
+        remainingAttempts: result.remaining_attempts,
+        failedAttempts: result.failed_attempts,
+        status: result.status,
+      };
+    } catch {
+      return { success: false, error: 'BIN_VERIFICATION_UNAVAILABLE' };
+    }
   }
 
   verifyBin(bin: string): boolean {

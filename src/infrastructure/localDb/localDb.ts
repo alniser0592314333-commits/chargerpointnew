@@ -199,9 +199,23 @@ export interface OptimisticOverlayRecord {
   status: 'PENDING' | 'ACCEPTED' | 'REJECTED';
 }
 
+
+export interface SyncEngineRecoveryArchive {
+  archiveId: string;
+  createdAt: string;
+  schemaVersion: 1;
+  outbox: OutboxRecord[];
+  syncHistory: SyncHistoryRecord[];
+  syncState: SyncStateRecord[];
+  mutationSnapshots: MutationSnapshotRecord[];
+  optimisticOverlays: OptimisticOverlayRecord[];
+  diagnosticJournal: Array<{ recordedAt: string; event: unknown }>;
+  counts: { outbox: number; syncHistory: number; syncState: number; mutationSnapshots: number; optimisticOverlays: number; diagnosticJournal: number };
+}
+
 export class IndexedDBLocalDatabase {
   private dbName = 'OrderSystemOfflineDB';
-  private dbVersion = 5;
+  private dbVersion = 6;
   private db: IDBDatabase | null = null;
   private memoryFallback = new Map<string, Map<ID, any>>();
   private memoryOutbox = new Map<ID, OutboxRecord>();
@@ -267,6 +281,9 @@ export class IndexedDBLocalDatabase {
           }
           if (!db.objectStoreNames.contains('optimisticOverlays')) {
             db.createObjectStore('optimisticOverlays', { keyPath: 'commandId' });
+          }
+          if (!db.objectStoreNames.contains('syncEngineArchives')) {
+            db.createObjectStore('syncEngineArchives', { keyPath: 'archiveId' });
           }
         };
       } catch (err) {
@@ -633,6 +650,127 @@ export class IndexedDBLocalDatabase {
       mutationSnapshots: Array.from(this.memoryMutationSnapshots.values()).map(clone),
       optimisticOverlays: Array.from(this.memoryOverlays.values()).map(clone),
     };
+  }
+
+
+  async captureSyncEngineRecoveryArchive(
+    archiveId: string,
+    diagnosticJournal: Array<{ recordedAt: string; event: unknown }> = []
+  ): Promise<SyncEngineRecoveryArchive> {
+    await this.ensureHydrated();
+    if (!archiveId.trim()) throw new Error('SYNC_RECOVERY_ARCHIVE_ID_REQUIRED');
+    const [outbox, syncHistory, mutationSnapshots, optimisticOverlays] = await Promise.all([
+      this.listOutbox(), this.listHistory(), this.listMutationSnapshots(), this.listOverlays(),
+    ]);
+    const syncState = Array.from(this.memorySyncState.values()).map(cloneForRollback);
+    const archive: SyncEngineRecoveryArchive = {
+      archiveId,
+      createdAt: new Date().toISOString(),
+      schemaVersion: 1,
+      outbox: outbox.map(cloneForRollback),
+      syncHistory: syncHistory.map(cloneForRollback),
+      syncState,
+      mutationSnapshots: mutationSnapshots.map(cloneForRollback),
+      optimisticOverlays: optimisticOverlays.map(cloneForRollback),
+      diagnosticJournal: diagnosticJournal.map(cloneForRollback),
+      counts: {
+        outbox: outbox.length,
+        syncHistory: syncHistory.length,
+        syncState: syncState.length,
+        mutationSnapshots: mutationSnapshots.length,
+        optimisticOverlays: optimisticOverlays.length,
+        diagnosticJournal: diagnosticJournal.length,
+      },
+    };
+    return archive;
+  }
+
+  /** Persist a forensic copy of engine-only state outside active sync stores. */
+  async saveSyncEngineRecoveryArchive(archive: SyncEngineRecoveryArchive): Promise<void> {
+    await this.ensureHydrated();
+    if (!this.db || !this.db.objectStoreNames.contains('syncEngineArchives')) {
+      throw new Error('SYNC_RECOVERY_ARCHIVE_STORE_UNAVAILABLE');
+    }
+    const safeArchive = cloneForRollback(archive);
+    await new Promise<void>((resolve, reject) => {
+      try {
+        const tx = this.db!.transaction('syncEngineArchives', 'readwrite');
+        tx.objectStore('syncEngineArchives').put(safeArchive);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error || new Error('SYNC_RECOVERY_ARCHIVE_WRITE_FAILED'));
+        tx.onabort = () => reject(tx.error || new Error('SYNC_RECOVERY_ARCHIVE_WRITE_ABORTED'));
+      } catch (error) { reject(error); }
+    });
+    const verified = await this.getSyncEngineRecoveryArchive(archive.archiveId);
+    if (!verified || verified.counts.outbox !== archive.counts.outbox ||
+        verified.counts.syncHistory !== archive.counts.syncHistory ||
+        verified.counts.syncState !== archive.counts.syncState ||
+        verified.counts.mutationSnapshots !== archive.counts.mutationSnapshots ||
+        verified.counts.optimisticOverlays !== archive.counts.optimisticOverlays ||
+        verified.counts.diagnosticJournal !== archive.counts.diagnosticJournal) {
+      throw new Error('SYNC_RECOVERY_ARCHIVE_READBACK_MISMATCH');
+    }
+  }
+
+  async getSyncEngineRecoveryArchive(archiveId: string): Promise<SyncEngineRecoveryArchive | null> {
+    await this.ensureHydrated();
+    if (!this.db || !this.db.objectStoreNames.contains('syncEngineArchives')) return null;
+    return new Promise((resolve, reject) => {
+      try {
+        const tx = this.db!.transaction('syncEngineArchives', 'readonly');
+        const req = tx.objectStore('syncEngineArchives').get(archiveId);
+        req.onsuccess = () => resolve(req.result ? cloneForRollback(req.result as SyncEngineRecoveryArchive) : null);
+        req.onerror = () => reject(req.error || new Error('SYNC_RECOVERY_ARCHIVE_READ_FAILED'));
+      } catch (error) { reject(error); }
+    });
+  }
+
+  /** Clear active engine queues only after a verified archive exists; keep pull cursors/reset generation. */
+  async clearSyncEngineActiveStateAfterArchive(archiveId: string): Promise<void> {
+    const archive = await this.getSyncEngineRecoveryArchive(archiveId);
+    if (!archive) throw new Error('SYNC_RECOVERY_ARCHIVE_REQUIRED');
+    const expected = archive.counts;
+    const [outbox, history, snapshots, overlays] = await Promise.all([
+      this.listOutbox(), this.listHistory(), this.listMutationSnapshots(), this.listOverlays(),
+    ]);
+    const sameIds = (actual: string[], archived: string[]) =>
+      actual.length === archived.length && actual.slice().sort().every((id, index) => id === archived.slice().sort()[index]);
+    if (!sameIds(outbox.map(item => item.commandId), archive.outbox.map(item => item.commandId)) ||
+        !sameIds(history.map(item => item.historyId || item.commandId), archive.syncHistory.map(item => item.historyId || item.commandId)) ||
+        !sameIds(snapshots.map(item => item.commandId), archive.mutationSnapshots.map(item => item.commandId)) ||
+        !sameIds(overlays.map(item => item.commandId), archive.optimisticOverlays.map(item => item.commandId))) {
+      throw new Error('SYNC_ENGINE_CHANGED_AFTER_ARCHIVE');
+    }
+    if (!this.db) throw new Error('SYNC_ENGINE_PERSISTENCE_UNAVAILABLE');
+    const stores = ['outbox', 'syncHistory', 'mutationSnapshots', 'optimisticOverlays']
+      .filter(name => this.db!.objectStoreNames.contains(name));
+    await new Promise<void>((resolve, reject) => {
+      try {
+        const tx = this.db!.transaction(stores, 'readwrite');
+        for (const name of stores) tx.objectStore(name).clear();
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error || new Error('SYNC_ENGINE_CLEAR_FAILED'));
+        tx.onabort = () => reject(tx.error || new Error('SYNC_ENGINE_CLEAR_ABORTED'));
+      } catch (error) { reject(error); }
+    });
+    this.memoryOutbox.clear();
+    this.memorySyncHistory.clear();
+    this.memoryMutationSnapshots.clear();
+    this.memoryOverlays.clear();
+    this.historyHydrationComplete = true;
+  }
+
+  async listSyncEngineRecoveryArchives(): Promise<SyncEngineRecoveryArchive[]> {
+    await this.ensureHydrated();
+    if (!this.db || !this.db.objectStoreNames.contains('syncEngineArchives')) return [];
+    return new Promise((resolve, reject) => {
+      try {
+        const tx = this.db!.transaction('syncEngineArchives', 'readonly');
+        const req = tx.objectStore('syncEngineArchives').getAll();
+        req.onsuccess = () => resolve((req.result || []).map((item: SyncEngineRecoveryArchive) => cloneForRollback(item)));
+        req.onerror = () => reject(req.error || new Error('SYNC_RECOVERY_ARCHIVE_LIST_FAILED'));
+      } catch (error) { reject(error); }
+    });
   }
 
   async list<T>(table: string): Promise<T[]> {
@@ -1063,6 +1201,38 @@ export class IndexedDBLocalDatabase {
     }
   }
 
+  /**
+   * Remove only commands proven accepted by the server after their final pull.
+   * Callers must also verify that no mutation snapshots or overlays remain.
+   */
+  async deleteVerifiedAcceptedOutbox(commandIds: ID[]): Promise<void> {
+    await this.ensureHydrated();
+    const uniqueIds = Array.from(new Set(commandIds.filter(Boolean)));
+    if (uniqueIds.length === 0) return;
+    for (const commandId of uniqueIds) {
+      const item = this.memoryOutbox.get(commandId);
+      if (!item || item.status !== 'accepted' || !item.serverProcessedAt) {
+        throw new Error('OUTBOX_COMMAND_NOT_VERIFIED_ACCEPTED');
+      }
+    }
+
+    if (this.db && this.db.objectStoreNames.contains('outbox')) {
+      await new Promise<void>((resolve, reject) => {
+        try {
+          const tx = this.db!.transaction('outbox', 'readwrite');
+          const store = tx.objectStore('outbox');
+          for (const commandId of uniqueIds) store.delete(commandId);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error || new Error('VERIFIED_OUTBOX_CLEANUP_FAILED'));
+          tx.onabort = () => reject(tx.error || new Error('VERIFIED_OUTBOX_CLEANUP_ABORTED'));
+        } catch (error) {
+          reject(error);
+        }
+      });
+    }
+    for (const commandId of uniqueIds) this.memoryOutbox.delete(commandId);
+  }
+
   async deleteOutbox(commandId: ID): Promise<void> {
     await this.ensureHydrated();
     this.memoryOutbox.delete(commandId);
@@ -1454,13 +1624,22 @@ export class IndexedDBLocalDatabase {
   }
 
   async clearSyncHistory(): Promise<void> {
-    this.memorySyncHistory.clear();
+    await this.ensureHydrated();
     if (this.db && this.db.objectStoreNames.contains('syncHistory')) {
-      try {
-        const tx = this.db.transaction('syncHistory', 'readwrite');
-        tx.objectStore('syncHistory').clear();
-      } catch {}
+      await new Promise<void>((resolve, reject) => {
+        try {
+          const tx = this.db!.transaction('syncHistory', 'readwrite');
+          tx.objectStore('syncHistory').clear();
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error || new Error('SYNC_HISTORY_CLEAR_FAILED'));
+          tx.onabort = () => reject(tx.error || new Error('SYNC_HISTORY_CLEAR_ABORTED'));
+        } catch (error) {
+          reject(error);
+        }
+      });
     }
+    this.memorySyncHistory.clear();
+    this.historyHydrationComplete = true;
   }
 
   async setLocalResetMarker(completed: boolean): Promise<void> {

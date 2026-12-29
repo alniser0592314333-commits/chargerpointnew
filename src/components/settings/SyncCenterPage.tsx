@@ -3,8 +3,9 @@ import { Activity, RefreshCw, ShieldCheck, Wrench } from 'lucide-react';
 import { useI18n } from '../../i18n/i18nContext';
 import { SyncCenter } from './SyncCenter';
 import { SyncErrorRepairPage } from './SyncErrorRepairPage';
+import { SyncEngineCleanup } from './SyncEngineCleanup';
 
-type SyncSection = 'status' | 'repair';
+type SyncSection = 'status' | 'repair' | 'cleanup';
 
 interface SyncCenterPageProps {
   initialSection?: SyncSection;
@@ -52,6 +53,17 @@ export const SyncCenterPage: React.FC<SyncCenterPageProps> = ({
         {canManageRepair && (
           <button
             type="button"
+            onClick={() => setSection('cleanup')}
+            aria-current={section === 'cleanup' ? 'page' : undefined}
+            className={'inline-flex items-center gap-2 border-b-2 px-3 py-3 text-sm font-medium transition-colors ' + (section === 'cleanup' ? 'border-emerald-600 text-emerald-800 dark:border-[#8eb698] dark:text-[#daf1de]' : 'border-transparent text-gray-500 hover:text-gray-800 dark:text-[#8eb698] dark:hover:text-[#daf1de]')}
+          >
+            <RefreshCw className="h-4 w-4" />
+            {ar ? 'تنظيف المحرك' : 'Engine cleanup'}
+          </button>
+        )}
+        {canManageRepair && (
+          <button
+            type="button"
             onClick={() => setSection('repair')}
             aria-current={section === 'repair' ? 'page' : undefined}
             className={'inline-flex items-center gap-2 border-b-2 px-3 py-3 text-sm font-medium transition-colors ' + (section === 'repair' ? 'border-emerald-600 text-emerald-800 dark:border-[#8eb698] dark:text-[#daf1de]' : 'border-transparent text-gray-500 hover:text-gray-800 dark:text-[#8eb698] dark:hover:text-[#daf1de]')}
@@ -62,13 +74,15 @@ export const SyncCenterPage: React.FC<SyncCenterPageProps> = ({
         )}
       </nav>
 
-      {section === 'status' ? <SyncCenter /> : canManageRepair ? (
-        <SyncErrorRepairPage onOpenDay={onOpenDay} />
-      ) : (
+      {section === 'status' ? <SyncCenter /> : !canManageRepair ? (
         <div className="py-10 text-center text-sm text-gray-500 dark:text-[#a8c5b5]">
           <ShieldCheck className="mx-auto mb-2 h-6 w-6" />
-          {ar ? 'ليس لديك صلاحية الوصول إلى صيانة أخطاء المزامنة.' : 'You do not have permission to access sync repair.'}
+          {ar ? 'ليس لديك صلاحية الوصول إلى أدوات صيانة المزامنة.' : 'You do not have permission to access sync maintenance tools.'}
         </div>
+      ) : section === 'repair' ? (
+        <SyncErrorRepairPage onOpenDay={onOpenDay} />
+      ) : (
+        <SyncEngineCleanup />
       )}
     </div>
   );

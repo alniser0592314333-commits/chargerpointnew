@@ -538,6 +538,15 @@ export class SyncEngine {
   private diagnosticStageStartedAt: number | null = null;
   private diagnosticLastProgressAt: number | null = null;
 
+  /** Reset only in-memory runtime diagnostics while the engine is idle. */
+  resetRuntimeDiagnosticsWhenIdle(): void {
+    if (this.isSyncing) throw new Error('SYNC_ENGINE_BUSY');
+    this.diagnosticStage = 'idle';
+    this.diagnosticCommandId = null;
+    this.diagnosticStageStartedAt = null;
+    this.diagnosticLastProgressAt = null;
+  }
+
   getDiagnostics(): { isSyncing: boolean; stage: string; commandId: ID | null; stageAgeMs: number | null; lastProgressAt: string | null } {
     return {
       isSyncing: this.isSyncing,
