@@ -1873,7 +1873,7 @@ export const SyncCenter: React.FC<{ view?: 'management' | 'queue' | 'diagnostics
           </div>
 
           {missingDayGroups.length > 0 && (
-            <section className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/20 p-3 space-y-3">
+            <section className="border-y border-amber-300/70 dark:border-amber-800/70 py-3 space-y-3">
               <div className="flex items-start gap-2">
                 <ShieldAlert className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                 <div>
@@ -1888,7 +1888,7 @@ export const SyncCenter: React.FC<{ view?: 'management' | 'queue' | 'diagnostics
                 </div>
               </div>
               {missingDayGroups.map((group) => (
-                <div key={group.dayId} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg bg-white/80 dark:bg-[#071f1b] border border-amber-200 dark:border-amber-900/60 p-3">
+                <div key={group.dayId} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 py-3 border-b border-amber-200/70 dark:border-amber-900/60">
                   <div className="min-w-0">
                     <div className="text-xs font-bold text-gray-900 dark:text-[#daf1de]">
                       {locale === 'ar' ? group.commands.length + ' طلب بانتظار استعادة اليوم' : group.commands.length + ' order(s) waiting for day recovery'}
