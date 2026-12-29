@@ -260,57 +260,41 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       if (serverDay) {
         const serverDate = String(serverDay.business_date || serverDay.businessDate || '');
         if (serverDate !== day.date) throw new Error('معرّف اليوم الأصلي على الخادم مرتبط بتاريخ مختلف؛ لم نغيّر الطلبات.');
-        if (!isExplicitlyOpenBusinessDay(serverDay)) throw new Error('تعذر إثبات أن اليوم مفتوح على الخادم؛ لم نربط الطلبات به.');
-        canonicalDayId = String(serverDay.id || '').trim();
-        if (!canonicalDayId) throw new Error('سجل اليوم على الخادم لا يحتوي على معرّف صالح؛ أوقفنا الإصلاح.');
-        const now = new Date().toISOString();
-        await reconcileAcceptedBusinessDay({
-          commandId: '', commandType: 'OPEN_DAY', aggregateType: 'business_days', aggregateId: dayId,
-          payload: { id: dayId, businessDate: day.date }, status: 'accepted', retryCount: 0,
-          createdAt: now, deviceId: '', actorAdminId: adminId,
-        } as OutboxRecord, {
-          success: true,
-          result: { businessDayId: canonicalDayId, businessDay: {
-            id: canonicalDayId, businessDate: day.date, isClosed: false,
-            status: 'OPEN', createdAt: serverDay.created_at || serverDay.createdAt || now,
-            updatedAt: serverDay.updated_at || serverDay.updatedAt || now, version: Number(serverDay.version || 1),
-          } },
-          rpcReached: true,
-        });
-      } else {
-        // Dedicated server transaction: create only when absent, return the
-        // canonical open day when present, and never reopen a closed day.
-        const restored = await restoreMissingBusinessDayOnServer(day.date, dayId, adminId);
-        canonicalDayId = restored.dayId;
-        await reconcileAcceptedBusinessDay({
-          commandId: restored.commandId,
-          commandType: 'OPEN_DAY',
-          aggregateType: 'business_days',
-          aggregateId: dayId,
-          payload: { id: dayId, businessDate: day.date },
-          status: 'accepted',
-          retryCount: 0,
-          createdAt: new Date().toISOString(),
-          deviceId: '',
-          actorAdminId: adminId,
-        } as OutboxRecord, {
-          success: true,
-          result: { businessDayId: canonicalDayId, businessDay: restored.businessDay },
-          rpcReached: true,
-        });
+        if (!isExplicitlyOpenBusinessDay(serverDay)) throw new Error('تعذر إثبات أن اليوم مفتوح على الخادم؛ لن نعيد فتحه.');
+      }
 
-        // Re-read after the transactional RPC; only one authoritative row
-        // for this date and the exact returned ID may proceed to order sync.
-        const afterDays = await readAuthoritativeSyncCollection('business_days');
-        const createdMatches = afterDays.filter(row => String(row.business_date || row.businessDate || '') === day.date);
-        if (createdMatches.length !== 1 || String(createdMatches[0]?.id || '') !== canonicalDayId) {
-          throw new Error(createdMatches.length > 1
-            ? 'ظهر أكثر من يوم بنفس التاريخ بعد محاولة الإصلاح؛ أوقفنا الربط لمنع التكرار.'
-            : 'لم يثبت الفحص اللاحق أن اليوم الذي أعاده مسار الترميم هو السجل الوحيد على الخادم. لم نرسل الطلبات.');
-        }
-        if (!isExplicitlyOpenBusinessDay(createdMatches[0])) {
-          throw new Error('اليوم موجود على الخادم لكنه مغلق؛ لن نعيد فتحه ولن نرسل الطلبات.');
-        }
+      // Always pass through the same transactional server gate, whether the
+      // day was found in the preliminary read or created concurrently.
+      const restored = await restoreMissingBusinessDayOnServer(day.date, dayId, adminId);
+      canonicalDayId = restored.dayId;
+      await reconcileAcceptedBusinessDay({
+        commandId: restored.commandId,
+        commandType: 'OPEN_DAY',
+        aggregateType: 'business_days',
+        aggregateId: dayId,
+        payload: { id: dayId, businessDate: day.date },
+        status: 'accepted',
+        retryCount: 0,
+        createdAt: new Date().toISOString(),
+        deviceId: '',
+        actorAdminId: adminId,
+      } as OutboxRecord, {
+        success: true,
+        result: { businessDayId: canonicalDayId, businessDay: restored.businessDay },
+        rpcReached: true,
+      });
+
+      // Re-read after the transactional RPC; exactly one open row with the
+      // returned canonical ID is required before any order command is sent.
+      const afterDays = await readAuthoritativeSyncCollection('business_days');
+      const createdMatches = afterDays.filter(row => String(row.business_date || row.businessDate || '') === day.date);
+      if (createdMatches.length !== 1 || String(createdMatches[0]?.id || '') !== canonicalDayId) {
+        throw new Error(createdMatches.length > 1
+          ? 'ظهر أكثر من يوم بنفس التاريخ بعد محاولة الإصلاح؛ أوقفنا الربط لمنع التكرار.'
+          : 'لم يثبت الفحص اللاحق أن اليوم الذي أعاده مسار الترميم هو السجل الوحيد على الخادم. لم نرسل الطلبات.');
+      }
+      if (!isExplicitlyOpenBusinessDay(createdMatches[0])) {
+        throw new Error('اليوم موجود على الخادم لكنه مغلق؛ لن نعيد فتحه ولن نرسل الطلبات.');
       }
 
       if (!canonicalDayId) throw new Error('لم نحصل على معرّف يوم موثوق من الخادم؛ أوقفنا مزامنة الطلبات.');
