@@ -15,7 +15,7 @@ export function isMissingBusinessDayRecoveryItem(
   history?: Pick<SyncHistoryRecord, 'errorMessage' | 'errorClass'> | null,
 ): boolean {
   if (command.status === 'accepted' || command.status === 'syncing') return false;
-  const error = `${String(command.lastError || history?.errorMessage || '')} ${String(history?.errorClass || '')}`;
+  const error = [command.lastError, history?.errorMessage, history?.errorClass].map(value => String(value || '')).join(' ');
   const payload = command.payload && typeof command.payload === 'object' && !Array.isArray(command.payload)
     ? command.payload as Record<string, unknown>
     : {};
