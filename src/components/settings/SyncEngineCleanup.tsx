@@ -87,10 +87,6 @@ export const SyncEngineCleanup: React.FC = () => {
           ? 'تغيرت حالة المحرك أثناء الفحص. أوقفنا التنظيف لحماية العمليات.'
           : 'Engine state changed during preflight. Cleanup was stopped to protect operations.');
       }
-      if (state?.cloudResetPending || state?.status === 'INITIALIZING' || state?.status === 'RECONCILIATION_REQUIRED') {
-        throw new Error(ar ? 'المصالحة مطلوبة قبل التنظيف.' : 'Reconciliation is required before cleanup.');
-      }
-
       // Preserve the authoritative pull cursor and reset generation. They are
       // safety checkpoints, not disposable cache; zeroing them would trigger a
       // full replay and could disturb the local read model.
