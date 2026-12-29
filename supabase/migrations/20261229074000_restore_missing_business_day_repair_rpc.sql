@@ -33,7 +33,7 @@ BEGIN
   END IF;
   PERFORM public.assert_my_account_session_active();
 
-  v_admin_id := public._cp_assert_active_admin_permission('settings:manage');
+  v_admin_id := public._cp_assert_active_admin_permission('sync:manage');
   BEGIN
     v_expected_admin_id := NULLIF(v_payload->>'_expectedActorAdminId', '')::uuid;
     v_day_id := NULLIF(v_payload->>'id', '')::uuid;
