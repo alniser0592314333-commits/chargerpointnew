@@ -279,6 +279,7 @@ export function detectCycles(
   getDependencies: (id: ID) => ID[]
 ): Set<ID> {
   const cyclic = new Set<ID>();
+  const candidateIdSet = new Set(commandIds);
   const state = new Map<ID, 'visiting' | 'visited'>();
 
   for (const startId of commandIds) {
@@ -298,7 +299,7 @@ export function detectCycles(
         current.depIndex++;
 
         // Only traverse nodes that are part of the target candidate set
-        if (!commandIds.includes(nextId)) continue;
+        if (!candidateIdSet.has(nextId)) continue;
 
         const nextState = state.get(nextId);
         if (nextState === 'visiting') {
