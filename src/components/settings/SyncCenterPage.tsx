@@ -15,6 +15,7 @@ interface SyncCenterPageProps {
   selectedDayId?: string;
   onSelectDay?: (dayId: string) => void;
   onBack?: () => void;
+  view?: 'management' | 'queue' | 'diagnostics';
 }
 
 export const SyncCenterPage: React.FC<SyncCenterPageProps> = ({
@@ -25,6 +26,7 @@ export const SyncCenterPage: React.FC<SyncCenterPageProps> = ({
   selectedDayId,
   onSelectDay,
   onBack,
+  view = 'management',
 }) => {
   const { locale } = useI18n();
   const ar = locale === 'ar';
@@ -71,7 +73,7 @@ export const SyncCenterPage: React.FC<SyncCenterPageProps> = ({
       {mode === 'repair' ? (
         <SyncErrorRepairPage onOpenDay={onOpenDay} selectedDayId={selectedDayId} onSelectDay={onSelectDay} />
       ) : section === 'status' ? (
-        <SyncCenter />
+        <SyncCenter view={view} onNavigate={(path) => window.location.assign(path)} />
       ) : canManageRepair ? (
         <SyncEngineCleanup />
       ) : (
