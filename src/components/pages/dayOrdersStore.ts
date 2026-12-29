@@ -1602,21 +1602,9 @@ export const reconcileAcceptedBusinessDay = async (
   if (existingCanonicalDay && existingCanonicalDay.businessDate !== businessDate) {
     throw new Error('OPEN_DAY_CANONICAL_ID_COLLISION');
   }
-  const serverDayPayload = result?.businessDay && typeof result.businessDay === 'object'
-    ? result.businessDay as Record<string, any>
+  const serverCanonicalDay = result?.businessDay && typeof result.businessDay === 'object'
+    ? result.businessDay as BusinessDayEntity
     : undefined;
-  const serverCanonicalDay = serverDayPayload ? ({
-    ...serverDayPayload,
-    id: String(serverDayPayload.id || canonicalDayId),
-    businessDate: String(serverDayPayload.businessDate || serverDayPayload.business_date || businessDate),
-    displayNumber: Number(serverDayPayload.displayNumber ?? serverDayPayload.display_number ?? payload.displayNumber ?? 1),
-    isClosed: Boolean(serverDayPayload.isClosed ?? serverDayPayload.is_closed),
-    createdAt: String(serverDayPayload.createdAt || serverDayPayload.created_at || payload.createdAt || new Date().toISOString()),
-    updatedAt: String(serverDayPayload.updatedAt || serverDayPayload.updated_at || new Date().toISOString()),
-    openedAt: serverDayPayload.openedAt || serverDayPayload.opened_at,
-    closedAt: serverDayPayload.closedAt || serverDayPayload.closed_at,
-    version: Number(serverDayPayload.version || 1),
-  } as BusinessDayEntity) : undefined;
   if (serverCanonicalDay && (serverCanonicalDay.id !== canonicalDayId || serverCanonicalDay.businessDate !== businessDate)) {
     throw new Error('OPEN_DAY_AUTHORITATIVE_SNAPSHOT_MISMATCH');
   }
