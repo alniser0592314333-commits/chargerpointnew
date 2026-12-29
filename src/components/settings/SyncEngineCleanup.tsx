@@ -61,7 +61,7 @@ export const SyncEngineCleanup: React.FC = () => {
     ? (ar ? 'تعذّر قراءة حالة المحرك.' : 'Could not inspect the engine.')
     : '';
   const runCleanup = async () => {
-    if (blockedReason || !/^\\d{4,}$/.test(bin.trim())) {
+    if (blockedReason || !/^\d{4,}$/.test(bin.trim())) {
       setError(ar ? 'أدخل رمز BIN صحيحًا.' : 'Enter a valid BIN.');
       return;
     }
@@ -114,7 +114,7 @@ export const SyncEngineCleanup: React.FC = () => {
     }
   };
 
-  const safeToClean = Boolean(snapshot && !blockedReason && !loading && /^\\d{4,}$/.test(bin.trim()));
+  const safeToClean = Boolean(snapshot && !blockedReason && !loading && /^\d{4,}$/.test(bin.trim()));
 
   return (
     <section className="space-y-4 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-[#24483f] dark:bg-[#102a24]" dir={ar ? 'rtl' : 'ltr'}>
@@ -125,7 +125,7 @@ export const SyncEngineCleanup: React.FC = () => {
         <div className="min-w-0 flex-1">
           <h2 className="text-lg font-bold text-gray-900 dark:text-[#daf1de]">{ar ? 'تنظيف محرك المزامنة' : 'Sync engine cleanup'}</h2>
           <p className="mt-1 text-sm text-gray-600 dark:text-[#a8c5b5]">
-            {ar ? 'ينظف سجل المحرك والتشخيص بعد التأكد من عدم وجود عمليات غير محسومة.' : 'Clean engine history and diagnostics only after confirming there are no unresolved operations.'}
+            {ar ? 'يحفظ نسخة استعادة من جميع أوامر المحرك أولاً، ثم يصفر سجلاته النشطة بعد تحقق BIN.' : 'Archive all engine commands first, then clear active engine records after BIN verification.'}
           </p>
         </div>
       </div>
