@@ -333,7 +333,7 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
         String(((item.payload || {}) as any).id || item.aggregateId || '') === day.dayId
       );
       const unresolvedDayCommands = activeDayCommands.filter(item => item.status !== 'accepted');
-      if (unresolvedDayCommands.some(item => latestHistoryByCommand.get(item.commandId)?.state === 'CONFLICT')) {
+      if (unresolvedDayCommands.some(item => item.status === 'conflict' || latestHistoryByCommand.get(item.commandId)?.state === 'CONFLICT')) {
         throw new Error('BUSINESS_DAY_CREATOR_CONFLICT: أمر إنشاء اليوم لديه تعارض مسجل؛ لن نتجاوز التعارض أو ننشئ يوماً بديلاً.');
       }
       updateRepairStep('inspect', 'done', snapshotChanged
