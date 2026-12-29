@@ -13,6 +13,7 @@ import {
   sortReadyCommands,
 } from '../infrastructure/sync/syncEngine';
 import { initializeCanonicalSyncState, setTestAppAuthSession } from './utils/testSetup';
+import { OutboxScheduler } from '../infrastructure/sync/outboxScheduler';
 
 describe('Phase B.3: Real Dependency-Aware Outbox Scheduler + BLOCKED -> READY', () => {
   beforeEach(async () => {
@@ -941,6 +942,45 @@ describe('Phase B.3: Real Dependency-Aware Outbox Scheduler + BLOCKED -> READY',
     expect(listHistorySpy).not.toHaveBeenCalled();
 
     listHistorySpy.mockRestore();
+  });
+
+
+  it('dispatches all independent ready commands in one scheduler pass', async () => {
+    const executed: string[] = [];
+    const transport: ServerSyncTransport = {
+      pushCommand: async (request: SyncCommandRequest): Promise<SyncCommandResponse> => {
+        executed.push(request.commandId);
+        return { success: true, serverVersion: 1, rpcReached: true };
+      },
+      pullChanges: async (cursor: number): Promise<SyncPullResponse> => ({
+        changes: [],
+        latestSequence: cursor,
+        serverResetGeneration: 1,
+      }),
+    };
+    const engine = new SyncEngine(transport);
+    const scheduleSpy = vi.spyOn(OutboxScheduler.prototype, 'schedule');
+
+    for (let index = 0; index < 40; index++) {
+      await engine.queueCommand(
+        `cmd_independent_batch_${index}`,
+        'TEST_INDEPENDENT',
+        'test',
+        `entity_${index}`,
+        {},
+        'dev_1',
+        'admin_test_session'
+      );
+    }
+
+    try {
+      const result = await engine.synchronize();
+      expect(result.pushed).toBe(40);
+      expect(executed).toHaveLength(40);
+      expect(scheduleSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      scheduleSpy.mockRestore();
+    }
   });
 
 });
