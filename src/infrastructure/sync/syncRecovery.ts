@@ -21,7 +21,7 @@ export function isMissingBusinessDayRecoveryItem(
     : {};
   const dayId = String(payload.dayId || payload.day_id || payload.businessDayId || payload.business_day_id || '');
   const explicitMissingDay = /^MISSING_BUSINESS_DAY(?::|$)/i.test(error) ||
-    /business day not found or closed|orders_day_id_fkey|business_days.*day_id|foreign key.*day_id|missing business day/i.test(error);
+    /business day not found(?:\\s+or\\s+closed)?|orders_day_id_fkey|business_days.*day_id|foreign key.*day_id|missing business day/i.test(error);
   const blockedDependencyNamesDay = command.commandType === 'CREATE_ORDER' &&
     command.status === 'blocked' &&
     Boolean(dayId) &&
