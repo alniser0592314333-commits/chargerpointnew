@@ -58,8 +58,9 @@ export const restoreMissingBusinessDayOnServer = async (
       throw new Error('LOCAL_BUSINESS_DAY_IS_CLOSED; repair will not create or reopen it automatically.');
     }
   }
-  const displayNumberValue = Number(localDay?.displayNumber ?? localDay?.display_number ?? 1);
-  let displayNumber = Number.isSafeInteger(displayNumberValue) && displayNumberValue > 0 ? displayNumberValue : 1;
+  const localDisplayNumberValue = Number(localDay?.displayNumber ?? localDay?.display_number ?? 0);
+  const hasLocalDisplayNumber = Number.isSafeInteger(localDisplayNumberValue) && localDisplayNumberValue > 0;
+  let displayNumber = hasLocalDisplayNumber ? localDisplayNumberValue : 1;
 
   const outbox = await localDb.listOutbox();
   const isFinancialCommand = (item: OutboxRecord): boolean => {
@@ -92,7 +93,7 @@ export const restoreMissingBusinessDayOnServer = async (
     return true;
   });
 
-  if (!localDay && creators.length > 0) {
+  if (!hasLocalDisplayNumber && creators.length > 0) {
     const creatorDisplayNumber = Number(((creators[0].payload || {}) as any).displayNumber);
     if (Number.isSafeInteger(creatorDisplayNumber) && creatorDisplayNumber > 0) displayNumber = creatorDisplayNumber;
   }
