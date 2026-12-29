@@ -1212,7 +1212,7 @@ class DefaultAuthService implements AuthService {
     try {
       const result = await rpcVerifyAdminBinWithTracking(cleanBin, token);
       if (result.success) return { success: true, error: null, status: result.status };
-      if (result.is_technical_error || result.isTechnicalError || result.status === 'ERROR') {
+      if (result.isTechnicalError || result.status === 'ERROR') {
         return { success: false, error: 'BIN_VERIFICATION_UNAVAILABLE', status: result.status };
       }
       return {
