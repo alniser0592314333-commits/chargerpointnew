@@ -573,7 +573,7 @@ describe('Phase 4 Offline & Sync Engine Test Suite', () => {
     expect(outbox[0].status).toBe('PENDING_RECONCILIATION');
     expect(outbox[0].resetGeneration).toBe(-1);
   });
-  it('requeues stale syncing commands and updates Outbox plus History atomically while preserving missing-day blocks', async () => {
+  it('requeues stale syncing commands while leaving dependency and missing-day blocks for the scheduler', async () => {
     await engine.queueCommand(
       'cmd-resume-stale-syncing',
       'UPDATE_ORDER',
@@ -630,13 +630,15 @@ describe('Phase 4 Offline & Sync Engine Test Suite', () => {
 
     const resumed = await engine.resumePendingOutbox();
 
-    expect(resumed).toBe(2);
+    expect(resumed).toBe(1);
     expect((await localDb.getOutbox(syncing.commandId))?.status).toBe('pending');
     expect((await localDb.getHistoryByCommandId(syncing.commandId))?.state).toBe('PENDING');
     expect((await localDb.getOutbox(blocked.commandId))?.status).toBe('blocked');
     expect((await localDb.getHistoryByCommandId(blocked.commandId))?.state).toBe('BLOCKED');
-    expect((await localDb.getOutbox(dependencyBlocked.commandId))?.status).toBe('pending');
-    expect((await localDb.getHistoryByCommandId(dependencyBlocked.commandId))?.state).toBe('PENDING');
+    // Dependency blocks are scheduler candidates already; re-queueing them here
+    // would only create a redundant PENDING -> BLOCKED write cycle.
+    expect((await localDb.getOutbox(dependencyBlocked.commandId))?.status).toBe('blocked');
+    expect((await localDb.getHistoryByCommandId(dependencyBlocked.commandId))?.state).toBe('BLOCKED');
   });
 
 });
