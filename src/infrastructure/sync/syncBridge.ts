@@ -10,7 +10,7 @@ export class SyncBridge {
   private activeSyncStartedAt: number | null = null;
   private activeSyncKind: string | null = null;
 
-  getDiagnostics(): { isSyncing: boolean; activeSyncKind: string | null; activeSyncAgeMs: number | null; backgroundSyncSuspensions: number; pendingWorkNotify: boolean; hasActivePromise: boolean } {
+  getDiagnostics(): { isSyncing: boolean; activeSyncKind: string | null; activeSyncAgeMs: number | null; backgroundSyncSuspensions: number; pendingWorkNotify: boolean; hasActivePromise: boolean; engine: ReturnType<typeof globalSyncEngine.getDiagnostics> } {
     return {
       isSyncing: this.isSyncing,
       activeSyncKind: this.activeSyncKind,
@@ -18,6 +18,7 @@ export class SyncBridge {
       backgroundSyncSuspensions: this.backgroundSyncSuspensions,
       pendingWorkNotify: this.pendingWorkNotify,
       hasActivePromise: Boolean(this.activeSyncPromise),
+      engine: globalSyncEngine.getDiagnostics(),
     };
   }
 
@@ -31,7 +32,10 @@ export class SyncBridge {
       ' | isSyncing=' + String(diagnostic.isSyncing) +
       ' | backgroundSyncSuspensions=' + diagnostic.backgroundSyncSuspensions +
       ' | pendingWorkNotify=' + String(diagnostic.pendingWorkNotify) +
-      ' | hasActivePromise=' + String(diagnostic.hasActivePromise)
+      ' | hasActivePromise=' + String(diagnostic.hasActivePromise) +
+      ' | engineStage=' + diagnostic.engine.stage +
+      ' | engineStageAgeMs=' + String(diagnostic.engine.stageAgeMs ?? 'unknown') +
+      ' | engineCommandId=' + String(diagnostic.engine.commandId || 'none')
     );
   }
 
