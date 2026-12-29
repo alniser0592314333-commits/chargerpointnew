@@ -180,12 +180,14 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
             dependencyHint: blockedCommand?.dependencyCommandId || blockedCommand?.dependencyCommandIds?.[0] || historyDependency?.dependencyCommandId || historyDependency?.dependencyCommandIds?.[0] || undefined,
           };
         });
-        const reason = roots.length === 0
-          ? (ar ? 'اليوم موجود محلياً لكنه غير موجود على الخادم، ولم نعثر على أوامر إرسال محلية مرتبطة به.' : 'The day exists locally but is missing on the server, and no related local send commands were found.')
-          : dayId.startsWith('unresolved:')
-          ? (ar ? 'تعذر تحديد يوم العمل الأصلي لهذا الأمر (' + roots.map(item => item.commandId).join('، ') + '). الفحص كشف المشكلة لكنه لن ينشئ يوماً بتاريخ تخميني.' : 'The original business day could not be resolved for command ' + roots.map(item => item.commandId).join(', ') + '. The issue is visible, but no day will be created from a guessed date.')
-          : roots.map(item => String(item.lastError || historyByCommand.get(item.commandId)?.errorMessage || '')).find(Boolean) ||
-            (ar ? 'الطلب مرتبط بيوم عمل لم يتأكد وجوده على الخادم.' : 'The order references a business day not confirmed on the server.');
+        const rawRepairReason = String(marker?.lastError || roots.map(item => String(item.lastError || historyByCommand.get(item.commandId)?.errorMessage || '')).find(Boolean) || '');
+        const reason = rawRepairReason === 'BUSINESS_DAY_REPAIR_IN_PROGRESS'
+          ? (ar ? 'محاولة الصيانة السابقة توقفت قبل اكتمالها؛ الأوامر محجوزة بأمان ويمكن استئناف الإصلاح.' : 'The previous repair stopped before completion; creator commands are safely held and repair can resume.')
+          : rawRepairReason || (roots.length === 0
+            ? (ar ? 'اليوم موجود محلياً لكنه غير موجود على الخادم، ولم نعثر على أوامر إرسال محلية مرتبطة به.' : 'The day exists locally but is missing on the server, and no related local send commands were found.')
+            : dayId.startsWith('unresolved:')
+              ? (ar ? 'تعذر تحديد يوم العمل الأصلي لهذا الأمر (' + roots.map(item => item.commandId).join('، ') + '). الفحص كشف المشكلة لكنه لن ينشئ يوماً بتاريخ تخميني.' : 'The original business day could not be resolved for command ' + roots.map(item => item.commandId).join(', ') + '. The issue is visible, but no day will be created from a guessed date.')
+              : (ar ? 'الطلب مرتبط بيوم عمل لم يتأكد وجوده على الخادم.' : 'The order references a business day not confirmed on the server.'));
         nextDays.push({
           dayId, date, orders, reason, serverDayId: marker?.serverDayId, openedOnServer: Boolean(marker?.serverDayId), expanded: Boolean(marker?.serverDayId), syncing: false, repaired: Boolean(marker?.serverDayId), incompleteOrderIds,
         });
@@ -348,6 +350,20 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       onOpenDay(canonicalDayId, dayId);
     } catch (error: any) {
       const message = error?.message || 'تعذر إكمال إصلاح اليوم.';
+      try {
+        const repairMarkerKey = 'day_sync_repair:' + dayId;
+        const existingMarker = await localDb.get<any>('systemMetadata', repairMarkerKey);
+        if (existingMarker && existingMarker.adminId === activeAdminId) {
+          await localDb.set('systemMetadata', repairMarkerKey, {
+            ...existingMarker,
+            state: 'FAILED',
+            lastError: message,
+            updatedAt: new Date().toISOString(),
+          });
+        }
+      } catch (markerError) {
+        console.warn('Could not persist failed repair marker:', markerError);
+      }
       setDays(current => current.map(item => item.dayId === dayId ? {
         ...item,
         reason: message,
