@@ -355,17 +355,20 @@ export const findPendingUnsupportedDayOrderCommands = async (
     if (itemId && selectedOrderIds.has(orderId)) selectedItemToOrder.set(itemId, orderId);
   }
   return outbox.filter(record => {
-    if (record.actorAdminId !== expectedAdminId || record.status === 'accepted' || isDayRepairOrderCommand(record)) return false;
+    if (record.status === 'accepted') return false;
     const aggregateType = String(record.aggregateType || '').toLowerCase();
     if (!['orders', 'order', 'order_items', 'orderitems'].includes(aggregateType)) return false;
     const payload = (record.payload || {}) as any;
     const payloadOrderId = String(payload.orderId || payload.order_id || '');
     const payloadItemId = String(payload.itemId || payload.orderItemId || payload.order_item_id || '');
     const aggregateId = String(record.aggregateId || '');
-    if (selectedOrderIds.has(payloadOrderId)) return true;
-    if (aggregateType === 'orders' || aggregateType === 'order') return selectedOrderIds.has(aggregateId);
-    if (selectedOrderIds.has(selectedItemToOrder.get(payloadItemId) || selectedItemToOrder.get(aggregateId) || '')) return true;
-    return false;
+    const belongsToSelectedOrder = selectedOrderIds.has(payloadOrderId) ||
+      ((aggregateType === 'orders' || aggregateType === 'order') && selectedOrderIds.has(aggregateId)) ||
+      selectedOrderIds.has(selectedItemToOrder.get(payloadItemId) || selectedItemToOrder.get(aggregateId) || '');
+    if (!belongsToSelectedOrder) return false;
+    // Never silently ignore an operation created by another admin account.
+    if (record.actorAdminId !== expectedAdminId) return true;
+    return !isDayRepairOrderCommand(record);
   });
 };
 
