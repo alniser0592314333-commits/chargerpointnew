@@ -1,6 +1,6 @@
 import { localDb, OutboxRecord } from '../localDb/localDb';
 import { authService } from '../../services/auth/authService';
-import { invokeSupabaseRpcWithTimeout } from '../../services/supabase/client';
+import { invokeSupabaseRpc } from '../../services/supabase/client';
 import { globalSyncBridge } from './syncBridge';
 
 export interface DayRepairOrderCheck {
@@ -96,7 +96,7 @@ export const restoreMissingBusinessDayOnServer = async (
     payload: item.payload || {},
   }));
 
-  const { data, error } = await invokeSupabaseRpcWithTimeout<any>('restore_missing_business_day_for_repair', {
+  const { data, error } = await invokeSupabaseRpc<any>('restore_missing_business_day_for_repair', {
     p_command_id: commandId,
     p_payload: {
       id: serverDayId,
@@ -169,7 +169,7 @@ export const restoreMissingBusinessDayOnServer = async (
 };
 
 export const readAuthoritativeSyncCollection = async (entityType: string): Promise<any[]> => {
-  const { data: manifestData, error: manifestError } = await invokeSupabaseRpcWithTimeout<any>('begin_sync_bootstrap', {});
+  const { data: manifestData, error: manifestError } = await invokeSupabaseRpc<any>('begin_sync_bootstrap', {});
   if (manifestError) throw new Error('تعذر التحقق من قاعدة البيانات الأصلية.');
   const manifest = unwrap(manifestData);
   if (Number(manifest?.schema_version) !== 2 || typeof manifest?.admin_id !== 'string' || !manifest.admin_id) {
@@ -185,7 +185,7 @@ export const readAuthoritativeSyncCollection = async (entityType: string): Promi
     if (String((beforePageSession as any)?.userId ?? (beforePageSession as any)?.id ?? '') !== activeAdminId) {
       throw new Error('تغير الحساب أثناء قراءة البيانات الأصلية؛ أوقفنا التحقق.');
     }
-    const { data, error } = await invokeSupabaseRpcWithTimeout<any>('read_sync_bootstrap_page', {
+    const { data, error } = await invokeSupabaseRpc<any>('read_sync_bootstrap_page', {
       p_entity_type: entityType, p_after_id: cursor, p_limit: 500,
     });
     if (error) throw new Error('تعذرت قراءة ' + entityType + ' من قاعدة البيانات الأصلية.');
