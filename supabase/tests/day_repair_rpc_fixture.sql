@@ -35,7 +35,7 @@ CREATE TABLE public.admin_permissions (
 CREATE OR REPLACE FUNCTION public._cp_assert_active_admin_permission(p_required_permission text)
 RETURNS uuid
 LANGUAGE plpgsql
-AS $
+AS $function$
 DECLARE
   v_admin_id uuid;
 BEGIN
@@ -53,7 +53,7 @@ BEGIN
   END IF;
   RETURN v_admin_id;
 END;
-$;
+$function$;
 
 CREATE TABLE public.business_days (
   id uuid PRIMARY KEY,
