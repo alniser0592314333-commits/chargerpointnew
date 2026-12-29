@@ -9,7 +9,7 @@ import {
 } from '../infrastructure/sync/syncEngine';
 import { initializeCanonicalSyncState, setTestAppAuthSession } from './utils/testSetup';
 import * as supabaseClient from '../services/supabase/client';
-import { createDayRepairSnapshot, findPendingUnsupportedDayOrderCommands, hasAcceptedDayCreatorEvidence, isDayRepairOrderCommand, isExplicitlyOpenBusinessDay, isMissingDayCommand, isOrderCreationCommand, isSafeDayRepairItemUpdate, matchesExpectedOrderItems, orderIdForCommand, resolveRepairDayId, resolveRepairOrderId, shouldVerifyOnlyRepairOrder, verifyDayRepairOrders } from '../infrastructure/sync/dayRepairService';
+import { createDayRepairSnapshot, findPendingUnsupportedDayOrderCommands, hasAcceptedDayCreatorEvidence, isDayRepairOrderCommand, isExplicitlyOpenBusinessDay, isMissingDayCommand, isOrderCreationCommand, isSafeDayRepairItemUpdate, matchesExpectedOrderItems, matchesExpectedDayRepairOrder, orderIdForCommand, resolveRepairDayId, resolveRepairOrderId, shouldVerifyOnlyRepairOrder, verifyDayRepairOrders } from '../infrastructure/sync/dayRepairService';
 
 describe('Day repair scoped synchronization', () => {
   it('reads authoritative order and item collections once for a whole day batch', async () => {
@@ -113,6 +113,33 @@ describe('Day repair scoped synchronization', () => {
       { ...matchingRows[1] },
       { ...matchingRows[1] },
     ], 'order-1', expected)).toBe(false);
+  });
+
+  it('verifies order customer, display number, balance snapshot, and notes against the server record', () => {
+    const expected = {
+      orderId: 'order-1',
+      expectedDayId: 'day-1',
+      expectedCustomerId: 'customer-1',
+      expectedDisplayNumber: 17,
+      expectedCustomerBalanceSnapshotMinor: -2500,
+      expectedNotes: 'offline order note',
+      expectedItems: [],
+    };
+    const serverOrder = {
+      id: 'order-1',
+      day_id: 'day-1',
+      customer_id: 'customer-1',
+      display_number: 17,
+      customer_balance_snapshot_minor: -2500,
+      notes: 'offline order note',
+    };
+    expect(matchesExpectedDayRepairOrder(serverOrder, expected)).toBe(true);
+    expect(matchesExpectedDayRepairOrder({ ...serverOrder, customer_id: 'other-customer' }, expected)).toBe(false);
+    expect(matchesExpectedDayRepairOrder({ ...serverOrder, display_number: 18 }, expected)).toBe(false);
+    expect(matchesExpectedDayRepairOrder({ ...serverOrder, customer_balance_snapshot_minor: 0 }, expected)).toBe(false);
+    expect(matchesExpectedDayRepairOrder({ ...serverOrder, notes: 'changed note' }, expected)).toBe(false);
+    expect(matchesExpectedDayRepairOrder({ ...serverOrder, notes: null }, { ...expected, expectedNotes: '' })).toBe(true);
+    expect(matchesExpectedDayRepairOrder({ ...serverOrder, customer_id: undefined }, expected)).toBe(false);
   });
 
   it('discovers missing-day dependencies on ADD_ORDER_ITEM using its local parent order', () => {
