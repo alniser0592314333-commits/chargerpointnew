@@ -9,6 +9,10 @@ export interface DayRepairOrderCheck {
   expectedDayId: string;
   expectedItems: Array<{ id: string; deviceTypeId?: string; totalPriceMinor: number; hasCharger: boolean }>;
   expectedStatus?: string;
+  expectedCustomerId?: string;
+  expectedDisplayNumber?: number;
+  expectedCustomerBalanceSnapshotMinor?: number;
+  expectedNotes?: string | null;
   allowEmptyItems?: boolean;
 }
 
@@ -419,8 +423,8 @@ export const isMissingDayCommand = (
 export const createDayRepairSnapshot = (orders: any[]) => orders.map(order => ({
   id: String(order.id),
   customerId: String(order.customerId || ''),
-  orderNumber: Number(order.orderNumber || 0),
-  note: String(order.note || ''),
+  orderNumber: Number(order.orderNumber ?? order.displayNumber ?? 0),
+  note: String(order.note ?? order.notes ?? ''),
   items: (Array.isArray(order.items) ? order.items : []).map((item: any) => ({
     id: String(item.id),
     deviceTypeId: String(item.deviceTypeId || ''),
@@ -467,6 +471,32 @@ export const matchesExpectedOrderItems = (
         actualHasCharger === expected.hasCharger &&
         (!expected.deviceTypeId || String(actualDeviceTypeId || '') === expected.deviceTypeId);
     });
+};
+
+
+/**
+ * Verifies the order-level identity and metadata that CREATE_ORDER writes to
+ * public.orders. These checks complement the existing item-level verification.
+ * If an expected field is supplied, a missing server field is a mismatch.
+ */
+export const matchesExpectedDayRepairOrder = (
+  serverOrder: any,
+  expected: DayRepairOrderCheck,
+): boolean => {
+  if (!serverOrder) return false;
+  if (expected.expectedCustomerId !== undefined &&
+      String(serverOrder.customer_id ?? serverOrder.customerId ?? '') !== expected.expectedCustomerId) return false;
+  if (expected.expectedDisplayNumber !== undefined) {
+    const actual = Number(serverOrder.display_number ?? serverOrder.displayNumber);
+    if (!Number.isSafeInteger(actual) || actual !== expected.expectedDisplayNumber) return false;
+  }
+  if (expected.expectedCustomerBalanceSnapshotMinor !== undefined) {
+    const actual = Number(serverOrder.customer_balance_snapshot_minor ?? serverOrder.customerBalanceSnapshotMinor);
+    if (!Number.isSafeInteger(actual) || actual !== expected.expectedCustomerBalanceSnapshotMinor) return false;
+  }
+  if (expected.expectedNotes !== undefined &&
+      String(serverOrder.notes ?? '') !== String(expected.expectedNotes ?? '')) return false;
+  return true;
 };
 
 
@@ -531,6 +561,7 @@ export const verifyDayRepairOrders = async (
       order.expectedItems,
       order.allowEmptyItems === true
     );
+    const orderRecordMatches = matchesExpectedDayRepairOrder(serverOrder, order);
     const expectedStatus = String(order.expectedStatus || '').toLowerCase();
     const actualStatus = String(serverOrder?.status || '').toLowerCase();
     const statusMatches = !expectedStatus || actualStatus === expectedStatus;
@@ -547,6 +578,8 @@ export const verifyDayRepairOrders = async (
       errors.push('الطلب ' + order.orderId + ': لم يظهر في قاعدة البيانات.');
     } else if (serverOrderDayId !== order.expectedDayId) {
       errors.push('الطلب ' + order.orderId + ': مرتبط بيوم عمل مختلف على الخادم.');
+    } else if (!orderRecordMatches) {
+      errors.push('الطلب ' + order.orderId + ': رقم الطلب أو العميل أو رصيد العميل المسجل وقت الإنشاء أو الملاحظة لا يطابق البيانات المحلية.');
     } else if (!itemSetMatches) {
       errors.push('الطلب ' + order.orderId + ': معرّفات العناصر أو أسعارها أو بيانات الشاحن لا تطابق البيانات المحلية.');
     } else if (!statusMatches) {
