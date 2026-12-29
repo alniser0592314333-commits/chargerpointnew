@@ -283,12 +283,17 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       }
       updateRepairStep('inspect', 'done', ar ? 'تم فحص البيانات المحلية ومطابقتها مع لقطة الفحص.' : 'Local data and the inspected snapshot match.');
 
-      // Keep the selected day visible across reloads if any step fails.
+      // Persist the repair command ID before the remote mutation. If the RPC
+      // commits but its response times out, the next click replays this exact
+      // command and payload instead of creating a second logical repair.
+      const previousRepairMarker = await localDb.get<any>('systemMetadata', repairMarkerKey);
+      repairCommandId = String(previousRepairMarker?.repairCommandId || crypto.randomUUID());
       await localDb.set('systemMetadata', repairMarkerKey, {
         key: repairMarkerKey,
         dayId,
         date: day.date,
         adminId,
+        repairCommandId,
         orderIds: day.orders.map(order => order.id),
         orderSnapshot: createDayRepairSnapshot(day.orders),
         state: 'IN_PROGRESS',
@@ -299,7 +304,7 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       // already open under another UUID, or closed. No stale client read is
       // allowed to decide whether to create/reopen the parent day.
       updateRepairStep('day', 'active', ar ? 'جارٍ سؤال Supabase: هل اليوم موجود ومفتوح أم يحتاج إنشاء؟' : 'Checking Supabase to determine whether the day exists and is open.');
-      const restored = await restoreMissingBusinessDayOnServer(day.date, dayId, adminId);
+      const restored = await restoreMissingBusinessDayOnServer(day.date, dayId, adminId, { commandId: repairCommandId });
       canonicalDayId = restored.dayId;
       repairCommandId = restored.commandId;
       repairServerProcessedAt = restored.serverProcessedAt;
