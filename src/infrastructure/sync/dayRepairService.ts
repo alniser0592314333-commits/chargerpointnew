@@ -41,7 +41,7 @@ export const restoreMissingBusinessDayOnServer = async (
   date: string,
   originalDayId: string,
   expectedAdminId: string,
-  options: { commandId?: string } = {}
+  options: { commandId?: string; proposedDayId?: string } = {}
 ): Promise<RestoredBusinessDayResult> => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !originalDayId || !expectedAdminId) {
     throw new Error('INVALID_BUSINESS_DAY_REPAIR_INPUT');
@@ -130,7 +130,10 @@ export const restoreMissingBusinessDayOnServer = async (
   }
 
   const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(originalDayId);
-  const serverDayId = isUuid ? originalDayId : crypto.randomUUID();
+  const serverDayId = isUuid ? originalDayId : (options.proposedDayId || crypto.randomUUID());
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(serverDayId)) {
+    throw new Error('INVALID_PROPOSED_BUSINESS_DAY_UUID');
+  }
   if (!isUuid && creators.length > 0) {
     throw new Error('LOCAL_DAY_ID_IS_NOT_A_UUID_BUT_HAS_EXISTING_OPEN_DAY_COMMANDS; manual reconciliation is required.');
   }
