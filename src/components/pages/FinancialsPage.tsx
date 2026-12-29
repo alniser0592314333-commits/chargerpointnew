@@ -59,18 +59,11 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({ onNavigate }) =>
     <main className="mx-auto max-w-3xl space-y-7 px-4 pb-24 pt-2 text-gray-900 dark:text-[#daf1de] sm:px-6">
       <header className="border-b border-gray-200 pb-4 dark:border-[#14423b]">
         <h1 className="text-xl font-bold tracking-tight">{t('navFinancials')}</h1>
-        <p className="mt-1 text-xs text-gray-500 dark:text-[#8eb698]">{t('financialsSubtitle')}</p>
-        <button type="button" onClick={() => navigateTo('/app/financials/payments')} className="mt-4 inline-flex items-center gap-2 border-b border-emerald-600 pb-2 text-xs font-bold text-emerald-800 hover:text-emerald-600 dark:border-emerald-400 dark:text-emerald-300">
-          <Banknote className="h-4 w-4" />
-          <span>{isRTL ? 'دفعات الزبائن المعلّقة ومراجعتها' : 'Pending customer payments and review'}</span>
-          {isRTL ? <ChevronLeft size={15} /> : <ChevronRight size={15} />}
-        </button>
       </header>
 
       <section aria-labelledby="financial-summary-heading">
         <div className="mb-2 flex items-center justify-between border-b border-gray-200 pb-2 dark:border-[#14423b]">
           <h2 id="financial-summary-heading" className="text-sm font-bold">{t('financialSummaryTitle')}</h2>
-          <span className="text-[11px] text-gray-400">{isRTL ? 'ملخص الحسابات' : 'Account overview'}</span>
         </div>
         {loading ? <div className="space-y-4 py-3">{[1,2,3,4,5].map((item) => <div key={item} className="h-5 animate-pulse rounded bg-gray-100 dark:bg-[#0c312b]" />)}</div>
           : !data ? <p className="py-6 text-center text-xs text-rose-600">{t('errorOccurred')}</p>
@@ -85,7 +78,6 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({ onNavigate }) =>
       <section aria-labelledby="financial-customer-search-heading">
         <div className="mb-3 border-b border-gray-200 pb-2 dark:border-[#14423b]">
           <h2 id="financial-customer-search-heading" className="text-sm font-bold">{t('customerBalancesTitle')}</h2>
-          <p className="mt-1 text-[11px] text-gray-500 dark:text-[#8eb698]">{isRTL ? 'ابحث عن زبون بالاسم أو رقم الحساب لعرض رصيده.' : 'Search by customer name or account number to view a balance.'}</p>
         </div>
         <div className="relative">
           <Search className={`absolute top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400 ${isRTL ? 'right-3' : 'left-3'}`} />
@@ -102,6 +94,10 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({ onNavigate }) =>
         <button type="button" onClick={() => navigateTo('/app/financials/customers')} className="mt-4 flex w-full items-center justify-between border-y border-gray-200 py-3 text-start text-xs font-bold text-emerald-800 hover:text-emerald-600 dark:border-[#14423b] dark:text-emerald-300">
           <span className="flex items-center gap-2"><Users size={16} />{t('viewAllFinancialCustomers')}</span>
           {isRTL ? <ChevronLeft size={16} /> : <ChevronRight size={16} />}
+        </button>
+        <button type="button" onClick={() => navigateTo('/app/financials/payments')} className="mt-3 flex w-full items-center justify-between border-y border-gray-200 py-3 text-start text-xs font-semibold text-gray-700 transition-colors hover:bg-gray-50 hover:text-emerald-700 dark:border-[#14423b] dark:text-[#c1d5c8] dark:hover:bg-[#0c312b]/50 dark:hover:text-emerald-300">
+          <span className="flex items-center gap-2"><Banknote className="h-4 w-4" />{isRTL ? 'دفعات الزبائن المعلّقة ومراجعتها' : 'Pending customer payments and review'}</span>
+          {isRTL ? <ChevronLeft size={15} /> : <ChevronRight size={15} />}
         </button>
       </section>
     </main>
