@@ -15,6 +15,8 @@ DECLARE
 BEGIN
   INSERT INTO public.admins(id,auth_user_id,is_active)
   VALUES(v_admin_id,v_auth_user_id,true);
+  INSERT INTO public.admin_permissions(admin_id,permission)
+  VALUES(v_admin_id,'sync:manage');
   PERFORM set_config('request.jwt.claim.sub',v_auth_user_id::text,true);
 
   -- Missing date is created once with the requested UUID.
@@ -103,6 +105,26 @@ BEGIN
       AND result_payload->>'supersededByRepair'='true'
   ) THEN
     RAISE EXCEPTION 'Old OPEN_DAY was not safely superseded with its canonical hash';
+  END IF;
+
+  -- The maintenance RPC requires the sync:manage permission.
+  DELETE FROM public.admin_permissions
+  WHERE admin_id=v_admin_id AND permission='sync:manage';
+  BEGIN
+    PERFORM public.restore_missing_business_day_for_repair(
+      '40000000-0000-4000-8000-000000000007',
+      jsonb_build_object(
+        'id','30000000-0000-4000-8000-000000000007',
+        'businessDate','2026-12-22',
+        '_expectedActorAdminId',v_admin_id
+      )
+    );
+    RAISE EXCEPTION 'Expected missing sync:manage permission to be rejected';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM NOT LIKE '%Missing required permission: sync:manage%' THEN RAISE; END IF;
+  END;
+  IF EXISTS (SELECT 1 FROM public.business_days WHERE business_date='2026-12-22') THEN
+    RAISE EXCEPTION 'Unauthorized repair created a business day';
   END IF;
 
   -- Account mismatch must be refused before any mutation.
