@@ -257,6 +257,7 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       const serverDay = original || matchingDays[0];
       let canonicalDayId = '';
       let repairCommandId = '';
+      let repairServerProcessedAt = '';
       let dayCreatedByRepair = false;
       let supersededDayCommandIds: string[] = [];
 
@@ -271,6 +272,7 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       const restored = await restoreMissingBusinessDayOnServer(day.date, dayId, adminId);
       canonicalDayId = restored.dayId;
       repairCommandId = restored.commandId;
+      repairServerProcessedAt = restored.serverProcessedAt;
       dayCreatedByRepair = restored.created;
       supersededDayCommandIds = restored.supersededCommandIds;
       await reconcileAcceptedBusinessDay({
@@ -348,7 +350,7 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       }
       await localDb.set('systemMetadata', 'day_sync_repair:' + dayId, {
         key: 'day_sync_repair:' + dayId, dayId, date: day.date, serverDayId: canonicalDayId,
-        adminId, repairCommandId, dayCreatedByRepair, supersededDayCommandIds,
+        adminId, repairCommandId, repairServerProcessedAt, dayCreatedByRepair, supersededDayCommandIds,
         orderIds: ordered.map(order => order.id), orderSnapshot: createDayRepairSnapshot(ordered),
         state: 'COMPLETE', updatedAt: new Date().toISOString(),
       });
