@@ -478,4 +478,39 @@ export const syncAndVerifyDayOrder = async (
           : 'بقيت أوامر إنشاء غير مقبولة: ' + unresolved.map(item => item.commandType + ' (' + item.status + ')').join('، ');
     throw new Error(details);
   }
+
+  // A server-confirmed order may still have a stale local optimistic overlay
+  // when an earlier final pull failed. Remove only overlays/snapshots belonging
+  // to this now-verified order's accepted commands; never clear another order's
+  // optimistic state or anything whose server state has not been proven.
+  const acceptedCommandIds = latestCommands
+    .filter(item => item.status === 'accepted')
+    .map(item => item.commandId);
+  if (acceptedCommandIds.length > 0) {
+    await localDb.runTransaction(['kvStore', 'mutationSnapshots', 'optimisticOverlays'], 'readwrite', tx => {
+      for (const commandId of acceptedCommandIds) {
+        localDb.deleteMutationSnapshotWithTx(tx, commandId);
+        localDb.removeOverlaysForCommandWithTx(tx, commandId);
+      }
+    });
+  }
+
+  const expectedItemIds = new Set(order.expectedItems.map(item => item.id));
+  const remainingRelatedOverlays = (await localDb.listOverlays()).filter(overlay => {
+    const overlayOrderId = String(
+      overlay.entityPayload?.orderId || overlay.entityPayload?.order_id ||
+      overlay.patch?.orderId || overlay.patch?.order_id || ''
+    );
+    return (
+      (overlay.entityType === 'orders' && String(overlay.entityId) === order.orderId) ||
+      (['order_items', 'orderItems'].includes(overlay.entityType) &&
+        (expectedItemIds.has(String(overlay.entityId)) || overlayOrderId === order.orderId)) ||
+      acceptedCommandIds.includes(overlay.commandId)
+    );
+  });
+  if (remainingRelatedOverlays.length > 0) {
+    throw new Error(
+      'VERIFIED_ORDER_HAS_REMAINING_OPTIMISTIC_OVERLAYS: تم التحقق من الطلب على الخادم لكن بقيت إسقاطات محلية مرتبطة به؛ لم نعلن اكتمال الإصلاح.'
+    );
+  }
 };
