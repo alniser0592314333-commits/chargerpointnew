@@ -293,10 +293,10 @@ export const SyncCenter: React.FC<{ view?: 'management' | 'queue' | 'diagnostics
 
   // Determine Primary Sync State
   const deriveMainState = (): MainSyncState => {
+    if (activeFailedCount > 0) return 'FAILED';
+    if (blockedCount > 0 || missingDayRecoveryCount > 0 || reconciliationRequiredCount > 0 || unassignedOutboxCount > 0) return 'BLOCKED';
     if (!isOnline) return 'OFFLINE';
     if (isSyncing) return 'SYNCING';
-    if (blockedCount > 0 || missingDayRecoveryCount > 0 || reconciliationRequiredCount > 0 || unassignedOutboxCount > 0) return 'BLOCKED';
-    if (activeFailedCount > 0) return 'FAILED';
     if (pendingCount > 0) {
       const sortedHistory = [...ownedHistoryRecords].sort(
         (a, b) =>
