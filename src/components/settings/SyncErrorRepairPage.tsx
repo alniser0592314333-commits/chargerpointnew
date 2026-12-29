@@ -386,12 +386,8 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       updateRepairStep('sync', 'active', ar ? 'جارٍ إرسال الطلبات المحددة واحداً تلو الآخر والتحقق من عناصر كل طلب.' : 'Sending only the selected orders sequentially and verifying each order’s items.');
       let verifiedOrderCount = 0;
       for (const order of ordered) {
-        if (String(order.status || '').toLowerCase() === 'cancelled') {
-          verifiedOrderCount += 1;
-          setRepairProgress(current => current ? { ...current, currentOrder: verifiedOrderCount } : current);
-          continue;
-        }
-        if (!order.items.length) throw new Error('الطلب ' + order.orderNumber + ' لا يحتوي عناصر محلية قابلة للتحقق؛ أوقفنا الإصلاح.');
+        const isCancelledOrder = String(order.status || '').toLowerCase() === 'cancelled';
+        if (!order.items.length && !isCancelledOrder) throw new Error('الطلب ' + order.orderNumber + ' لا يحتوي عناصر محلية قابلة للتحقق؛ أوقفنا الإصلاح.');
         activeOrderId = order.id;
         setRepairProgress(current => current ? {
           ...current,
@@ -415,6 +411,8 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
             totalPriceMinor: Number(item.priceMinor),
             hasCharger: item.hasCharger === true,
           })),
+          expectedStatus: isCancelledOrder ? 'cancelled' : undefined,
+          allowEmptyItems: isCancelledOrder,
         }, adminId);
         setDays(current => current.map(item => item.dayId === dayId ? {
           ...item,
