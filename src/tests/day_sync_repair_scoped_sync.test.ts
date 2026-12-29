@@ -226,9 +226,12 @@ describe('Day repair scoped synchronization', () => {
     await localDb.saveOutbox(make('create-order', 'CREATE_ORDER', 'orders', 'order-1', { id: 'order-1' }));
     await localDb.saveOutbox(make('deliver-item', 'DELIVER_ORDER_ITEM', 'order_items', 'item-1', { orderId: 'order-1', itemId: 'item-1' }));
     await localDb.saveOutbox(make('cancel-order', 'CANCEL_ORDER', 'orders', 'order-1', { orderId: 'order-1' }));
-    await localDb.saveOutbox(make('safe-charger-update', 'UPDATE_ORDER_ITEM', 'order_items', 'item-1', {
-      id: 'item-1', itemId: 'item-1', orderItemId: 'item-1', orderId: 'order-1',
-      deviceTypeId: 'device-1', hasCharger: false, expectedVersion: 1, resetGeneration: 49,
+    const safeOrderId = '22222222-2222-4222-8222-222222222222';
+    const safeItemId = '11111111-1111-4111-8111-111111111111';
+    await localDb.saveOutbox(make('safe-charger-update', 'UPDATE_ORDER_ITEM', 'order_items', safeItemId, {
+      id: safeItemId, itemId: safeItemId, orderItemId: safeItemId, orderId: safeOrderId,
+      deviceTypeId: '33333333-3333-4333-8333-333333333333',
+      hasCharger: false, expectedVersion: 1, resetGeneration: 49,
     }));
     await localDb.saveOutbox(make('foreign-safe-update', 'UPDATE_ORDER_ITEM', 'order_items', 'item-1', {
       id: 'item-1', itemId: 'item-1', orderItemId: 'item-1', orderId: 'order-1',
@@ -237,7 +240,7 @@ describe('Day repair scoped synchronization', () => {
     await localDb.saveOutbox(make('unrelated', 'UPDATE_ORDER', 'orders', 'order-2', { orderId: 'order-2' }));
     await localDb.saveOutbox(make('payment', 'CREATE_PAYMENT', 'payments', 'payment-1', { orderId: 'order-1' }));
 
-    const pending = await findPendingUnsupportedDayOrderCommands(['order-1'], 'admin_test_session');
+    const pending = await findPendingUnsupportedDayOrderCommands(['order-1', safeOrderId], 'admin_test_session');
     expect(pending.map(item => item.commandId).sort()).toEqual(['cancel-order', 'deliver-item', 'foreign-safe-update']);
   });
 
