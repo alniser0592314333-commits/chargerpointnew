@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, Clock3, Loader2, RefreshCw, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Clock3, Loader2, RefreshCw, ShieldCheck } from 'lucide-react';
 import { localDb, OutboxRecord } from '../../infrastructure/localDb/localDb';
 import { authService } from '../../services/auth/authService';
 import { globalSyncBridge } from '../../infrastructure/sync/syncBridge';
@@ -66,9 +66,11 @@ const statusLabel = (status: OutboxRecord['status'], ar: boolean): string => {
 
 interface SyncErrorRepairPageProps {
   onOpenDay: (serverDayId: string, originalDayId: string) => void;
+  selectedDayId?: string;
+  onSelectDay?: (dayId: string) => void;
 }
 
-export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpenDay }) => {
+export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpenDay, selectedDayId, onSelectDay }) => {
   const { locale } = useI18n();
   const ar = locale === 'ar';
   const [days, setDays] = useState<RepairDay[]>([]);
@@ -218,7 +220,7 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
               ? (ar ? 'تعذر تحديد يوم العمل الأصلي لهذا الأمر (' + roots.map(item => item.commandId).join('، ') + '). الفحص كشف المشكلة لكنه لن ينشئ يوماً بتاريخ تخميني.' : 'The original business day could not be resolved for command ' + roots.map(item => item.commandId).join(', ') + '. The issue is visible, but no day will be created from a guessed date.')
               : (ar ? 'الطلب مرتبط بيوم عمل لم يتأكد وجوده على الخادم.' : 'The order references a business day not confirmed on the server.'));
         nextDays.push({
-          dayId, date, orders, reason, serverDayId: marker?.serverDayId, openedOnServer: Boolean(marker?.serverDayId), expanded: Boolean(marker?.serverDayId), syncing: false, repaired: marker?.state === 'COMPLETE', incompleteOrderIds,
+          dayId, date, orders, reason, serverDayId: marker?.serverDayId, openedOnServer: Boolean(marker?.serverDayId), expanded: selectedDayId ? dayId === selectedDayId : false, syncing: false, repaired: marker?.state === 'COMPLETE', incompleteOrderIds,
         });
       }
       nextDays.sort((a, b) => b.date.localeCompare(a.date));
@@ -229,7 +231,7 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
     } finally {
       setLoading(false);
     }
-  }, [ar]);
+  }, [ar, selectedDayId]);
 
   useEffect(() => { void loadDays(); }, [loadDays]);
   useEffect(() => {
@@ -242,10 +244,6 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       window.removeEventListener('offline', onOffline);
     };
   }, []);
-
-  const toggleDay = (dayId: string) => setDays(current => current.map(day =>
-    day.dayId === dayId ? { ...day, expanded: !day.expanded } : day
-  ));
 
   const repairDay = async (dayId: string) => {
     const day = days.find(item => item.dayId === dayId);
@@ -720,9 +718,9 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
         </div>
       ) : (
         <div className="space-y-0">
-          {days.map(day => (
+          {days.filter(day => !selectedDayId || day.dayId === selectedDayId).map(day => (
             <section key={day.dayId} className="overflow-hidden border-b border-gray-200/70 dark:border-[#24483f]/65">
-              <button type="button" onClick={() => toggleDay(day.dayId)} className="flex w-full items-center justify-between gap-3 py-3.5 text-start hover:bg-gray-100/40 dark:hover:bg-[#0c312b]/35 transition-colors">
+              <button type="button" onClick={() => { if (!selectedDayId) onSelectDay?.(day.dayId); }} aria-expanded={selectedDayId ? true : undefined} disabled={Boolean(selectedDayId)} className="flex w-full items-center justify-between gap-3 py-3.5 text-start hover:bg-gray-100/40 disabled:cursor-default disabled:hover:bg-transparent dark:hover:bg-[#0c312b]/35 dark:disabled:hover:bg-transparent transition-colors">
                 <span className="min-w-0">
                   <span className="block text-base font-bold text-gray-900 dark:text-[#daf1de]">{day.date ? new Date(day.date + 'T12:00:00').toLocaleDateString(ar ? 'ar' : 'en', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : (ar ? 'تاريخ اليوم غير محدد' : 'Business date unavailable')}</span>
                   <span className="mt-1 block text-xs text-gray-500 dark:text-[#a8c5b5]">{day.orders.length} {ar ? 'طلبات' : 'orders'}</span>
@@ -730,9 +728,9 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
                 {day.repaired
                   ? <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400"><CheckCircle2 className="h-4 w-4" />{ar ? 'سبق تأكيد فتح اليوم' : 'Previously confirmed'}</span>
                   : <span className="inline-flex items-center gap-1 text-xs font-semibold text-rose-700 dark:text-rose-400"><AlertTriangle className="h-4 w-4" />{ar ? 'يحتاج إصلاحاً' : 'Needs repair'}</span>}
-                {day.expanded ? <ChevronUp className="h-4 w-4 shrink-0" /> : <ChevronDown className="h-4 w-4 shrink-0" />}
+                {!selectedDayId && (ar ? <ChevronLeft className="h-4 w-4 shrink-0" /> : <ChevronRight className="h-4 w-4 shrink-0" />)}
               </button>
-              {day.expanded && (
+              {(day.expanded || selectedDayId === day.dayId) && (
                 <div className="space-y-3 pb-4">
                   <div className="border-t border-gray-200/70 dark:border-[#24483f]/70 px-1 py-3">
                     <p className="text-xs font-semibold text-gray-700 dark:text-[#c4ddce]">{ar ? 'سبب تعطل مزامنة هذا اليوم' : 'Why this day is not syncing'}</p>
