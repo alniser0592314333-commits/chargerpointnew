@@ -77,8 +77,9 @@ export const restoreMissingBusinessDayOnServer = async (
     if (item.actorAdminId !== expectedAdminId ||
         !['OPEN_DAY', 'CREATE_BUSINESS_DAY'].includes(item.commandType)) return false;
     const payload = (item.payload || {}) as any;
-    const id = String(payload.id || payload.businessDayId || payload.business_day_id || item.aggregateId || '');
-    if (id !== originalDayId) return false;
+    const payloadId = String(payload.id || payload.businessDayId || payload.business_day_id || '');
+    const aggregateId = String(item.aggregateId || '');
+    if (payloadId !== originalDayId && aggregateId !== originalDayId) return false;
     return true;
   });
 
