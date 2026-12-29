@@ -733,8 +733,12 @@ export class IndexedDBLocalDatabase {
     const [outbox, history, snapshots, overlays] = await Promise.all([
       this.listOutbox(), this.listHistory(), this.listMutationSnapshots(), this.listOverlays(),
     ]);
-    if (outbox.length !== expected.outbox || history.length !== expected.syncHistory ||
-        snapshots.length !== expected.mutationSnapshots || overlays.length !== expected.optimisticOverlays) {
+    const sameIds = (actual: string[], archived: string[]) =>
+      actual.length === archived.length && actual.slice().sort().every((id, index) => id === archived.slice().sort()[index]);
+    if (!sameIds(outbox.map(item => item.commandId), archive.outbox.map(item => item.commandId)) ||
+        !sameIds(history.map(item => item.historyId || item.commandId), archive.syncHistory.map(item => item.historyId || item.commandId)) ||
+        !sameIds(snapshots.map(item => item.commandId), archive.mutationSnapshots.map(item => item.commandId)) ||
+        !sameIds(overlays.map(item => item.commandId), archive.optimisticOverlays.map(item => item.commandId))) {
       throw new Error('SYNC_ENGINE_CHANGED_AFTER_ARCHIVE');
     }
     if (!this.db) throw new Error('SYNC_ENGINE_PERSISTENCE_UNAVAILABLE');
