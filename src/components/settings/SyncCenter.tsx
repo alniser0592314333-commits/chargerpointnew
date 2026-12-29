@@ -1567,7 +1567,7 @@ export const SyncCenter: React.FC<{ view?: 'management' | 'queue' | 'diagnostics
     switch (currentState) {
       case 'SYNCED':
         return {
-          title: locale === 'ar' ? 'متزامن بالكامل' : 'Fully Synchronized',
+          title: locale === 'ar' ? 'متزامن' : 'Synced',
           desc: locale === 'ar'
             ? 'جميع البيانات المحلية متطابقة ومتزامنة بالكامل مع الخادم السحابي.'
             : 'All local data is fully in sync with the remote cloud server.',
@@ -1772,15 +1772,16 @@ export const SyncCenter: React.FC<{ view?: 'management' | 'queue' | 'diagnostics
     <div className="space-y-5">
       {view === 'management' && <>
 
-      <div className="flex flex-wrap items-center gap-2 border-y border-gray-200/70 py-4 dark:border-[#24483f]/70">
-        <span className={isOnline ? 'h-2.5 w-2.5 rounded-full bg-emerald-500' : 'h-2.5 w-2.5 rounded-full bg-amber-500'} />
-        <span className="text-base font-bold text-gray-900 dark:text-[#daf1de]">{statusCard.title}</span>
-        <span className="text-xs text-gray-500 dark:text-[#8eb698]">{isOnline ? (locale === 'ar' ? 'متصل' : 'Online') : (locale === 'ar' ? 'غير متصل' : 'Offline')}</span>
+      <div className="flex items-center gap-2 border-y border-gray-200/70 py-3 dark:border-[#24483f]/70">
+        <span className={`h-2 w-2 rounded-full ${currentState === 'SYNCED' ? 'bg-emerald-500' : currentState === 'FAILED' || currentState === 'AUTH_REQUIRED' ? 'bg-rose-500' : currentState === 'BLOCKED' || currentState === 'OFFLINE' ? 'bg-amber-500' : 'bg-sky-500'}`} />
+        <span className={`text-sm font-semibold ${currentState === 'SYNCED' ? 'text-emerald-700 dark:text-emerald-400' : currentState === 'FAILED' || currentState === 'AUTH_REQUIRED' ? 'text-rose-700 dark:text-rose-400' : currentState === 'BLOCKED' || currentState === 'OFFLINE' ? 'text-amber-700 dark:text-amber-400' : 'text-sky-700 dark:text-sky-400'}`}>
+          {currentState === 'SYNCED' ? (locale === 'ar' ? 'متزامن' : 'Synced') : currentState === 'FAILED' || currentState === 'AUTH_REQUIRED' ? (locale === 'ar' ? 'فشل' : 'Failed') : currentState === 'BLOCKED' || currentState === 'OFFLINE' || currentState === 'PENDING' ? (locale === 'ar' ? 'معلّق' : 'Pending') : (locale === 'ar' ? 'قيد المزامنة' : 'Syncing')}
+        </span>
       </div>
       <div className="divide-y divide-gray-200/70 border-y border-gray-200/70 dark:divide-[#24483f]/70 dark:border-[#24483f]/70">
+        <button type="button" onClick={() => onNavigate?.('/app/sync/actions')} className="flex w-full items-center justify-between gap-3 py-4 text-start text-sm text-gray-800 transition-colors hover:text-emerald-700 dark:text-[#daf1de] dark:hover:text-[#a9d4b2]"><span>{locale === 'ar' ? 'إجراءات المزامنة السريعة' : 'Quick sync actions'}</span><span aria-hidden="true">{isRTL ? '‹' : '›'}</span></button>
         <button type="button" onClick={() => onNavigate?.('/app/sync/queue')} className="flex w-full items-center justify-between gap-3 py-4 text-start text-sm text-gray-800 transition-colors hover:text-emerald-700 dark:text-[#daf1de] dark:hover:text-[#a9d4b2]"><span>{locale === 'ar' ? 'طابور المزامنة' : 'Sync queue'}</span><span aria-hidden="true">{isRTL ? '‹' : '›'}</span></button>
         {isSuperAdmin && <button type="button" onClick={() => onNavigate?.('/app/sync/diagnostics')} className="flex w-full items-center justify-between gap-3 py-4 text-start text-sm text-gray-800 transition-colors hover:text-emerald-700 dark:text-[#daf1de] dark:hover:text-[#a9d4b2]"><span>{locale === 'ar' ? 'تشخيصات المطورين' : 'Developer diagnostics'}</span><span aria-hidden="true">{isRTL ? '‹' : '›'}</span></button>}
-        <button type="button" onClick={() => onNavigate?.('/app/sync/actions')} className="flex w-full items-center justify-between gap-3 py-4 text-start text-sm text-gray-800 transition-colors hover:text-emerald-700 dark:text-[#daf1de] dark:hover:text-[#a9d4b2]"><span>{locale === 'ar' ? 'إجراءات المزامنة السريعة' : 'Quick sync actions'}</span><span aria-hidden="true">{isRTL ? '‹' : '›'}</span></button>
       </div>
 
       </>}
@@ -2104,7 +2105,24 @@ export const SyncCenter: React.FC<{ view?: 'management' | 'queue' | 'diagnostics
 
           {/* TAB 1: OUTBOX QUEUE & SESSION EVENT LOG */}
           {(view === 'queue') && (
-            <div className="space-y-4">
+            <div className="w-full min-w-0 space-y-4">
+              <section aria-label={locale === 'ar' ? 'حالة محرك المزامنة' : 'Sync engine status'} className="w-full border-y border-gray-200/80 py-3 dark:border-[#24483f]/80">
+                <div className="mb-3 flex items-center justify-between gap-3">
+                  <span className="text-xs font-semibold text-gray-700 dark:text-[#daf1de]">{locale === 'ar' ? 'حالة المحرك الآن' : 'Engine activity'}</span>
+                  <span className={`text-[11px] font-medium ${isSyncing ? 'text-sky-700 dark:text-sky-400' : isOnline ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>{isSyncing ? (locale === 'ar' ? 'ينفّذ المزامنة' : 'Syncing') : isOnline ? (locale === 'ar' ? 'جاهز' : 'Ready') : (locale === 'ar' ? 'دون اتصال' : 'Offline')}</span>
+                </div>
+                <div className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
+                  {[
+                    { label: locale === 'ar' ? 'بانتظار التنفيذ' : 'Waiting', value: ownedOutboxRecords.filter(item => item.status === 'pending' || item.status === 'READY').length },
+                    { label: locale === 'ar' ? 'قيد المزامنة' : 'In progress', value: ownedOutboxRecords.filter(item => item.status === 'syncing').length },
+                    { label: locale === 'ar' ? 'محجوبة' : 'Blocked', value: blockedCount },
+                    { label: locale === 'ar' ? 'فاشلة' : 'Failed', value: activeFailedCount },
+                  ].map((item) => <div key={item.label} className="flex items-baseline justify-between gap-2 border-b border-gray-100 pb-2 dark:border-[#173a33]">
+                    <span className="text-[11px] text-gray-500 dark:text-[#8eb698]">{item.label}</span>
+                    <span className="font-mono text-sm font-semibold tabular-nums text-gray-900 dark:text-[#daf1de]">{item.value}</span>
+                  </div>)}
+                </div>
+              </section>
               
               {/* Filter Controls Bar */}
               <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
@@ -2280,10 +2298,13 @@ export const SyncCenter: React.FC<{ view?: 'management' | 'queue' | 'diagnostics
 
           {/* TAB 2: DEVELOPER DIAGNOSTICS LOG (Super Admin) */}
           {(view === 'diagnostics') && isSuperAdmin && (
-            <div className="space-y-3 py-3 text-xs font-mono overflow-hidden">
-              <div className="flex items-center justify-between border-b border-gray-800 pb-2 text-[11px] text-gray-400">
-                <div className="flex items-center gap-3">
-                  <span>Total History Entries: {historyRecords.length}</span>
+            <div className="w-full min-w-0 space-y-3 py-3 text-xs font-mono">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-800 pb-2 text-[11px] text-gray-400">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span>{locale === 'ar' ? `إجمالي السجلات: ${historyRecords.length}` : `Total History Entries: ${historyRecords.length}`}</span>
+                  <button type="button" onClick={handleExportDiagnostics} disabled={isSyncing} className="inline-flex items-center gap-1.5 rounded-md border border-gray-600 px-3 py-2 text-[11px] font-semibold text-gray-200 transition-colors hover:border-emerald-500 hover:text-emerald-300 disabled:opacity-50">
+                    <Download className="h-3.5 w-3.5" />{locale === 'ar' ? 'تحميل سجل التشخيص ZIP' : 'Download diagnostic ZIP'}
+                  </button>
                   {historyRecords.length > 0 && (
                     <button
                       type="button"
@@ -2302,7 +2323,7 @@ export const SyncCenter: React.FC<{ view?: 'management' | 'queue' | 'diagnostics
                   {locale === 'ar' ? 'لا توجد سجلات مزامنة فنية بعد' : 'No sync history records available.'}
                 </div>
               ) : (
-                <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+                <div className="w-full min-w-0 space-y-2 max-h-[72vh] overflow-y-auto pr-1">
                   {historyRecords.map((rec) => {
                     const isSelected = selectedRecordId === rec.commandId;
                     return (
