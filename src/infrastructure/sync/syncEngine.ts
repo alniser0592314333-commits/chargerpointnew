@@ -537,20 +537,23 @@ export class SyncEngine {
   private diagnosticCommandId: ID | null = null;
   private diagnosticStageStartedAt: number | null = null;
   private diagnosticLastProgressAt: number | null = null;
+  private diagnosticDetail: string | null = null;
 
-  getDiagnostics(): { isSyncing: boolean; stage: string; commandId: ID | null; stageAgeMs: number | null; lastProgressAt: string | null } {
+  getDiagnostics(): { isSyncing: boolean; stage: string; commandId: ID | null; stageAgeMs: number | null; lastProgressAt: string | null; detail: string | null } {
     return {
       isSyncing: this.isSyncing,
       stage: this.diagnosticStage,
       commandId: this.diagnosticCommandId,
       stageAgeMs: this.diagnosticStageStartedAt === null ? null : Math.max(0, Date.now() - this.diagnosticStageStartedAt),
       lastProgressAt: this.diagnosticLastProgressAt === null ? null : new Date(this.diagnosticLastProgressAt).toISOString(),
+      detail: this.diagnosticDetail,
     };
   }
 
-  private markDiagnosticStage(stage: string, commandId: ID | null = null): void {
+  private markDiagnosticStage(stage: string, commandId: ID | null = null, detail: string | null = null): void {
     this.diagnosticStage = stage;
     this.diagnosticCommandId = commandId;
+    this.diagnosticDetail = detail;
     this.diagnosticStageStartedAt = Date.now();
     this.diagnosticLastProgressAt = this.diagnosticStageStartedAt;
     recordSyncDiagnosticEvent({ type: 'sync_diagnostic_stage', stage, commandId, timestamp: new Date(this.diagnosticStageStartedAt).toISOString() } as any);
@@ -1274,7 +1277,16 @@ export class SyncEngine {
         const scheduleResult = await scheduler.schedule(
           candidates,
           outboxItems,
-          (id) => localDb.getHistoryByCommandId(id)
+          (id) => localDb.getHistoryByCommandId(id),
+          (event) => this.markDiagnosticStage(
+            `outbox.schedule_dependencies.${event.stage}`,
+            event.commandId || null,
+            [
+              event.dependencyId ? `dependency=${event.dependencyId}` : null,
+              event.candidateIndex !== undefined ? `candidate=${event.candidateIndex}/${event.candidateCount ?? '?'}` : null,
+              event.dependencyIndex !== undefined ? `dependencyIndex=${event.dependencyIndex}/${event.dependencyCount ?? '?'}` : null,
+            ].filter(Boolean).join(' | ') || null
+          )
         );
 
         // A. Handle cyclic commands
