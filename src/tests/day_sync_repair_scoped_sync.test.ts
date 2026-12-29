@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { localDb } from '../infrastructure/localDb/localDb';
 import {
   ServerSyncTransport,
@@ -8,9 +8,54 @@ import {
   SyncPullResponse,
 } from '../infrastructure/sync/syncEngine';
 import { initializeCanonicalSyncState, setTestAppAuthSession } from './utils/testSetup';
-import { createDayRepairSnapshot, findPendingUnsupportedDayOrderCommands, hasAcceptedDayCreatorEvidence, isDayRepairOrderCommand, isExplicitlyOpenBusinessDay, isMissingDayCommand, isOrderCreationCommand, isSafeDayRepairItemUpdate, matchesExpectedOrderItems, orderIdForCommand, resolveRepairDayId, resolveRepairOrderId, shouldVerifyOnlyRepairOrder } from '../infrastructure/sync/dayRepairService';
+import * as supabaseClient from '../services/supabase/client';
+import { createDayRepairSnapshot, findPendingUnsupportedDayOrderCommands, hasAcceptedDayCreatorEvidence, isDayRepairOrderCommand, isExplicitlyOpenBusinessDay, isMissingDayCommand, isOrderCreationCommand, isSafeDayRepairItemUpdate, matchesExpectedOrderItems, orderIdForCommand, resolveRepairDayId, resolveRepairOrderId, shouldVerifyOnlyRepairOrder, verifyDayRepairOrders } from '../infrastructure/sync/dayRepairService';
 
 describe('Day repair scoped synchronization', () => {
+  it('reads authoritative order and item collections once for a whole day batch', async () => {
+    const serverOrders = [
+      { id: 'order-1', day_id: 'day-1', status: 'charging' },
+      { id: 'order-2', day_id: 'day-1', status: 'charging' },
+    ];
+    const serverItems = [
+      { id: 'item-1', order_id: 'order-1', device_type_id: 'device-1', total_price_minor: 100, has_charger: true },
+      { id: 'item-2', order_id: 'order-2', device_type_id: 'device-1', total_price_minor: 150, has_charger: false },
+    ];
+    const rpcSpy = vi.spyOn(supabaseClient, 'invokeSupabaseRpc').mockImplementation(async (name: any, args: any) => {
+      if (name === 'begin_sync_bootstrap') {
+        return { data: { schema_version: 2, admin_id: 'admin_test_session' }, error: null } as any;
+      }
+      if (name === 'read_sync_bootstrap_page') {
+        const entityType = String(args?.p_entity_type || '');
+        return {
+          data: {
+            entity_type: entityType,
+            rows: entityType === 'orders' ? serverOrders : entityType === 'order_items' ? serverItems : [],
+            has_more: false,
+          },
+          error: null,
+        } as any;
+      }
+      return { data: null, error: new Error('Unexpected RPC: ' + String(name)) } as any;
+    });
+
+    await verifyDayRepairOrders([
+      {
+        orderId: 'order-1', expectedDayId: 'day-1',
+        expectedItems: [{ id: 'item-1', deviceTypeId: 'device-1', totalPriceMinor: 100, hasCharger: true }],
+      },
+      {
+        orderId: 'order-2', expectedDayId: 'day-1',
+        expectedItems: [{ id: 'item-2', deviceTypeId: 'device-1', totalPriceMinor: 150, hasCharger: false }],
+      },
+    ], 'admin_test_session');
+
+    const names = rpcSpy.mock.calls.map(([name]) => String(name));
+    expect(names.filter(name => name === 'begin_sync_bootstrap')).toHaveLength(2);
+    expect(names.filter(name => name === 'read_sync_bootstrap_page')).toHaveLength(2);
+    rpcSpy.mockRestore();
+  });
+
   it('creates a stable repair snapshot and detects changed order item data', () => {
     const original = [{
       id: 'order-1', customerId: 'customer-1', orderNumber: 4, note: 'offline note',
