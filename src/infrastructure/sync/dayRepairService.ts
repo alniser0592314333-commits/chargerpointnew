@@ -20,6 +20,101 @@ export const isExplicitlyOpenBusinessDay = (day: any): boolean => {
   return closedFlag === false || status === 'OPEN';
 };
 
+
+export interface RestoredBusinessDayResult {
+  commandId: string;
+  dayId: string;
+  created: boolean;
+  businessDay: Record<string, any>;
+  supersededCommandIds: string[];
+}
+
+/**
+ * Performs the parent-day repair in one guarded server transaction.
+ * The RPC is intentionally separate from OPEN_DAY: it can return an existing
+ * open day, create only when absent, and refuses to reopen a closed day.
+ */
+export const restoreMissingBusinessDayOnServer = async (
+  date: string,
+  originalDayId: string,
+  expectedAdminId: string
+): Promise<RestoredBusinessDayResult> => {
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || !originalDayId || !expectedAdminId) {
+    throw new Error('INVALID_BUSINESS_DAY_REPAIR_INPUT');
+  }
+
+  const session = await authService.getCurrentSession();
+  const activeAdminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
+  if (!activeAdminId || activeAdminId !== expectedAdminId) {
+    throw new Error('ACTIVE_ACCOUNT_CHANGED_DURING_BUSINESS_DAY_REPAIR');
+  }
+
+  const outbox = await localDb.listOutbox();
+  const foreignReference = outbox.some(item => {
+    if (item.actorAdminId === expectedAdminId) return false;
+    const payload = (item.payload || {}) as any;
+    return ['OPEN_DAY', 'CREATE_BUSINESS_DAY'].includes(item.commandType) &&
+      String(payload.id || payload.businessDayId || payload.business_day_id || item.aggregateId || '') === originalDayId;
+  });
+  if (foreignReference) throw new Error('BUSINESS_DAY_ID_CROSSES_ACCOUNT_BOUNDARY');
+
+  const creators = outbox.filter(item => {
+    if (item.actorAdminId !== expectedAdminId ||
+        !['OPEN_DAY', 'CREATE_BUSINESS_DAY'].includes(item.commandType)) return false;
+    const payload = (item.payload || {}) as any;
+    const id = String(payload.id || payload.businessDayId || payload.business_day_id || item.aggregateId || '');
+    const creatorDate = String(payload.businessDate || payload.business_date || payload.date || '');
+    if (id !== originalDayId) return false;
+    if (creatorDate !== date) throw new Error('DAY_CREATOR_DATE_MISMATCH: ' + item.commandId);
+    return true;
+  });
+
+  const commandId = crypto.randomUUID();
+  const supersededOpenDayCommands = creators.map(item => ({
+    commandId: item.commandId,
+    commandType: item.commandType,
+    aggregateId: item.aggregateId || null,
+    resetGeneration: item.resetGeneration ?? null,
+    payload: item.payload || {},
+  }));
+
+  const { data, error } = await invokeSupabaseRpc<any>('restore_missing_business_day_for_repair', {
+    p_command_id: commandId,
+    p_payload: {
+      id: originalDayId,
+      businessDate: date,
+      _expectedActorAdminId: expectedAdminId,
+      supersededOpenDayCommands,
+    },
+  });
+  if (error) throw new Error('تعذر تنفيذ ترميم اليوم على قاعدة البيانات: ' + String(error));
+
+  const response = unwrap(data);
+  if (response?.success !== true) {
+    throw new Error(response?.error || response?.message || 'لم تؤكد قاعدة البيانات نجاح ترميم اليوم.');
+  }
+  const result = unwrap(response.result);
+  const businessDay = result?.businessDay;
+  const dayId = String(result?.businessDayId || businessDay?.id || '');
+  const businessDate = String(businessDay?.business_date || businessDay?.businessDate || '');
+  if (!dayId || businessDate !== date || !isExplicitlyOpenBusinessDay(businessDay)) {
+    throw new Error('أعاد الخادم نتيجة غير مكتملة أو لم يثبت أن اليوم مفتوح؛ لم نبدأ مزامنة الطلبات.');
+  }
+
+  const verifiedSession = await authService.getCurrentSession();
+  if (String((verifiedSession as any)?.userId ?? (verifiedSession as any)?.id ?? '') !== expectedAdminId) {
+    throw new Error('تغير الحساب بعد ترميم اليوم؛ لم نعتمد نتيجة العملية.');
+  }
+
+  return {
+    commandId,
+    dayId,
+    created: result.created === true,
+    businessDay,
+    supersededCommandIds: creators.map(item => item.commandId),
+  };
+};
+
 export const readAuthoritativeSyncCollection = async (entityType: string): Promise<any[]> => {
   const { data: manifestData, error: manifestError } = await invokeSupabaseRpc<any>('begin_sync_bootstrap', {});
   if (manifestError) throw new Error('تعذر التحقق من قاعدة البيانات الأصلية.');
