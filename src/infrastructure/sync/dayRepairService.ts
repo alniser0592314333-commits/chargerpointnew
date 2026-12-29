@@ -39,7 +39,7 @@ export const restoreMissingBusinessDayOnServer = async (
   originalDayId: string,
   expectedAdminId: string
 ): Promise<RestoredBusinessDayResult> => {
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || !originalDayId || !expectedAdminId) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !originalDayId || !expectedAdminId) {
     throw new Error('INVALID_BUSINESS_DAY_REPAIR_INPUT');
   }
 
