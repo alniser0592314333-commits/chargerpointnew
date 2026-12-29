@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Activity, RefreshCw, ShieldCheck } from 'lucide-react';
+import { Activity, ChevronLeft, ChevronRight, RefreshCw, ShieldCheck } from 'lucide-react';
 import { useI18n } from '../../i18n/i18nContext';
 import { SyncCenter } from './SyncCenter';
 import { SyncErrorRepairPage } from './SyncErrorRepairPage';
@@ -38,7 +38,7 @@ export const SyncCenterPage: React.FC<SyncCenterPageProps> = ({
     <div className="mx-auto w-full max-w-5xl space-y-5">
       <header className="border-b border-gray-200/80 dark:border-[#24483f]/80 pb-4">
         <div className="flex items-center gap-2">
-          {mode === 'repair' && onBack && <button type="button" onClick={onBack} className="rounded-lg p-1 text-gray-500 hover:bg-gray-100 dark:text-[#a8c5b5] dark:hover:bg-[#0c312b]" aria-label={ar ? 'رجوع' : 'Back'}><span className="sr-only">{ar ? 'رجوع' : 'Back'}</span><Activity className="h-4 w-4" /></button>}
+          {mode === 'repair' && onBack && <button type="button" onClick={onBack} className="rounded-lg p-1 text-gray-500 hover:bg-gray-100 dark:text-[#a8c5b5] dark:hover:bg-[#0c312b]" aria-label={ar ? 'رجوع' : 'Back'}><span className="sr-only">{ar ? 'رجوع' : 'Back'}</span>{ar ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}</button>}
           <h1 className="text-xl font-bold text-gray-900 dark:text-[#daf1de]">
             {mode === 'repair' ? (ar ? 'صيانة أخطاء المزامنة' : 'Sync error maintenance') : (ar ? 'إدارة المزامنة' : 'Sync management')}
           </h1>
