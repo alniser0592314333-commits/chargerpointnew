@@ -252,13 +252,17 @@ describe('Phase 6.15: Auth Token Resolution & Outbox Resume Security Suite', () 
 
       const historyLookupSpy = vi.spyOn(localDb, 'getHistoryByCommandId');
       const transactionSpy = vi.spyOn(localDb, 'runTransaction');
-      const resumedCount = await engine.resumePendingOutbox();
-      historyLookupSpy.mockRestore();
-      transactionSpy.mockRestore();
+      let resumedCount = 0;
+      try {
+        resumedCount = await engine.resumePendingOutbox();
+        expect(historyLookupSpy).not.toHaveBeenCalled();
+        expect(transactionSpy).not.toHaveBeenCalled();
+      } finally {
+        historyLookupSpy.mockRestore();
+        transactionSpy.mockRestore();
+      }
 
       expect(resumedCount).toBe(0);
-      expect(historyLookupSpy).not.toHaveBeenCalled();
-      expect(transactionSpy).not.toHaveBeenCalled();
       expect((await localDb.listOutbox()).find(item => item.commandId === 'cmd-dependency-blocked')?.status).toBe('blocked');
       expect((await localDb.getHistoryByCommandId('cmd-dependency-blocked'))?.state).toBe('BLOCKED');
     });
