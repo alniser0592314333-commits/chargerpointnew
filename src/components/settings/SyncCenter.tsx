@@ -128,7 +128,7 @@ const transitionOutboxToPending = async (item: OutboxRecord): Promise<OutboxReco
   return nextItem;
 };
 
-export const SyncCenter: React.FC = () => {
+export const SyncCenter: React.FC<{ view?: 'management' | 'queue' | 'diagnostics'; onNavigate?: (path: string) => void }> = ({ view = 'management', onNavigate }) => {
   const { locale, isRTL } = useI18n();
   const { showToast } = useToast();
 
@@ -143,7 +143,7 @@ export const SyncCenter: React.FC = () => {
   const [activeAdminId, setActiveAdminId] = useState<string>('');
 
   // Modal & Tab States
-  const [activeTab, setActiveTab] = useState<'SESSION' | 'DIAGNOSTICS'>('SESSION');
+  const [activeTab, setActiveTab] = useState<'SESSION' | 'DIAGNOSTICS'>(view === 'diagnostics' ? 'DIAGNOSTICS' : 'SESSION');
   const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null);
   const [sessionFilter, setSessionFilter] = useState<'ALL' | 'SYNCED' | 'PENDING' | 'BLOCKED' | 'FAILED'>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -163,6 +163,8 @@ export const SyncCenter: React.FC = () => {
     }
     return Array.from(groups.entries()).map(([dayId, commands]) => ({ dayId, commands }));
   }, [outboxRecords, activeAdminId]);
+
+  useEffect(() => { setActiveTab(view === 'diagnostics' ? 'DIAGNOSTICS' : 'SESSION'); }, [view]);
 
   // Load active session to determine Super Admin diagnostic authorization
   useEffect(() => {
@@ -1769,7 +1771,8 @@ export const SyncCenter: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <>
+      {view === 'management' && <>
+
       <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-[#24483f] dark:bg-[#102a24]">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -1800,17 +1803,21 @@ export const SyncCenter: React.FC = () => {
       {/* Flat synchronization status section */}
       <SyncRepairPanel records={outboxRecords} historyRecords={historyRecords} adminId={activeAdminId} locale={locale} online={isOnline} busy={isSyncing} onRepairAll={() => handleRepairAll()} onRecoverDay={handleRecoverMissingBusinessDay} onAuthorizeBin={handleProvideBinForCommands} onExportDiagnostics={handleExportDiagnostics} />
 
-      </>
+      </>}
 
-      <div className="space-y-4">
-        <div className="flex items-center justify-between gap-3">
+      {view !== 'management' && <div className="flex items-center justify-between gap-3 pb-3 border-b border-gray-200/70 dark:border-[#24483f]/70">
+        <h2 className="text-lg font-bold text-gray-900 dark:text-[#daf1de]">{view === 'queue' ? (locale === 'ar' ? 'طابور المزامنة' : 'Sync queue') : (locale === 'ar' ? 'تشخيصات المطورين' : 'Developer diagnostics')}</h2>
+        <button type="button" onClick={() => onNavigate?.('/app/sync')} className="text-xs text-emerald-700 dark:text-[#a9d4b2]">{locale === 'ar' ? 'العودة للإدارة' : 'Back to management'}</button>
+      </div>}
+      <div className="space-y-4" style={view === 'management' ? undefined : {}}>
+        {view === 'management' && <div className="flex items-center justify-between gap-3">
           <h3 className="text-base font-bold text-gray-900 dark:text-[#daf1de]">{locale === 'ar' ? 'تفاصيل العمليات وسجل المزامنة' : 'Operations & synchronization history'}</h3>
           <span className="text-xs text-gray-500 dark:text-[#8eb698]">{locale === 'ar' ? 'محدّث تلقائياً' : 'Live updates'}</span>
-        </div>
+        </div>}
         <div className="space-y-5">
           
           {/* Top Control Action Bar */}
-          <div className="flex flex-col gap-3 rounded-2xl border border-gray-200 bg-white p-3 shadow-sm dark:border-[#24483f] dark:bg-[#102a24] sm:flex-row sm:items-center sm:justify-between">
+          {view === 'management' && <div className="flex flex-col gap-3 py-3 border-y border-gray-200/70 dark:border-[#24483f]/70 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-2">
               <span className="text-xs font-bold text-gray-700 dark:text-[#daf1de]">
                 {locale === 'ar' ? 'إجراءات المزامنة السريعة:' : 'Quick Sync Actions:'}
@@ -2089,8 +2096,10 @@ export const SyncCenter: React.FC = () => {
             </div>
           )}
 
+          }
+
           {/* Modal Tab Navigation Header */}
-          <div className="flex items-center border-b border-gray-200 dark:border-[#123832] pt-2">
+          {view === 'management' && <div className="flex items-center border-b border-gray-200 dark:border-[#123832] pt-2">
             <button
               type="button"
               onClick={() => setActiveTab('SESSION')}
@@ -2123,8 +2132,10 @@ export const SyncCenter: React.FC = () => {
             )}
           </div>
 
+          }
+
           {/* TAB 1: OUTBOX QUEUE & SESSION EVENT LOG */}
-          {activeTab === 'SESSION' && (
+          {(view === 'queue' || (view === 'management' && activeTab === 'SESSION')) && (
             <div className="space-y-4">
               
               {/* Filter Controls Bar */}
