@@ -136,6 +136,9 @@ BEGIN
       v_old_command_id := NULLIF(v_old_command->>'commandId','')::uuid;
       v_old_payload := COALESCE(v_old_command->'payload','{}'::jsonb)
         || jsonb_build_object('resetGeneration', v_old_command->'resetGeneration');
+      IF NULLIF(v_old_command->>'expectedVersion','') IS NOT NULL THEN
+        v_old_payload := v_old_payload || jsonb_build_object('expectedVersion', (v_old_command->>'expectedVersion')::integer);
+      END IF;
       IF v_old_command_id IS NULL
          OR COALESCE(v_old_command->>'commandType','') NOT IN ('OPEN_DAY','CREATE_BUSINESS_DAY')
          OR COALESCE(v_old_payload->>'id', v_old_payload->>'businessDayId', v_old_payload->>'business_day_id', v_old_command->>'aggregateId', '') <> v_day_id::text
