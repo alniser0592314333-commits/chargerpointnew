@@ -442,7 +442,7 @@ export const syncAndVerifyDayOrder = async (
     item.status !== 'accepted'
   );
   if (options.syncPendingCommands !== false && commands.length) {
-    await globalSyncBridge.requestManualSync(commands.map(item => item.commandId));
+    await globalSyncBridge.requestManualSync(commands.map(item => item.commandId), 60000);
   }
 
   const [serverOrders, serverItems] = await Promise.all([
