@@ -284,10 +284,8 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       if (!adminId || adminId !== activeAdminId) throw new Error('تم تغيير الحساب؛ أوقفنا الإصلاح لحماية البيانات.');
 
       const effectiveDayId = String(day.serverDayId || day.dayId);
-      const [latestLocalDays, latestLocalOrders, latestLocalItems, latestOutbox, latestHistory] = await Promise.all([
+      const [latestLocalDays, latestOutbox, latestHistory] = await Promise.all([
         localDb.list<any>('businessDays'),
-        localDb.list<any>('orders'),
-        localDb.list<any>('orderItems'),
         localDb.listOutbox(),
         localDb.listHistory(),
       ]);
