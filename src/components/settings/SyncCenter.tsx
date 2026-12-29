@@ -1769,8 +1769,7 @@ export const SyncCenter: React.FC = () => {
   }, [sessionEvents, sessionFilter, searchQuery, locale]);
 
   return (
-    <div className="space-y-3">
-      {true && (
+    <div className="space-y-5">
       <>
       <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-[#24483f] dark:bg-[#102a24]">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1803,9 +1802,7 @@ export const SyncCenter: React.FC = () => {
       <SyncRepairPanel records={outboxRecords} historyRecords={historyRecords} adminId={activeAdminId} locale={locale} online={isOnline} busy={isSyncing} onRepairAll={() => handleRepairAll()} onRecoverDay={handleRecoverMissingBusinessDay} onAuthorizeBin={handleProvideBinForCommands} onExportDiagnostics={handleExportDiagnostics} />
 
       </>
-      )}
 
-      {true && (
       <div className="space-y-4">
         <div className="flex items-center justify-between gap-3">
           <h3 className="text-base font-bold text-gray-900 dark:text-[#daf1de]">{locale === 'ar' ? 'تفاصيل العمليات وسجل المزامنة' : 'Operations & synchronization history'}</h3>
@@ -2382,7 +2379,7 @@ export const SyncCenter: React.FC = () => {
 
         </div>
       </div>
-      )}
+      </div>
     </div>
   );
 };
