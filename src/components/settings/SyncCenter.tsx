@@ -1800,7 +1800,8 @@ export const SyncCenter: React.FC<{ view?: 'management' | 'queue' | 'diagnostics
         <div className="space-y-5">
           
           {/* Top Control Action Bar */}
-          {view === 'management' && <div className="flex flex-col gap-3 py-3 border-y border-gray-200/70 dark:border-[#24483f]/70 sm:flex-row sm:items-center sm:justify-between">
+          {view === 'management' && <>
+          <div className="flex flex-col gap-3 py-3 border-y border-gray-200/70 dark:border-[#24483f]/70 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-2">
               <span className="text-xs font-bold text-gray-700 dark:text-[#daf1de]">
                 {locale === 'ar' ? 'إجراءات المزامنة السريعة:' : 'Quick Sync Actions:'}
@@ -2079,7 +2080,7 @@ export const SyncCenter: React.FC<{ view?: 'management' | 'queue' | 'diagnostics
             </div>
           )}
 
-          }
+          </>}
 
           {/* Modal Tab Navigation Header */}
           {view === 'management' && <div className="flex items-center border-b border-gray-200 dark:border-[#123832] pt-2">
