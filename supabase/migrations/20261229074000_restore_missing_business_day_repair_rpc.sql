@@ -200,8 +200,12 @@ BEGIN
     'businessDay', jsonb_build_object(
       'id', v_day.id,
       'business_date', v_day.business_date,
+      'businessDate', v_day.business_date,
+      'display_number', v_day.display_number,
+      'displayNumber', v_day.display_number,
       'status', v_day.status,
       'is_closed', v_day.is_closed,
+      'isClosed', v_day.is_closed,
       'opened_at', v_day.opened_at,
       'closed_at', v_day.closed_at,
       'created_at', v_day.created_at,
