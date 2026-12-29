@@ -891,4 +891,30 @@ describe('Phase B.3: Real Dependency-Aware Outbox Scheduler + BLOCKED -> READY',
     expect(resultReady.ready.map((r) => r.commandId)).toContain(orderCmdId);
     expect(resultReady.blocked.has(orderCmdId)).toBe(false);
   });
+
+  it('cycle detection handles a large dependency chain without quadratic membership scans', () => {
+    const commandIds = Array.from({ length: 5000 }, (_, index) => `cmd_${index}`);
+    const next = new Map<string, string[]>();
+    for (let index = 0; index < commandIds.length - 1; index++) {
+      next.set(commandIds[index], [commandIds[index + 1]]);
+    }
+    next.set(commandIds[commandIds.length - 1], []);
+
+    const cyclic = detectCycles(commandIds, (id) => next.get(id) || []);
+    expect(cyclic.size).toBe(0);
+  });
+
+  it('cycle detection marks only nodes participating in a cycle in a large candidate set', () => {
+    const commandIds = Array.from({ length: 2000 }, (_, index) => `node_${index}`);
+    const next = new Map<string, string[]>();
+    for (let index = 0; index < commandIds.length - 1; index++) {
+      next.set(commandIds[index], [commandIds[index + 1]]);
+    }
+    next.set('node_1998', ['node_1999']);
+    next.set('node_1999', ['node_1998']);
+
+    const cyclic = detectCycles(commandIds, (id) => next.get(id) || []);
+    expect(cyclic).toEqual(new Set(['node_1998', 'node_1999']));
+  });
+
 });
