@@ -670,23 +670,29 @@ export class SyncEngine {
     let count = 0;
     for (const item of outboxItems) {
       if (commandIds && !commandIds.has(item.commandId)) continue;
+
+      // Dependency-blocked commands are already scheduler candidates. Re-queuing
+      // them here only causes a PENDING write followed by an identical BLOCKED
+      // write on every sync cycle; let the scheduler re-evaluate them in place.
+      const paymentCommand = isPaymentOutboxCommandType(item.commandType);
+      const retryableConflict = item.status === 'conflict' &&
+        (isRetryableOutboxError(item.lastError) || hasVerifiedPaymentRetryAuthorization(item));
+      const retryableRejected = item.status === 'rejected' && (
+        isRetryableOutboxError(item.lastError) || hasVerifiedPaymentRetryAuthorization(item) ||
+        isRejectedPurchaseCommandFromMissingDispatcher(item)
+      );
+      const mayResume = item.status === 'syncing' || retryableConflict || retryableRejected;
+      const needsPaymentHistory = paymentCommand &&
+        (item.status === 'pending' || item.status === 'blocked');
+      if (!mayResume && !needsPaymentHistory) continue;
+
       const history = await localDb.getHistoryByCommandId(item.commandId);
-      const paymentProofRequired = isPaymentProofRequiredOutboxCommand(item, history?.attemptCount);
+      const paymentProofRequired = paymentCommand &&
+        isPaymentProofRequiredOutboxCommand(item, history?.attemptCount);
       if (
+        mayResume &&
         !isBinRequiredOutboxCommand(item) &&
-        !paymentProofRequired && (
-        item.status === 'syncing' ||
-        // Dependency and structural blocks are explicitly re-queued so the
-        // scheduler can re-evaluate them against the latest parent state.
-        (item.status === 'blocked' && !isMissingBusinessDayError(item.lastError)) ||
-        // Legacy auth/network failures were previously persisted as conflicts.
-        // Retry only when the recorded error class proves the conflict is transient.
-        (item.status === 'conflict' && (isRetryableOutboxError(item.lastError) || hasVerifiedPaymentRetryAuthorization(item))) ||
-        (item.status === 'rejected' && (
-          isRetryableOutboxError(item.lastError) || hasVerifiedPaymentRetryAuthorization(item) ||
-          isRejectedPurchaseCommandFromMissingDispatcher(item)
-        ))
-        )
+        !paymentProofRequired
       ) {
         const absenceAlreadyVerified = /^PAYMENT_ABSENCE_VERIFIED:/i.test(String(item.lastError || ''));
         const requiresPaymentProof = isPaymentOutboxCommandType(item.commandType) && !absenceAlreadyVerified && (
@@ -1180,7 +1186,9 @@ export class SyncEngine {
         }
 
         this.markDiagnosticStage('outbox.read_queue_for_scheduler');
-        const outboxItems = (await localDb.listOutbox()).filter(item => Boolean(activeAdminId) && item.actorAdminId === activeAdminId);
+        // Reuse the just-read queue snapshot. Quarantine writes above mutate these
+        // same in-memory records, so a second full Outbox read adds no new state.
+        const outboxItems = rawOutboxItems;
         const paymentHistoryByCommandId = new Map<string, SyncHistoryRecord | null>();
         await Promise.all(outboxItems
           .filter(item => isPaymentOutboxCommandType(item.commandType))
@@ -1332,30 +1340,53 @@ export class SyncEngine {
           }
         }
 
-        // B. Handle blocked commands
+        // B. Handle blocked commands.
+        // Build the pending day-creator lookup once per scheduler pass instead of
+        // rescanning the complete outbox for every blocked CREATE_ORDER.
+        const pendingDayCreatorIds = new Set<string>();
+        for (const candidate of outboxItems) {
+          if (candidate.commandType !== 'OPEN_DAY' ||
+              !['pending', 'syncing', 'blocked', 'conflict'].includes(candidate.status)) continue;
+          const candidatePayload = (candidate.payload || {}) as any;
+          for (const id of [candidate.commandId, candidate.aggregateId, candidatePayload.id, candidatePayload.businessDayId]) {
+            if (typeof id === 'string' && id) pendingDayCreatorIds.add(id);
+          }
+        }
+        const localBusinessDayCache = new Map<string, boolean>();
         for (const [blockedId, info] of scheduleResult.blocked) {
           if (scheduleResult.cyclic.has(blockedId)) continue;
           const item = info.record;
           const itemPayload = (item.payload || {}) as any;
           const referencedDayId = String(itemPayload.dayId || itemPayload.day_id || '');
-          const hasPendingDayCreator = outboxItems.some((candidate) => {
-            const candidatePayload = (candidate.payload || {}) as any;
-            return candidate.commandType === 'OPEN_DAY' &&
-              (candidate.commandId === referencedDayId || candidate.aggregateId === referencedDayId || String(candidatePayload.id || candidatePayload.businessDayId || '') === referencedDayId) &&
-              ['pending', 'syncing', 'blocked', 'conflict'].includes(candidate.status);
-          });
+          let localBusinessDayExists = true;
+          if (item.commandType === 'CREATE_ORDER' && referencedDayId &&
+              info.unsatisfiedDependencies.includes(referencedDayId) &&
+              !pendingDayCreatorIds.has(referencedDayId)) {
+            if (!localBusinessDayCache.has(referencedDayId)) {
+              localBusinessDayCache.set(
+                referencedDayId,
+                Boolean(await localDb.get('businessDays', referencedDayId))
+              );
+            }
+            localBusinessDayExists = localBusinessDayCache.get(referencedDayId)!;
+          }
           const missingLocalBusinessDay = item.commandType === 'CREATE_ORDER' &&
             Boolean(referencedDayId) &&
             info.unsatisfiedDependencies.includes(referencedDayId) &&
-            !hasPendingDayCreator &&
-            !(await localDb.get('businessDays', referencedDayId));
-          if (missingLocalBusinessDay) {
-            item.status = 'blocked';
-            item.lastError = 'MISSING_BUSINESS_DAY: The order references a business day that is absent from the local authoritative cache.';
-          } else if (item.status !== 'blocked') {
-            item.status = 'blocked';
-            item.lastError = info.reason;
+            !pendingDayCreatorIds.has(referencedDayId) &&
+            !localBusinessDayExists;
+          const nextBlockedError = missingLocalBusinessDay
+            ? 'MISSING_BUSINESS_DAY: The order references a business day that is absent from the local authoritative cache.'
+            : info.reason;
+
+          // Most blocked records remain blocked across successive passes. Do not
+          // read their history or open IndexedDB write transactions when neither
+          // the state nor the diagnostic reason changed.
+          if (item.status === 'blocked' && item.lastError === nextBlockedError) {
+            continue;
           }
+          item.status = 'blocked';
+          item.lastError = nextBlockedError;
           const historyUpdatedAt = new Date().toISOString();
           let hist = await localDb.getHistoryByCommandId(blockedId);
           if (!hist) {
@@ -1416,8 +1447,11 @@ export class SyncEngine {
           break;
         }
 
-        // D. Pick the highest priority ready command
-        const item = scheduleResult.ready[0];
+        // D. Process every command that is already dependency-ready, in priority/FIFO
+        // order. Dependencies that are not yet accepted are absent from this batch
+        // and will be reconsidered on the next scheduler pass.
+        for (const item of scheduleResult.ready) {
+          if (processedInCycle.has(item.commandId)) continue;
 
         if (previouslyBlocked.has(item.commandId) || item.status === 'blocked') {
           item.status = 'pending';
@@ -1848,6 +1882,7 @@ export class SyncEngine {
           // Credentials are single-attempt, memory-only values. Any retry must
           // obtain a fresh user authorization; the Outbox never contains the BIN.
           clearTransientBinCredential(item.commandId, item.actorAdminId);
+        }
         }
       }
 

@@ -214,10 +214,12 @@ export class IndexedDBLocalDatabase {
   private isBrowser = typeof window !== 'undefined' && typeof indexedDB !== 'undefined';
   private hydrationPromise: Promise<void> | null = null;
   private isHydrated = false;
+  private historyHydrationComplete = false;
 
   async init(): Promise<void> {
     if (!this.isBrowser) {
       this.isHydrated = true;
+      this.historyHydrationComplete = true;
       return;
     }
     if (this.hydrationPromise) return this.hydrationPromise;
@@ -227,11 +229,13 @@ export class IndexedDBLocalDatabase {
         const request = indexedDB.open(this.dbName, this.dbVersion);
         request.onerror = () => {
           console.warn('IndexedDB failed to open, running with in-memory persistence');
+          this.historyHydrationComplete = true;
           this.isHydrated = true;
           resolve();
         };
         request.onsuccess = () => {
           this.db = request.result;
+          this.historyHydrationComplete = !this.db.objectStoreNames.contains('syncHistory');
           // Hydrate in-memory cache from IndexedDB stores
           this.hydrateFromIndexedDB().then(() => {
             this.isHydrated = true;
@@ -267,6 +271,7 @@ export class IndexedDBLocalDatabase {
         };
       } catch (err) {
         console.warn('IndexedDB init error:', err);
+        this.historyHydrationComplete = true;
         this.isHydrated = true;
         resolve();
       }
@@ -385,11 +390,16 @@ export class IndexedDBLocalDatabase {
               }
               cursor.continue();
             } else {
+              this.historyHydrationComplete = true;
               resolve();
             }
           };
-          req.onerror = () => resolve();
+          req.onerror = () => {
+            this.historyHydrationComplete = false;
+            resolve();
+          };
         } catch {
+          this.historyHydrationComplete = false;
           resolve();
         }
       });
@@ -1390,15 +1400,24 @@ export class IndexedDBLocalDatabase {
   }
 
   async getHistoryByCommandId(commandId: ID): Promise<SyncHistoryRecord | null> {
-    const mem = this.memorySyncHistory.get(commandId);
-    if (mem) return mem;
-    for (const h of this.memorySyncHistory.values()) {
-      if (h.commandId === commandId || h.entityId === commandId || h.historyId === commandId) return h;
-    }
+    // Hydration indexes every history row by historyId, commandId, and entityId.
+    // Resolve directly from that in-memory index instead of scanning all rows.
+    await this.ensureHydrated();
+    const indexed = this.memorySyncHistory.get(commandId);
+    if (indexed) return indexed;
+
     const byId = await this.getHistory(commandId);
     if (byId) return byId;
-    const all = await this.listHistory();
-    return all.find((h) => h.commandId === commandId || h.entityId === commandId || h.historyId === commandId) || null;
+
+    // Retain the legacy full-store fallback only if IndexedDB history hydration
+    // did not complete; a complete pass proves that a missing indexed key is absent.
+    if (!this.historyHydrationComplete) {
+      const all = await this.listHistory();
+      return all.find((h) =>
+        h.commandId === commandId || h.entityId === commandId || h.historyId === commandId
+      ) || null;
+    }
+    return null;
   }
 
   async listHistory(): Promise<SyncHistoryRecord[]> {

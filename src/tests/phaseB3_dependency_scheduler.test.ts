@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { localDb } from '../infrastructure/localDb/localDb';
 import {
   SyncEngine,
@@ -13,6 +13,7 @@ import {
   sortReadyCommands,
 } from '../infrastructure/sync/syncEngine';
 import { initializeCanonicalSyncState, setTestAppAuthSession } from './utils/testSetup';
+import { OutboxScheduler } from '../infrastructure/sync/outboxScheduler';
 
 describe('Phase B.3: Real Dependency-Aware Outbox Scheduler + BLOCKED -> READY', () => {
   beforeEach(async () => {
@@ -891,4 +892,174 @@ describe('Phase B.3: Real Dependency-Aware Outbox Scheduler + BLOCKED -> READY',
     expect(resultReady.ready.map((r) => r.commandId)).toContain(orderCmdId);
     expect(resultReady.blocked.has(orderCmdId)).toBe(false);
   });
+
+  it('cycle detection handles a large dependency chain without quadratic membership scans', () => {
+    const commandIds = Array.from({ length: 5000 }, (_, index) => `cmd_${index}`);
+    const next = new Map<string, string[]>();
+    for (let index = 0; index < commandIds.length - 1; index++) {
+      next.set(commandIds[index], [commandIds[index + 1]]);
+    }
+    next.set(commandIds[commandIds.length - 1], []);
+
+    const cyclic = detectCycles(commandIds, (id) => next.get(id) || []);
+    expect(cyclic.size).toBe(0);
+  });
+
+  it('cycle detection marks only nodes participating in a cycle in a large candidate set', () => {
+    const commandIds = Array.from({ length: 2000 }, (_, index) => `node_${index}`);
+    const next = new Map<string, string[]>();
+    for (let index = 0; index < commandIds.length - 1; index++) {
+      next.set(commandIds[index], [commandIds[index + 1]]);
+    }
+    next.set('node_1998', ['node_1999']);
+    next.set('node_1999', ['node_1998']);
+
+    const cyclic = detectCycles(commandIds, (id) => next.get(id) || []);
+    expect(cyclic).toEqual(new Set(['node_1998', 'node_1999']));
+  });
+
+
+  it('history lookup uses the hydrated identity index without scanning all history for misses', async () => {
+    const history = {
+      historyId: 'history_indexed_lookup',
+      commandId: 'command_indexed_lookup',
+      commandType: 'CREATE_ORDER',
+      entityType: 'orders',
+      entityId: 'entity_indexed_lookup',
+      state: 'SUCCESS' as const,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      attemptCount: 1,
+    };
+    await localDb.saveHistory(history);
+    const listHistorySpy = vi.spyOn(localDb, 'listHistory');
+
+    await expect(localDb.getHistoryByCommandId('entity_indexed_lookup')).resolves.toMatchObject({
+      commandId: 'command_indexed_lookup',
+      entityId: 'entity_indexed_lookup',
+    });
+    await expect(localDb.getHistoryByCommandId('no_matching_history_identity')).resolves.toBeNull();
+    expect(listHistorySpy).not.toHaveBeenCalled();
+
+    listHistorySpy.mockRestore();
+  });
+
+
+  it('dispatches all independent ready commands in one scheduler pass', async () => {
+    const executed: string[] = [];
+    const transport: ServerSyncTransport = {
+      pushCommand: async (request: SyncCommandRequest): Promise<SyncCommandResponse> => {
+        executed.push(request.commandId);
+        return { success: true, serverVersion: 1, rpcReached: true };
+      },
+      pullChanges: async (cursor: number): Promise<SyncPullResponse> => ({
+        changes: [],
+        latestSequence: cursor,
+        serverResetGeneration: 1,
+      }),
+    };
+    const engine = new SyncEngine(transport);
+    const scheduleSpy = vi.spyOn(OutboxScheduler.prototype, 'schedule');
+
+    for (let index = 0; index < 40; index++) {
+      await engine.queueCommand(
+        `cmd_independent_batch_${index}`,
+        'TEST_INDEPENDENT',
+        'test',
+        `entity_${index}`,
+        {},
+        'dev_1',
+        'admin_test_session'
+      );
+    }
+
+    try {
+      const result = await engine.synchronize();
+      expect(result.pushed).toBe(40);
+      expect(executed).toHaveLength(40);
+      expect(scheduleSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      scheduleSpy.mockRestore();
+    }
+  });
+
+
+  it('indexed mutation lookup preserves FIFO order for equal timestamps', () => {
+    const timestamp = '2026-12-29T10:00:00.000Z';
+    const laterTimestamp = '2026-12-29T11:00:00.000Z';
+    const firstOrderMutation = {
+      commandId: 'order_mutation_first',
+      commandType: 'UPDATE_ORDER',
+      aggregateType: 'orders',
+      aggregateId: 'order_shared',
+      payload: {},
+      createdAt: timestamp,
+      deviceId: 'dev_1',
+      actorAdminId: 'admin_test_session',
+      status: 'pending' as const,
+      retryCount: 0,
+    };
+    const secondOrderMutation = {
+      ...firstOrderMutation,
+      commandId: 'order_mutation_second',
+    };
+    const currentOrderMutation = {
+      ...firstOrderMutation,
+      commandId: 'order_mutation_current',
+      createdAt: laterTimestamp,
+    };
+
+    expect(extractCommandDependencies(
+      currentOrderMutation,
+      [firstOrderMutation, secondOrderMutation, currentOrderMutation]
+    )).toEqual(['order_mutation_first']);
+
+    const firstCustomerMutation = {
+      ...firstOrderMutation,
+      commandId: 'customer_mutation_first',
+      commandType: 'UPDATE_CUSTOMER',
+      aggregateType: 'customers',
+      aggregateId: 'customer_shared',
+    };
+    const secondCustomerMutation = {
+      ...firstCustomerMutation,
+      commandId: 'customer_mutation_second',
+    };
+    const currentCustomerMutation = {
+      ...firstCustomerMutation,
+      commandId: 'customer_mutation_current',
+      createdAt: laterTimestamp,
+    };
+
+    expect(extractCommandDependencies(
+      currentCustomerMutation,
+      [firstCustomerMutation, secondCustomerMutation, currentCustomerMutation]
+    )).toEqual(['customer_mutation_first']);
+  });
+
+  it('caches local entity existence checks for repeated dependency IDs in one scheduler pass', async () => {
+    const candidates = Array.from({ length: 12 }, (_, index) => ({
+      commandId: `shared_day_order_${index}`,
+      commandType: 'CREATE_ORDER',
+      aggregateType: 'orders',
+      aggregateId: `shared_day_order_entity_${index}`,
+      payload: { id: `shared_day_order_entity_${index}`, dayId: 'shared_missing_day' },
+      createdAt: new Date(2026, 11, 29, 10, index).toISOString(),
+      deviceId: 'dev_1',
+      actorAdminId: 'admin_test_session',
+      status: 'pending' as const,
+      retryCount: 0,
+    }));
+    const getSpy = vi.spyOn(localDb, 'get');
+    const scheduler = new OutboxScheduler();
+
+    try {
+      const result = await scheduler.schedule(candidates, candidates);
+      expect(result.blocked.size).toBe(12);
+      expect(getSpy).toHaveBeenCalledTimes(7);
+    } finally {
+      getSpy.mockRestore();
+    }
+  });
+
 });

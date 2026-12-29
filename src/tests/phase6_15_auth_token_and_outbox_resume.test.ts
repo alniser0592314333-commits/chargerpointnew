@@ -222,6 +222,51 @@ describe('Phase 6.15: Auth Token Resolution & Outbox Resume Security Suite', () 
       expect(items.find(i => i.commandId === 'cmd-conflict-auth')?.status).toBe('pending');
     });
 
+    it('keeps dependency-blocked commands blocked without requeueing or rewriting them', async () => {
+      const engine = new SyncEngine(new MockServerSyncTransport());
+      await localDb.saveOutbox({
+        commandId: 'cmd-dependency-blocked',
+        commandType: 'CREATE_ORDER',
+        aggregateType: 'orders',
+        aggregateId: 'order-dependency-blocked',
+        payload: { dayId: 'day-not-yet-open' },
+        createdAt: new Date().toISOString(),
+        deviceId: 'dev-1',
+        actorAdminId: 'admin-1',
+        status: 'blocked',
+        retryCount: 0,
+        lastError: 'Waiting for dependencies: day-not-yet-open',
+      });
+      await localDb.saveHistory({
+        historyId: 'cmd-dependency-blocked',
+        commandId: 'cmd-dependency-blocked',
+        commandType: 'CREATE_ORDER',
+        entityType: 'orders',
+        entityId: 'order-dependency-blocked',
+        state: 'BLOCKED',
+        errorMessage: 'Waiting for dependencies: day-not-yet-open',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        attemptCount: 0,
+      });
+
+      const historyLookupSpy = vi.spyOn(localDb, 'getHistoryByCommandId');
+      const transactionSpy = vi.spyOn(localDb, 'runTransaction');
+      let resumedCount = 0;
+      try {
+        resumedCount = await engine.resumePendingOutbox();
+        expect(historyLookupSpy).not.toHaveBeenCalled();
+        expect(transactionSpy).not.toHaveBeenCalled();
+      } finally {
+        historyLookupSpy.mockRestore();
+        transactionSpy.mockRestore();
+      }
+
+      expect(resumedCount).toBe(0);
+      expect((await localDb.listOutbox()).find(item => item.commandId === 'cmd-dependency-blocked')?.status).toBe('blocked');
+      expect((await localDb.getHistoryByCommandId('cmd-dependency-blocked'))?.state).toBe('BLOCKED');
+    });
+
     it('3. recovers only purchase commands rejected by the missing canonical dispatcher handler', async () => {
       const engine = new SyncEngine(new MockServerSyncTransport());
       const purchasePayload = { id: 'purchase-item-1', name: 'Battery', isActive: true, resetGeneration: 1 };
