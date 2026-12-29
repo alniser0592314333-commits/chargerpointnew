@@ -1063,6 +1063,38 @@ export class IndexedDBLocalDatabase {
     }
   }
 
+  /**
+   * Remove only commands proven accepted by the server after their final pull.
+   * Callers must also verify that no mutation snapshots or overlays remain.
+   */
+  async deleteVerifiedAcceptedOutbox(commandIds: ID[]): Promise<void> {
+    await this.ensureHydrated();
+    const uniqueIds = Array.from(new Set(commandIds.filter(Boolean)));
+    if (uniqueIds.length === 0) return;
+    for (const commandId of uniqueIds) {
+      const item = this.memoryOutbox.get(commandId);
+      if (!item || item.status !== 'accepted' || !item.serverProcessedAt) {
+        throw new Error('OUTBOX_COMMAND_NOT_VERIFIED_ACCEPTED');
+      }
+    }
+
+    if (this.db && this.db.objectStoreNames.contains('outbox')) {
+      await new Promise<void>((resolve, reject) => {
+        try {
+          const tx = this.db!.transaction('outbox', 'readwrite');
+          const store = tx.objectStore('outbox');
+          for (const commandId of uniqueIds) store.delete(commandId);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error || new Error('VERIFIED_OUTBOX_CLEANUP_FAILED'));
+          tx.onabort = () => reject(tx.error || new Error('VERIFIED_OUTBOX_CLEANUP_ABORTED'));
+        } catch (error) {
+          reject(error);
+        }
+      });
+    }
+    for (const commandId of uniqueIds) this.memoryOutbox.delete(commandId);
+  }
+
   async deleteOutbox(commandId: ID): Promise<void> {
     await this.ensureHydrated();
     this.memoryOutbox.delete(commandId);
