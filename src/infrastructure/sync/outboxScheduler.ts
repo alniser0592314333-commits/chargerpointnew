@@ -117,7 +117,18 @@ function findPreviousMutation(
     if (mutations[middle].createdAtMs < currentCreatedAtMs) low = middle + 1;
     else high = middle;
   }
-  for (let index = low - 1; index >= 0; index--) {
+  const latestTimestamp = mutations[low - 1]?.createdAtMs;
+  if (latestTimestamp === undefined) return undefined;
+  // Preserve the original stable-sort tie behavior: among equally recent
+  // predecessors, the first record in Outbox order wins.
+  let firstAtLatestTimestamp = low - 1;
+  while (
+    firstAtLatestTimestamp > 0 &&
+    mutations[firstAtLatestTimestamp - 1].createdAtMs === latestTimestamp
+  ) {
+    firstAtLatestTimestamp--;
+  }
+  for (let index = firstAtLatestTimestamp; index < low; index++) {
     if (mutations[index].record.commandId !== currentCommandId) return mutations[index].record;
   }
   return undefined;
@@ -436,7 +447,6 @@ export class OutboxScheduler {
     historyLookup?: (id: ID) => Promise<SyncHistoryRecord | null>
   ): Promise<SchedulerResult> {
     const candidateIds = candidates.map(c => c.commandId);
-    const candidateIdSet = new Set(candidateIds);
     const allOutboxMap = new Map<ID, OutboxRecord>(allOutbox.map(o => [o.commandId, o]));
     const dependencyIndex = buildOutboxDependencyIndex(allOutbox);
 
