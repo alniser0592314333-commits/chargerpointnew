@@ -277,6 +277,21 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
     const repairMarkerKey = 'day_sync_repair:' + dayId;
     setDays(current => current.map(item => item.dayId === dayId ? { ...item, syncing: true, expanded: true } : item));
     try {
+      // Persist the attempt before waiting for the sync lock. A timeout here
+      // used to leave no durable repair record because the marker was created
+      // only after preflight; that hid the exact point where execution stopped.
+      const priorAttemptMarker = await localDb.get<any>('systemMetadata', repairMarkerKey);
+      await localDb.set('systemMetadata', repairMarkerKey, {
+        ...(priorAttemptMarker && priorAttemptMarker.adminId === activeAdminId ? priorAttemptMarker : {}),
+        key: repairMarkerKey,
+        dayId,
+        date: day.date,
+        adminId: activeAdminId,
+        state: 'IN_PROGRESS',
+        phase: 'WAITING_FOR_SYNC_IDLE',
+        startedAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
       // Suspend new background cycles first, then wait for the already-running
       // cycle to release its writer lock. Fifteen seconds was too short for a
       // slow LTE/Supabase round trip and made the first repair step fail before
