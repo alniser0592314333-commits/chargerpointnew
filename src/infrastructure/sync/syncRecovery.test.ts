@@ -140,6 +140,11 @@ describe('shared missing business-day recovery classification', () => {
     } as OutboxRecord)).toBe(true);
     expect(isMissingBusinessDayRecoveryItem({
       ...command,
+      commandType: 'CREATE_PAYMENT',
+      lastError: 'MISSING_BUSINESS_DAY',
+    } as OutboxRecord)).toBe(false);
+    expect(isMissingBusinessDayRecoveryItem({
+      ...command,
       status: 'blocked',
       lastError: 'Waiting for dependencies: unrelated-command',
     } as OutboxRecord)).toBe(false);
