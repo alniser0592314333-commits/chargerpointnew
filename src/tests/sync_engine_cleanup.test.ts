@@ -126,7 +126,6 @@ describe('safe sync engine cleanup primitives', () => {
     expect(checkpoint?.lastAppliedChangeSequence).toBe(321);
     expect(checkpoint?.resetGeneration).toBe(7);
     expect((await localDb.getSyncEngineRecoveryArchive(archiveId))?.outbox[0]?.commandId).toBe(commandId);
-    await localDb.delete('customers', customerId);
   });
 
 });
