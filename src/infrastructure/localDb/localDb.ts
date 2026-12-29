@@ -199,9 +199,23 @@ export interface OptimisticOverlayRecord {
   status: 'PENDING' | 'ACCEPTED' | 'REJECTED';
 }
 
+
+export interface SyncEngineRecoveryArchive {
+  archiveId: string;
+  createdAt: string;
+  schemaVersion: 1;
+  outbox: OutboxRecord[];
+  syncHistory: SyncHistoryRecord[];
+  syncState: SyncStateRecord[];
+  mutationSnapshots: MutationSnapshotRecord[];
+  optimisticOverlays: OptimisticOverlayRecord[];
+  diagnosticJournal: Array<{ recordedAt: string; event: unknown }>;
+  counts: { outbox: number; syncHistory: number; syncState: number; mutationSnapshots: number; optimisticOverlays: number; diagnosticJournal: number };
+}
+
 export class IndexedDBLocalDatabase {
   private dbName = 'OrderSystemOfflineDB';
-  private dbVersion = 5;
+  private dbVersion = 6;
   private db: IDBDatabase | null = null;
   private memoryFallback = new Map<string, Map<ID, any>>();
   private memoryOutbox = new Map<ID, OutboxRecord>();
@@ -267,6 +281,9 @@ export class IndexedDBLocalDatabase {
           }
           if (!db.objectStoreNames.contains('optimisticOverlays')) {
             db.createObjectStore('optimisticOverlays', { keyPath: 'commandId' });
+          }
+          if (!db.objectStoreNames.contains('syncEngineArchives')) {
+            db.createObjectStore('syncEngineArchives', { keyPath: 'archiveId' });
           }
         };
       } catch (err) {
@@ -633,6 +650,60 @@ export class IndexedDBLocalDatabase {
       mutationSnapshots: Array.from(this.memoryMutationSnapshots.values()).map(clone),
       optimisticOverlays: Array.from(this.memoryOverlays.values()).map(clone),
     };
+  }
+
+
+  /** Persist a forensic copy of engine-only state outside active sync stores. */
+  async saveSyncEngineRecoveryArchive(archive: SyncEngineRecoveryArchive): Promise<void> {
+    await this.ensureHydrated();
+    if (!this.db || !this.db.objectStoreNames.contains('syncEngineArchives')) {
+      throw new Error('SYNC_RECOVERY_ARCHIVE_STORE_UNAVAILABLE');
+    }
+    const safeArchive = cloneForRollback(archive);
+    await new Promise<void>((resolve, reject) => {
+      try {
+        const tx = this.db!.transaction('syncEngineArchives', 'readwrite');
+        tx.objectStore('syncEngineArchives').put(safeArchive);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error || new Error('SYNC_RECOVERY_ARCHIVE_WRITE_FAILED'));
+        tx.onabort = () => reject(tx.error || new Error('SYNC_RECOVERY_ARCHIVE_WRITE_ABORTED'));
+      } catch (error) { reject(error); }
+    });
+    const verified = await this.getSyncEngineRecoveryArchive(archive.archiveId);
+    if (!verified || verified.counts.outbox !== archive.counts.outbox ||
+        verified.counts.syncHistory !== archive.counts.syncHistory ||
+        verified.counts.syncState !== archive.counts.syncState ||
+        verified.counts.mutationSnapshots !== archive.counts.mutationSnapshots ||
+        verified.counts.optimisticOverlays !== archive.counts.optimisticOverlays ||
+        verified.counts.diagnosticJournal !== archive.counts.diagnosticJournal) {
+      throw new Error('SYNC_RECOVERY_ARCHIVE_READBACK_MISMATCH');
+    }
+  }
+
+  async getSyncEngineRecoveryArchive(archiveId: string): Promise<SyncEngineRecoveryArchive | null> {
+    await this.ensureHydrated();
+    if (!this.db || !this.db.objectStoreNames.contains('syncEngineArchives')) return null;
+    return new Promise((resolve, reject) => {
+      try {
+        const tx = this.db!.transaction('syncEngineArchives', 'readonly');
+        const req = tx.objectStore('syncEngineArchives').get(archiveId);
+        req.onsuccess = () => resolve(req.result ? cloneForRollback(req.result as SyncEngineRecoveryArchive) : null);
+        req.onerror = () => reject(req.error || new Error('SYNC_RECOVERY_ARCHIVE_READ_FAILED'));
+      } catch (error) { reject(error); }
+    });
+  }
+
+  async listSyncEngineRecoveryArchives(): Promise<SyncEngineRecoveryArchive[]> {
+    await this.ensureHydrated();
+    if (!this.db || !this.db.objectStoreNames.contains('syncEngineArchives')) return [];
+    return new Promise((resolve, reject) => {
+      try {
+        const tx = this.db!.transaction('syncEngineArchives', 'readonly');
+        const req = tx.objectStore('syncEngineArchives').getAll();
+        req.onsuccess = () => resolve((req.result || []).map((item: SyncEngineRecoveryArchive) => cloneForRollback(item)));
+        req.onerror = () => reject(req.error || new Error('SYNC_RECOVERY_ARCHIVE_LIST_FAILED'));
+      } catch (error) { reject(error); }
+    });
   }
 
   async list<T>(table: string): Promise<T[]> {
