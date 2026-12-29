@@ -2379,7 +2379,6 @@ export const SyncCenter: React.FC = () => {
 
         </div>
       </div>
-      </div>
     </div>
   );
 };
