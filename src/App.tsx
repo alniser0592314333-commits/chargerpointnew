@@ -54,6 +54,7 @@ import { NotificationsRequestsPage } from './components/pages/NotificationsReque
 import { CustomerAccountNotificationsPanel } from './components/pages/CustomerAccountNotificationsPanel';
 import { SettingsPage } from './components/pages/SettingsPage';
 import { SyncCenterPage } from './components/settings/SyncCenterPage';
+import { SyncSettingsPage } from './components/settings/SyncSettingsPage';
 import { WhatsAppRecoveryInboxPage } from './components/pages/WhatsAppRecoveryInboxPage';
 import { RenumberDayPage } from './components/pages/RenumberDayPage';
 import { DeepOrderCleanupPage } from './components/pages/DeepOrderCleanupPage';
@@ -874,16 +875,23 @@ export default function App() {
         if (!userSession || !canManageWhatsApp) return <UnauthorizedPage />;
         return <WhatsAppRecoveryInboxPage onBack={() => navigate('/app/settings')} />;
       }
-      case '/app/sync-repair': {
+      case '/app/settings/sync': {
+        const canViewSync = Boolean(userSession && (String(userSession.role || '').toUpperCase().replace(/\s+/g, '_') === 'SUPER_ADMIN' || userSession.permissions.includes('sync:manage') || userSession.permissions.includes('sync:view') || userSession.permissions.includes('settings:manage')));
+        if (!userSession || !canViewSync) return <UnauthorizedPage />;
+        return <SyncSettingsPage onNavigate={(path) => navigate(path)} />;
+      }
+      case '/app/sync-repair':
+      case (pathname.startsWith('/app/sync-repair/') ? pathname : '__no_sync_repair_day__'): {
         const canRepairSync = Boolean(userSession && (String(userSession.role || '').toUpperCase().replace(/\s+/g, '_') === 'SUPER_ADMIN' || userSession.permissions.includes('settings:manage')));
         if (!userSession || !canRepairSync) return <UnauthorizedPage />;
-        return <SyncCenterPage initialSection="repair" canManageRepair onOpenDay={(serverDayId, originalDayId) => navigate(`/app/days/${serverDayId}?syncRepair=1&repairDayId=${encodeURIComponent(originalDayId)}`)} />;
+        const selectedDayId = pathname.startsWith('/app/sync-repair/') ? decodeURIComponent(pathname.slice('/app/sync-repair/'.length)) : undefined;
+        return <SyncCenterPage mode="repair" canManageRepair onSelectDay={(dayId) => navigate(`/app/sync-repair/${encodeURIComponent(dayId)}`)} selectedDayId={selectedDayId} onBack={() => navigate('/app/sync-repair')} onOpenDay={(serverDayId, originalDayId) => navigate(`/app/days/${serverDayId}?syncRepair=1&repairDayId=${encodeURIComponent(originalDayId)}`)} />;
       }
       case '/app/sync': {
         const canViewSync = Boolean(userSession && (String(userSession.role || '').toUpperCase().replace(/\s+/g, '_') === 'SUPER_ADMIN' || userSession.permissions.includes('sync:manage') || userSession.permissions.includes('sync:view') || userSession.permissions.includes('settings:manage')));
         if (!userSession || !canViewSync) return <UnauthorizedPage />;
         const canManageRepair = Boolean(userSession && (String(userSession.role || '').toUpperCase().replace(/\s+/g, '_') === 'SUPER_ADMIN' || userSession.permissions.includes('settings:manage')));
-        return <SyncCenterPage canManageRepair={canManageRepair} onOpenDay={(serverDayId, originalDayId) => navigate(`/app/days/${serverDayId}?syncRepair=1&repairDayId=${encodeURIComponent(originalDayId)}`)} />;
+        return <SyncCenterPage mode="management" canManageRepair={canManageRepair} onOpenDay={(serverDayId, originalDayId) => navigate(`/app/days/${serverDayId}?syncRepair=1&repairDayId=${encodeURIComponent(originalDayId)}`)} />;
       }
       case '/app/settings':
         return <SettingsPage onNavigate={(path) => navigate(path)} onLogout={async (mode) => {
