@@ -54,7 +54,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({ isOpen, onClose, currentPa
               currentPath === item.id ||
               (item.id === '/app/days' && currentPath.startsWith('/app/days/')) ||
             (item.id === '/app/sarah' && currentPath.startsWith('/app/sarah')) ||
-              (item.id === '/app/purchases' && currentPath.startsWith('/app/purchases')) ||
+              (item.id === '/app/purchases' && currentPath.startsWith('/app/purchases'));
 
             return (
               <button
