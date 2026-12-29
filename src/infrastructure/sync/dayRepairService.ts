@@ -49,6 +49,17 @@ export const restoreMissingBusinessDayOnServer = async (
     throw new Error('ACTIVE_ACCOUNT_CHANGED_DURING_BUSINESS_DAY_REPAIR');
   }
 
+  const localDay = await localDb.get<any>('businessDays', originalDayId);
+  if (localDay) {
+    const localDate = String(localDay.businessDate || localDay.business_date || '');
+    if (localDate && localDate !== date) throw new Error('LOCAL_BUSINESS_DAY_DATE_MISMATCH');
+    if (localDay.isClosed === true || localDay.is_closed === true || String(localDay.status || '').toUpperCase() === 'CLOSED') {
+      throw new Error('LOCAL_BUSINESS_DAY_IS_CLOSED; repair will not create or reopen it automatically.');
+    }
+  }
+  const displayNumberValue = Number(localDay?.displayNumber ?? localDay?.display_number ?? 1);
+  const displayNumber = Number.isSafeInteger(displayNumberValue) && displayNumberValue > 0 ? displayNumberValue : 1;
+
   const outbox = await localDb.listOutbox();
   const isFinancialCommand = (item: OutboxRecord): boolean => {
     const aggregateType = String(item.aggregateType || '').toLowerCase();
@@ -101,6 +112,7 @@ export const restoreMissingBusinessDayOnServer = async (
     p_payload: {
       id: serverDayId,
       businessDate: date,
+      displayNumber,
       _expectedActorAdminId: expectedAdminId,
       supersededOpenDayCommands,
     },
