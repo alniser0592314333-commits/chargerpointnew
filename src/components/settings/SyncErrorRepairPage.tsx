@@ -297,6 +297,10 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       const latestOwnedCommands = latestOutbox.filter(item => item.actorAdminId === adminId);
       const latestHistoryByCommand = new Map(latestHistory.map(item => [item.commandId, item]));
       const freshOrders = await getOrdersForDay(effectiveDayId, ar ? 'ar' : 'en');
+      // Keep the canonical local order entities alongside the UI projection:
+      // UIDayOrderDetail.customerId is a display code, not the database UUID.
+      const canonicalLocalOrders = await localDb.list<any>('orders');
+      const canonicalOrdersById = new Map(canonicalLocalOrders.map(order => [String(order.id), order]));
       if (freshOrders.length === 0) {
         throw new Error('NO_LOCAL_ORDERS_TO_REPAIR: لم نعثر على طلبات محلية حالية لهذا اليوم؛ لم نُنشئ يوماً ولم نرسل أي أمر.');
       }
@@ -470,9 +474,28 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
         if (!order.items.length && !isCancelledOrder) {
           throw new Error('الطلب ' + order.orderNumber + ' لا يحتوي عناصر محلية قابلة للتحقق؛ أوقفنا الإصلاح.');
         }
+        const canonicalOrder = canonicalOrdersById.get(String(order.id));
+        if (!canonicalOrder) {
+          throw new Error('LOCAL_CANONICAL_ORDER_MISSING: تعذر العثور على سجل الطلب الأصلي #' + String(order.orderNumber || order.id) + '؛ أوقفنا الإصلاح قبل إرسال الطلبات.');
+        }
+        const expectedCustomerId = String(canonicalOrder.customerId || canonicalOrder.customer_id || '');
+        const expectedDisplayNumber = Number(canonicalOrder.displayNumber ?? canonicalOrder.display_number);
+        const expectedCustomerBalanceSnapshotMinor = Number(
+          canonicalOrder.customerBalanceSnapshotMinor ?? canonicalOrder.customer_balance_snapshot_minor ?? 0
+        );
+        const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+        if (!uuidPattern.test(expectedCustomerId) ||
+            !Number.isSafeInteger(expectedDisplayNumber) || expectedDisplayNumber < 1 ||
+            !Number.isSafeInteger(expectedCustomerBalanceSnapshotMinor)) {
+          throw new Error('LOCAL_CANONICAL_ORDER_METADATA_INVALID: رقم الطلب أو معرّف العميل أو رصيد العميل غير صالح في السجل المحلي؛ لم نرسل أي طلب.');
+        }
         return {
           orderId: order.id,
           expectedDayId: canonicalDayId,
+          expectedCustomerId,
+          expectedDisplayNumber,
+          expectedCustomerBalanceSnapshotMinor,
+          expectedNotes: String(canonicalOrder.notes ?? canonicalOrder.note ?? ''),
           expectedItems: order.items.map(item => ({
             id: item.id,
             deviceTypeId: item.deviceTypeId,
