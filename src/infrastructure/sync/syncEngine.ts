@@ -312,7 +312,8 @@ export function isAuthOrNetworkError(error?: string): boolean {
     lower.includes('network') ||
     lower.includes('load failed') ||
     lower.includes('failed to fetch') ||
-    lower.includes('timeout')
+    lower.includes('timeout') ||
+    lower.includes('abort')
   );
 }
 

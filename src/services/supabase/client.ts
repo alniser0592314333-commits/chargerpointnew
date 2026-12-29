@@ -526,7 +526,8 @@ export async function invokeSupabaseRpc<T>(
   customAuthToken?: string,
   allowAnonymous: boolean = false,
   isRetry: boolean = false,
-  forceAnonymous: boolean = false
+  forceAnonymous: boolean = false,
+  signal?: AbortSignal
 ): Promise<{ data: T | null; error: string | null }> {
   if (!config.supabaseUrl || !config.supabaseAnonKey) {
     return { data: null, error: 'SUPABASE_NOT_CONFIGURED' };
@@ -539,6 +540,12 @@ export async function invokeSupabaseRpc<T>(
   if (!token && !isPublic) {
     return { data: null, error: `AUTH_TOKEN_MISSING: Authentication token required for RPC ${functionName}` };
   }
+
+  const timeoutController = !signal && typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const requestSignal = signal || timeoutController?.signal;
+  const timeoutHandle = timeoutController
+    ? setTimeout(() => timeoutController.abort(), 30000)
+    : null;
 
   try {
     const cleanUrl = config.supabaseUrl.replace(/\/+$/, '');
@@ -556,6 +563,7 @@ export async function invokeSupabaseRpc<T>(
         ...(hasPayload ? { 'Content-Type': 'application/json' } : {}),
       },
       ...(hasPayload ? { body: JSON.stringify(payload) } : {}),
+      ...(requestSignal ? { signal: requestSignal } : {}),
     });
 
 
@@ -577,7 +585,7 @@ export async function invokeSupabaseRpc<T>(
       if (isExpired) {
         const { session: refreshedSession } = await supabaseRefreshToken();
         if (refreshedSession?.access_token) {
-          return invokeSupabaseRpc<T>(functionName, payload, refreshedSession.access_token, allowAnonymous, true, forceAnonymous);
+          return invokeSupabaseRpc<T>(functionName, payload, refreshedSession.access_token, allowAnonymous, true, forceAnonymous, requestSignal);
         }
       }
 
@@ -598,7 +606,14 @@ export async function invokeSupabaseRpc<T>(
 
     return { data, error: null };
   } catch (err: any) {
-    return { data: null, error: err?.message || 'Network error invoking Supabase RPC' };
+    return {
+      data: null,
+      error: requestSignal?.aborted
+        ? 'RPC_TIMEOUT_OUTCOME_UNKNOWN: ' + (err?.message || functionName)
+        : err?.message || 'Network error invoking Supabase RPC',
+    };
+  } finally {
+    if (timeoutHandle !== null) clearTimeout(timeoutHandle);
   }
 }
 

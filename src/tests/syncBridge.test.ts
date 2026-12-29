@@ -564,4 +564,54 @@ describe('CENTRAL SYNC BRIDGE + CUSTOMERS PILOT TESTS', () => {
       expect(syncSpy).not.toHaveBeenCalled();
     });
   });
+  it('bounds waitForIdle when an active sync cycle never settles', async () => {
+    let finish!: () => void;
+    const stalled = new Promise<void>(resolve => { finish = resolve; });
+    (globalSyncBridge as any).isSyncing = true;
+    (globalSyncBridge as any).activeSyncPromise = stalled;
+    try {
+      await expect(globalSyncBridge.waitForIdle(10)).rejects.toThrow('SYNC_IDLE_TIMEOUT');
+    } finally {
+      finish();
+      (globalSyncBridge as any).isSyncing = false;
+      (globalSyncBridge as any).activeSyncPromise = null;
+    }
+  });
+
+  it('waitForIdle returns after the active sync cycle settles', async () => {
+    let finish!: () => void;
+    const active = new Promise<void>(resolve => { finish = resolve; });
+    (globalSyncBridge as any).isSyncing = true;
+    (globalSyncBridge as any).activeSyncPromise = active;
+    const waiting = globalSyncBridge.waitForIdle(1000);
+    finish();
+    (globalSyncBridge as any).isSyncing = false;
+    (globalSyncBridge as any).activeSyncPromise = null;
+    await expect(waiting).resolves.toBeUndefined();
+  });
+
+  it('times out if the bridge is marked busy without publishing an active promise', async () => {
+    (globalSyncBridge as any).isSyncing = true;
+    (globalSyncBridge as any).activeSyncPromise = null;
+    try {
+      await expect(globalSyncBridge.waitForIdle(10)).rejects.toThrow('SYNC_IDLE_TIMEOUT');
+    } finally {
+      (globalSyncBridge as any).isSyncing = false;
+      (globalSyncBridge as any).activeSyncPromise = null;
+    }
+  });
+
+  it('does not start a manual sync when the previous cycle misses its idle deadline', async () => {
+    const waitSpy = vi.spyOn(globalSyncBridge, 'waitForIdle').mockRejectedValue(new Error('SYNC_IDLE_TIMEOUT'));
+    const resumeSpy = vi.spyOn(globalSyncEngine, 'resumePendingOutbox');
+    try {
+      await expect(globalSyncBridge.requestManualSync()).rejects.toThrow('SYNC_IDLE_TIMEOUT');
+      expect(waitSpy).toHaveBeenCalledWith(15000);
+      expect(resumeSpy).not.toHaveBeenCalled();
+    } finally {
+      waitSpy.mockRestore();
+      resumeSpy.mockRestore();
+    }
+  });
+
 });
