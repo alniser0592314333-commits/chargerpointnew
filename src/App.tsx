@@ -878,14 +878,15 @@ export default function App() {
       case '/app/settings/sync': {
         const canViewSync = Boolean(userSession && (String(userSession.role || '').toUpperCase().replace(/\s+/g, '_') === 'SUPER_ADMIN' || userSession.permissions.includes('sync:manage') || userSession.permissions.includes('sync:view') || userSession.permissions.includes('settings:manage')));
         if (!userSession || !canViewSync) return <UnauthorizedPage />;
-        return <SyncSettingsPage onNavigate={(path) => navigate(path)} />;
+        const canManageRepair = Boolean(userSession && (String(userSession.role || '').toUpperCase().replace(/\s+/g, '_') === 'SUPER_ADMIN' || userSession.permissions.includes('settings:manage')));
+        return <SyncSettingsPage canManageRepair={canManageRepair} onNavigate={(path) => navigate(path)} />;
       }
       case '/app/sync-repair':
       case (pathname.startsWith('/app/sync-repair/') ? pathname : '__no_sync_repair_day__'): {
         const canRepairSync = Boolean(userSession && (String(userSession.role || '').toUpperCase().replace(/\s+/g, '_') === 'SUPER_ADMIN' || userSession.permissions.includes('settings:manage')));
         if (!userSession || !canRepairSync) return <UnauthorizedPage />;
         const selectedDayId = pathname.startsWith('/app/sync-repair/') ? decodeURIComponent(pathname.slice('/app/sync-repair/'.length)) : undefined;
-        return <SyncCenterPage mode="repair" canManageRepair onSelectDay={(dayId) => navigate(`/app/sync-repair/${encodeURIComponent(dayId)}`)} selectedDayId={selectedDayId} onBack={() => navigate('/app/sync-repair')} onOpenDay={(serverDayId, originalDayId) => navigate(`/app/days/${serverDayId}?syncRepair=1&repairDayId=${encodeURIComponent(originalDayId)}`)} />;
+        return <SyncCenterPage mode="repair" canManageRepair onSelectDay={(dayId) => navigate(`/app/sync-repair/${encodeURIComponent(dayId)}`)} selectedDayId={selectedDayId} onBack={() => navigate(selectedDayId ? '/app/sync-repair' : '/app/settings/sync')} onOpenDay={(serverDayId, originalDayId) => navigate(`/app/days/${serverDayId}?syncRepair=1&repairDayId=${encodeURIComponent(originalDayId)}`)} />;
       }
       case '/app/sync': {
         const canViewSync = Boolean(userSession && (String(userSession.role || '').toUpperCase().replace(/\s+/g, '_') === 'SUPER_ADMIN' || userSession.permissions.includes('sync:manage') || userSession.permissions.includes('sync:view') || userSession.permissions.includes('settings:manage')));
