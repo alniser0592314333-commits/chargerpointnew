@@ -4,7 +4,7 @@
  */
 
 import { ServerSyncTransport, SyncCommandRequest, SyncCommandResponse, SyncPullResponse, ChangeLogEntry } from './syncEngine';
-import { invokeSupabaseRpcWithTimeout } from '../../services/supabase/client';
+import { invokeSupabaseRpc } from '../../services/supabase/client';
 
 /**
  * Computes a deterministic string hash of a payload for idempotency verification
@@ -68,7 +68,7 @@ export class SupabaseSyncTransport implements ServerSyncTransport {
 
       // 1. Primary Canonical Path: Server-Authoritative Semantic RPC
       // Note: NO pre-upserts. Missing server entities are properly caught by relational constraints.
-      const { data: rpcData, error: rpcError } = await invokeSupabaseRpcWithTimeout<any>('execute_sync_command', {
+      const { data: rpcData, error: rpcError } = await invokeSupabaseRpc<any>('execute_sync_command', {
         p_command_id: req.commandId,
         p_command_type: req.commandType,
         p_aggregate_type: null,
@@ -206,7 +206,7 @@ export class SupabaseSyncTransport implements ServerSyncTransport {
     limit: number = SYNC_PULL_BATCH_SIZE
   ): Promise<SyncPullResponse> {
     const batchLimit = Math.min(Math.max(1, limit), SYNC_PULL_BATCH_SIZE);
-    const { data: rpcData, error: rpcError } = await invokeSupabaseRpcWithTimeout<any>('pull_canonical_changes', {
+    const { data: rpcData, error: rpcError } = await invokeSupabaseRpc<any>('pull_canonical_changes', {
       p_since_sequence: cursor,
       p_limit: batchLimit,
     });
