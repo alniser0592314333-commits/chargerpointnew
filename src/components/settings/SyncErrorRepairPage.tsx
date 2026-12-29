@@ -249,7 +249,7 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       dayId,
       date: day.date,
       steps: [
-        { id: 'inspect', title: ar ? 'فحص اليوم ومقارنة بياناته' : 'Inspect day and compare records', detail: ar ? 'تهيئة الفحص المحلي وانتظار محرك المزامنة ثم التحقق من الحساب والبيانات.' : 'Preparing local inspection, waiting for the sync engine, then validating account and records.', status: 'active' },
+        { id: 'inspect', title: ar ? 'فحص بيانات الجهاز وتهيئة الإصلاح' : 'Inspect local records and prepare repair', detail: ar ? 'تهيئة الفحص المحلي وانتظار محرك المزامنة ثم التحقق من الحساب والبيانات.' : 'Preparing local inspection, waiting for the sync engine, then validating account and records.', status: 'active' },
         { id: 'day', title: ar ? 'إنشاء اليوم أو اعتماد اليوم الموجود' : 'Create day or confirm existing day', detail: ar ? 'بانتظار نتيجة Supabase.' : 'Waiting for Supabase confirmation.', status: 'waiting' },
         { id: 'link', title: ar ? 'ربط طلبات هذا اليوم' : 'Link this day’s orders', detail: ar ? 'لم يبدأ الربط بعد.' : 'Linking has not started.', status: 'waiting' },
         { id: 'sync', title: ar ? 'مزامنة الطلبات والتحقق منها' : 'Sync and verify orders', detail: ar ? 'لم تبدأ المزامنة بعد.' : 'Order sync has not started.', status: 'waiting' },
