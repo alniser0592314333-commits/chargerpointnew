@@ -1770,7 +1770,7 @@ export const SyncCenter: React.FC<{ view?: 'management' | 'queue' | 'diagnostics
 
   return (
     <div className="space-y-5">
-      {view === 'actions' && <>
+      {view === 'management' && <>
 
       <div className="flex flex-wrap items-center gap-2 border-y border-gray-200/70 py-4 dark:border-[#24483f]/70">
         <span className={isOnline ? 'h-2.5 w-2.5 rounded-full bg-emerald-500' : 'h-2.5 w-2.5 rounded-full bg-amber-500'} />
@@ -1789,12 +1789,11 @@ export const SyncCenter: React.FC<{ view?: 'management' | 'queue' | 'diagnostics
       <div className="space-y-4" style={view === 'management' ? undefined : {}}>
         {view === 'actions' && <div className="flex items-center justify-between gap-3">
           <h3 className="text-base font-bold text-gray-900 dark:text-[#daf1de]">{locale === 'ar' ? 'إجراءات المزامنة السريعة' : 'Quick sync actions'}</h3>
-          <span className="text-xs text-gray-500 dark:text-[#8eb698]">{}</span>
         </div>}
         <div className="space-y-5">
           
           {/* Top Control Action Bar */}
-          {view === 'management' && <>
+          {view === 'actions' && <>
           <div className="flex flex-col gap-3 py-3 border-y border-gray-200/70 dark:border-[#24483f]/70 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-2">
               <span className="text-xs font-bold text-gray-700 dark:text-[#daf1de]">
@@ -2077,7 +2076,7 @@ export const SyncCenter: React.FC<{ view?: 'management' | 'queue' | 'diagnostics
           </>}
 
           {/* Modal Tab Navigation Header */}
-          {view === 'management' && <div className="flex items-center border-b border-gray-200 dark:border-[#123832] pt-2">
+          {false && <div className="flex items-center border-b border-gray-200 dark:border-[#123832] pt-2">
             <button
               type="button"
               onClick={() => setActiveTab('SESSION')}
@@ -2113,7 +2112,7 @@ export const SyncCenter: React.FC<{ view?: 'management' | 'queue' | 'diagnostics
           }
 
           {/* TAB 1: OUTBOX QUEUE & SESSION EVENT LOG */}
-          {(view === 'queue' || (view === 'management' && activeTab === 'SESSION')) && (
+          {(view === 'queue') && (
             <div className="space-y-4">
               
               {/* Filter Controls Bar */}
@@ -2289,7 +2288,7 @@ export const SyncCenter: React.FC<{ view?: 'management' | 'queue' | 'diagnostics
           )}
 
           {/* TAB 2: DEVELOPER DIAGNOSTICS LOG (Super Admin) */}
-          {(view === 'diagnostics' || (view === 'management' && activeTab === 'DIAGNOSTICS')) && isSuperAdmin && (
+          {(view === 'diagnostics') && isSuperAdmin && (
             <div className="space-y-3 py-3 text-xs font-mono overflow-hidden">
               <div className="flex items-center justify-between border-b border-gray-800 pb-2 text-[11px] text-gray-400">
                 <div className="flex items-center gap-3">
