@@ -36,6 +36,9 @@ export function isSupabaseTransportFailure(
 ): boolean {
   if (httpStatus !== undefined || postgresSqlstate) return false;
   const normalized = String(error || '').trim().toLowerCase();
+  // An aborted client request may already have committed on the server; keep
+  // rpcReached conservative and let the same command ID be retried idempotently.
+  if (normalized.startsWith('rpc_timeout_outcome_unknown:')) return false;
   return normalized === 'load failed' ||
     normalized.includes('failed to fetch') ||
     normalized.includes('network request failed') ||
