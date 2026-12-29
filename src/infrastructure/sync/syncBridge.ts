@@ -101,12 +101,9 @@ export class SyncBridge {
   }
 
   async requestManualSync(commandIds?: string[]): Promise<{ pushed: number; pulled: number }> {
-    // If another sync cycle is active, gracefully await its completion instead of throwing
-    while (this.isSyncing && this.activeSyncPromise) {
-      try {
-        await this.activeSyncPromise;
-      } catch {}
-    }
+    // A manual/repair request must never wait forever behind a stalled cycle.
+    // A timeout leaves the existing cycle untouched and starts no second writer.
+    await this.waitForIdle(15000);
 
     this.isSyncing = true;
     const syncExecution = (async () => {
