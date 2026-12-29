@@ -1,5 +1,6 @@
+import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
-import { localDb } from '../infrastructure/localDb/localDb';
+import { IndexedDBLocalDatabase, localDb } from '../infrastructure/localDb/localDb';
 import { MockServerSyncTransport, SyncEngine } from '../infrastructure/sync/syncEngine';
 
 describe('safe sync engine cleanup primitives', () => {
@@ -87,45 +88,52 @@ describe('safe sync engine cleanup primitives', () => {
     expect(await localDb.getHistoryByCommandId(commandId)).toBeNull();
   });
   it('archives all active engine records before reset and preserves domain data and sync checkpoints', async () => {
+    const testDb = new IndexedDBLocalDatabase();
+    const databaseName = 'SyncEngineCleanupTest-' + Date.now();
+    (testDb as any).dbName = databaseName;
+    (testDb as any).isBrowser = true;
+    await testDb.init();
     const commandId = 'cleanup-archive-outbox-command';
     const customerId = 'cleanup-archive-customer';
     const now = new Date().toISOString();
-    await localDb.saveOutbox({
+    await testDb.saveOutbox({
       commandId, commandType: 'CREATE_ORDER', aggregateType: 'orders',
       aggregateId: 'cleanup-archive-order', payload: { orderNumber: 991 },
       createdAt: now, deviceId: 'cleanup-test-device', actorAdminId: 'cleanup-test-admin',
       status: 'blocked', retryCount: 2, lastError: 'offline',
     });
-    await localDb.set('customers', customerId, { id: customerId, name: 'Archive preservation test' });
-    await localDb.setSyncState({
+    await testDb.set('customers', customerId, { id: customerId, name: 'Archive preservation test' });
+    await testDb.setSyncState({
       table: 'global', lastAppliedChangeSequence: 321, lastPulledAt: now,
       resetGeneration: 7, status: 'READY', reconciliationRequired: false,
     });
-    await localDb.saveMutationSnapshot({
+    await testDb.saveMutationSnapshot({
       commandId, createdAt: now, records: [{ table: 'orders', id: 'cleanup-archive-order', existed: false }],
     });
-    await localDb.saveOverlay({
+    await testDb.saveOverlay({
       commandId, mutationKey: 'cleanup-archive-mutation', entityType: 'orders',
       entityId: 'cleanup-archive-order', operation: 'CREATE', sequence: 1, createdAt: now, status: 'PENDING',
     } as any);
     const archiveId = 'cleanup-archive-test-' + Date.now();
     const diagnostics = [{ recordedAt: now, event: { type: 'command_failed', commandId } }];
-    const archive = await localDb.captureSyncEngineRecoveryArchive(archiveId, diagnostics);
-    await localDb.saveSyncEngineRecoveryArchive(archive);
-    const persisted = await localDb.getSyncEngineRecoveryArchive(archiveId);
+    const archive = await testDb.captureSyncEngineRecoveryArchive(archiveId, diagnostics);
+    await testDb.saveSyncEngineRecoveryArchive(archive);
+    const persisted = await testDb.getSyncEngineRecoveryArchive(archiveId);
     expect(persisted?.counts).toEqual({
       outbox: 1, syncHistory: 0, syncState: 1, mutationSnapshots: 1,
       optimisticOverlays: 1, diagnosticJournal: 1,
     });
-    await localDb.clearSyncEngineActiveStateAfterArchive(archiveId);
-    expect(await localDb.getOutbox(commandId)).toBeNull();
-    expect(await localDb.listMutationSnapshots()).toHaveLength(0);
-    expect(await localDb.listOverlays()).toHaveLength(0);
-    expect(await localDb.get('customers', customerId)).toEqual({ id: customerId, name: 'Archive preservation test' });
-    const checkpoint = await localDb.getSyncState('global');
+    await testDb.clearSyncEngineActiveStateAfterArchive(archiveId);
+    expect(await testDb.getOutbox(commandId)).toBeNull();
+    expect(await testDb.listMutationSnapshots()).toHaveLength(0);
+    expect(await testDb.listOverlays()).toHaveLength(0);
+    expect(await testDb.get('customers', customerId)).toEqual({ id: customerId, name: 'Archive preservation test' });
+    const checkpoint = await testDb.getSyncState('global');
     expect(checkpoint?.lastAppliedChangeSequence).toBe(321);
     expect(checkpoint?.resetGeneration).toBe(7);
-    expect((await localDb.getSyncEngineRecoveryArchive(archiveId))?.outbox[0]?.commandId).toBe(commandId);
+    expect((await testDb.getSyncEngineRecoveryArchive(archiveId))?.outbox[0]?.commandId).toBe(commandId);
+    (testDb as any).db?.close();
+    await new Promise<void>(resolve => { const request = indexedDB.deleteDatabase(databaseName); request.onsuccess = () => resolve(); request.onerror = () => resolve(); request.onblocked = () => resolve(); });
   });
 
 });
