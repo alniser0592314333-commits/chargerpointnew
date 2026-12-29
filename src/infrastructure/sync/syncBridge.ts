@@ -35,7 +35,8 @@ export class SyncBridge {
       ' | hasActivePromise=' + String(diagnostic.hasActivePromise) +
       ' | engineStage=' + diagnostic.engine.stage +
       ' | engineStageAgeMs=' + String(diagnostic.engine.stageAgeMs ?? 'unknown') +
-      ' | engineCommandId=' + String(diagnostic.engine.commandId || 'none')
+      ' | engineCommandId=' + String(diagnostic.engine.commandId || 'none') +
+      ' | engineDetail=' + String(diagnostic.engine.detail || 'none')
     );
   }
 
