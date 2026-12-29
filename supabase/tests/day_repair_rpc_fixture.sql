@@ -26,10 +26,16 @@ BEGIN
 END;
 $$;
 
+CREATE TABLE public.admin_permissions (
+  admin_id uuid NOT NULL,
+  permission text NOT NULL,
+  PRIMARY KEY (admin_id, permission)
+);
+
 CREATE OR REPLACE FUNCTION public._cp_assert_active_admin_permission(p_required_permission text)
 RETURNS uuid
 LANGUAGE plpgsql
-AS $$
+AS $
 DECLARE
   v_admin_id uuid;
 BEGIN
@@ -39,9 +45,15 @@ BEGIN
   IF v_admin_id IS NULL THEN
     RAISE EXCEPTION 'Active administrator account required';
   END IF;
+  IF p_required_permission IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM public.admin_permissions
+    WHERE admin_id = v_admin_id AND permission = p_required_permission
+  ) THEN
+    RAISE EXCEPTION 'Missing required permission: %', p_required_permission;
+  END IF;
   RETURN v_admin_id;
 END;
-$$;
+$;
 
 CREATE TABLE public.business_days (
   id uuid PRIMARY KEY,
