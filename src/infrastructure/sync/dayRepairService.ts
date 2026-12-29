@@ -352,16 +352,6 @@ export const isMissingDayCommand = (
     ...(item.dependencyCommandIds || []),
     ...((item.dependencies || []) as any[]).map(dependency => typeof dependency === 'string' ? dependency : dependency?.commandId),
   ].filter(Boolean).map(String);
-  // A blocked CREATE_ORDER may depend on an earlier order command, while
-  // the same dependency chain also carries the original OPEN_DAY command ID
-  // in the scheduler's error text. Sync Center already recognizes this shape;
-  // maintenance discovery must use the same evidence or it hides affected days.
-  const waitingOnRecordedDay = item.status === 'blocked' &&
-    Boolean(dayId) &&
-    error.includes(dayId) &&
-    /waiting for dependencies/i.test(error);
-  if (waitingOnRecordedDay) return true;
-
   return Boolean(dayId) && dependencyIds.some(dependencyId => {
     const parent = outboxById.get(dependencyId);
     if (!parent || !['OPEN_DAY', 'CREATE_BUSINESS_DAY'].includes(parent.commandType)) return false;
