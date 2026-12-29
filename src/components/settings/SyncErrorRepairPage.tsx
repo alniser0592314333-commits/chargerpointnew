@@ -4,7 +4,7 @@ import { localDb, OutboxRecord } from '../../infrastructure/localDb/localDb';
 import { authService } from '../../services/auth/authService';
 import { globalSyncBridge } from '../../infrastructure/sync/syncBridge';
 import { getOrdersForDay, reconcileAcceptedBusinessDay } from '../pages/dayOrdersStore';
-import { createDayRepairSnapshot, getPayloadDayId, hasAcceptedDayCreatorEvidence, isExplicitlyOpenBusinessDay, isMissingDayCommand, isOrderCreationCommand, readAuthoritativeSyncCollection, resolveRepairDayId, resolveRepairOrderId, restoreMissingBusinessDayOnServer, syncAndVerifyDayOrder } from '../../infrastructure/sync/dayRepairService';
+import { createDayRepairSnapshot, getPayloadDayId, isExplicitlyOpenBusinessDay, isMissingDayCommand, isOrderCreationCommand, readAuthoritativeSyncCollection, resolveRepairDayId, resolveRepairOrderId, restoreMissingBusinessDayOnServer, syncAndVerifyDayOrder } from '../../infrastructure/sync/dayRepairService';
 import { useI18n } from '../../i18n/i18nContext';
 import { Button } from '../ui/Button';
 
