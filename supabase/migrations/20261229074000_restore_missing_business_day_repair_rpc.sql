@@ -138,7 +138,7 @@ BEGIN
         || jsonb_build_object('resetGeneration', v_old_command->'resetGeneration');
       IF v_old_command_id IS NULL
          OR COALESCE(v_old_command->>'commandType','') NOT IN ('OPEN_DAY','CREATE_BUSINESS_DAY')
-         OR COALESCE(v_old_payload->>'id', v_old_payload->>'businessDayId', '') <> v_day_id::text
+         OR COALESCE(v_old_payload->>'id', v_old_payload->>'businessDayId', v_old_payload->>'business_day_id', v_old_command->>'aggregateId', '') <> v_day_id::text
          OR COALESCE(v_old_payload->>'businessDate', v_old_payload->>'business_date', v_old_payload->>'date', '') <> v_business_date::text THEN
         RAISE EXCEPTION 'INVALID_SUPERSEDED_OPEN_DAY_COMMAND' USING ERRCODE = '22023';
       END IF;
