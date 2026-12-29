@@ -617,33 +617,6 @@ export async function invokeSupabaseRpc<T>(
   }
 }
 
-/**
- * Bounded RPC helper for repair/sync paths. Abort is transport-level: callers
- * must treat a timed-out mutation as an unknown outcome and reuse its command ID.
- */
-export async function invokeSupabaseRpcWithTimeout<T>(
-  functionName: string,
-  payload?: Record<string, unknown>,
-  timeoutMs: number = 30000
-): Promise<{ data: T | null; error: string | null }> {
-  if (typeof AbortController === 'undefined') {
-    return invokeSupabaseRpc<T>(functionName, payload);
-  }
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
-  try {
-    const result = await invokeSupabaseRpc<T>(
-      functionName, payload, undefined, false, false, false, controller.signal
-    );
-    if (controller.signal.aborted) {
-      return { data: null, error: 'RPC_TIMEOUT_OUTCOME_UNKNOWN: ' + (result.error || functionName) };
-    }
-    return result;
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
 export interface VerifyProcessedPaymentRecoveryResult {
   verified: boolean;
   reason?: string;
