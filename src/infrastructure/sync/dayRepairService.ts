@@ -80,6 +80,12 @@ export const restoreMissingBusinessDayOnServer = async (
     return true;
   });
 
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(originalDayId);
+  const serverDayId = isUuid ? originalDayId : crypto.randomUUID();
+  if (!isUuid && creators.length > 0) {
+    throw new Error('LOCAL_DAY_ID_IS_NOT_A_UUID_BUT_HAS_EXISTING_OPEN_DAY_COMMANDS; manual reconciliation is required.');
+  }
+
   const commandId = crypto.randomUUID();
   const supersededOpenDayCommands = creators.map(item => ({
     commandId: item.commandId,
@@ -93,7 +99,7 @@ export const restoreMissingBusinessDayOnServer = async (
   const { data, error } = await invokeSupabaseRpcWithTimeout<any>('restore_missing_business_day_for_repair', {
     p_command_id: commandId,
     p_payload: {
-      id: originalDayId,
+      id: serverDayId,
       businessDate: date,
       _expectedActorAdminId: expectedAdminId,
       supersededOpenDayCommands,
