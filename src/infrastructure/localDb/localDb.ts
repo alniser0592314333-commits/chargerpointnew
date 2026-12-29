@@ -1390,15 +1390,13 @@ export class IndexedDBLocalDatabase {
   }
 
   async getHistoryByCommandId(commandId: ID): Promise<SyncHistoryRecord | null> {
-    const mem = this.memorySyncHistory.get(commandId);
-    if (mem) return mem;
-    for (const h of this.memorySyncHistory.values()) {
-      if (h.commandId === commandId || h.entityId === commandId || h.historyId === commandId) return h;
-    }
-    const byId = await this.getHistory(commandId);
-    if (byId) return byId;
-    const all = await this.listHistory();
-    return all.find((h) => h.commandId === commandId || h.entityId === commandId || h.historyId === commandId) || null;
+    // Hydration indexes every history row by historyId, commandId, and entityId.
+    // Resolve directly from that in-memory index instead of scanning all rows and
+    // falling back to getAll/listHistory for every missing dependency.
+    await this.ensureHydrated();
+    const indexed = this.memorySyncHistory.get(commandId);
+    if (indexed) return indexed;
+    return this.getHistory(commandId);
   }
 
   async listHistory(): Promise<SyncHistoryRecord[]> {
