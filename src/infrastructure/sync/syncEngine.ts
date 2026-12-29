@@ -1185,20 +1185,23 @@ export class SyncEngine {
         this.markDiagnosticStage('outbox.read_queue_for_scheduler');
         const outboxItems = (await localDb.listOutbox()).filter(item => Boolean(activeAdminId) && item.actorAdminId === activeAdminId);
         const paymentHistoryByCommandId = new Map<string, SyncHistoryRecord | null>();
-        await Promise.all(outboxItems
-          .filter(item => isPaymentOutboxCommandType(item.commandType))
-          .map(async item => {
-            paymentHistoryByCommandId.set(
-              item.commandId,
-              await localDb.getHistoryByCommandId(item.commandId)
-            );
-          })
-        );
+        const paymentHistoryItems = outboxItems.filter(item => isPaymentOutboxCommandType(item.commandType));
+        this.markDiagnosticStage('outbox.payment_history_lookup.start', null, `count=${paymentHistoryItems.length}`);
+        await Promise.all(paymentHistoryItems.map(async (item, index) => {
+          this.markDiagnosticStage('outbox.payment_history_lookup.item', item.commandId, `item=${index + 1}/${paymentHistoryItems.length}`);
+          const historyRecord = await localDb.getHistoryByCommandId(item.commandId);
+          paymentHistoryByCommandId.set(item.commandId, historyRecord);
+          this.markDiagnosticStage('outbox.payment_history_lookup.item_complete', item.commandId, `item=${index + 1}/${paymentHistoryItems.length}`);
+        }));
+        this.markDiagnosticStage('outbox.payment_history_lookup.complete', null, `count=${paymentHistoryItems.length}`);
 
         // Any financial/security command requiring a fresh BIN must remain
         // outside the transport queue until it has been explicitly authorized.
         // This includes legacy CREATE_PAYMENT and POST_PAYMENT rows without the deferred marker.
-        for (const item of outboxItems) {
+        this.markDiagnosticStage('outbox.bin_authorization_scan.start', null, `count=${outboxItems.length}`);
+        for (let outboxIndex = 0; outboxIndex < outboxItems.length; outboxIndex++) {
+          const item = outboxItems[outboxIndex];
+          this.markDiagnosticStage('outbox.bin_authorization_scan.item', item.commandId, `item=${outboxIndex + 1}/${outboxItems.length} | type=${item.commandType} | status=${item.status}`);
           if (commandIds && !commandIds.has(item.commandId)) continue;
           const binRequired = isBinRequiredOutboxCommand(item);
           if (import.meta.env.MODE === 'test' && item.commandType === 'DELIVER_ORDER_ITEM') {
@@ -1244,6 +1247,7 @@ export class SyncEngine {
             hist.retryEligible = false;
             hist.updatedAt = historyUpdatedAt;
           }
+          this.markDiagnosticStage('outbox.bin_authorization_scan.persist_blocked', item.commandId, `item=${outboxIndex + 1}/${outboxItems.length}`);
           await this.persistCommandState(item, hist);
           syncEventEmitter.emit({
             type: 'command_status_changed',
@@ -1255,6 +1259,7 @@ export class SyncEngine {
           });
         }
 
+        this.markDiagnosticStage('outbox.filter_candidates.start', null, `count=${outboxItems.length}`);
         const candidates = outboxItems.filter(
           i =>
             Boolean(activeAdminId) && i.actorAdminId === activeAdminId &&
@@ -1269,6 +1274,7 @@ export class SyncEngine {
               (i.status === 'rejected' && (isRetryableOutboxError(i.lastError) || hasVerifiedPaymentRetryAuthorization(i))))
         );
 
+        this.markDiagnosticStage('outbox.filter_candidates.complete', null, `readyCandidates=${candidates.length} | total=${outboxItems.length}`);
         if (candidates.length === 0) {
           break;
         }
