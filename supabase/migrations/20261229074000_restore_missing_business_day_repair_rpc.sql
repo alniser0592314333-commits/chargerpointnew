@@ -38,7 +38,7 @@ BEGIN
     v_expected_admin_id := NULLIF(v_payload->>'_expectedActorAdminId', '')::uuid;
     v_day_id := NULLIF(v_payload->>'id', '')::uuid;
     v_business_date := NULLIF(v_payload->>'businessDate', '')::date;
-  EXCEPTION WHEN invalid_text_representation OR datetime_field_overflow THEN
+  EXCEPTION WHEN invalid_text_representation OR invalid_datetime_format OR datetime_field_overflow THEN
     RAISE EXCEPTION 'INVALID_BUSINESS_DAY_REPAIR_ARGUMENTS' USING ERRCODE = '22023';
   END;
 
