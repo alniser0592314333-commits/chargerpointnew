@@ -34,4 +34,17 @@ describe('logical edge-swipe back navigation', () => {
     expect(resolveLogicalBackPath('/app/settings/device-types')).toBe('/app/settings');
     expect(resolveLogicalBackPath('/app/settings')).toBe('/app');
   });
+  it('follows the complete sync settings and management hierarchy', () => {
+    expect(resolveLogicalBackPath('/app/sync/queue')).toBe('/app/sync');
+    expect(resolveLogicalBackPath('/app/sync/diagnostics')).toBe('/app/sync');
+    expect(resolveLogicalBackPath('/app/sync/actions')).toBe('/app/sync');
+    expect(resolveLogicalBackPath('/app/sync')).toBe('/app/settings/sync');
+    expect(resolveLogicalBackPath('/app/settings/sync')).toBe('/app/settings');
+  });
+
+  it('returns sync error maintenance to sync settings, including selected-day views', () => {
+    expect(resolveLogicalBackPath('/app/sync-repair')).toBe('/app/settings/sync');
+    expect(resolveLogicalBackPath('/app/sync-repair/day-2026-12-29')).toBe('/app/sync-repair');
+  });
+
 });
