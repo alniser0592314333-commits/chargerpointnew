@@ -983,4 +983,83 @@ describe('Phase B.3: Real Dependency-Aware Outbox Scheduler + BLOCKED -> READY',
     }
   });
 
+
+  it('indexed mutation lookup preserves FIFO order for equal timestamps', () => {
+    const timestamp = '2026-12-29T10:00:00.000Z';
+    const laterTimestamp = '2026-12-29T11:00:00.000Z';
+    const firstOrderMutation = {
+      commandId: 'order_mutation_first',
+      commandType: 'UPDATE_ORDER',
+      aggregateType: 'orders',
+      aggregateId: 'order_shared',
+      payload: {},
+      createdAt: timestamp,
+      deviceId: 'dev_1',
+      actorAdminId: 'admin_test_session',
+      status: 'pending' as const,
+      retryCount: 0,
+    };
+    const secondOrderMutation = {
+      ...firstOrderMutation,
+      commandId: 'order_mutation_second',
+    };
+    const currentOrderMutation = {
+      ...firstOrderMutation,
+      commandId: 'order_mutation_current',
+      createdAt: laterTimestamp,
+    };
+
+    expect(extractCommandDependencies(
+      currentOrderMutation,
+      [firstOrderMutation, secondOrderMutation, currentOrderMutation]
+    )).toEqual(['order_mutation_first']);
+
+    const firstCustomerMutation = {
+      ...firstOrderMutation,
+      commandId: 'customer_mutation_first',
+      commandType: 'UPDATE_CUSTOMER',
+      aggregateType: 'customers',
+      aggregateId: 'customer_shared',
+    };
+    const secondCustomerMutation = {
+      ...firstCustomerMutation,
+      commandId: 'customer_mutation_second',
+    };
+    const currentCustomerMutation = {
+      ...firstCustomerMutation,
+      commandId: 'customer_mutation_current',
+      createdAt: laterTimestamp,
+    };
+
+    expect(extractCommandDependencies(
+      currentCustomerMutation,
+      [firstCustomerMutation, secondCustomerMutation, currentCustomerMutation]
+    )).toEqual(['customer_mutation_first']);
+  });
+
+  it('caches local entity existence checks for repeated dependency IDs in one scheduler pass', async () => {
+    const candidates = Array.from({ length: 12 }, (_, index) => ({
+      commandId: `shared_day_order_${index}`,
+      commandType: 'CREATE_ORDER',
+      aggregateType: 'orders',
+      aggregateId: `shared_day_order_entity_${index}`,
+      payload: { id: `shared_day_order_entity_${index}`, dayId: 'shared_missing_day' },
+      createdAt: new Date(2026, 11, 29, 10, index).toISOString(),
+      deviceId: 'dev_1',
+      actorAdminId: 'admin_test_session',
+      status: 'pending' as const,
+      retryCount: 0,
+    }));
+    const getSpy = vi.spyOn(localDb, 'get');
+    const scheduler = new OutboxScheduler();
+
+    try {
+      const result = await scheduler.schedule(candidates, candidates);
+      expect(result.blocked.size).toBe(12);
+      expect(getSpy).toHaveBeenCalledTimes(7);
+    } finally {
+      getSpy.mockRestore();
+    }
+  });
+
 });
