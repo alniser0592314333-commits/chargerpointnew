@@ -4,7 +4,7 @@ import { localDb, OutboxRecord } from '../../infrastructure/localDb/localDb';
 import { authService } from '../../services/auth/authService';
 import { globalSyncBridge } from '../../infrastructure/sync/syncBridge';
 import { getOrdersForDay, reconcileAcceptedBusinessDay } from '../pages/dayOrdersStore';
-import { createDayRepairSnapshot, getPayloadDayId, isExplicitlyOpenBusinessDay, isMissingDayCommand, isOrderCreationCommand, readAuthoritativeSyncCollection, resolveRepairDayId, resolveRepairOrderId, findPendingUnsupportedDayOrderCommands, restoreMissingBusinessDayOnServer, syncAndVerifyDayOrder } from '../../infrastructure/sync/dayRepairService';
+import { createDayRepairSnapshot, getPayloadDayId, isExplicitlyOpenBusinessDay, isMissingDayCommand, isOrderCreationCommand, readAuthoritativeSyncCollection, resolveRepairDayId, resolveRepairOrderId, findPendingUnsupportedDayOrderCommands, restoreMissingBusinessDayOnServer, syncPendingDayOrderCommands, verifyDayRepairOrders } from '../../infrastructure/sync/dayRepairService';
 import { useI18n } from '../../i18n/i18nContext';
 import { Button } from '../ui/Button';
 
@@ -462,28 +462,15 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
           : 'Pending order mutations were found (' + details + '). The day will not be marked complete; these commands may require BIN or have financial side effects and are not sent by the structural day-repair worker.');
       }
 
-      // One button now performs the complete safe sequence: open/confirm day,
-      // send each order's own dependency chain, then verify server order + items.
-      updateRepairStep('sync', 'active', ar ? 'جارٍ إرسال الطلبات المحددة واحداً تلو الآخر والتحقق من عناصر كل طلب.' : 'Sending only the selected orders sequentially and verifying each order’s items.');
-      let verifiedOrderCount = 0;
-      for (const order of ordered) {
+      // Send each order's dependency chain in its original order. Do not
+      // re-read the entire server orders/items collections per order: the
+      // authoritative collections are fetched once after all selected sends.
+      const verificationOrders = ordered.map(order => {
         const isCancelledOrder = String(order.status || '').toLowerCase() === 'cancelled';
-        if (!order.items.length && !isCancelledOrder) throw new Error('الطلب ' + order.orderNumber + ' لا يحتوي عناصر محلية قابلة للتحقق؛ أوقفنا الإصلاح.');
-        activeOrderId = order.id;
-        setRepairProgress(current => current ? {
-          ...current,
-          currentOrder: verifiedOrderCount,
-          steps: current.steps.map(step => step.id === 'sync'
-            ? { ...step, detail: (ar ? 'جارٍ التحقق من الطلب ' : 'Verifying order ') + (verifiedOrderCount + 1) + ' / ' + ordered.length + ' · #' + (order.orderNumber || verifiedOrderCount + 1) }
-            : step),
-        } : current);
-        setDays(current => current.map(item => item.dayId === dayId ? {
-          ...item,
-          orders: item.orders.map(candidate => candidate.id === order.id
-            ? { ...candidate, state: 'syncing', shortStatus: ar ? 'جارٍ إرسال الطلب والتحقق منه' : 'Sending and verifying order', error: undefined }
-            : candidate),
-        } : item));
-        await syncAndVerifyDayOrder({
+        if (!order.items.length && !isCancelledOrder) {
+          throw new Error('الطلب ' + order.orderNumber + ' لا يحتوي عناصر محلية قابلة للتحقق؛ أوقفنا الإصلاح.');
+        }
+        return {
           orderId: order.id,
           expectedDayId: canonicalDayId,
           expectedItems: order.items.map(item => ({
@@ -494,20 +481,51 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
           })),
           expectedStatus: isCancelledOrder ? 'cancelled' : undefined,
           allowEmptyItems: isCancelledOrder,
-        }, adminId);
+        };
+      });
+      updateRepairStep('sync', 'active', ar
+        ? 'جارٍ إرسال الطلبات بالتسلسل الصحيح. بعد الإرسال سنقرأ الطلبات والعناصر من الخادم مرة واحدة للتحقق من المجموعة كاملة.'
+        : 'Sending orders in dependency order. After sending, the complete server order/item collections will be read once to verify the whole set.');
+      let sentOrderCount = 0;
+      for (const order of ordered) {
+        activeOrderId = order.id;
+        setRepairProgress(current => current ? {
+          ...current,
+          currentOrder: sentOrderCount,
+          steps: current.steps.map(step => step.id === 'sync'
+            ? { ...step, detail: (ar ? 'جارٍ إرسال سلسلة الطلب ' : 'Sending order dependency chain ') + (sentOrderCount + 1) + ' / ' + ordered.length + ' · #' + (order.orderNumber || sentOrderCount + 1) }
+            : step),
+        } : current);
         setDays(current => current.map(item => item.dayId === dayId ? {
           ...item,
           orders: item.orders.map(candidate => candidate.id === order.id
-            ? { ...candidate, state: 'synced', shortStatus: ar ? 'تم التحقق من الطلب وعناصره على الخادم' : 'Order and items verified on server' }
+            ? { ...candidate, state: 'syncing', shortStatus: ar ? 'جارٍ إرسال سلسلة الطلب' : 'Sending order dependency chain', error: undefined }
             : candidate),
         } : item));
+        await syncPendingDayOrderCommands(order.id, adminId);
         activeOrderId = null;
-        verifiedOrderCount += 1;
-        setRepairProgress(current => current ? { ...current, currentOrder: verifiedOrderCount } : current);
+        sentOrderCount += 1;
+        setRepairProgress(current => current ? { ...current, currentOrder: sentOrderCount } : current);
       }
+
+      updateRepairStep('sync', 'active', ar
+        ? 'اكتمل إرسال ' + sentOrderCount + ' طلباً. جارٍ الآن التحقق من جميع الطلبات والعناصر على الخادم في قراءة موحدة.'
+        : 'Sent ' + sentOrderCount + ' orders. Now verifying every order and item against one authoritative server snapshot.');
+      await verifyDayRepairOrders(verificationOrders, adminId);
+      verifiedOrderCount = ordered.length;
+      setDays(current => current.map(item => item.dayId === dayId ? {
+        ...item,
+        orders: item.orders.map(candidate => ({
+          ...candidate,
+          state: 'synced',
+          shortStatus: ar ? 'تم التحقق من الطلب وعناصره على الخادم' : 'Order and items verified on server',
+          error: undefined,
+        })),
+      } : item));
+      setRepairProgress(current => current ? { ...current, currentOrder: verifiedOrderCount } : current);
       updateRepairStep('sync', 'done', ar
-        ? 'تمت مزامنة والتحقق من ' + verifiedOrderCount + ' من ' + ordered.length + ' طلبات.'
-        : 'Synced and verified ' + verifiedOrderCount + ' of ' + ordered.length + ' orders.');
+        ? 'تم التحقق من جميع الطلبات والعناصر على الخادم: ' + verifiedOrderCount + ' من ' + ordered.length + '.'
+        : 'All server orders and items verified: ' + verifiedOrderCount + ' of ' + ordered.length + '.');
 
       updateRepairStep('finish', 'active', ar ? 'جارٍ تثبيت نتيجة الإصلاح والتحقق من الحساب النهائي.' : 'Persisting the repair result and verifying the active account.');
       const verifiedSessionAfterSync = await authService.getCurrentSession();
@@ -554,11 +572,11 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       setDays(current => current.map(item => item.dayId === dayId ? {
         ...item,
         reason: message,
-        orders: activeOrderId
-          ? item.orders.map(candidate => candidate.id === activeOrderId
+        orders: item.orders.map(candidate =>
+          candidate.id === activeOrderId || candidate.state === 'syncing'
             ? { ...candidate, state: 'failed', shortStatus: ar ? 'فشل الإصلاح' : 'Repair failed', error: message }
-            : candidate)
-          : item.orders,
+            : candidate
+        ),
       } : item));
     } finally {
       releaseBackgroundSync();
