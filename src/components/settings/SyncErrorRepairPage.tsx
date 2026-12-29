@@ -231,6 +231,19 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       if (!adminId || adminId !== activeAdminId) throw new Error('تم تغيير الحساب؛ أوقفنا الإصلاح لحماية البيانات.');
 
       const effectiveDayId = String(day.serverDayId || day.dayId);
+      const localDayCandidates = await Promise.all([
+        localDb.get<any>('businessDays', day.dayId),
+        day.serverDayId && day.serverDayId !== day.dayId
+          ? localDb.get<any>('businessDays', day.serverDayId)
+          : Promise.resolve(null),
+      ]);
+      for (const localDay of localDayCandidates.filter(Boolean) as any[]) {
+        const localDate = String(localDay.businessDate || localDay.business_date || '');
+        if (localDate && localDate !== day.date) throw new Error('LOCAL_BUSINESS_DAY_DATE_MISMATCH');
+        if (localDay.isClosed === true || localDay.is_closed === true || String(localDay.status || '').toUpperCase() === 'CLOSED') {
+          throw new Error('اليوم مغلق محلياً؛ لن نعيد فتحه أو نرسل طلباته ضمن إصلاح يوم مفتوح.');
+        }
+      }
       const freshOrders = await getOrdersForDay(effectiveDayId, ar ? 'ar' : 'en');
       const sameSnapshot = JSON.stringify(createDayRepairSnapshot(freshOrders)) === JSON.stringify(createDayRepairSnapshot(day.orders));
       if (!sameSnapshot || freshOrders.length === 0) {
