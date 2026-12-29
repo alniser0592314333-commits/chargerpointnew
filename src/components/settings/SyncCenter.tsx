@@ -1771,10 +1771,33 @@ export const SyncCenter: React.FC = () => {
 
   return (
     <div className="space-y-3">
-      {!isModalOpen && (
+      {true && (
       <>
-      <div className="pb-3 border-b border-gray-200/80 dark:border-[#123832]">
-        <h3 className="text-sm font-bold text-gray-900 dark:text-[#daf1de]">{locale === 'ar' ? 'المزامنة وحالة النظام' : 'Synchronization & System Status'}</h3>
+      <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-[#24483f] dark:bg-[#102a24]">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="rounded-xl bg-emerald-50 p-2 text-emerald-700 dark:bg-[#193c31] dark:text-[#a9d4b2]">{statusCard.icon}</div>
+            <div>
+              <h3 className="text-base font-bold text-gray-900 dark:text-[#daf1de]">{statusCard.title}</h3>
+              <p className="mt-1 text-xs text-gray-500 dark:text-[#a8c5b5]">{statusCard.desc}</p>
+            </div>
+          </div>
+          <span className={`rounded-full px-3 py-1 text-[11px] font-semibold ${statusCard.badgeBg}`}>{isOnline ? (locale === 'ar' ? 'متصل' : 'Online') : (locale === 'ar' ? 'غير متصل' : 'Offline')}</span>
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <button type="button" onClick={() => handleOpenMetricFilter('PENDING')} className="rounded-xl border border-blue-200 bg-blue-50/70 p-3 text-start hover:bg-blue-100/70 dark:border-blue-900/50 dark:bg-blue-950/20">
+          <span className="block text-[11px] text-blue-800 dark:text-blue-300">{locale === 'ar' ? 'بانتظار المزامنة' : 'Pending'}</span><span className="mt-1 block text-2xl font-bold tabular-nums text-blue-900 dark:text-blue-200">{pendingCount}</span>
+        </button>
+        <button type="button" onClick={() => handleOpenMetricFilter('BLOCKED')} className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-start hover:bg-amber-100/70 dark:border-amber-900/50 dark:bg-amber-950/20">
+          <span className="block text-[11px] text-amber-800 dark:text-amber-300">{locale === 'ar' ? 'محجوزة' : 'Blocked'}</span><span className="mt-1 block text-2xl font-bold tabular-nums text-amber-900 dark:text-amber-200">{blockedCount}</span>
+        </button>
+        <button type="button" onClick={() => handleOpenMetricFilter('FAILED')} className="rounded-xl border border-rose-200 bg-rose-50/70 p-3 text-start hover:bg-rose-100/70 dark:border-rose-900/50 dark:bg-rose-950/20">
+          <span className="block text-[11px] text-rose-800 dark:text-rose-300">{locale === 'ar' ? 'أخطاء' : 'Failed'}</span><span className="mt-1 block text-2xl font-bold tabular-nums text-rose-900 dark:text-rose-200">{failedCount}</span>
+        </button>
+        <div className="rounded-xl border border-gray-200 bg-gray-50 p-3 dark:border-[#31554e] dark:bg-[#18352d]">
+          <span className="block text-[11px] text-gray-600 dark:text-[#a8c5b5]">{locale === 'ar' ? 'آخر تحديث سحابي' : 'Last cloud update'}</span><span className="mt-1 block text-sm font-bold text-gray-900 dark:text-[#daf1de]">{lastPulledAt ? formatDate(lastPulledAt) : (locale === 'ar' ? 'غير متوفر' : 'Not available')}</span>
+        </div>
       </div>
 
       {/* Flat synchronization status section */}
@@ -1828,7 +1851,7 @@ export const SyncCenter: React.FC = () => {
       </>
       )}
 
-      {isModalOpen && (
+      {true && (
       <div className="space-y-4">
         <div className="pb-3 border-b border-gray-200/80 dark:border-[#123832] flex items-center gap-3">
           <button type="button" onClick={() => setIsModalOpen(false)} className="w-8 h-8 shrink-0 flex items-center justify-center text-gray-500 hover:text-gray-900 hover:bg-gray-100 dark:hover:bg-[#0c312b] dark:hover:text-[#daf1de] transition-colors" aria-label={locale === 'ar' ? 'رجوع' : 'Back'}>
@@ -1841,7 +1864,7 @@ export const SyncCenter: React.FC = () => {
         <div className="space-y-4">
           
           {/* Top Control Action Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 py-3 border-b border-gray-200/80 dark:border-[#123832]">
+          <div className="flex flex-col gap-3 rounded-2xl border border-gray-200 bg-white p-3 shadow-sm dark:border-[#24483f] dark:bg-[#102a24] sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-2">
               <span className="text-xs font-bold text-gray-700 dark:text-[#daf1de]">
                 {locale === 'ar' ? 'إجراءات المزامنة السريعة:' : 'Quick Sync Actions:'}
@@ -1954,7 +1977,7 @@ export const SyncCenter: React.FC = () => {
           )}
 
           {/* Compact, flat status metrics */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 border-y border-gray-200/80 dark:border-[#123832] divide-x divide-gray-200/80 dark:divide-[#123832]">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 rounded-xl border border-gray-200 bg-white p-2 dark:border-[#24483f] dark:bg-[#102a24]">
             <button type="button" onClick={() => handleOpenMetricFilter('PENDING')} className="p-3 text-start hover:bg-gray-50/70 dark:hover:bg-[#0b2924]/50 transition-colors">
               <span className="text-[11px] text-gray-500 dark:text-[#8eb698] block">{locale === 'ar' ? 'بانتظار المزامنة' : 'Pending Queue'}</span>
               <span className="mt-1 flex items-center gap-2 text-sm font-bold text-gray-900 dark:text-[#daf1de]"><Clock className="w-4 h-4 text-blue-500" />{pendingCount}</span>
