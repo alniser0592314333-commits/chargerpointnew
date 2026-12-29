@@ -127,6 +127,9 @@ BEGIN
     RAISE EXCEPTION 'Unauthorized repair created a business day';
   END IF;
 
+  INSERT INTO public.admin_permissions(admin_id,permission)
+  VALUES(v_admin_id,'sync:manage');
+
   -- Account mismatch must be refused before any mutation.
   BEGIN
     PERFORM public.restore_missing_business_day_for_repair(
