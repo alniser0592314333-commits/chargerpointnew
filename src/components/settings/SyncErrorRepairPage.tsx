@@ -3,8 +3,8 @@ import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, Clock3, Loader2, R
 import { localDb, OutboxRecord } from '../../infrastructure/localDb/localDb';
 import { authService } from '../../services/auth/authService';
 import { globalSyncBridge } from '../../infrastructure/sync/syncBridge';
-import { getOrdersForDay, reconcileAcceptedBusinessDay, restoreMissingBusinessDay } from '../pages/dayOrdersStore';
-import { createDayRepairSnapshot, getPayloadDayId, hasAcceptedDayCreatorEvidence, isExplicitlyOpenBusinessDay, isMissingDayCommand, isOrderCreationCommand, readAuthoritativeSyncCollection, resolveRepairDayId, resolveRepairOrderId, syncAndVerifyDayOrder } from '../../infrastructure/sync/dayRepairService';
+import { getOrdersForDay, reconcileAcceptedBusinessDay } from '../pages/dayOrdersStore';
+import { createDayRepairSnapshot, getPayloadDayId, hasAcceptedDayCreatorEvidence, isExplicitlyOpenBusinessDay, isMissingDayCommand, isOrderCreationCommand, readAuthoritativeSyncCollection, resolveRepairDayId, resolveRepairOrderId, restoreMissingBusinessDayOnServer, syncAndVerifyDayOrder } from '../../infrastructure/sync/dayRepairService';
 import { useI18n } from '../../i18n/i18nContext';
 import { Button } from '../ui/Button';
 
@@ -263,27 +263,38 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
           rpcReached: true,
         });
       } else {
-        const restored = await restoreMissingBusinessDay(day.date, dayId, adminId);
-        if (!restored.commandId) throw new Error('تم إنشاء أمر فتح اليوم محلياً دون معرّف يمكن تتبعه؛ أوقفنا المتابعة.');
-        await globalSyncBridge.requestManualSync([restored.commandId]);
+        // Dedicated server transaction: create only when absent, return the
+        // canonical open day when present, and never reopen a closed day.
+        const restored = await restoreMissingBusinessDayOnServer(day.date, dayId, adminId);
+        canonicalDayId = restored.dayId;
+        await reconcileAcceptedBusinessDay({
+          commandId: restored.commandId,
+          commandType: 'OPEN_DAY',
+          aggregateType: 'business_days',
+          aggregateId: dayId,
+          payload: { id: dayId, businessDate: day.date },
+          status: 'accepted',
+          retryCount: 0,
+          createdAt: new Date().toISOString(),
+          deviceId: '',
+          actorAdminId: adminId,
+        } as OutboxRecord, {
+          success: true,
+          result: { businessDayId: canonicalDayId, businessDay: restored.businessDay },
+          rpcReached: true,
+        });
+
+        // Re-read after the transactional RPC; only one authoritative row
+        // for this date and the exact returned ID may proceed to order sync.
         const afterDays = await readAuthoritativeSyncCollection('business_days');
         const createdMatches = afterDays.filter(row => String(row.business_date || row.businessDate || '') === day.date);
-        if (createdMatches.length !== 1) {
+        if (createdMatches.length !== 1 || String(createdMatches[0]?.id || '') !== canonicalDayId) {
           throw new Error(createdMatches.length > 1
             ? 'ظهر أكثر من يوم بنفس التاريخ بعد محاولة الإصلاح؛ أوقفنا الربط لمنع التكرار.'
-            : 'لم يصل تأكيد موثوق من الخادم بإنشاء اليوم. بقيت الطلبات كما هي ولم نبدأ مزامنتها.');
+            : 'لم يثبت الفحص اللاحق أن اليوم الذي أعاده مسار الترميم هو السجل الوحيد على الخادم. لم نرسل الطلبات.');
         }
-        const created = createdMatches[0];
-        canonicalDayId = String(created.id || '').trim();
-        if (!canonicalDayId || String(created.business_date || created.businessDate || '') !== day.date) {
-          throw new Error('سجل اليوم الذي أعاده الخادم غير مكتمل؛ لم نبدأ مزامنة الطلبات.');
-        }
-        if (!isExplicitlyOpenBusinessDay(created)) throw new Error('لم نستطع إثبات أن اليوم الذي أنشأه الخادم مفتوح؛ لم نبدأ مزامنة الطلبات.');
-        const currentCreator = await localDb.getOutbox(restored.commandId);
-        const creatorHistory = await localDb.getHistoryByCommandId(restored.commandId);
-        if (!hasAcceptedDayCreatorEvidence(currentCreator?.status, creatorHistory?.state)) {
-          const creatorState = currentCreator?.status || creatorHistory?.state || 'NOT_FOUND';
-          throw new Error('لم نجد دليلاً محلياً موثوقاً على قبول أمر فتح اليوم؛ حالة الأمر: ' + creatorState + '. لم نبدأ مزامنة الطلبات.');
+        if (!isExplicitlyOpenBusinessDay(createdMatches[0])) {
+          throw new Error('اليوم موجود على الخادم لكنه مغلق؛ لن نعيد فتحه ولن نرسل الطلبات.');
         }
       }
 
