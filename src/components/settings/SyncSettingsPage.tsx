@@ -22,6 +22,7 @@ export const SyncSettingsPage: React.FC<SyncSettingsPageProps> = ({ onNavigate, 
     {
       title: ar ? 'إدارة المزامنة' : 'Sync management',
       description: ar ? 'متابعة حالة المزامنة والعمليات والبيانات المرتبطة بها.' : 'View sync status, operations, and related data.',
+      icon: RefreshCw,
       path: '/app/sync',
     },
   ];
