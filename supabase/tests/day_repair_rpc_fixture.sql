@@ -54,15 +54,20 @@ CREATE TABLE public.business_days (
   closed_by uuid,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
-  version integer NOT NULL DEFAULT 1
+  version integer NOT NULL DEFAULT 1,
+  manual_status_override boolean NOT NULL DEFAULT false
 );
 
 CREATE TABLE public.processed_commands (
   command_id uuid PRIMARY KEY,
   command_type text NOT NULL,
+  aggregate_type text,
+  aggregate_id uuid,
   actor_admin_id uuid,
+  device_id uuid,
   payload_hash text NOT NULL,
   result_payload jsonb NOT NULL DEFAULT '{}'::jsonb,
+  processed_at timestamptz NOT NULL DEFAULT now(),
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
