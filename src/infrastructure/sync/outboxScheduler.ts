@@ -127,7 +127,11 @@ function findPreviousMutation(
  * Extracts all dependencies for a command from explicit declarations
  * and implicit domain entity relationships.
  */
-export function extractCommandDependencies(\n  item: OutboxRecord,\n  allOutbox: OutboxRecord[],\n  dependencyIndex: OutboxDependencyIndex = buildOutboxDependencyIndex(allOutbox)\n): ID[] {
+export function extractCommandDependencies(
+  item: OutboxRecord,
+  allOutbox: OutboxRecord[],
+  dependencyIndex: OutboxDependencyIndex = buildOutboxDependencyIndex(allOutbox)
+): ID[] {
   const deps = new Set<ID>();
 
   // 1. Explicit single dependency ID on record
@@ -292,13 +296,6 @@ export function extractCommandDependencies(\n  item: OutboxRecord,\n  allOutbox:
   // an earlier delivery/cancellation that is still waiting for authorization.
   // This is deliberately limited to order mutations; customer payments,
   // credits, goals, and unrelated entities remain independently schedulable.
-  const orderMutationTypes = new Set([
-    'ADD_ORDER_ITEM',
-    'DELIVER_ORDER_ITEM',
-    'CANCEL_ORDER_ITEM',
-    'CANCEL_ORDER',
-    'UPDATE_ORDER',
-  ]);
   const currentOrderId =
     typeof payload.orderId === 'string'
       ? payload.orderId
@@ -306,7 +303,7 @@ export function extractCommandDependencies(\n  item: OutboxRecord,\n  allOutbox:
         ? item.aggregateId
         : undefined;
 
-  if (currentOrderId && orderMutationTypes.has(item.commandType)) {
+  if (currentOrderId && ORDER_MUTATION_TYPES.has(item.commandType)) {
     const currentCreatedAt = new Date(item.createdAt || 0).getTime();
     const previousOrderMutation = findPreviousMutation(
       dependencyIndex.orderMutationsByOrderId.get(currentOrderId),
@@ -325,12 +322,6 @@ export function extractCommandDependencies(\n  item: OutboxRecord,\n  allOutbox:
   // update is rejected (for example, because its protected BIN was missing),
   // a later update must not overtake it with a version that assumes the earlier
   // command committed. Keep the chain scoped to customer mutations only.
-  const customerMutationTypes = new Set([
-    'CREATE_CUSTOMER',
-    'UPDATE_CUSTOMER',
-    'EDIT_CUSTOMER',
-    'SOFT_DELETE_CUSTOMER',
-  ]);
   const currentCustomerId =
     item.aggregateType === 'customers' && typeof item.aggregateId === 'string'
       ? item.aggregateId
@@ -338,7 +329,7 @@ export function extractCommandDependencies(\n  item: OutboxRecord,\n  allOutbox:
         ? payload.id
         : undefined;
 
-  if (currentCustomerId && customerMutationTypes.has(item.commandType)) {
+  if (currentCustomerId && CUSTOMER_MUTATION_TYPES.has(item.commandType)) {
     const currentCreatedAt = new Date(item.createdAt || 0).getTime();
     const previousCustomerMutation = findPreviousMutation(
       dependencyIndex.customerMutationsByCustomerId.get(currentCustomerId),
