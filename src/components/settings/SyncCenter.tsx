@@ -1802,41 +1802,6 @@ export const SyncCenter: React.FC = () => {
       {/* Flat synchronization status section */}
       <SyncRepairPanel records={outboxRecords} historyRecords={historyRecords} adminId={activeAdminId} locale={locale} online={isOnline} busy={isSyncing} onRepairAll={() => handleRepairAll()} onRecoverDay={handleRecoverMissingBusinessDay} onAuthorizeBin={handleProvideBinForCommands} onExportDiagnostics={handleExportDiagnostics} />
 
-      <div className="py-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          
-          {/* Status Title & Icon */}
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 flex items-center justify-center shrink-0 text-gray-600 dark:text-[#8eb698]">
-              {statusCard.icon}
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h4 className="text-sm font-bold text-gray-900 dark:text-[#daf1de]">
-                  {statusCard.title}
-                </h4>
-                <span className="flex items-center gap-1 text-[10px] font-medium text-gray-600 dark:text-[#8eb698]">
-                  {isOnline ? (
-                    <>
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                      <span className="text-emerald-700 dark:text-[#8eb698]">Online</span>
-                    </>
-                  ) : (
-                    <>
-                      <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-                      <span className="text-amber-700 dark:text-amber-300">Offline</span>
-                    </>
-                  )}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
-            <span className={`inline-flex items-center rounded-full px-3 py-1 text-[11px] font-semibold ${statusCard.badgeBg}`}>{locale === 'ar' ? 'ملخص مباشر' : 'Live overview'}</span>
-          </div>
-        </div>
-      </div>
       </>
       )}
 
@@ -1961,27 +1926,7 @@ export const SyncCenter: React.FC = () => {
             </section>
           )}
 
-          {/* Compact, flat status metrics */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 rounded-xl border border-gray-200 bg-white p-2 dark:border-[#24483f] dark:bg-[#102a24]">
-            <button type="button" onClick={() => handleOpenMetricFilter('PENDING')} className="p-3 text-start hover:bg-gray-50/70 dark:hover:bg-[#0b2924]/50 transition-colors">
-              <span className="text-[11px] text-gray-500 dark:text-[#8eb698] block">{locale === 'ar' ? 'بانتظار المزامنة' : 'Pending Queue'}</span>
-              <span className="mt-1 flex items-center gap-2 text-sm font-bold text-gray-900 dark:text-[#daf1de]"><Clock className="w-4 h-4 text-blue-500" />{pendingCount}</span>
-            </button>
-            <button type="button" onClick={() => handleOpenMetricFilter('BLOCKED')} className="p-3 text-start hover:bg-gray-50/70 dark:hover:bg-[#0b2924]/50 transition-colors">
-              <span className="text-[11px] text-gray-500 dark:text-[#8eb698] block">{locale === 'ar' ? 'محجوزة لاعتماديات' : 'Blocked Dependencies'}</span>
-              <span className="mt-1 flex items-center gap-2 text-sm font-bold text-amber-700 dark:text-amber-300"><Lock className="w-4 h-4 text-amber-500" />{blockedCount}</span>
-            </button>
-            <button type="button" onClick={() => handleOpenMetricFilter('FAILED')} className="p-3 text-start hover:bg-gray-50/70 dark:hover:bg-[#0b2924]/50 transition-colors">
-              <span className="text-[11px] text-gray-500 dark:text-[#8eb698] block">{locale === 'ar' ? 'أخطاء موثقة' : 'Failed Count'}</span>
-              <span className="mt-1 flex items-center gap-2 text-sm font-bold text-rose-700 dark:text-rose-300"><AlertTriangle className="w-4 h-4 text-rose-500" />{failedCount}</span>
-            </button>
-            <div className="p-3">
-              <span className="text-[11px] text-gray-500 dark:text-[#8eb698] block">{locale === 'ar' ? 'آخر مزامنة' : 'Last Sync'}</span>
-              <span className="text-[11px] font-semibold text-gray-800 dark:text-[#daf1de] block mt-1 truncate">{lastPulledAt ? formatDate(lastPulledAt) : (locale === 'ar' ? 'غير متوفر' : 'Not available')}</span>
-            </div>
-          </div>
-
-          {/* Dedicated BIN authorization queue. This is independent from dependency-blocked items. */}
+          {/* Dedicated BIN authorization queue. This is independent from dependency-blocked items. */} This is independent from dependency-blocked items. */}
           {binRequiredCount > 0 && (
             <div className="py-3 border-b border-gray-200/80 dark:border-[#123832] space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
