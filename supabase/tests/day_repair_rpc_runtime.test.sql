@@ -26,7 +26,8 @@ BEGIN
   );
   IF v_result->>'success' IS DISTINCT FROM 'true'
      OR v_result#>>'{result,businessDayId}' IS DISTINCT FROM v_day_id::text
-     OR v_result#>>'{result,created}' IS DISTINCT FROM 'true' THEN
+     OR v_result#>>'{result,created}' IS DISTINCT FROM 'true'
+     OR NULLIF(v_result->>'serverProcessedAt','') IS NULL THEN
     RAISE EXCEPTION 'Expected first repair call to create the requested day: %',v_result;
   END IF;
 
@@ -35,7 +36,8 @@ BEGIN
     v_command_id,
     jsonb_build_object('id',v_day_id,'businessDate','2026-12-19','_expectedActorAdminId',v_admin_id)
   );
-  IF v_result->>'idempotent' IS DISTINCT FROM 'true' THEN
+  IF v_result->>'idempotent' IS DISTINCT FROM 'true'
+     OR NULLIF(v_result->>'serverProcessedAt','') IS NULL THEN
     RAISE EXCEPTION 'Expected idempotent repair replay: %',v_result;
   END IF;
 
