@@ -1692,7 +1692,7 @@ export const SyncCenter: React.FC<{ view?: 'management' | 'queue' | 'diagnostics
   }, [sessionEvents, sessionFilter, searchQuery, locale]);
 
   return (
-    <div className="space-y-5">
+    <div className="w-full min-w-0 space-y-5">
       {view === 'management' && <>
 
       <div className="flex items-center gap-2 border-y border-gray-200/70 py-3 dark:border-[#24483f]/70">
@@ -2029,12 +2029,12 @@ export const SyncCenter: React.FC<{ view?: 'management' | 'queue' | 'diagnostics
           {/* TAB 1: OUTBOX QUEUE & SESSION EVENT LOG */}
           {(view === 'queue') && (
             <div className="w-full min-w-0 space-y-4">
-              <section aria-label={locale === 'ar' ? 'حالة محرك المزامنة' : 'Sync engine status'} className="w-full border-y border-gray-200/80 py-3 dark:border-[#24483f]/80">
+              <section aria-label={locale === 'ar' ? 'حالة محرك المزامنة' : 'Sync engine status'} className="w-full rounded-lg border border-gray-200 bg-gray-50/70 px-4 py-4 dark:border-[#24483f] dark:bg-[#071f1a]/70">
                 <div className="mb-3 flex items-center justify-between gap-3">
                   <span className="text-xs font-semibold text-gray-700 dark:text-[#daf1de]">{locale === 'ar' ? 'حالة المحرك الآن' : 'Engine activity'}</span>
                   <span className={`text-[11px] font-medium ${isSyncing ? 'text-sky-700 dark:text-sky-400' : isOnline ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>{isSyncing ? (locale === 'ar' ? 'ينفّذ المزامنة' : 'Syncing') : isOnline ? (locale === 'ar' ? 'جاهز' : 'Ready') : (locale === 'ar' ? 'دون اتصال' : 'Offline')}</span>
                 </div>
-                <div className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
+                <div className="grid grid-cols-2 gap-x-5 gap-y-3 sm:grid-cols-4">
                   {[
                     { label: locale === 'ar' ? 'بانتظار التنفيذ' : 'Waiting', value: ownedOutboxRecords.filter(item => item.status === 'pending' || item.status === 'READY').length },
                     { label: locale === 'ar' ? 'قيد المزامنة' : 'In progress', value: ownedOutboxRecords.filter(item => item.status === 'syncing').length },

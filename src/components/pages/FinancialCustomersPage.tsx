@@ -43,8 +43,8 @@ export const FinancialCustomersPage: React.FC<FinancialCustomersPageProps> = ({ 
 
   const filters: Array<{ id: BalanceFilter; label: string; icon?: React.ReactNode; activeClass: string }> = [
     { id: 'all', label: isRTL ? 'جميع العملاء' : 'All customers', activeClass: 'border-gray-700 text-gray-900 dark:border-[#daf1de] dark:text-[#daf1de]' },
-    { id: 'debt', label: isRTL ? 'عليهم رصيد' : 'Debt', icon: <TrendingDown size={16} className="text-rose-600 dark:text-rose-400" />, activeClass: 'border-rose-600 text-rose-700 dark:border-rose-400 dark:text-rose-300' },
-    { id: 'credit', label: isRTL ? 'لهم رصيد' : 'Credit', icon: <TrendingUp size={16} className="text-emerald-600 dark:text-emerald-400" />, activeClass: 'border-emerald-600 text-emerald-700 dark:border-emerald-400 dark:text-emerald-300' },
+    { id: 'debt', label: isRTL ? 'عليهم رصيد' : 'Debt', icon: <TrendingDown size={16} aria-hidden="true" className="shrink-0 text-rose-600 dark:text-rose-400" />, activeClass: 'border-rose-600 text-rose-700 dark:border-rose-400 dark:text-rose-300' },
+    { id: 'credit', label: isRTL ? 'لهم رصيد' : 'Credit', icon: <TrendingUp size={16} aria-hidden="true" className="shrink-0 text-emerald-600 dark:text-emerald-400" />, activeClass: 'border-emerald-600 text-emerald-700 dark:border-emerald-400 dark:text-emerald-300' },
   ];
 
   return (
