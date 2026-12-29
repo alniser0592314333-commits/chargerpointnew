@@ -39,7 +39,7 @@ export const SyncCenterPage: React.FC<SyncCenterPageProps> = ({
           : (ar ? 'إدارة المزامنة' : 'Sync management');
 
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-5">
+    <div className="mx-auto w-full max-w-none min-w-0 space-y-5">
       <header className="border-b border-gray-200/80 pb-4 dark:border-[#24483f]/80">
         <div className="flex items-center gap-2">
           {mode === 'repair' && onBack && (
@@ -48,7 +48,7 @@ export const SyncCenterPage: React.FC<SyncCenterPageProps> = ({
               {ar ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
             </button>
           )}
-          <h1 className="text-lg font-semibold tracking-tight text-gray-900 dark:text-[#daf1de]">{title}</h1>
+          <h1 className="text-base font-semibold tracking-tight text-gray-900 dark:text-[#daf1de]">{title}</h1>
         </div>
       </header>
 
