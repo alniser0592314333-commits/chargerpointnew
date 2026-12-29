@@ -82,18 +82,26 @@ export class SyncBridge {
 
   async waitForIdle(timeoutMs = 15000): Promise<void> {
     const deadline = Date.now() + Math.max(1, timeoutMs);
-    while (this.isSyncing && this.activeSyncPromise) {
+    while (this.isSyncing) {
       const remaining = deadline - Date.now();
       if (remaining <= 0) throw new Error('SYNC_IDLE_TIMEOUT: تعذّر انتظار انتهاء دورة المزامنة خلال المهلة المحددة. لم نبدأ الإصلاح.');
       const active = this.activeSyncPromise;
       let timeout: ReturnType<typeof setTimeout> | undefined;
       try {
-        await Promise.race([
-          active.catch(() => undefined),
-          new Promise<never>((_, reject) => {
-            timeout = setTimeout(() => reject(new Error('SYNC_IDLE_TIMEOUT: تعذّر انتظار انتهاء دورة المزامنة خلال المهلة المحددة. لم نبدأ الإصلاح.')), remaining);
-          }),
-        ]);
+        if (active) {
+          await Promise.race([
+            active.catch(() => undefined),
+            new Promise<never>((_, reject) => {
+              timeout = setTimeout(() => reject(new Error('SYNC_IDLE_TIMEOUT: تعذّر انتظار انتهاء دورة المزامنة خلال المهلة المحددة. لم نبدأ الإصلاح.')), remaining);
+            }),
+          ]);
+        } else {
+          // Cover the short ownership hand-off where isSyncing is set before
+          // an active promise is published, and detect a stuck flag as timeout.
+          await new Promise<void>(resolve => {
+            timeout = setTimeout(resolve, Math.min(25, remaining));
+          });
+        }
       } finally {
         if (timeout) clearTimeout(timeout);
       }
@@ -102,8 +110,11 @@ export class SyncBridge {
 
   async requestManualSync(commandIds?: string[]): Promise<{ pushed: number; pulled: number }> {
     // A manual/repair request must never wait forever behind a stalled cycle.
-    // A timeout leaves the existing cycle untouched and starts no second writer.
+    // Re-check after awaiting so two simultaneous manual requests cannot both
+    // acquire the bridge and start overlapping sync writers.
     await this.waitForIdle(15000);
+    if (this.isSyncing) await this.waitForIdle(15000);
+    if (this.isSyncing) throw new Error('SYNC_IDLE_TIMEOUT: تعذّر حجز محرك المزامنة بأمان.');
 
     this.isSyncing = true;
     const syncExecution = (async () => {
