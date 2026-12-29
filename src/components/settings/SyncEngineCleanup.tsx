@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, Loader2, RefreshCw, ShieldAlert, Trash2 } from 'lucide-react';
 import { localDb } from '../../infrastructure/localDb/localDb';
+import { authService } from '../../services/auth/authService';
 import { globalSyncBridge } from '../../infrastructure/sync/syncBridge';
 import { globalSyncEngine } from '../pages/dayOrdersStore';
-import { clearSyncDiagnosticJournal } from '../../infrastructure/sync/syncDiagnosticJournal';
+import { clearSyncDiagnosticJournal, getSyncDiagnosticJournal } from '../../infrastructure/sync/syncDiagnosticJournal';
 import { useI18n } from '../../i18n/i18nContext';
 import { Button } from '../ui/Button';
 
@@ -25,6 +26,7 @@ export const SyncEngineCleanup: React.FC = () => {
   const [confirming, setConfirming] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [bin, setBin] = useState('');
 
   const inspect = useCallback(async () => {
     setLoading(true);
@@ -57,18 +59,12 @@ export const SyncEngineCleanup: React.FC = () => {
 
   const blockedReason = !snapshot
     ? (ar ? 'تعذّر قراءة حالة المحرك.' : 'Could not inspect the engine.')
-    : snapshot.unsafeOutbox > 0
-      ? (ar ? 'يوجد أوامر غير مؤكدة أو لم يثبت قبولها على الخادم. يجب مزامنتها أو مصالحتها أولاً.' : 'Unverified or unresolved Outbox commands remain. Sync or reconcile them first.')
-      : snapshot.mutationSnapshots > 0
-        ? (ar ? 'توجد لقطات تراجع مرتبطة بعمليات؛ لن نحذفها.' : 'Mutation recovery snapshots still exist; they will not be removed.')
-        : snapshot.overlays > 0
-          ? (ar ? 'توجد تغييرات تفاؤلية غير محسومة؛ لن نحذفها.' : 'Unresolved optimistic overlays still exist; they will not be removed.')
-          : snapshot.syncState !== 'READY'
-            ? (ar ? 'يجب أن تكون آخر مزامنة مكتملة وحالة المحرك READY قبل التنظيف.' : 'The last sync must be complete and the engine state must be READY before cleanup.')
-            : '';
-
+    : '';
   const runCleanup = async () => {
-    if (blockedReason) return;
+    if (blockedReason || !/^\\d{4,}$/.test(bin.trim())) {
+      setError(ar ? 'أدخل رمز BIN صحيحًا.' : 'Enter a valid BIN.');
+      return;
+    }
     setLoading(true);
     setError('');
     setMessage('');
@@ -76,27 +72,39 @@ export const SyncEngineCleanup: React.FC = () => {
     const releaseBackground = globalSyncBridge.suspendBackgroundSync();
     try {
       await globalSyncBridge.waitForIdle(120000);
-      const [outbox, snapshots, overlays, state] = await Promise.all([
-        localDb.listOutbox(),
-        localDb.listMutationSnapshots(),
-        localDb.listOverlays(),
-        localDb.getSyncState('global'),
+      const verification = await authService.verifyCurrentAdminBin(bin);
+      if (!verification.success) throw new Error(verification.error || 'BIN_VERIFICATION_FAILED');
+      const [outbox, snapshots, overlays, history] = await Promise.all([
+        localDb.listOutbox(), localDb.listMutationSnapshots(), localDb.listOverlays(), localDb.listHistory(),
       ]);
-      if (outbox.some(item => item.status !== 'accepted' || !item.serverProcessedAt) || snapshots.length || overlays.length || state?.status !== 'READY' || state?.reconciliationRequired || state?.cloudResetPending) {
-        throw new Error(ar
-          ? 'تغيرت حالة المحرك أثناء الفحص. أوقفنا التنظيف لحماية العمليات.'
-          : 'Engine state changed during preflight. Cleanup was stopped to protect operations.');
+      const diagnosticJournal = getSyncDiagnosticJournal();
+      const archiveId = (typeof crypto !== 'undefined' && 'randomUUID' in crypto)
+        ? crypto.randomUUID()
+        : 'sync-recovery-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+      const archive = await localDb.captureSyncEngineRecoveryArchive(archiveId, diagnosticJournal);
+      await localDb.saveSyncEngineRecoveryArchive(archive);
+      const verifiedArchive = await localDb.getSyncEngineRecoveryArchive(archiveId);
+      if (!verifiedArchive || verifiedArchive.counts.outbox !== outbox.length ||
+          verifiedArchive.counts.syncHistory !== history.length ||
+          verifiedArchive.counts.mutationSnapshots !== snapshots.length ||
+          verifiedArchive.counts.optimisticOverlays !== overlays.length ||
+          verifiedArchive.counts.diagnosticJournal !== diagnosticJournal.length) {
+        throw new Error('SYNC_RECOVERY_ARCHIVE_VERIFICATION_FAILED');
       }
-      // Preserve the authoritative pull cursor and reset generation. They are
-      // safety checkpoints, not disposable cache; zeroing them would trigger a
-      // full replay and could disturb the local read model.
-      await localDb.deleteVerifiedAcceptedOutbox(outbox.map(item => item.commandId));
-      await localDb.clearSyncHistory();
+      const [outboxAfter, historyAfter, snapshotsAfter, overlaysAfter] = await Promise.all([
+        localDb.listOutbox(), localDb.listHistory(), localDb.listMutationSnapshots(), localDb.listOverlays(),
+      ]);
+      if (outboxAfter.length !== outbox.length || historyAfter.length !== history.length ||
+          snapshotsAfter.length !== snapshots.length || overlaysAfter.length !== overlays.length) {
+        throw new Error('SYNC_ENGINE_CHANGED_DURING_ARCHIVE');
+      }
+      await localDb.clearSyncEngineActiveStateAfterArchive(archiveId);
       globalSyncEngine.resetRuntimeDiagnosticsWhenIdle();
       clearSyncDiagnosticJournal();
+      setBin('');
       setMessage(ar
-        ? 'تم تنظيف المحرك. حُذفت فقط سجلات Outbox التي ثبت قبولها بعد المزامنة النهائية، ونُظّف السجل والتشخيص. بقيت بيانات التطبيق ونقاط التحقق محفوظة.'
-        : 'Engine cleanup completed. Only Outbox entries proven accepted after final sync were removed; history and diagnostics were cleared. App data and safety checkpoints were preserved.');
+        ? 'تم حفظ أرشيف استعادة محلي والتحقق منه، ثم تصفير قوائم المحرك وسجلاته. بقيت بيانات العمل ومؤشر التغييرات وجيل إعادة الضبط محفوظة. الأرشيف لا يعيد تشغيل الأوامر تلقائيًا.'
+        : 'A local recovery archive was saved and verified, then active engine queues and history were cleared. Business data, change cursor, and reset generation were preserved. The archive will not replay commands automatically.');
       await inspect();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -106,7 +114,7 @@ export const SyncEngineCleanup: React.FC = () => {
     }
   };
 
-  const safeToClean = Boolean(snapshot && !blockedReason && !loading);
+  const safeToClean = Boolean(snapshot && !blockedReason && !loading && /^\\d{4,}$/.test(bin.trim()));
 
   return (
     <section className="space-y-4 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-[#24483f] dark:bg-[#102a24]" dir={ar ? 'rtl' : 'ltr'}>
@@ -158,12 +166,15 @@ export const SyncEngineCleanup: React.FC = () => {
       {confirming ? (
         <div className="space-y-3 rounded-xl border border-rose-200 p-3 dark:border-rose-900/60">
           <p className="text-sm font-semibold text-gray-900 dark:text-[#daf1de]">
-            {ar ? 'تأكيد تنظيف سجل المزامنة والتشخيص؟ لا يمكن استعادة سجل التشخيص بعد حذفه.' : 'Clean sync history and diagnostics? The diagnostic journal cannot be restored after deletion.'}
+            {ar ? 'سيُحفظ أرشيف محلي كامل للأوامر والسجلات واللقطات والتشخيص قبل تصفير المحرك. أدخل BIN الحساب الحالي للتأكيد.' : 'A complete local archive of commands, history, snapshots, and diagnostics will be saved before reset. Enter the current account BIN to confirm.'}
           </p>
+          <div className="space-y-3">
+          <input type="password" inputMode="numeric" autoComplete="off" value={bin} onChange={event => setBin(event.target.value)} placeholder={ar ? 'رمز BIN للحساب الحالي' : 'Current account BIN'} className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-[#31594d] dark:bg-[#102a24] dark:text-white" />
           <div className="flex flex-wrap gap-2">
             <Button onClick={runCleanup} disabled={!safeToClean}>{ar ? 'نعم، نظّف المحرك' : 'Yes, clean engine'}</Button>
             <Button variant="secondary" onClick={() => setConfirming(false)}>{ar ? 'إلغاء' : 'Cancel'}</Button>
           </div>
+        </div>
         </div>
       ) : (
         <div className="flex flex-wrap gap-2">
