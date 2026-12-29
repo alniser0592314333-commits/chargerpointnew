@@ -2,6 +2,7 @@ import { localDb, OutboxRecord } from '../localDb/localDb';
 import { authService } from '../../services/auth/authService';
 import { invokeSupabaseRpc } from '../../services/supabase/client';
 import { globalSyncBridge } from './syncBridge';
+import { isMissingBusinessDayRecoveryItem } from './syncRecovery';
 
 export interface DayRepairOrderCheck {
   orderId: string;
@@ -12,6 +13,17 @@ export interface DayRepairOrderCheck {
 }
 
 const unwrap = (value: any) => Array.isArray(value) ? value[0] : value;
+
+const describeDayRepairRpcError = (error: any): string => {
+  if (!error) return 'Unknown Supabase RPC error';
+  const parts = [
+    error.code ? 'code=' + String(error.code) : '',
+    error.message ? String(error.message) : typeof error === 'string' ? error : '',
+    error.details ? 'details=' + String(error.details) : '',
+    error.hint ? 'hint=' + String(error.hint) : '',
+  ].filter(Boolean);
+  return (parts.join(' | ') || 'Unknown Supabase RPC error').slice(0, 700);
+};
 
 export const isExplicitlyOpenBusinessDay = (day: any): boolean => {
   const status = String(day?.status || '').toUpperCase();
@@ -92,24 +104,6 @@ export const restoreMissingBusinessDayOnServer = async (
     commandId: item.commandId,
   })));
 
-  // Hold legacy OPEN_DAY creators before any remote repair attempt. If the RPC
-  // times out or rejects, ordinary background sync must not race the repair
-  // by replaying the dangerous OPEN_DAY upsert.
-  if (creatorReconciliations.length > 0) {
-    await localDb.runTransaction(['outbox', 'syncHistory'], 'readwrite', tx => {
-      for (const entry of creatorReconciliations) {
-        const current = entry.current;
-        if (!current || current.actorAdminId !== expectedAdminId || current.status === 'accepted') continue;
-        localDb.saveOutboxWithTx(tx, {
-          ...current,
-          status: 'blocked',
-          lastError: 'BUSINESS_DAY_REPAIR_IN_PROGRESS',
-          nextRetryAt: undefined,
-        });
-      }
-    });
-  }
-
   if (localDay) {
     const localDate = String(localDay.businessDate || localDay.business_date || '');
     if (localDate && localDate !== date) throw new Error('LOCAL_BUSINESS_DAY_DATE_MISMATCH');
@@ -151,6 +145,25 @@ export const restoreMissingBusinessDayOnServer = async (
     payload: item.payload || {},
   }));
 
+  // Only hold legacy OPEN_DAY creators after every local safety check has
+  // passed. Earlier validation failures must leave the Outbox untouched. Once
+  // the RPC is about to run, holding prevents a background OPEN_DAY upsert from
+  // racing the idempotent repair transaction if the network response is lost.
+  if (creatorReconciliations.length > 0) {
+    await localDb.runTransaction(['outbox', 'syncHistory'], 'readwrite', tx => {
+      for (const entry of creatorReconciliations) {
+        const current = entry.current;
+        if (!current || current.actorAdminId !== expectedAdminId || current.status === 'accepted') continue;
+        localDb.saveOutboxWithTx(tx, {
+          ...current,
+          status: 'blocked',
+          lastError: 'BUSINESS_DAY_REPAIR_IN_PROGRESS',
+          nextRetryAt: undefined,
+        });
+      }
+    });
+  }
+
   const { data, error } = await invokeSupabaseRpc<any>('restore_missing_business_day_for_repair', {
     p_command_id: commandId,
     p_payload: {
@@ -161,7 +174,7 @@ export const restoreMissingBusinessDayOnServer = async (
       supersededOpenDayCommands,
     },
   });
-  if (error) throw new Error('تعذر تنفيذ ترميم اليوم على قاعدة البيانات: ' + String(error));
+  if (error) throw new Error('تعذر تنفيذ ترميم اليوم على قاعدة البيانات: ' + describeDayRepairRpcError(error));
 
   const response = unwrap(data);
   if (response?.success !== true) {
@@ -227,7 +240,7 @@ export const restoreMissingBusinessDayOnServer = async (
 
 export const readAuthoritativeSyncCollection = async (entityType: string): Promise<any[]> => {
   const { data: manifestData, error: manifestError } = await invokeSupabaseRpc<any>('begin_sync_bootstrap', {});
-  if (manifestError) throw new Error('تعذر التحقق من قاعدة البيانات الأصلية.');
+  if (manifestError) throw new Error('تعذر التحقق من قاعدة البيانات الأصلية: ' + describeDayRepairRpcError(manifestError));
   const manifest = unwrap(manifestData);
   if (Number(manifest?.schema_version) !== 2 || typeof manifest?.admin_id !== 'string' || !manifest.admin_id) {
     throw new Error('استجابة تعريف قاعدة البيانات غير صالحة.');
@@ -245,7 +258,7 @@ export const readAuthoritativeSyncCollection = async (entityType: string): Promi
     const { data, error } = await invokeSupabaseRpc<any>('read_sync_bootstrap_page', {
       p_entity_type: entityType, p_after_id: cursor, p_limit: 500,
     });
-    if (error) throw new Error('تعذرت قراءة ' + entityType + ' من قاعدة البيانات الأصلية.');
+    if (error) throw new Error('تعذرت قراءة ' + entityType + ' من قاعدة البيانات الأصلية: ' + describeDayRepairRpcError(error));
     const afterPageSession = await authService.getCurrentSession();
     if (String((afterPageSession as any)?.userId ?? (afterPageSession as any)?.id ?? '') !== activeAdminId) {
       throw new Error('تغير الحساب أثناء قراءة البيانات الأصلية؛ لم نستخدم نتيجة الطلب.');
@@ -280,10 +293,52 @@ export const isOrderCreationCommand = (item: OutboxRecord): boolean =>
   item.commandType === 'CREATE_ORDER' || item.commandType === 'ADD_ORDER_ITEM';
 
 /**
- * The repair worker deliberately sends only order creation and item-add
- * commands. Other order mutations (delivery, cancellation, edits) can carry
- * BIN or financial side effects, so they must be surfaced rather than silently
- * counted as repaired.
+ * A narrowly-scoped offline charger-selection edit is safe to replay as part
+ * of structural day recovery. The server RPC checks expectedVersion and only
+ * permits edits to undelivered, financially-unrecognized items; it recalculates
+ * the authoritative charge. Any extra field (manual price, status, discount,
+ * cancellation, etc.) keeps the command out of automatic day repair.
+ */
+export const isSafeDayRepairItemUpdate = (item: OutboxRecord): boolean => {
+  if (item.commandType !== 'UPDATE_ORDER_ITEM' ||
+      !['order_items', 'orderitems'].includes(String(item.aggregateType || '').toLowerCase())) return false;
+  const payload = item.payload && typeof item.payload === 'object' && !Array.isArray(item.payload)
+    ? item.payload as Record<string, unknown>
+    : {};
+  const allowedKeys = new Set([
+    'id', 'itemId', 'item_id', 'orderItemId', 'order_item_id',
+    'orderId', 'order_id', 'deviceTypeId', 'device_type_id',
+    'hasCharger', 'has_charger', 'expectedVersion', 'expected_version',
+    'resetGeneration', 'reset_generation',
+  ]);
+  if (Object.keys(payload).some(key => !allowedKeys.has(key))) return false;
+  const itemIds = [payload.id, payload.itemId, payload.item_id, payload.orderItemId, payload.order_item_id]
+    .filter(value => value !== undefined && value !== null && String(value).trim() !== '')
+    .map(String);
+  const orderId = String(payload.orderId || payload.order_id || '');
+  const deviceTypeId = String(payload.deviceTypeId || payload.device_type_id || '');
+  const hasCharger = payload.hasCharger ?? payload.has_charger;
+  const expectedVersion = Number(payload.expectedVersion ?? payload.expected_version);
+  const resetGeneration = Number(payload.resetGeneration ?? payload.reset_generation ?? item.resetGeneration);
+  const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  return Boolean(
+    itemIds.length > 0 &&
+    itemIds.every(id => id === itemIds[0] && uuidPattern.test(id)) &&
+    uuidPattern.test(orderId) &&
+    uuidPattern.test(deviceTypeId) &&
+    typeof hasCharger === 'boolean' &&
+    Number.isSafeInteger(expectedVersion) && expectedVersion > 0 &&
+    Number.isSafeInteger(resetGeneration) && resetGeneration > 0
+  );
+};
+
+export const isDayRepairOrderCommand = (item: OutboxRecord): boolean =>
+  isOrderCreationCommand(item) || isSafeDayRepairItemUpdate(item);
+
+/**
+ * The repair worker sends order creation, item-add, and only the narrowly
+ * validated charger-selection edit above. Delivery, cancellation, arbitrary
+ * edits and price overrides remain outside automatic repair.
  */
 export const findPendingUnsupportedDayOrderCommands = async (
   orderIds: string[],
@@ -302,17 +357,20 @@ export const findPendingUnsupportedDayOrderCommands = async (
     if (itemId && selectedOrderIds.has(orderId)) selectedItemToOrder.set(itemId, orderId);
   }
   return outbox.filter(record => {
-    if (record.actorAdminId !== expectedAdminId || record.status === 'accepted' || isOrderCreationCommand(record)) return false;
+    if (record.status === 'accepted') return false;
     const aggregateType = String(record.aggregateType || '').toLowerCase();
     if (!['orders', 'order', 'order_items', 'orderitems'].includes(aggregateType)) return false;
     const payload = (record.payload || {}) as any;
     const payloadOrderId = String(payload.orderId || payload.order_id || '');
     const payloadItemId = String(payload.itemId || payload.orderItemId || payload.order_item_id || '');
     const aggregateId = String(record.aggregateId || '');
-    if (selectedOrderIds.has(payloadOrderId)) return true;
-    if (aggregateType === 'orders' || aggregateType === 'order') return selectedOrderIds.has(aggregateId);
-    if (selectedOrderIds.has(selectedItemToOrder.get(payloadItemId) || selectedItemToOrder.get(aggregateId) || '')) return true;
-    return false;
+    const belongsToSelectedOrder = selectedOrderIds.has(payloadOrderId) ||
+      ((aggregateType === 'orders' || aggregateType === 'order') && selectedOrderIds.has(aggregateId)) ||
+      selectedOrderIds.has(selectedItemToOrder.get(payloadItemId) || selectedItemToOrder.get(aggregateId) || '');
+    if (!belongsToSelectedOrder) return false;
+    // Never silently ignore an operation created by another admin account.
+    if (record.actorAdminId !== expectedAdminId) return true;
+    return !isDayRepairOrderCommand(record);
   });
 };
 
@@ -339,9 +397,9 @@ export const isMissingDayCommand = (
   localOrders: any[],
   localOrderItems: any[] = []
 ): boolean => {
-  if (!isOrderCreationCommand(item) || item.status === 'accepted') return false;
-  const error = String(item.lastError || history?.errorMessage || '') + ' ' + String(history?.errorClass || '');
-  if (/MISSING_BUSINESS_DAY|business day not found|orders_day_id_fkey|missing business day/i.test(error)) return true;
+  if (!isOrderCreationCommand(item)) return false;
+  if (isMissingBusinessDayRecoveryItem(item, history)) return true;
+  if (item.status === 'accepted') return false;
   const payload = (item.payload || {}) as any;
   const orderId = resolveRepairOrderId(item, localOrderItems);
   const localOrder = localOrders.find(order => String(order.id) === orderId);
@@ -412,26 +470,42 @@ export const matchesExpectedOrderItems = (
 };
 
 
-export const syncAndVerifyDayOrder = async (
-  order: DayRepairOrderCheck,
+export const syncPendingDayOrderCommands = async (
+  orderId: string,
   expectedAdminId: string,
-  options: { syncPendingCommands?: boolean } = {}
 ): Promise<void> => {
   const session = await authService.getCurrentSession();
   const activeAdminId = String((session as any)?.userId ?? (session as any)?.id ?? '');
-  if (!activeAdminId || activeAdminId !== expectedAdminId) throw new Error('تغير الحساب أثناء مزامنة اليوم؛ أوقفنا العملية.');
-
-  const [outboxSnapshot, localOrderItems] = await Promise.all([localDb.listOutbox(), localDb.list<any>('orderItems')]);
-  const commands = outboxSnapshot.filter(item =>
-    item.actorAdminId === expectedAdminId &&
-    isOrderCreationCommand(item) &&
-    orderIdForCommand(item, localOrderItems) === order.orderId &&
-    item.status !== 'accepted'
-  );
-  if (options.syncPendingCommands !== false && commands.length) {
-    await globalSyncBridge.requestManualSync(commands.map(item => item.commandId));
+  if (!activeAdminId || activeAdminId !== expectedAdminId) {
+    throw new Error('تغير الحساب أثناء تجهيز مزامنة الطلب؛ أوقفنا العملية.');
   }
 
+  const [outboxSnapshot, localOrderItems] = await Promise.all([
+    localDb.listOutbox(),
+    localDb.list<any>('orderItems'),
+  ]);
+  const commands = outboxSnapshot.filter(item =>
+    item.actorAdminId === expectedAdminId &&
+    isDayRepairOrderCommand(item) &&
+    orderIdForCommand(item, localOrderItems) === orderId &&
+    item.status !== 'accepted'
+  );
+  if (commands.length > 0) {
+    await globalSyncBridge.requestManualSync(commands.map(item => item.commandId), 60000, true);
+  }
+};
+
+export const verifyDayRepairOrders = async (
+  orders: DayRepairOrderCheck[],
+  expectedAdminId: string,
+): Promise<void> => {
+  if (orders.length === 0) throw new Error('DAY_REPAIR_EMPTY_VERIFICATION_SET');
+  const uniqueOrderIds = new Set(orders.map(order => order.orderId));
+  if (uniqueOrderIds.size !== orders.length) throw new Error('DAY_REPAIR_DUPLICATE_ORDER_IDS');
+
+  // Fetch each authoritative collection once for the whole day. Reading the
+  // complete orders/items collections once per order multiplied thousands of
+  // pages of RPC work for a 73-order repair and made LTE recovery fragile.
   const [serverOrders, serverItems] = await Promise.all([
     readAuthoritativeSyncCollection('orders'),
     readAuthoritativeSyncCollection('order_items'),
@@ -440,29 +514,98 @@ export const syncAndVerifyDayOrder = async (
   if (String((verifiedSession as any)?.userId ?? (verifiedSession as any)?.id ?? '') !== expectedAdminId) {
     throw new Error('تغير الحساب بعد قراءة نتيجة الخادم؛ لم نعتمد نتيجة التحقق.');
   }
-  const serverOrder = serverOrders.find(row => String(row.id) === order.orderId && !row.deleted_at && !row.deletedAt);
-  const itemSetMatches = matchesExpectedOrderItems(serverItems, order.orderId, order.expectedItems, order.allowEmptyItems === true);
-  const expectedStatus = String(order.expectedStatus || '').toLowerCase();
-  const actualStatus = String(serverOrder?.status || '').toLowerCase();
-  const statusMatches = !expectedStatus || actualStatus === expectedStatus;
-  const latestOutbox = await localDb.listOutbox();
-  const latestCommands = latestOutbox.filter(item =>
-    item.actorAdminId === expectedAdminId &&
-    isOrderCreationCommand(item) &&
-    orderIdForCommand(item, localOrderItems) === order.orderId
-  );
-  const unresolved = latestCommands.filter(item => item.status !== 'accepted');
-  const serverOrderDayId = String(serverOrder?.day_id || serverOrder?.dayId || '');
-  if (!serverOrder || serverOrderDayId !== order.expectedDayId || !itemSetMatches || !statusMatches || unresolved.length > 0) {
-    const details = !serverOrder
-      ? 'لم يظهر الطلب في قاعدة البيانات.'
-      : serverOrderDayId !== order.expectedDayId
-        ? 'الطلب موجود على الخادم لكنه مرتبط بيوم عمل مختلف.'
-        : !itemSetMatches
-        ? 'معرّفات عناصر الطلب أو أسعارها أو بيانات الشاحن لا تطابق البيانات المحلية.'
-        : !statusMatches
-          ? 'حالة الطلب على الخادم لا تطابق الحالة المحلية المتوقعة.'
-          : 'بقيت أوامر إنشاء غير مقبولة: ' + unresolved.map(item => item.commandType + ' (' + item.status + ')').join('، ');
-    throw new Error(details);
+
+  const [latestOutbox, localOrderItems] = await Promise.all([
+    localDb.listOutbox(),
+    localDb.list<any>('orderItems'),
+  ]);
+  const errors: string[] = [];
+  const latestCommandsByOrder = new Map<string, OutboxRecord[]>();
+  for (const order of orders) {
+    const serverOrder = serverOrders.find(row =>
+      String(row.id) === order.orderId && !row.deleted_at && !row.deletedAt
+    );
+    const itemSetMatches = matchesExpectedOrderItems(
+      serverItems,
+      order.orderId,
+      order.expectedItems,
+      order.allowEmptyItems === true
+    );
+    const expectedStatus = String(order.expectedStatus || '').toLowerCase();
+    const actualStatus = String(serverOrder?.status || '').toLowerCase();
+    const statusMatches = !expectedStatus || actualStatus === expectedStatus;
+    const latestCommands = latestOutbox.filter(item =>
+      item.actorAdminId === expectedAdminId &&
+      isDayRepairOrderCommand(item) &&
+      orderIdForCommand(item, localOrderItems) === order.orderId
+    );
+    latestCommandsByOrder.set(order.orderId, latestCommands);
+    const unresolved = latestCommands.filter(item => item.status !== 'accepted');
+    const serverOrderDayId = String(serverOrder?.day_id || serverOrder?.dayId || '');
+
+    if (!serverOrder) {
+      errors.push('الطلب ' + order.orderId + ': لم يظهر في قاعدة البيانات.');
+    } else if (serverOrderDayId !== order.expectedDayId) {
+      errors.push('الطلب ' + order.orderId + ': مرتبط بيوم عمل مختلف على الخادم.');
+    } else if (!itemSetMatches) {
+      errors.push('الطلب ' + order.orderId + ': معرّفات العناصر أو أسعارها أو بيانات الشاحن لا تطابق البيانات المحلية.');
+    } else if (!statusMatches) {
+      errors.push('الطلب ' + order.orderId + ': حالة الطلب على الخادم لا تطابق الحالة المحلية المتوقعة.');
+    } else if (unresolved.length > 0) {
+      errors.push('الطلب ' + order.orderId + ': بقيت أوامر إنشاء غير مقبولة: ' +
+        unresolved.map(item => item.commandType + ' (' + item.status + ')').join('، '));
+    }
   }
+  if (errors.length > 0) {
+    throw new Error('DAY_REPAIR_BATCH_VERIFICATION_FAILED: ' + errors.slice(0, 8).join(' | '));
+  }
+
+  // Clear only overlays/snapshots for commands whose complete order and item
+  // set has now been proven on the server. Do not touch unrelated day state.
+  const acceptedCommandIds = Array.from(new Set(
+    Array.from(latestCommandsByOrder.values())
+      .flat()
+      .filter(item => item.status === 'accepted')
+      .map(item => item.commandId)
+  ));
+  if (acceptedCommandIds.length > 0) {
+    await localDb.runTransaction(['kvStore', 'mutationSnapshots', 'optimisticOverlays'], 'readwrite', tx => {
+      for (const commandId of acceptedCommandIds) {
+        localDb.deleteMutationSnapshotWithTx(tx, commandId);
+        localDb.removeOverlaysForCommandWithTx(tx, commandId);
+      }
+    });
+  }
+
+  const orderIds = new Set(orders.map(order => order.orderId));
+  const expectedItemIds = new Set(orders.flatMap(order => order.expectedItems.map(item => item.id)));
+  const acceptedCommandIdSet = new Set(acceptedCommandIds);
+  const remainingRelatedOverlays = (await localDb.listOverlays()).filter(overlay => {
+    const overlayOrderId = String(
+      overlay.entityPayload?.orderId || overlay.entityPayload?.order_id ||
+      overlay.patch?.orderId || overlay.patch?.order_id || ''
+    );
+    return (
+      (overlay.entityType === 'orders' && orderIds.has(String(overlay.entityId))) ||
+      (['order_items', 'orderItems'].includes(overlay.entityType) &&
+        (expectedItemIds.has(String(overlay.entityId)) || orderIds.has(overlayOrderId))) ||
+      acceptedCommandIdSet.has(overlay.commandId)
+    );
+  });
+  if (remainingRelatedOverlays.length > 0) {
+    throw new Error(
+      'VERIFIED_DAY_HAS_REMAINING_OPTIMISTIC_OVERLAYS: تم التحقق من طلبات اليوم على الخادم لكن بقيت إسقاطات محلية مرتبطة بها؛ لم نعلن اكتمال الإصلاح.'
+    );
+  }
+};
+
+export const syncAndVerifyDayOrder = async (
+  order: DayRepairOrderCheck,
+  expectedAdminId: string,
+  options: { syncPendingCommands?: boolean } = {}
+): Promise<void> => {
+  if (options.syncPendingCommands !== false) {
+    await syncPendingDayOrderCommands(order.orderId, expectedAdminId);
+  }
+  await verifyDayRepairOrders([order], expectedAdminId);
 };

@@ -3,7 +3,7 @@ import { AlertTriangle, CheckCircle2, Lock, RefreshCw, ShieldAlert } from 'lucid
 import { OutboxRecord, SyncHistoryRecord } from '../../infrastructure/localDb/localDb';
 import { isRetryableOutboxError } from '../../infrastructure/sync/syncEngine';
 import { isBinRequiredOutboxCommand, isPaymentProofRequiredOutboxCommand, isPaymentOutboxCommandType } from '../../infrastructure/sync/binAuthorization';
-import { isPaymentReconciliationCandidate } from '../../infrastructure/sync/syncRecovery';
+import { isMissingBusinessDayRecoveryItem, isPaymentReconciliationCandidate } from '../../infrastructure/sync/syncRecovery';
 import { Button } from '../ui/Button';
 
 export interface SyncRepairSummary {
@@ -26,17 +26,9 @@ export function buildSyncRepairSummary(records: OutboxRecord[], adminId: string,
     isPaymentReconciliationCandidate(item, historyByCommand.get(item.commandId)?.attemptCount) &&
     !/^PAYMENT_ABSENCE_VERIFIED:/i.test(String(item.lastError || ''))
   );
-  const missingDay = owned.filter(item => {
-    if (item.status === 'accepted' || item.status === 'syncing') return false;
-    const error = String(item.lastError || '');
-    const payload = (item.payload || {}) as Record<string, unknown>;
-    const dayId = String(payload.dayId || payload.day_id || payload.businessDayId || payload.business_day_id || '');
-    return error === 'MISSING_BUSINESS_DAY' || error.startsWith('MISSING_BUSINESS_DAY:') ||
-      (item.commandType === 'CREATE_ORDER' && (
-        /business day not found or closed|orders_day_id_fkey|missing business day/i.test(error) ||
-        (item.status === 'blocked' && Boolean(dayId) && error.includes(dayId) && /waiting for dependencies/i.test(error))
-      ));
-  });
+  const missingDay = owned.filter(item =>
+    isMissingBusinessDayRecoveryItem(item, historyByCommand.get(item.commandId))
+  );
   const binRequired = owned.filter(item =>
     item.status !== 'accepted' && item.status !== 'syncing' &&
     !paymentProofRequired.includes(item) &&

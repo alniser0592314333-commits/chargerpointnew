@@ -147,6 +147,21 @@ describe('CENTRAL SYNC BRIDGE + CUSTOMERS PILOT TESTS', () => {
     expect(syncSpy).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps unrelated manual sync outside an active day repair lock', async () => {
+    const syncSpy = vi.spyOn(globalSyncEngine, 'synchronize').mockResolvedValue({ pushed: 0, pulled: 0 });
+    const releaseRepairLock = globalSyncBridge.suspendBackgroundSync();
+    try {
+      await expect(globalSyncBridge.requestManualSync()).rejects.toThrow('SYNC_REPAIR_IN_PROGRESS');
+      expect(syncSpy).not.toHaveBeenCalled();
+
+      // The repair worker alone opts into the suspended bridge.
+      await globalSyncBridge.requestManualSync(undefined, 60000, true);
+      expect(syncSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      releaseRepairLock();
+    }
+  });
+
   // 12. requestLatestDataReload works Pull only
   it('12. should perform pull-only operation on requestLatestDataReload', async () => {
     const resumeSpy = vi.spyOn(globalSyncEngine, 'resumePendingOutbox');
