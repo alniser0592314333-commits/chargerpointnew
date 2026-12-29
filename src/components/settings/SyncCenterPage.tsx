@@ -15,6 +15,8 @@ interface SyncCenterPageProps {
   selectedDayId?: string;
   onSelectDay?: (dayId: string) => void;
   onBack?: () => void;
+  view?: 'management' | 'queue' | 'diagnostics';
+  onNavigate?: (path: string) => void;
 }
 
 export const SyncCenterPage: React.FC<SyncCenterPageProps> = ({
@@ -25,6 +27,8 @@ export const SyncCenterPage: React.FC<SyncCenterPageProps> = ({
   selectedDayId,
   onSelectDay,
   onBack,
+  view = 'management',
+  onNavigate,
 }) => {
   const { locale } = useI18n();
   const ar = locale === 'ar';
@@ -40,7 +44,7 @@ export const SyncCenterPage: React.FC<SyncCenterPageProps> = ({
         <div className="flex items-center gap-2">
           {mode === 'repair' && onBack && <button type="button" onClick={onBack} className="rounded-lg p-1 text-gray-500 hover:bg-gray-100 dark:text-[#a8c5b5] dark:hover:bg-[#0c312b]" aria-label={ar ? 'رجوع' : 'Back'}><span className="sr-only">{ar ? 'رجوع' : 'Back'}</span>{ar ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}</button>}
           <h1 className="text-xl font-bold text-gray-900 dark:text-[#daf1de]">
-            {mode === 'repair' ? (ar ? 'صيانة أخطاء المزامنة' : 'Sync error maintenance') : (ar ? 'إدارة المزامنة' : 'Sync management')}
+            {mode === 'repair' ? (ar ? 'صيانة أخطاء المزامنة' : 'Sync error maintenance') : view === 'queue' ? (ar ? 'طابور المزامنة' : 'Sync queue') : view === 'diagnostics' ? (ar ? 'تشخيصات المطورين' : 'Developer diagnostics') : (ar ? 'إدارة المزامنة' : 'Sync management')}
           </h1>
         </div>
       </header>
@@ -71,7 +75,7 @@ export const SyncCenterPage: React.FC<SyncCenterPageProps> = ({
       {mode === 'repair' ? (
         <SyncErrorRepairPage onOpenDay={onOpenDay} selectedDayId={selectedDayId} onSelectDay={onSelectDay} />
       ) : section === 'status' ? (
-        <SyncCenter />
+        <SyncCenter view={view} onNavigate={onNavigate} />
       ) : canManageRepair ? (
         <SyncEngineCleanup />
       ) : (

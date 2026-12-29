@@ -1,5 +1,4 @@
-import React, { useState } from 'react';
-import { ChevronDown } from 'lucide-react';
+import React from 'react';
 import { useI18n } from '../../i18n/i18nContext';
 import { UserSession } from '../../services/auth/authService';
 
@@ -14,8 +13,6 @@ export interface SidebarProps {
 
 export const Sidebar: React.FC<SidebarProps> = ({ currentPath, userSession, onNavigate, className = '', notificationCount = 0, customerAccountCount = 0 }) => {
   const { t, locale } = useI18n();
-  const isSyncRoute = currentPath === '/app/sync' || currentPath.startsWith('/app/sync?') || currentPath.startsWith('/app/sync-repair');
-  const [syncExpanded, setSyncExpanded] = useState(isSyncRoute);
 
   const isSuperAdmin = Boolean(userSession && String(userSession.role || '').toUpperCase().replace(/\s+/g, '_') === 'SUPER_ADMIN');
   const hasAdminManage = isSuperAdmin || Boolean(userSession?.permissions?.includes('admin:manage'));
@@ -36,7 +33,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentPath, userSession, onNa
     { id: '/app/settings/qr', label: t('navQrDesign') },
     ...(hasAdminManage ? [{ id: '/app/settings/admins', label: t('navAdminMgmt') }] : []),
     { id: '/app/settings', label: t('navSettings') },
-    ...(isSuperAdmin || Boolean(userSession?.permissions?.some(permission => ['sync:manage', 'sync:view', 'settings:manage'].includes(permission))) ? [{ id: '/app/sync', label: locale === 'ar' ? 'المزامنة' : 'Sync' }] : []),
   ];
 
   return (
@@ -49,25 +45,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentPath, userSession, onNa
       </div>
       <nav className="flex-1 p-2 space-y-1">
         {navItems.map((item) => {
-          if (item.id === '/app/sync') {
-            return (
-              <div key={item.id}>
-                <button type="button" aria-expanded={syncExpanded} onClick={() => setSyncExpanded(value => !value)} className={`w-full flex items-center justify-between gap-2 text-start px-3 py-2 rounded-md text-sm transition-colors cursor-pointer ${isSyncRoute ? 'bg-gray-100 dark:bg-[#0c312b] font-semibold text-gray-900 dark:text-[#daf1de]' : 'text-gray-600 dark:text-[#8eb698] hover:bg-gray-50 dark:hover:bg-[#092722] hover:text-gray-900 dark:hover:text-[#daf1de]'}`}>
-                  <span>{item.label}</span><ChevronDown className={`h-4 w-4 transition-transform ${syncExpanded ? 'rotate-180' : ''}`} />
-                </button>
-                {syncExpanded && <div className="mt-1 ms-3 space-y-1 border-s border-gray-200 dark:border-[#24483f] ps-2">
-                  <button type="button" onClick={() => onNavigate('/app/sync')} className={`w-full rounded-md px-3 py-2 text-start text-sm transition-colors ${currentPath === '/app/sync' ? 'font-semibold text-emerald-800 bg-emerald-50/70 dark:text-[#daf1de] dark:bg-[#0c312b]' : 'text-gray-500 hover:bg-gray-50 dark:text-[#8eb698] dark:hover:bg-[#092722]'}`}>{locale === 'ar' ? 'محرك المزامنة' : 'Sync engine'}</button>
-                  {(isSuperAdmin || Boolean(userSession?.permissions?.includes('settings:manage'))) && <button type="button" onClick={() => onNavigate('/app/sync-repair')} className={`w-full rounded-md px-3 py-2 text-start text-sm transition-colors ${currentPath.startsWith('/app/sync-repair') ? 'font-semibold text-emerald-800 bg-emerald-50/70 dark:text-[#daf1de] dark:bg-[#0c312b]' : 'text-gray-500 hover:bg-gray-50 dark:text-[#8eb698] dark:hover:bg-[#092722]'}`}>{locale === 'ar' ? 'صيانة الأخطاء' : 'Error maintenance'}</button>}
-                </div>}
-              </div>
-            );
-          }
           const isActive =
             currentPath === item.id ||
             (item.id === '/app/days' && currentPath.startsWith('/app/days/')) ||
             (item.id === '/app/sarah' && currentPath.startsWith('/app/sarah')) ||
-            (item.id === '/app/purchases' && currentPath.startsWith('/app/purchases')) ||
-            (item.id === '/app/sync' && (currentPath === '/app/sync' || currentPath.startsWith('/app/sync?') || currentPath.startsWith('/app/sync-repair')));
+            (item.id === '/app/purchases' && currentPath.startsWith('/app/purchases'));
+
           return (
             <button
               key={item.id}

@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { clearTransientBinCredential, isBinRequiredOutboxCommand, isPaymentProofRequiredOutboxCommand, isPaymentOutboxCommandType, setTransientBinCredential } from '../../infrastructure/sync/binAuthorization';
-import { SyncRepairPanel } from './SyncRepairPanel';
 import { useI18n } from '../../i18n/i18nContext';
 import { useToast } from '../ui/Toast';
 import { Button } from '../ui/Button';
@@ -128,7 +127,7 @@ const transitionOutboxToPending = async (item: OutboxRecord): Promise<OutboxReco
   return nextItem;
 };
 
-export const SyncCenter: React.FC = () => {
+export const SyncCenter: React.FC<{ view?: 'management' | 'queue' | 'diagnostics'; onNavigate?: (path: string) => void }> = ({ view = 'management', onNavigate }) => {
   const { locale, isRTL } = useI18n();
   const { showToast } = useToast();
 
@@ -143,7 +142,7 @@ export const SyncCenter: React.FC = () => {
   const [activeAdminId, setActiveAdminId] = useState<string>('');
 
   // Modal & Tab States
-  const [activeTab, setActiveTab] = useState<'SESSION' | 'DIAGNOSTICS'>('SESSION');
+  const [activeTab, setActiveTab] = useState<'SESSION' | 'DIAGNOSTICS'>(view === 'diagnostics' ? 'DIAGNOSTICS' : 'SESSION');
   const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null);
   const [sessionFilter, setSessionFilter] = useState<'ALL' | 'SYNCED' | 'PENDING' | 'BLOCKED' | 'FAILED'>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -163,6 +162,8 @@ export const SyncCenter: React.FC = () => {
     }
     return Array.from(groups.entries()).map(([dayId, commands]) => ({ dayId, commands }));
   }, [outboxRecords, activeAdminId]);
+
+  useEffect(() => { setActiveTab(view === 'diagnostics' ? 'DIAGNOSTICS' : 'SESSION'); }, [view]);
 
   // Load active session to determine Super Admin diagnostic authorization
   useEffect(() => {
@@ -1769,48 +1770,38 @@ export const SyncCenter: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <>
-      <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-[#24483f] dark:bg-[#102a24]">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="rounded-xl bg-emerald-50 p-2 text-emerald-700 dark:bg-[#193c31] dark:text-[#a9d4b2]">{statusCard.icon}</div>
-            <div>
-              <h3 className="text-base font-bold text-gray-900 dark:text-[#daf1de]">{statusCard.title}</h3>
-              <p className="mt-1 text-xs text-gray-500 dark:text-[#a8c5b5]">{statusCard.desc}</p>
-            </div>
-          </div>
-          <span className={`rounded-full px-3 py-1 text-[11px] font-semibold ${statusCard.badgeBg}`}>{isOnline ? (locale === 'ar' ? 'متصل' : 'Online') : (locale === 'ar' ? 'غير متصل' : 'Offline')}</span>
+      {view === 'management' && <>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 border-y border-gray-200/70 py-3 dark:border-[#24483f]/70">
+        <div className="flex items-center gap-2 text-sm font-semibold text-gray-800 dark:text-[#daf1de]">
+          <span className={isOnline ? 'h-2 w-2 rounded-full bg-emerald-500' : 'h-2 w-2 rounded-full bg-amber-500'} />
+          <span>{statusCard.title}</span>
+          <span className="text-xs font-normal text-gray-500 dark:text-[#8eb698]">{isOnline ? (locale === 'ar' ? 'متصل' : 'Online') : (locale === 'ar' ? 'غير متصل' : 'Offline')}</span>
         </div>
+        <span className="text-xs text-gray-500 dark:text-[#8eb698]">{locale === 'ar' ? 'معلّق' : 'Pending'}: {pendingCount} · {locale === 'ar' ? 'محجوب' : 'Blocked'}: {blockedCount} · {locale === 'ar' ? 'أخطاء' : 'Failed'}: {failedCount}</span>
       </div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <button type="button" onClick={() => handleOpenMetricFilter('PENDING')} className="rounded-xl border border-blue-200 bg-blue-50/70 p-3 text-start hover:bg-blue-100/70 dark:border-blue-900/50 dark:bg-blue-950/20">
-          <span className="block text-[11px] text-blue-800 dark:text-blue-300">{locale === 'ar' ? 'بانتظار المزامنة' : 'Pending'}</span><span className="mt-1 block text-2xl font-bold tabular-nums text-blue-900 dark:text-blue-200">{pendingCount}</span>
-        </button>
-        <button type="button" onClick={() => handleOpenMetricFilter('BLOCKED')} className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-start hover:bg-amber-100/70 dark:border-amber-900/50 dark:bg-amber-950/20">
-          <span className="block text-[11px] text-amber-800 dark:text-amber-300">{locale === 'ar' ? 'محجوزة' : 'Blocked'}</span><span className="mt-1 block text-2xl font-bold tabular-nums text-amber-900 dark:text-amber-200">{blockedCount}</span>
-        </button>
-        <button type="button" onClick={() => handleOpenMetricFilter('FAILED')} className="rounded-xl border border-rose-200 bg-rose-50/70 p-3 text-start hover:bg-rose-100/70 dark:border-rose-900/50 dark:bg-rose-950/20">
-          <span className="block text-[11px] text-rose-800 dark:text-rose-300">{locale === 'ar' ? 'أخطاء' : 'Failed'}</span><span className="mt-1 block text-2xl font-bold tabular-nums text-rose-900 dark:text-rose-200">{failedCount}</span>
-        </button>
-        <div className="rounded-xl border border-gray-200 bg-gray-50 p-3 dark:border-[#31554e] dark:bg-[#18352d]">
-          <span className="block text-[11px] text-gray-600 dark:text-[#a8c5b5]">{locale === 'ar' ? 'آخر تحديث سحابي' : 'Last cloud update'}</span><span className="mt-1 block text-sm font-bold text-gray-900 dark:text-[#daf1de]">{lastPulledAt ? formatDate(lastPulledAt) : (locale === 'ar' ? 'غير متوفر' : 'Not available')}</span>
-        </div>
+      <div className="divide-y divide-gray-200/70 border-y border-gray-200/70 dark:divide-[#24483f]/70 dark:border-[#24483f]/70">
+        <button type="button" onClick={() => onNavigate?.('/app/sync/queue')} className="flex w-full items-center justify-between gap-3 py-4 text-start text-sm text-gray-800 transition-colors hover:text-emerald-700 dark:text-[#daf1de] dark:hover:text-[#a9d4b2]"><span>{locale === 'ar' ? 'طابور المزامنة' : 'Sync queue'} <span className="ms-2 text-xs text-gray-500">{pendingCount + blockedCount + failedCount}</span></span><span aria-hidden="true">{isRTL ? '‹' : '›'}</span></button>
+        {isSuperAdmin && <button type="button" onClick={() => onNavigate?.('/app/sync/diagnostics')} className="flex w-full items-center justify-between gap-3 py-4 text-start text-sm text-gray-800 transition-colors hover:text-emerald-700 dark:text-[#daf1de] dark:hover:text-[#a9d4b2]"><span>{locale === 'ar' ? 'تشخيصات المطورين' : 'Developer diagnostics'}</span><span aria-hidden="true">{isRTL ? '‹' : '›'}</span></button>}
+        {isSuperAdmin && <button type="button" onClick={() => onNavigate?.('/app/sync-repair')} className="flex w-full items-center justify-between gap-3 py-4 text-start text-sm text-gray-800 transition-colors hover:text-emerald-700 dark:text-[#daf1de] dark:hover:text-[#a9d4b2]"><span>{locale === 'ar' ? 'صيانة أخطاء المزامنة' : 'Sync error maintenance'}</span><span aria-hidden="true">{isRTL ? '‹' : '›'}</span></button>}
       </div>
 
-      {/* Flat synchronization status section */}
-      <SyncRepairPanel records={outboxRecords} historyRecords={historyRecords} adminId={activeAdminId} locale={locale} online={isOnline} busy={isSyncing} onRepairAll={() => handleRepairAll()} onRecoverDay={handleRecoverMissingBusinessDay} onAuthorizeBin={handleProvideBinForCommands} onExportDiagnostics={handleExportDiagnostics} />
+      </>}
 
-      </>
-
-      <div className="space-y-4">
-        <div className="flex items-center justify-between gap-3">
+      {view !== 'management' && <div className="flex items-center justify-between gap-3 pb-3 border-b border-gray-200/70 dark:border-[#24483f]/70">
+        <h2 className="text-lg font-bold text-gray-900 dark:text-[#daf1de]">{view === 'queue' ? (locale === 'ar' ? 'طابور المزامنة' : 'Sync queue') : (locale === 'ar' ? 'تشخيصات المطورين' : 'Developer diagnostics')}</h2>
+        <button type="button" onClick={() => onNavigate?.('/app/sync')} className="text-xs text-emerald-700 dark:text-[#a9d4b2]">{locale === 'ar' ? 'العودة للإدارة' : 'Back to management'}</button>
+      </div>}
+      <div className="space-y-4" style={view === 'management' ? undefined : {}}>
+        {view === 'management' && <div className="flex items-center justify-between gap-3">
           <h3 className="text-base font-bold text-gray-900 dark:text-[#daf1de]">{locale === 'ar' ? 'تفاصيل العمليات وسجل المزامنة' : 'Operations & synchronization history'}</h3>
           <span className="text-xs text-gray-500 dark:text-[#8eb698]">{locale === 'ar' ? 'محدّث تلقائياً' : 'Live updates'}</span>
-        </div>
+        </div>}
         <div className="space-y-5">
           
           {/* Top Control Action Bar */}
-          <div className="flex flex-col gap-3 rounded-2xl border border-gray-200 bg-white p-3 shadow-sm dark:border-[#24483f] dark:bg-[#102a24] sm:flex-row sm:items-center sm:justify-between">
+          {view === 'management' && <>
+          <div className="flex flex-col gap-3 py-3 border-y border-gray-200/70 dark:border-[#24483f]/70 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-2">
               <span className="text-xs font-bold text-gray-700 dark:text-[#daf1de]">
                 {locale === 'ar' ? 'إجراءات المزامنة السريعة:' : 'Quick Sync Actions:'}
@@ -1882,7 +1873,7 @@ export const SyncCenter: React.FC = () => {
           </div>
 
           {missingDayGroups.length > 0 && (
-            <section className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/20 p-3 space-y-3">
+            <section className="border-y border-amber-300/70 dark:border-amber-800/70 py-3 space-y-3">
               <div className="flex items-start gap-2">
                 <ShieldAlert className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                 <div>
@@ -1897,7 +1888,7 @@ export const SyncCenter: React.FC = () => {
                 </div>
               </div>
               {missingDayGroups.map((group) => (
-                <div key={group.dayId} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg bg-white/80 dark:bg-[#071f1b] border border-amber-200 dark:border-amber-900/60 p-3">
+                <div key={group.dayId} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 py-3 border-b border-amber-200/70 dark:border-amber-900/60">
                   <div className="min-w-0">
                     <div className="text-xs font-bold text-gray-900 dark:text-[#daf1de]">
                       {locale === 'ar' ? group.commands.length + ' طلب بانتظار استعادة اليوم' : group.commands.length + ' order(s) waiting for day recovery'}
@@ -2089,8 +2080,10 @@ export const SyncCenter: React.FC = () => {
             </div>
           )}
 
+          </>}
+
           {/* Modal Tab Navigation Header */}
-          <div className="flex items-center border-b border-gray-200 dark:border-[#123832] pt-2">
+          {view === 'management' && <div className="flex items-center border-b border-gray-200 dark:border-[#123832] pt-2">
             <button
               type="button"
               onClick={() => setActiveTab('SESSION')}
@@ -2123,8 +2116,10 @@ export const SyncCenter: React.FC = () => {
             )}
           </div>
 
+          }
+
           {/* TAB 1: OUTBOX QUEUE & SESSION EVENT LOG */}
-          {activeTab === 'SESSION' && (
+          {(view === 'queue' || (view === 'management' && activeTab === 'SESSION')) && (
             <div className="space-y-4">
               
               {/* Filter Controls Bar */}
@@ -2300,7 +2295,7 @@ export const SyncCenter: React.FC = () => {
           )}
 
           {/* TAB 2: DEVELOPER DIAGNOSTICS LOG (Super Admin) */}
-          {activeTab === 'DIAGNOSTICS' && isSuperAdmin && (
+          {(view === 'diagnostics' || (view === 'management' && activeTab === 'DIAGNOSTICS')) && isSuperAdmin && (
             <div className="space-y-3 py-3 text-xs font-mono overflow-hidden">
               <div className="flex items-center justify-between border-b border-gray-800 pb-2 text-[11px] text-gray-400">
                 <div className="flex items-center gap-3">
