@@ -249,7 +249,7 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       dayId,
       date: day.date,
       steps: [
-        { id: 'inspect', title: ar ? 'فحص اليوم ومقارنة بياناته' : 'Inspect day and compare records', detail: ar ? 'قراءة بيانات الجهاز والخادم والتحقق من الحساب.' : 'Reading device and server records and validating the account.', status: 'active' },
+        { id: 'inspect', title: ar ? 'فحص اليوم ومقارنة بياناته' : 'Inspect day and compare records', detail: ar ? 'تهيئة الفحص المحلي وانتظار محرك المزامنة ثم التحقق من الحساب والبيانات.' : 'Preparing local inspection, waiting for the sync engine, then validating account and records.', status: 'active' },
         { id: 'day', title: ar ? 'إنشاء اليوم أو اعتماد اليوم الموجود' : 'Create day or confirm existing day', detail: ar ? 'بانتظار نتيجة Supabase.' : 'Waiting for Supabase confirmation.', status: 'waiting' },
         { id: 'link', title: ar ? 'ربط طلبات هذا اليوم' : 'Link this day’s orders', detail: ar ? 'لم يبدأ الربط بعد.' : 'Linking has not started.', status: 'waiting' },
         { id: 'sync', title: ar ? 'مزامنة الطلبات والتحقق منها' : 'Sync and verify orders', detail: ar ? 'لم تبدأ المزامنة بعد.' : 'Order sync has not started.', status: 'waiting' },
@@ -270,19 +270,81 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
     const repairMarkerKey = 'day_sync_repair:' + dayId;
     setDays(current => current.map(item => item.dayId === dayId ? { ...item, syncing: true, expanded: true } : item));
     try {
-      // A stalled background cycle must never leave the repair spinner running forever.
-      await globalSyncBridge.waitForIdle(15000);
+      // Suspend new background cycles first, then wait for the already-running
+      // cycle to release its writer lock. Fifteen seconds was too short for a
+      // slow LTE/Supabase round trip and made the first repair step fail before
+      // the repair had even inspected the records.
+      updateRepairStep('inspect', 'active', ar
+        ? 'إيقاف بدء دورات مزامنة جديدة وانتظار الدورة الجارية بأمان (حتى 60 ثانية)، ثم إعادة قراءة بيانات اليوم والطلبات.'
+        : 'Preventing new background cycles and safely waiting for the active cycle (up to 60 seconds), then re-reading this day and its orders.');
+      await globalSyncBridge.waitForIdle(60000);
+
       const latestSession = await authService.getCurrentSession();
       const adminId = String((latestSession as any)?.userId ?? (latestSession as any)?.id ?? '');
       if (!adminId || adminId !== activeAdminId) throw new Error('تم تغيير الحساب؛ أوقفنا الإصلاح لحماية البيانات.');
 
       const effectiveDayId = String(day.serverDayId || day.dayId);
-      const freshOrders = await getOrdersForDay(effectiveDayId, ar ? 'ar' : 'en');
-      const sameSnapshot = JSON.stringify(createDayRepairSnapshot(freshOrders)) === JSON.stringify(createDayRepairSnapshot(day.orders));
-      if (!sameSnapshot || freshOrders.length === 0) {
-        throw new Error('تغيرت قائمة الطلبات أو عناصرها منذ تحميل الصفحة؛ أوقفنا الإصلاح. حدّث القائمة وأعد الفحص.');
+      const [latestLocalDays, latestLocalOrders, latestLocalItems, latestOutbox, latestHistory] = await Promise.all([
+        localDb.list<any>('businessDays'),
+        localDb.list<any>('orders'),
+        localDb.list<any>('orderItems'),
+        localDb.listOutbox(),
+        localDb.listHistory(),
+      ]);
+      const currentLocalDay = latestLocalDays.find(item => String(item.id || '') === day.dayId);
+      const currentLocalDate = String(currentLocalDay?.businessDate || currentLocalDay?.business_date || currentLocalDay?.date || '');
+      if (currentLocalDay && currentLocalDate && currentLocalDate !== day.date) {
+        throw new Error('LOCAL_BUSINESS_DAY_DATE_CHANGED: تاريخ اليوم المحلي لم يعد يطابق تاريخ الإصلاح؛ لم نغيّر أي بيانات.');
       }
-      updateRepairStep('inspect', 'done', ar ? 'تم فحص البيانات المحلية ومطابقتها مع لقطة الفحص.' : 'Local data and the inspected snapshot match.');
+      const latestOwnedCommands = latestOutbox.filter(item => item.actorAdminId === adminId);
+      const latestHistoryByCommand = new Map(latestHistory.map(item => [item.commandId, item]));
+      const freshOrders = await getOrdersForDay(effectiveDayId, ar ? 'ar' : 'en');
+      if (freshOrders.length === 0) {
+        throw new Error('NO_LOCAL_ORDERS_TO_REPAIR: لم نعثر على طلبات محلية حالية لهذا اليوم؛ لم نُنشئ يوماً ولم نرسل أي أمر.');
+      }
+      const freshOrderIds = freshOrders.map(order => String(order.id || ''));
+      if (freshOrderIds.some(id => !id) || new Set(freshOrderIds).size !== freshOrderIds.length) {
+        throw new Error('LOCAL_ORDER_ID_INTEGRITY_ERROR: توجد معرّفات طلبات فارغة أو مكررة؛ أوقفنا الإصلاح.');
+      }
+      const freshItemIds = freshOrders.flatMap(order => order.items.map(item => String(item.id || '')));
+      if (freshItemIds.some(id => !id) || new Set(freshItemIds).size !== freshItemIds.length) {
+        throw new Error('LOCAL_ORDER_ITEM_ID_INTEGRITY_ERROR: توجد معرّفات عناصر فارغة أو مكررة؛ أوقفنا الإصلاح.');
+      }
+      for (const order of freshOrders) {
+        if (String(order.status || '').toLowerCase() !== 'cancelled' && order.items.length === 0) {
+          throw new Error('LOCAL_ORDER_HAS_NO_ITEMS: الطلب #' + String(order.orderNumber || order.id) + ' لا يحتوي عناصر محلية قابلة للتحقق.');
+        }
+        for (const item of order.items) {
+          const amount = Number(item.priceMinor);
+          if (!Number.isSafeInteger(amount) || amount < 0) {
+            throw new Error('LOCAL_ORDER_ITEM_AMOUNT_INVALID: عنصر الطلب ' + item.id + ' يحتوي مبلغاً غير صالح؛ لم نرسل أي شيء.');
+          }
+        }
+      }
+      // Use the fresh local snapshot after the sync lock is released. A harmless
+      // background reconciliation may have changed display projections since
+      // the page loaded; rejecting every such change made repair unusable.
+      // Actual order/item IDs, values and server relationships are verified
+      // again before any order is accepted as repaired.
+      const previousSnapshot = createDayRepairSnapshot(day.orders);
+      const currentSnapshot = createDayRepairSnapshot(freshOrders);
+      const snapshotChanged = JSON.stringify(currentSnapshot) !== JSON.stringify(previousSnapshot);
+      setRepairProgress(current => current ? { ...current, totalOrders: freshOrders.length, currentOrder: 0 } : current);
+      const activeDayCommands = latestOwnedCommands.filter(item =>
+        ['OPEN_DAY', 'CREATE_BUSINESS_DAY'].includes(item.commandType) &&
+        String(((item.payload || {}) as any).id || item.aggregateId || '') === day.dayId
+      );
+      const unresolvedDayCommands = activeDayCommands.filter(item => item.status !== 'accepted');
+      if (unresolvedDayCommands.some(item => latestHistoryByCommand.get(item.commandId)?.state === 'CONFLICT')) {
+        throw new Error('BUSINESS_DAY_CREATOR_CONFLICT: أمر إنشاء اليوم لديه تعارض مسجل؛ لن نتجاوز التعارض أو ننشئ يوماً بديلاً.');
+      }
+      updateRepairStep('inspect', 'done', snapshotChanged
+        ? (ar
+          ? 'اكتمل الفحص بعد انتظار محرك المزامنة. تغيّرت لقطة العرض منذ فتح الصفحة؛ اعتمدنا أحدث بيانات محلية سليمة (' + freshOrders.length + ' طلب) وسنتحقق من كل طلب وعنصر على الخادم قبل اعتماد الإصلاح.'
+          : 'Inspection completed after the sync engine became idle. The display snapshot changed since the page opened; using the latest valid local data (' + freshOrders.length + ' orders) and verifying every order/item on the server before completion.')
+        : (ar
+          ? 'اكتمل الفحص المحلي بعد انتظار المحرك. تم التحقق من الحساب ومعرّفات الطلبات والعناصر وسلامة المبالغ.'
+          : 'Local preflight completed after the sync engine became idle. Account, order/item IDs and amounts passed integrity checks.'));
 
       // Persist the repair command ID before the remote mutation. If the RPC
       // commits but its response times out, the next click replays this exact
