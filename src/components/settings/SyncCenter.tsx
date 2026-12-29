@@ -8,7 +8,7 @@ import { Modal } from '../ui/Modal';
 import { localDb, OutboxRecord, SyncHistoryRecord } from '../../infrastructure/localDb/localDb';
 import { isRetryableOutboxError, syncEventEmitter } from '../../infrastructure/sync/syncEngine';
 import { globalSyncBridge } from '../../infrastructure/sync/syncBridge';
-import { assessCustomerCreateRecovery, getOldestFirstSafeRetryCommands, isIsoBusinessDate, isPaymentReconciliationCandidate, reconcileAlreadyAppliedPayment } from '../../infrastructure/sync/syncRecovery';
+import { assessCustomerCreateRecovery, getOldestFirstSafeRetryCommands, isIsoBusinessDate, isMissingBusinessDayRecoveryItem, isPaymentReconciliationCandidate, reconcileAlreadyAppliedPayment } from '../../infrastructure/sync/syncRecovery';
 import { downloadSyncFailureBundle } from '../../infrastructure/sync/syncDiagnosticExport';
 import { clearSyncDiagnosticJournal } from '../../infrastructure/sync/syncDiagnosticJournal';
 import { authService } from '../../services/auth/authService';
@@ -62,19 +62,6 @@ const getSessionStartTime = (): number => {
     return Number(stored);
   }
   return Date.now();
-};
-
-const isMissingBusinessDayRecoveryItem = (item: OutboxRecord): boolean => {
-  if (item.status === 'accepted' || item.status === 'syncing') return false;
-  const error = String(item.lastError || '');
-  const payload = (item.payload || {}) as any;
-  const dayId = String(payload.dayId || payload.day_id || payload.businessDayId || payload.business_day_id || '');
-  return error === 'MISSING_BUSINESS_DAY' || error.startsWith('MISSING_BUSINESS_DAY:') || (
-    item.commandType === 'CREATE_ORDER' && (
-      /business day not found or closed|orders_day_id_fkey|business_days.*day_id|foreign key.*day_id/i.test(error) ||
-      (item.status === 'blocked' && Boolean(dayId) && error.includes(dayId) && /waiting for dependencies/i.test(error))
-    )
-  );
 };
 
 const redactAuthorizationSecretsForSyncCenter = (payload: unknown): Record<string, unknown> => {
