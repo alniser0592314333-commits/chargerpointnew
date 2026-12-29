@@ -276,7 +276,7 @@ export const SyncCenter: React.FC = () => {
       !isMissingBusinessDayRecoveryItem(item) &&
       !isBinRequiredOutboxCommand(item)
   ).length;
-  const missingDayRecoveryCount = ownedOutboxRecords.filter(isMissingBusinessDayRecoveryItem).length;
+  const missingDayRecoveryCount = ownedOutboxRecords.filter(item => isMissingBusinessDayRecoveryItem(item)).length;
 
   // Includes legacy payment commands rejected by the server without a BIN.
   const binRequiredItems = useMemo(
