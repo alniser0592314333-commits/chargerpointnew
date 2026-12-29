@@ -526,7 +526,8 @@ export async function invokeSupabaseRpc<T>(
   customAuthToken?: string,
   allowAnonymous: boolean = false,
   isRetry: boolean = false,
-  forceAnonymous: boolean = false
+  forceAnonymous: boolean = false,
+  signal?: AbortSignal
 ): Promise<{ data: T | null; error: string | null }> {
   if (!config.supabaseUrl || !config.supabaseAnonKey) {
     return { data: null, error: 'SUPABASE_NOT_CONFIGURED' };
@@ -556,6 +557,7 @@ export async function invokeSupabaseRpc<T>(
         ...(hasPayload ? { 'Content-Type': 'application/json' } : {}),
       },
       ...(hasPayload ? { body: JSON.stringify(payload) } : {}),
+      ...(signal ? { signal } : {}),
     });
 
 
@@ -577,7 +579,7 @@ export async function invokeSupabaseRpc<T>(
       if (isExpired) {
         const { session: refreshedSession } = await supabaseRefreshToken();
         if (refreshedSession?.access_token) {
-          return invokeSupabaseRpc<T>(functionName, payload, refreshedSession.access_token, allowAnonymous, true, forceAnonymous);
+          return invokeSupabaseRpc<T>(functionName, payload, refreshedSession.access_token, allowAnonymous, true, forceAnonymous, signal);
         }
       }
 
@@ -599,6 +601,29 @@ export async function invokeSupabaseRpc<T>(
     return { data, error: null };
   } catch (err: any) {
     return { data: null, error: err?.message || 'Network error invoking Supabase RPC' };
+  }
+}
+
+/**
+ * Bounded RPC helper for repair/sync paths. Abort is transport-level: callers
+ * must treat a timed-out mutation as an unknown outcome and reuse its command ID.
+ */
+export async function invokeSupabaseRpcWithTimeout<T>(
+  functionName: string,
+  payload?: Record<string, unknown>,
+  timeoutMs: number = 30000
+): Promise<{ data: T | null; error: string | null }> {
+  if (typeof AbortController === 'undefined') {
+    return invokeSupabaseRpc<T>(functionName, payload);
+  }
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
+  try {
+    return await invokeSupabaseRpc<T>(
+      functionName, payload, undefined, false, false, false, controller.signal
+    );
+  } finally {
+    clearTimeout(timeout);
   }
 }
 
