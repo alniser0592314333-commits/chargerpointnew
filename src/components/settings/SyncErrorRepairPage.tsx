@@ -231,7 +231,7 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
     } finally {
       setLoading(false);
     }
-  }, [ar]);
+  }, [ar, selectedDayId]);
 
   useEffect(() => { void loadDays(); }, [loadDays]);
   useEffect(() => {
