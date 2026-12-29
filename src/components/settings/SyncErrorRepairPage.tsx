@@ -256,6 +256,9 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       if (matchingDays.length > 1) throw new Error('وجد الخادم أكثر من يوم واحد بنفس التاريخ؛ أوقفنا الإصلاح لمنع ربط الطلبات بسجل غير صحيح.');
       const serverDay = original || matchingDays[0];
       let canonicalDayId = '';
+      let repairCommandId = '';
+      let dayCreatedByRepair = false;
+      let supersededDayCommandIds: string[] = [];
 
       if (serverDay) {
         const serverDate = String(serverDay.business_date || serverDay.businessDate || '');
@@ -267,6 +270,9 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       // day was found in the preliminary read or created concurrently.
       const restored = await restoreMissingBusinessDayOnServer(day.date, dayId, adminId);
       canonicalDayId = restored.dayId;
+      repairCommandId = restored.commandId;
+      dayCreatedByRepair = restored.created;
+      supersededDayCommandIds = restored.supersededCommandIds;
       await reconcileAcceptedBusinessDay({
         commandId: restored.commandId,
         commandType: 'OPEN_DAY',
@@ -342,7 +348,8 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       }
       await localDb.set('systemMetadata', 'day_sync_repair:' + dayId, {
         key: 'day_sync_repair:' + dayId, dayId, date: day.date, serverDayId: canonicalDayId,
-        adminId, orderIds: ordered.map(order => order.id), orderSnapshot: createDayRepairSnapshot(ordered),
+        adminId, repairCommandId, dayCreatedByRepair, supersededDayCommandIds,
+        orderIds: ordered.map(order => order.id), orderSnapshot: createDayRepairSnapshot(ordered),
         state: 'COMPLETE', updatedAt: new Date().toISOString(),
       });
       window.alert(ar ? 'اكتمل إصلاح اليوم والتحقق من طلباته وعناصرها على الخادم.' : 'Day repair completed and its orders and items were verified on the server.');
