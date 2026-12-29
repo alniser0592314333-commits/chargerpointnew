@@ -465,6 +465,7 @@ export class OutboxScheduler {
 
     // Cache history lookups within this schedule pass
     const historyCache = new Map<ID, SyncHistoryRecord | null>();
+    const entityExistenceCache = new Map<ID, boolean>();
     const getHistory = async (id: ID): Promise<SyncHistoryRecord | null> => {
       if (historyCache.has(id)) return historyCache.get(id)!;
       if (!historyLookup) return null;
@@ -519,33 +520,36 @@ export class OutboxScheduler {
             // No prior prerequisite history exists. Ignore this candidate's own
             // history row and check whether the referenced entity is already local.
             // Check if the entity already exists locally in DB (e.g. existing order, day, customer, device, item)
-            const [
-              existsInDays,
-              existsInOrders,
-              existsInCustomers,
-              existsInDevices,
-              existsInItems,
-              existsInGoals,
-              existsInGoalRequests,
-            ] = await Promise.all([
-              localDb.get('businessDays', depId).catch(() => null),
-              localDb.get('orders', depId).catch(() => null),
-              localDb.get('customers', depId).catch(() => null),
-              localDb.get('deviceTypes', depId).catch(() => null),
-              localDb.get('orderItems', depId).catch(() => null),
-              localDb.get('goals', depId).catch(() => null),
-              localDb.get('goalRequests', depId).catch(() => null),
-            ]);
-
-            const entityExistsLocally = Boolean(
-              existsInDays ||
-              existsInOrders ||
-              existsInItems ||
-              existsInCustomers ||
-              existsInDevices ||
-              existsInGoals ||
-              existsInGoalRequests
-            );
+            let entityExistsLocally = entityExistenceCache.get(depId);
+            if (entityExistsLocally === undefined) {
+              const [
+                existsInDays,
+                existsInOrders,
+                existsInCustomers,
+                existsInDevices,
+                existsInItems,
+                existsInGoals,
+                existsInGoalRequests,
+              ] = await Promise.all([
+                localDb.get('businessDays', depId).catch(() => null),
+                localDb.get('orders', depId).catch(() => null),
+                localDb.get('customers', depId).catch(() => null),
+                localDb.get('deviceTypes', depId).catch(() => null),
+                localDb.get('orderItems', depId).catch(() => null),
+                localDb.get('goals', depId).catch(() => null),
+                localDb.get('goalRequests', depId).catch(() => null),
+              ]);
+              entityExistsLocally = Boolean(
+                existsInDays ||
+                existsInOrders ||
+                existsInItems ||
+                existsInCustomers ||
+                existsInDevices ||
+                existsInGoals ||
+                existsInGoalRequests
+              );
+              entityExistenceCache.set(depId, entityExistsLocally);
+            }
 
             if (!entityExistsLocally) {
               // Only CREATE_ORDER requires its day to be created/opened first.
