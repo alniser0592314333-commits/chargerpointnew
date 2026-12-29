@@ -1926,7 +1926,7 @@ export const SyncCenter: React.FC = () => {
             </section>
           )}
 
-          {/* Dedicated BIN authorization queue. This is independent from dependency-blocked items. */} This is independent from dependency-blocked items. */}
+          {/* Dedicated BIN authorization queue; separate from dependency blockers. */}
           {binRequiredCount > 0 && (
             <div className="py-3 border-b border-gray-200/80 dark:border-[#123832] space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
