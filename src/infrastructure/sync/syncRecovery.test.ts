@@ -3,6 +3,7 @@ import { OutboxRecord } from '../localDb/localDb';
 import { VerifyProcessedPaymentRecoveryResult } from '../../services/supabase/client';
 import { assessCustomerCreateRecovery, getOldestFirstSafeRetryCommands, isCanonicalPaymentLedgerRow, isIsoBusinessDate, isPaymentReconciliationCandidate, normalizeCustomerPhoneForRecovery, verifyAppliedPaymentEvidence } from './syncRecovery';
 import { classifySyncError, isRetryableOutboxError, isSafeTransportRetryError } from './syncEngine';
+import { isMissingDayCommand } from './dayRepairService';
 
 const command = {
   commandId: 'payment-command',
@@ -36,6 +37,63 @@ const proof = {
   ledgerEntryCount: 1,
   ledgerTotalMinor: 1300,
 } as VerifyProcessedPaymentRecoveryResult;
+
+describe('missing business-day discovery across dependency chains', () => {
+  const dayId = '2926373f-ceae-45e2-8e62-d6fdd05b5f99';
+  const earlierOrderCommand = {
+    commandId: 'earlier-order-command',
+    commandType: 'CREATE_ORDER',
+    aggregateType: 'orders',
+    aggregateId: 'earlier-order',
+    payload: { id: 'earlier-order' },
+    actorAdminId: 'admin-1',
+    status: 'blocked',
+    createdAt: '2026-12-19T09:10:11.000Z',
+  } as OutboxRecord;
+
+  it('discovers a blocked order whose dependency chain names the unresolved OPEN_DAY', () => {
+    const blockedOrder = {
+      commandId: 'blocked-order-command',
+      commandType: 'CREATE_ORDER',
+      aggregateType: 'orders',
+      aggregateId: 'order-1',
+      payload: { id: 'order-1', dayId },
+      actorAdminId: 'admin-1',
+      status: 'blocked',
+      dependencyCommandId: earlierOrderCommand.commandId,
+      lastError: `Waiting for dependencies: ${earlierOrderCommand.commandId}, ${dayId}`,
+      createdAt: '2026-12-19T09:10:12.000Z',
+    } as OutboxRecord;
+    const outboxById = new Map([
+      [earlierOrderCommand.commandId, earlierOrderCommand],
+    ]);
+
+    expect(isMissingDayCommand(blockedOrder, undefined, outboxById, [], [])).toBe(true);
+  });
+
+  it('does not classify an unrelated blocked order as a missing-day repair', () => {
+    const blockedOrder = {
+      commandId: 'blocked-order-command',
+      commandType: 'CREATE_ORDER',
+      aggregateType: 'orders',
+      aggregateId: 'order-1',
+      payload: { id: 'order-1', dayId },
+      actorAdminId: 'admin-1',
+      status: 'blocked',
+      dependencyCommandId: earlierOrderCommand.commandId,
+      lastError: `Waiting for dependencies: ${earlierOrderCommand.commandId}`,
+      createdAt: '2026-12-19T09:10:12.000Z',
+    } as OutboxRecord;
+
+    expect(isMissingDayCommand(
+      blockedOrder,
+      undefined,
+      new Map([[earlierOrderCommand.commandId, earlierOrderCommand]]),
+      [],
+      [],
+    )).toBe(false);
+  });
+});
 
 describe('business date validation', () => {
   it('accepts real ISO calendar dates and rejects impossible dates', () => {
