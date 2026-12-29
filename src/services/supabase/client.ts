@@ -619,9 +619,13 @@ export async function invokeSupabaseRpcWithTimeout<T>(
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
   try {
-    return await invokeSupabaseRpc<T>(
+    const result = await invokeSupabaseRpc<T>(
       functionName, payload, undefined, false, false, false, controller.signal
     );
+    if (controller.signal.aborted) {
+      return { data: null, error: 'RPC_TIMEOUT_OUTCOME_UNKNOWN: ' + (result.error || functionName) };
+    }
+    return result;
   } finally {
     clearTimeout(timeout);
   }
