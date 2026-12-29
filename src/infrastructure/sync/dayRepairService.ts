@@ -93,24 +93,6 @@ export const restoreMissingBusinessDayOnServer = async (
     commandId: item.commandId,
   })));
 
-  // Hold legacy OPEN_DAY creators before any remote repair attempt. If the RPC
-  // times out or rejects, ordinary background sync must not race the repair
-  // by replaying the dangerous OPEN_DAY upsert.
-  if (creatorReconciliations.length > 0) {
-    await localDb.runTransaction(['outbox', 'syncHistory'], 'readwrite', tx => {
-      for (const entry of creatorReconciliations) {
-        const current = entry.current;
-        if (!current || current.actorAdminId !== expectedAdminId || current.status === 'accepted') continue;
-        localDb.saveOutboxWithTx(tx, {
-          ...current,
-          status: 'blocked',
-          lastError: 'BUSINESS_DAY_REPAIR_IN_PROGRESS',
-          nextRetryAt: undefined,
-        });
-      }
-    });
-  }
-
   if (localDay) {
     const localDate = String(localDay.businessDate || localDay.business_date || '');
     if (localDate && localDate !== date) throw new Error('LOCAL_BUSINESS_DAY_DATE_MISMATCH');
@@ -151,6 +133,25 @@ export const restoreMissingBusinessDayOnServer = async (
     expectedVersion: item.expectedVersion ?? null,
     payload: item.payload || {},
   }));
+
+  // Only hold legacy OPEN_DAY creators after every local safety check has
+  // passed. Earlier validation failures must leave the Outbox untouched. Once
+  // the RPC is about to run, holding prevents a background OPEN_DAY upsert from
+  // racing the idempotent repair transaction if the network response is lost.
+  if (creatorReconciliations.length > 0) {
+    await localDb.runTransaction(['outbox', 'syncHistory'], 'readwrite', tx => {
+      for (const entry of creatorReconciliations) {
+        const current = entry.current;
+        if (!current || current.actorAdminId !== expectedAdminId || current.status === 'accepted') continue;
+        localDb.saveOutboxWithTx(tx, {
+          ...current,
+          status: 'blocked',
+          lastError: 'BUSINESS_DAY_REPAIR_IN_PROGRESS',
+          nextRetryAt: undefined,
+        });
+      }
+    });
+  }
 
   const { data, error } = await invokeSupabaseRpc<any>('restore_missing_business_day_for_repair', {
     p_command_id: commandId,
