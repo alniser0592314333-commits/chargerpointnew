@@ -10,6 +10,18 @@ import { Button } from '../ui/Button';
 
 type DayOrder = Awaited<ReturnType<typeof getOrdersForDay>>[number];
 type RepairOrderState = 'waiting' | 'syncing' | 'synced' | 'failed';
+type RepairStepStatus = 'waiting' | 'active' | 'done' | 'failed';
+interface RepairProgressStep { id: string; title: string; detail: string; status: RepairStepStatus; }
+interface RepairProgress {
+  dayId: string;
+  date: string;
+  steps: RepairProgressStep[];
+  currentOrder: number;
+  totalOrders: number;
+  error?: string;
+  completed: boolean;
+  serverDayId?: string;
+}
 
 interface RepairOrder extends DayOrder {
   commandIds: string[];
@@ -58,6 +70,16 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
   const [busyDayId, setBusyDayId] = useState<string | null>(null);
   const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
   const [activeAdminId, setActiveAdminId] = useState('');
+  const [repairProgress, setRepairProgress] = useState<RepairProgress | null>(null);
+
+  const updateRepairStep = (stepId: string, status: RepairStepStatus, detail?: string) => {
+    setRepairProgress(current => current ? {
+      ...current,
+      steps: current.steps.map(step => step.id === stepId
+        ? { ...step, status, detail: detail ?? step.detail }
+        : step),
+    } : current);
+  };
 
   const loadDays = useCallback(async () => {
     setLoading(true);
@@ -223,6 +245,20 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
     if (!day || !day.date || !online || busyDayId) return;
     setBusyDayId(dayId);
     const releaseBackgroundSync = globalSyncBridge.suspendBackgroundSync();
+    setRepairProgress({
+      dayId,
+      date: day.date,
+      steps: [
+        { id: 'inspect', title: ar ? 'فحص اليوم ومقارنة بياناته' : 'Inspect day and compare records', detail: ar ? 'قراءة بيانات الجهاز والخادم والتحقق من الحساب.' : 'Reading device and server records and validating the account.', status: 'active' },
+        { id: 'day', title: ar ? 'إنشاء اليوم أو اعتماد اليوم الموجود' : 'Create day or confirm existing day', detail: ar ? 'بانتظار نتيجة Supabase.' : 'Waiting for Supabase confirmation.', status: 'waiting' },
+        { id: 'link', title: ar ? 'ربط طلبات هذا اليوم' : 'Link this day’s orders', detail: ar ? 'لم يبدأ الربط بعد.' : 'Linking has not started.', status: 'waiting' },
+        { id: 'sync', title: ar ? 'مزامنة الطلبات والتحقق منها' : 'Sync and verify orders', detail: ar ? 'لم تبدأ المزامنة بعد.' : 'Order sync has not started.', status: 'waiting' },
+        { id: 'finish', title: ar ? 'اعتماد اكتمال الإصلاح' : 'Confirm repair completion', detail: ar ? 'بانتظار التحقق النهائي.' : 'Waiting for final verification.', status: 'waiting' },
+      ],
+      currentOrder: 0,
+      totalOrders: day.orders.length,
+      completed: false,
+    });
     let activeOrderId: string | null = null;
     let localRelinkCompleted = false;
     let canonicalDayId = '';
@@ -245,6 +281,7 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       if (!sameSnapshot || freshOrders.length === 0) {
         throw new Error('تغيرت قائمة الطلبات أو عناصرها منذ تحميل الصفحة؛ أوقفنا الإصلاح. حدّث القائمة وأعد الفحص.');
       }
+      updateRepairStep('inspect', 'done', ar ? 'تم فحص البيانات المحلية ومطابقتها مع لقطة الفحص.' : 'Local data and the inspected snapshot match.');
 
       // Keep the selected day visible across reloads if any step fails.
       await localDb.set('systemMetadata', repairMarkerKey, {
@@ -261,6 +298,7 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       // The server transaction itself decides whether this date is absent,
       // already open under another UUID, or closed. No stale client read is
       // allowed to decide whether to create/reopen the parent day.
+      updateRepairStep('day', 'active', ar ? 'جارٍ سؤال Supabase: هل اليوم موجود ومفتوح أم يحتاج إنشاء؟' : 'Checking Supabase to determine whether the day exists and is open.');
       const restored = await restoreMissingBusinessDayOnServer(day.date, dayId, adminId);
       canonicalDayId = restored.dayId;
       repairCommandId = restored.commandId;
@@ -315,6 +353,9 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       if (!isExplicitlyOpenBusinessDay(createdMatches[0])) {
         throw new Error('اليوم موجود على الخادم لكنه مغلق؛ لن نعيد فتحه ولن نرسل الطلبات.');
       }
+      updateRepairStep('day', 'done', restored.created
+        ? (ar ? 'تم إنشاء اليوم على Supabase وتأكيد أنه مفتوح.' : 'The day was created on Supabase and verified open.')
+        : (ar ? 'اليوم موجود ومفتوح؛ تم اعتماد معرّفه الصحيح دون إعادة فتحه.' : 'The existing open day was confirmed without reopening it.'));
 
       if (!canonicalDayId) throw new Error('لم نحصل على معرّف يوم موثوق من الخادم؛ أوقفنا مزامنة الطلبات.');
       const canonicalOrders = await getOrdersForDay(canonicalDayId, ar ? 'ar' : 'en');
@@ -323,13 +364,29 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       if (ordered.length !== freshOrders.length) {
         throw new Error('بعد تثبيت اليوم على الخادم لم نستطع استرجاع جميع الطلبات المحلية تحت معرّف اليوم المعتمد. لم نرسل أي طلب.');
       }
+      updateRepairStep('link', 'done', ar
+        ? 'تم اعتماد معرّف اليوم وربط جميع الطلبات المحلية المحددة به؛ العدد ' + ordered.length + '.'
+        : 'All ' + ordered.length + ' selected local orders are linked to the canonical day.');
 
       // One button now performs the complete safe sequence: open/confirm day,
       // send each order's own dependency chain, then verify server order + items.
+      updateRepairStep('sync', 'active', ar ? 'جارٍ إرسال الطلبات المحددة واحداً تلو الآخر والتحقق من عناصر كل طلب.' : 'Sending only the selected orders sequentially and verifying each order’s items.');
+      let verifiedOrderCount = 0;
       for (const order of ordered) {
-        if (String(order.status || '').toLowerCase() === 'cancelled') continue;
+        if (String(order.status || '').toLowerCase() === 'cancelled') {
+          verifiedOrderCount += 1;
+          setRepairProgress(current => current ? { ...current, currentOrder: verifiedOrderCount } : current);
+          continue;
+        }
         if (!order.items.length) throw new Error('الطلب ' + order.orderNumber + ' لا يحتوي عناصر محلية قابلة للتحقق؛ أوقفنا الإصلاح.');
         activeOrderId = order.id;
+        setRepairProgress(current => current ? {
+          ...current,
+          currentOrder: verifiedOrderCount,
+          steps: current.steps.map(step => step.id === 'sync'
+            ? { ...step, detail: (ar ? 'جارٍ التحقق من الطلب ' : 'Verifying order ') + (verifiedOrderCount + 1) + ' / ' + ordered.length + ' · #' + (order.orderNumber || verifiedOrderCount + 1) }
+            : step),
+        } : current);
         setDays(current => current.map(item => item.dayId === dayId ? {
           ...item,
           orders: item.orders.map(candidate => candidate.id === order.id
@@ -353,8 +410,14 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
             : candidate),
         } : item));
         activeOrderId = null;
+        verifiedOrderCount += 1;
+        setRepairProgress(current => current ? { ...current, currentOrder: verifiedOrderCount } : current);
       }
+      updateRepairStep('sync', 'done', ar
+        ? 'تمت مزامنة والتحقق من ' + verifiedOrderCount + ' من ' + ordered.length + ' طلبات.'
+        : 'Synced and verified ' + verifiedOrderCount + ' of ' + ordered.length + ' orders.');
 
+      updateRepairStep('finish', 'active', ar ? 'جارٍ تثبيت نتيجة الإصلاح والتحقق من الحساب النهائي.' : 'Persisting the repair result and verifying the active account.');
       const verifiedSessionAfterSync = await authService.getCurrentSession();
       if (String((verifiedSessionAfterSync as any)?.userId ?? (verifiedSessionAfterSync as any)?.id ?? '') !== adminId) {
         throw new Error('تغير الحساب بعد المزامنة؛ لم نعتمد نتيجة الإصلاح.');
@@ -365,10 +428,17 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
         orderIds: ordered.map(order => order.id), orderSnapshot: createDayRepairSnapshot(ordered),
         state: 'COMPLETE', updatedAt: new Date().toISOString(),
       });
-      window.alert(ar ? 'اكتمل إصلاح اليوم والتحقق من طلباته وعناصرها على الخادم.' : 'Day repair completed and its orders and items were verified on the server.');
-      onOpenDay(canonicalDayId, dayId);
+      updateRepairStep('finish', 'done', ar ? 'تم التحقق من اليوم والطلبات والعناصر وحفظ حالة COMPLETE.' : 'The day, orders, and items are verified; COMPLETE was persisted.');
+      setRepairProgress(current => current ? { ...current, completed: true, serverDayId: canonicalDayId } : current);
     } catch (error: any) {
       const message = error?.message || 'تعذر إكمال إصلاح اليوم.';
+      setRepairProgress(current => current ? {
+        ...current,
+        error: message,
+        steps: current.steps.map(step => step.status === 'active'
+          ? { ...step, status: 'failed', detail: ar ? 'توقفت هذه المرحلة: ' + message : 'This step stopped: ' + message }
+          : step),
+      } : current);
       try {
         const repairMarkerKey = 'day_sync_repair:' + dayId;
         const existingMarker = await localDb.get<any>('systemMetadata', repairMarkerKey);
@@ -397,7 +467,6 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
             : candidate)
           : item.orders,
       } : item));
-      window.alert(message);
     } finally {
       releaseBackgroundSync();
       setDays(current => current.map(item => item.dayId === dayId ? { ...item, syncing: false } : item));
@@ -411,6 +480,53 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-4" dir={ar ? 'rtl' : 'ltr'}>
+      {repairProgress && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/55 p-4" role="dialog" aria-modal="true" aria-labelledby="repair-progress-title" dir={ar ? 'rtl' : 'ltr'}>
+          <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-2xl dark:border-[#285247] dark:bg-[#092b25]">
+            <div className="border-b border-gray-100 px-5 py-4 dark:border-[#285247]">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                  {repairProgress.completed ? <ShieldCheck className="h-5 w-5" /> : repairProgress.error ? <AlertTriangle className="h-5 w-5" /> : <Loader2 className="h-5 w-5 animate-spin" />}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h3 id="repair-progress-title" className="font-bold text-gray-900 dark:text-[#daf1de]">{repairProgress.completed ? (ar ? 'اكتمل إصلاح اليوم' : 'Day repair completed') : repairProgress.error ? (ar ? 'توقفت عملية الإصلاح' : 'Repair stopped') : (ar ? 'عمليات إصلاح اليوم' : 'Day repair in progress')}</h3>
+                  <p className="mt-0.5 text-xs text-gray-500 dark:text-[#a8c5b5]">{repairProgress.date ? new Date(repairProgress.date + 'T12:00:00').toLocaleDateString(ar ? 'ar' : 'en', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : repairProgress.date}</p>
+                </div>
+              </div>
+            </div>
+            <div className="space-y-0 px-5 py-3">
+              {repairProgress.steps.map((step, index) => (
+                <div key={step.id} className="flex gap-3 py-3">
+                  <div className="flex w-7 shrink-0 flex-col items-center">
+                    <div className={'flex h-7 w-7 items-center justify-center rounded-full ' + (step.status === 'done' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/60 dark:text-emerald-300' : step.status === 'failed' ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300' : step.status === 'active' ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300' : 'bg-gray-100 text-gray-500 dark:bg-[#153d34] dark:text-[#8eaa9e]')}>
+                      {step.status === 'done' ? <CheckCircle2 className="h-4 w-4" /> : step.status === 'failed' ? <AlertTriangle className="h-4 w-4" /> : step.status === 'active' ? <Loader2 className="h-4 w-4 animate-spin" /> : <span className="text-xs font-semibold">{index + 1}</span>}
+                    </div>
+                    {index < repairProgress.steps.length - 1 && <div className="mt-1 min-h-5 w-px flex-1 bg-gray-200 dark:bg-[#285247]" />}
+                  </div>
+                  <div className="min-w-0 flex-1 pb-1">
+                    <p className={'text-sm font-semibold ' + (step.status === 'failed' ? 'text-rose-700 dark:text-rose-300' : step.status === 'done' ? 'text-emerald-700 dark:text-emerald-300' : 'text-gray-900 dark:text-[#daf1de]')}>{step.title}</p>
+                    <p className="mt-1 text-xs leading-5 text-gray-500 dark:text-[#a8c5b5]">{step.detail}</p>
+                    {step.id === 'sync' && repairProgress.totalOrders > 0 && <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-gray-100 dark:bg-[#153d34]"><div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: Math.round((repairProgress.currentOrder / repairProgress.totalOrders) * 100) + '%' }} /></div>}
+                  </div>
+                </div>
+              ))}
+              {repairProgress.error && <div role="alert" className="mt-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs leading-5 text-rose-800 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-200">{repairProgress.error}</div>}
+              {repairProgress.completed && <p className="mt-2 rounded-xl bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-200">{ar ? 'تم اعتماد اليوم بنجاح. اضغط تم للانتقال إلى اليوم بعد إغلاق نافذة الإصلاح.' : 'The day is repaired. Select Done to open the day after closing this panel.'}</p>}
+            </div>
+            {(repairProgress.completed || repairProgress.error) && (
+              <div className="border-t border-gray-100 px-5 py-3 dark:border-[#285247]">
+                <Button type="button" className="w-full" onClick={() => {
+                  const completed = repairProgress.completed;
+                  const serverDayId = repairProgress.serverDayId;
+                  const originalDayId = repairProgress.dayId;
+                  setRepairProgress(null);
+                  if (completed && serverDayId) onOpenDay(serverDayId, originalDayId);
+                }}>{ar ? (repairProgress.completed ? 'تم' : 'إغلاق') : (repairProgress.completed ? 'Done' : 'Close')}</Button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
       <header className="space-y-1 pb-1">
         <h2 className="text-lg font-semibold text-gray-900 dark:text-[#daf1de]">{ar ? 'صيانة أخطاء المزامنة' : 'Sync error maintenance'}</h2>
         <p className="text-sm text-gray-500 dark:text-[#a8c5b5]">{ar ? 'اختر اليوم المتأثر، ثم افتحه على الخادم قبل مزامنة طلباته بالتسلسل.' : 'Choose an affected day, confirm it on the server, then sync its orders in sequence.'}</p>
