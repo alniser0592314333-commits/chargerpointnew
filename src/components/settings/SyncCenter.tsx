@@ -1516,7 +1516,6 @@ export const SyncCenter: React.FC = () => {
   const handleOpenMetricFilter = (filterType: 'ALL' | 'SYNCED' | 'PENDING' | 'BLOCKED' | 'FAILED') => {
     setSessionFilter(filterType);
     setActiveTab('SESSION');
-    setIsModalOpen(true);
   };
 
   // Date Formatting Helper
