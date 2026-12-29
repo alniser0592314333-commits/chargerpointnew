@@ -26,6 +26,7 @@ export interface RestoredBusinessDayResult {
   dayId: string;
   created: boolean;
   businessDay: Record<string, any>;
+  serverProcessedAt: string;
   supersededCommandIds: string[];
 }
 
@@ -132,7 +133,8 @@ export const restoreMissingBusinessDayOnServer = async (
   const businessDay = result?.businessDay;
   const dayId = String(result?.businessDayId || businessDay?.id || '');
   const businessDate = String(businessDay?.business_date || businessDay?.businessDate || '');
-  if (!dayId || businessDate !== date || !isExplicitlyOpenBusinessDay(businessDay)) {
+  const serverProcessedAt = String(response?.serverProcessedAt || '');
+  if (!dayId || businessDate !== date || !serverProcessedAt || !isExplicitlyOpenBusinessDay(businessDay)) {
     throw new Error('أعاد الخادم نتيجة غير مكتملة أو لم يثبت أن اليوم مفتوح؛ لم نبدأ مزامنة الطلبات.');
   }
 
@@ -155,14 +157,14 @@ export const restoreMissingBusinessDayOnServer = async (
         status: 'accepted',
         lastError: undefined,
         nextRetryAt: undefined,
-        serverProcessedAt: completedAt,
+        serverProcessedAt,
       });
       if (history) {
         localDb.saveHistoryWithTx(tx, {
           ...history,
           state: 'SUCCESS',
           updatedAt: completedAt,
-          completedAt,
+          completedAt: serverProcessedAt,
           errorClass: undefined,
           errorMessage: undefined,
           errorDetails: undefined,
@@ -181,6 +183,7 @@ export const restoreMissingBusinessDayOnServer = async (
     dayId,
     created: result.created === true,
     businessDay,
+    serverProcessedAt,
     supersededCommandIds: creators.map(item => item.commandId),
   };
 };
