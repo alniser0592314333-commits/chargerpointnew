@@ -143,7 +143,6 @@ export const SyncCenter: React.FC = () => {
   const [activeAdminId, setActiveAdminId] = useState<string>('');
 
   // Modal & Tab States
-  const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<'SESSION' | 'DIAGNOSTICS'>('SESSION');
   const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null);
   const [sessionFilter, setSessionFilter] = useState<'ALL' | 'SYNCED' | 'PENDING' | 'BLOCKED' | 'FAILED'>('ALL');
@@ -1833,18 +1832,8 @@ export const SyncCenter: React.FC = () => {
             </div>
           </div>
 
-          {/* Open the full diagnostics page */}
           <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setIsModalOpen(true)}
-              className="text-xs h-9 px-3 cursor-pointer font-medium bg-transparent border-gray-300 dark:border-[#31554e] text-gray-700 dark:text-[#c1d5c8] hover:bg-gray-100 dark:hover:bg-[#0c2823] transition-colors rounded-md"
-            >
-              <Activity className={`w-4 h-4 ${isRTL ? 'ml-1.5' : 'mr-1.5'} text-gray-500 dark:text-[#8eb698]`} />
-              <span>{locale === 'ar' ? 'إدارة وتفاصيل المزامنة' : 'Manage & Sync Details'}</span>
-            </Button>
+            <span className={`inline-flex items-center rounded-full px-3 py-1 text-[11px] font-semibold ${statusCard.badgeBg}`}>{locale === 'ar' ? 'ملخص مباشر' : 'Live overview'}</span>
           </div>
         </div>
       </div>
@@ -1853,15 +1842,11 @@ export const SyncCenter: React.FC = () => {
 
       {true && (
       <div className="space-y-4">
-        <div className="pb-3 border-b border-gray-200/80 dark:border-[#123832] flex items-center gap-3">
-          <button type="button" onClick={() => setIsModalOpen(false)} className="w-8 h-8 shrink-0 flex items-center justify-center text-gray-500 hover:text-gray-900 hover:bg-gray-100 dark:hover:bg-[#0c312b] dark:hover:text-[#daf1de] transition-colors" aria-label={locale === 'ar' ? 'رجوع' : 'Back'}>
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-          <div className="min-w-0">
-            <h3 className="text-base font-bold text-gray-900 dark:text-[#daf1de]">{locale === 'ar' ? 'مركز المزامنة وتشخيص الجلسة الحالية' : 'Sync Center & Session Diagnostics'}</h3>
-          </div>
+        <div className="flex items-center justify-between gap-3">
+          <h3 className="text-base font-bold text-gray-900 dark:text-[#daf1de]">{locale === 'ar' ? 'تفاصيل العمليات وسجل المزامنة' : 'Operations & synchronization history'}</h3>
+          <span className="text-xs text-gray-500 dark:text-[#8eb698]">{locale === 'ar' ? 'محدّث تلقائياً' : 'Live updates'}</span>
         </div>
-        <div className="space-y-4">
+        <div className="space-y-5">
           
           {/* Top Control Action Bar */}
           <div className="flex flex-col gap-3 rounded-2xl border border-gray-200 bg-white p-3 shadow-sm dark:border-[#24483f] dark:bg-[#102a24] sm:flex-row sm:items-center sm:justify-between">
