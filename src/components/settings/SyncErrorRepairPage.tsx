@@ -487,6 +487,7 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
         ? 'جارٍ إرسال الطلبات بالتسلسل الصحيح. بعد الإرسال سنقرأ الطلبات والعناصر من الخادم مرة واحدة للتحقق من المجموعة كاملة.'
         : 'Sending orders in dependency order. After sending, the complete server order/item collections will be read once to verify the whole set.');
       let sentOrderCount = 0;
+      let verifiedOrderCount = 0;
       for (const order of ordered) {
         activeOrderId = order.id;
         setRepairProgress(current => current ? {
