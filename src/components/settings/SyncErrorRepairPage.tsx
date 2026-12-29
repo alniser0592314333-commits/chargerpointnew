@@ -287,7 +287,10 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
       // commits but its response times out, the next click replays this exact
       // command and payload instead of creating a second logical repair.
       const previousRepairMarker = await localDb.get<any>('systemMetadata', repairMarkerKey);
-      repairCommandId = String(previousRepairMarker?.repairCommandId || crypto.randomUUID());
+      const reusableRepairCommandId = previousRepairMarker?.adminId === adminId && previousRepairMarker?.date === day.date
+        ? String(previousRepairMarker?.repairCommandId || '')
+        : '';
+      repairCommandId = reusableRepairCommandId || crypto.randomUUID();
       await localDb.set('systemMetadata', repairMarkerKey, {
         key: repairMarkerKey,
         dayId,
