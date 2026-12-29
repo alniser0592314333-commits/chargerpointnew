@@ -28,7 +28,7 @@ export const FinancialCustomersPage: React.FC<FinancialCustomersPageProps> = ({ 
     const timer = window.setTimeout(() => {
       const request = query
         ? searchFinancialCustomers(query)
-        : getFinancialCustomersByFilter(activeFilter as BalanceFilter, 100);
+        : getFinancialCustomersByFilter(activeFilter as BalanceFilter, Number.MAX_SAFE_INTEGER);
       void request.then((result) => {
         if (active) setCustomers(result);
       }).catch((error) => {
