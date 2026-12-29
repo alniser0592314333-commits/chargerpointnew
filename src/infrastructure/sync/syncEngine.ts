@@ -670,23 +670,29 @@ export class SyncEngine {
     let count = 0;
     for (const item of outboxItems) {
       if (commandIds && !commandIds.has(item.commandId)) continue;
+
+      // Dependency-blocked commands are already scheduler candidates. Re-queuing
+      // them here only causes a PENDING write followed by an identical BLOCKED
+      // write on every sync cycle; let the scheduler re-evaluate them in place.
+      const paymentCommand = isPaymentOutboxCommandType(item.commandType);
+      const retryableConflict = item.status === 'conflict' &&
+        (isRetryableOutboxError(item.lastError) || hasVerifiedPaymentRetryAuthorization(item));
+      const retryableRejected = item.status === 'rejected' && (
+        isRetryableOutboxError(item.lastError) || hasVerifiedPaymentRetryAuthorization(item) ||
+        isRejectedPurchaseCommandFromMissingDispatcher(item)
+      );
+      const mayResume = item.status === 'syncing' || retryableConflict || retryableRejected;
+      const needsPaymentHistory = paymentCommand &&
+        (item.status === 'pending' || item.status === 'blocked');
+      if (!mayResume && !needsPaymentHistory) continue;
+
       const history = await localDb.getHistoryByCommandId(item.commandId);
-      const paymentProofRequired = isPaymentProofRequiredOutboxCommand(item, history?.attemptCount);
+      const paymentProofRequired = paymentCommand &&
+        isPaymentProofRequiredOutboxCommand(item, history?.attemptCount);
       if (
+        mayResume &&
         !isBinRequiredOutboxCommand(item) &&
-        !paymentProofRequired && (
-        item.status === 'syncing' ||
-        // Dependency and structural blocks are explicitly re-queued so the
-        // scheduler can re-evaluate them against the latest parent state.
-        (item.status === 'blocked' && !isMissingBusinessDayError(item.lastError)) ||
-        // Legacy auth/network failures were previously persisted as conflicts.
-        // Retry only when the recorded error class proves the conflict is transient.
-        (item.status === 'conflict' && (isRetryableOutboxError(item.lastError) || hasVerifiedPaymentRetryAuthorization(item))) ||
-        (item.status === 'rejected' && (
-          isRetryableOutboxError(item.lastError) || hasVerifiedPaymentRetryAuthorization(item) ||
-          isRejectedPurchaseCommandFromMissingDispatcher(item)
-        ))
-        )
+        !paymentProofRequired
       ) {
         const absenceAlreadyVerified = /^PAYMENT_ABSENCE_VERIFIED:/i.test(String(item.lastError || ''));
         const requiresPaymentProof = isPaymentOutboxCommandType(item.commandType) && !absenceAlreadyVerified && (
