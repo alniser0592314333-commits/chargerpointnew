@@ -1454,13 +1454,22 @@ export class IndexedDBLocalDatabase {
   }
 
   async clearSyncHistory(): Promise<void> {
-    this.memorySyncHistory.clear();
+    await this.ensureHydrated();
     if (this.db && this.db.objectStoreNames.contains('syncHistory')) {
-      try {
-        const tx = this.db.transaction('syncHistory', 'readwrite');
-        tx.objectStore('syncHistory').clear();
-      } catch {}
+      await new Promise<void>((resolve, reject) => {
+        try {
+          const tx = this.db!.transaction('syncHistory', 'readwrite');
+          tx.objectStore('syncHistory').clear();
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error || new Error('SYNC_HISTORY_CLEAR_FAILED'));
+          tx.onabort = () => reject(tx.error || new Error('SYNC_HISTORY_CLEAR_ABORTED'));
+        } catch (error) {
+          reject(error);
+        }
+      });
     }
+    this.memorySyncHistory.clear();
+    this.historyHydrationComplete = true;
   }
 
   async setLocalResetMarker(completed: boolean): Promise<void> {
