@@ -22,9 +22,9 @@ BEGIN
     v_command_id,
     jsonb_build_object('id',v_day_id,'businessDate','2026-12-19','_expectedActorAdminId',v_admin_id)
   );
-  IF v_result->>'success' <> 'true'
-     OR v_result#>>'{result,businessDayId}' <> v_day_id::text
-     OR v_result#>>'{result,created}' <> 'true' THEN
+  IF v_result->>'success' IS DISTINCT FROM 'true'
+     OR v_result#>>'{result,businessDayId}' IS DISTINCT FROM v_day_id::text
+     OR v_result#>>'{result,created}' IS DISTINCT FROM 'true' THEN
     RAISE EXCEPTION 'Expected first repair call to create the requested day: %',v_result;
   END IF;
 
@@ -33,7 +33,7 @@ BEGIN
     v_command_id,
     jsonb_build_object('id',v_day_id,'businessDate','2026-12-19','_expectedActorAdminId',v_admin_id)
   );
-  IF v_result->>'idempotent' <> 'true' THEN
+  IF v_result->>'idempotent' IS DISTINCT FROM 'true' THEN
     RAISE EXCEPTION 'Expected idempotent repair replay: %',v_result;
   END IF;
 
@@ -42,8 +42,8 @@ BEGIN
     v_retry_command_id,
     jsonb_build_object('id',v_other_day_id,'businessDate','2026-12-19','_expectedActorAdminId',v_admin_id)
   );
-  IF v_result#>>'{result,businessDayId}' <> v_day_id::text
-     OR v_result#>>'{result,created}' <> 'false' THEN
+  IF v_result#>>'{result,businessDayId}' IS DISTINCT FROM v_day_id::text
+     OR v_result#>>'{result,created}' IS DISTINCT FROM 'false' THEN
     RAISE EXCEPTION 'Expected existing canonical day without duplicate creation: %',v_result;
   END IF;
   IF (SELECT count(*) FROM public.business_days WHERE business_date='2026-12-19') <> 1 THEN
