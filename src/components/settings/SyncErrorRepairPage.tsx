@@ -513,14 +513,15 @@ export const SyncErrorRepairPage: React.FC<SyncErrorRepairPageProps> = ({ onOpen
         : 'Sent ' + sentOrderCount + ' orders. Now verifying every order and item against one authoritative server snapshot.');
       await verifyDayRepairOrders(verificationOrders, adminId);
       verifiedOrderCount = ordered.length;
+      const verifiedOrderIds = new Set(ordered.map(order => order.id));
       setDays(current => current.map(item => item.dayId === dayId ? {
         ...item,
-        orders: item.orders.map(candidate => ({
+        orders: item.orders.map(candidate => verifiedOrderIds.has(candidate.id) ? ({
           ...candidate,
           state: 'synced',
           shortStatus: ar ? 'تم التحقق من الطلب وعناصره على الخادم' : 'Order and items verified on server',
           error: undefined,
-        })),
+        }) : candidate),
       } : item));
       setRepairProgress(current => current ? { ...current, currentOrder: verifiedOrderCount } : current);
       updateRepairStep('sync', 'done', ar
