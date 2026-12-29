@@ -182,11 +182,15 @@ describe('Day repair scoped synchronization', () => {
       id: 'item-1', itemId: 'item-1', orderItemId: 'item-1', orderId: 'order-1',
       deviceTypeId: 'device-1', hasCharger: false, expectedVersion: 1, resetGeneration: 49,
     }));
+    await localDb.saveOutbox(make('foreign-safe-update', 'UPDATE_ORDER_ITEM', 'order_items', 'item-1', {
+      id: 'item-1', itemId: 'item-1', orderItemId: 'item-1', orderId: 'order-1',
+      deviceTypeId: 'device-1', hasCharger: false, expectedVersion: 1, resetGeneration: 49,
+    }, 'another-admin'));
     await localDb.saveOutbox(make('unrelated', 'UPDATE_ORDER', 'orders', 'order-2', { orderId: 'order-2' }));
     await localDb.saveOutbox(make('payment', 'CREATE_PAYMENT', 'payments', 'payment-1', { orderId: 'order-1' }));
 
     const pending = await findPendingUnsupportedDayOrderCommands(['order-1'], 'admin_test_session');
-    expect(pending.map(item => item.commandId).sort()).toEqual(['cancel-order', 'deliver-item']);
+    expect(pending.map(item => item.commandId).sort()).toEqual(['cancel-order', 'deliver-item', 'foreign-safe-update']);
   });
 
   it('allows only a versioned charger-selection item update in day repair', () => {
