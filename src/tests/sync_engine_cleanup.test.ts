@@ -86,4 +86,47 @@ describe('safe sync engine cleanup primitives', () => {
 
     expect(await localDb.getHistoryByCommandId(commandId)).toBeNull();
   });
+  it('archives all active engine records before reset and preserves domain data and sync checkpoints', async () => {
+    const commandId = 'cleanup-archive-outbox-command';
+    const customerId = 'cleanup-archive-customer';
+    const now = new Date().toISOString();
+    await localDb.saveOutbox({
+      commandId, commandType: 'CREATE_ORDER', aggregateType: 'orders',
+      aggregateId: 'cleanup-archive-order', payload: { orderNumber: 991 },
+      createdAt: now, deviceId: 'cleanup-test-device', actorAdminId: 'cleanup-test-admin',
+      status: 'blocked', retryCount: 2, lastError: 'offline',
+    });
+    await localDb.set('customers', customerId, { id: customerId, name: 'Archive preservation test' });
+    await localDb.setSyncState({
+      table: 'global', lastAppliedChangeSequence: 321, lastPulledAt: now,
+      resetGeneration: 7, status: 'READY', reconciliationRequired: false,
+    });
+    await localDb.saveMutationSnapshot({
+      commandId, createdAt: now, records: [{ table: 'orders', id: 'cleanup-archive-order', existed: false }],
+    });
+    await localDb.saveOverlay({
+      commandId, mutationKey: 'cleanup-archive-mutation', entityType: 'orders',
+      entityId: 'cleanup-archive-order', operation: 'CREATE', sequence: 1, createdAt: now, status: 'PENDING',
+    } as any);
+    const archiveId = 'cleanup-archive-test-' + Date.now();
+    const diagnostics = [{ recordedAt: now, event: { type: 'command_failed', commandId } }];
+    const archive = await localDb.captureSyncEngineRecoveryArchive(archiveId, diagnostics);
+    await localDb.saveSyncEngineRecoveryArchive(archive);
+    const persisted = await localDb.getSyncEngineRecoveryArchive(archiveId);
+    expect(persisted?.counts).toEqual({
+      outbox: 1, syncHistory: 0, syncState: 1, mutationSnapshots: 1,
+      optimisticOverlays: 1, diagnosticJournal: 1,
+    });
+    await localDb.clearSyncEngineActiveStateAfterArchive(archiveId);
+    expect(await localDb.getOutbox(commandId)).toBeNull();
+    expect(await localDb.listMutationSnapshots()).toHaveLength(0);
+    expect(await localDb.listOverlays()).toHaveLength(0);
+    expect(await localDb.get('customers', customerId)).toEqual({ id: customerId, name: 'Archive preservation test' });
+    const checkpoint = await localDb.getSyncState('global');
+    expect(checkpoint?.lastAppliedChangeSequence).toBe(321);
+    expect(checkpoint?.resetGeneration).toBe(7);
+    expect((await localDb.getSyncEngineRecoveryArchive(archiveId))?.outbox[0]?.commandId).toBe(commandId);
+    await localDb.delete('customers', customerId);
+  });
+
 });
