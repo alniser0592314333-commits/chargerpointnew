@@ -5,6 +5,31 @@ import { rpcVerifyProcessedPaymentForSyncRecovery, VerifyProcessedPaymentRecover
 import { authService } from '../../services/auth/authService';
 import { isPaymentOutboxCommandType } from './binAuthorization';
 
+/**
+ * Shared missing-business-day classifier used by both sync screens and the
+ * selected-day repair workspace. Keep this in one place so their day groups
+ * cannot drift when dependency errors evolve.
+ */
+export function isMissingBusinessDayRecoveryItem(
+  command: OutboxRecord,
+  history?: Pick<SyncHistoryRecord, 'errorMessage' | 'errorClass'> | null,
+): boolean {
+  if (command.status === 'accepted' || command.status === 'syncing') return false;
+  const error = `${String(command.lastError || history?.errorMessage || '')} ${String(history?.errorClass || '')}`;
+  const payload = command.payload && typeof command.payload === 'object' && !Array.isArray(command.payload)
+    ? command.payload as Record<string, unknown>
+    : {};
+  const dayId = String(payload.dayId || payload.day_id || payload.businessDayId || payload.business_day_id || '');
+  const explicitMissingDay = /^MISSING_BUSINESS_DAY(?::|$)/i.test(error) ||
+    /business day not found or closed|orders_day_id_fkey|business_days.*day_id|foreign key.*day_id|missing business day/i.test(error);
+  const blockedDependencyNamesDay = command.commandType === 'CREATE_ORDER' &&
+    command.status === 'blocked' &&
+    Boolean(dayId) &&
+    error.includes(dayId) &&
+    /waiting for dependencies/i.test(error);
+  return explicitMissingDay || blockedDependencyNamesDay;
+}
+
 export function isIsoBusinessDate(value: unknown): value is string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const parsed = new Date(value + 'T00:00:00.000Z');
