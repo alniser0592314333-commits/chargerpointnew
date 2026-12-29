@@ -319,6 +319,7 @@ export const isSafeDayRepairItemUpdate = (item: OutboxRecord): boolean => {
   const deviceTypeId = String(payload.deviceTypeId || payload.device_type_id || '');
   const hasCharger = payload.hasCharger ?? payload.has_charger;
   const expectedVersion = Number(payload.expectedVersion ?? payload.expected_version);
+  const resetGeneration = Number(payload.resetGeneration ?? payload.reset_generation ?? item.resetGeneration);
   const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   return Boolean(
     itemIds.length > 0 &&
@@ -326,7 +327,8 @@ export const isSafeDayRepairItemUpdate = (item: OutboxRecord): boolean => {
     uuidPattern.test(orderId) &&
     uuidPattern.test(deviceTypeId) &&
     typeof hasCharger === 'boolean' &&
-    Number.isSafeInteger(expectedVersion) && expectedVersion > 0
+    Number.isSafeInteger(expectedVersion) && expectedVersion > 0 &&
+    Number.isSafeInteger(resetGeneration) && resetGeneration > 0
   );
 };
 
