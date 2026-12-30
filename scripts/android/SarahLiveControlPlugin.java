@@ -1,5 +1,6 @@
 package com.chargerpointnew.sarahlive;
 
+import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
 import android.provider.Settings;
@@ -10,11 +11,14 @@ import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.Permission;
+import com.getcapacitor.PermissionCallback;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 import java.util.List;
 
-@CapacitorPlugin(name = "SarahLiveControl")
+@CapacitorPlugin(name = "SarahLiveControl", permissions = { @Permission(alias = "microphone", strings = { Manifest.permission.RECORD_AUDIO }) })
 public class SarahLiveControlPlugin extends Plugin {
     static volatile SarahLiveControlPlugin instance;
     private static final String PREFS = "sarah_live_control";
@@ -28,6 +32,24 @@ public class SarahLiveControlPlugin extends Plugin {
     @Override protected void handleOnDestroy() {
         if (instance == this) instance = null;
         super.handleOnDestroy();
+    }
+
+    @PluginMethod
+    public void requestMicrophonePermission(PluginCall call) {
+        if (getPermissionState("microphone") == PermissionState.GRANTED) {
+            call.resolve();
+            return;
+        }
+        requestPermissionForAlias("microphone", call, "microphonePermissionCallback");
+    }
+
+    @PermissionCallback
+    private void microphonePermissionCallback(PluginCall call) {
+        if (getPermissionState("microphone") == PermissionState.GRANTED) {
+            call.resolve();
+        } else {
+            call.reject("يلزم السماح بالميكروفون لتشغيل Sarah Live.");
+        }
     }
 
     @PluginMethod
