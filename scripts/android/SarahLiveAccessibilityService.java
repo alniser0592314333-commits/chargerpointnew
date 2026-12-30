@@ -38,7 +38,7 @@ public class SarahLiveAccessibilityService extends AccessibilityService {
     private WindowManager.LayoutParams orbParams;
     private String activeScope = "APP_ONLY";
     private long lastWindowChangeAt = 0L;
-    private static final java.util.regex.Pattern SENSITIVE_SCREEN_HINT = java.util.regex.Pattern.compile("(?:password|passwd|passcode|otp|verification|one.?time|pin|bin|secret|token|recovery|كلمة.?المرور|رمز.?التحقق|رمز.?الدخول|الرقم.?السري|رمز.?الاستعادة)", java.util.regex.Pattern.CASE_INSENSITIVE);
+    private static final java.util.regex.Pattern SENSITIVE_SCREEN_HINT = java.util.regex.Pattern.compile("(?:\\\\b(?:password|passwd|passcode|otp|verification|one.?time|pin|bin|secret|token|recovery)\\\\b|كلمة.?المرور|رمز.?التحقق|رمز.?الدخول|الرقم.?السري|رمز.?الاستعادة)", java.util.regex.Pattern.CASE_INSENSITIVE);
 
     @Override public void onServiceConnected() {
         super.onServiceConnected();
