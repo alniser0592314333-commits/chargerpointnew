@@ -1,13 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronUp, ReceiptText } from 'lucide-react';
 import { useI18n } from '../../i18n/i18nContext';
-import { PaymentAllocationEntity, PaymentEntity, CustomerEntity } from '../../domain/models';
+import { FinancialLedgerEntity, PaymentAllocationEntity, PaymentEntity, CustomerEntity } from '../../domain/models';
 import { localDb } from '../../infrastructure/localDb/localDb';
 import { ensureStoreHydrated, useStoreSubscription } from './dayOrdersStore';
 
 interface PaymentHistoryRow extends PaymentEntity {
   customerName: string;
   allocations: PaymentAllocationEntity[];
+  isBonus?: boolean;
 }
 
 const paymentMethodLabel = (method: string, isAr: boolean): string => {
@@ -30,7 +31,7 @@ const paymentMethodLabel = (method: string, isAr: boolean): string => {
 export const FinancialPaymentHistoryPage: React.FC<{ onBack?: () => void }> = ({ onBack }) => {
   const { locale, formatCurrency, formatDateTime } = useI18n();
   const isAr = locale === 'ar';
-  const storeVersion = useStoreSubscription(['payments', 'customers', 'paymentAllocations']);
+  const storeVersion = useStoreSubscription(['payments', 'customers', 'paymentAllocations', 'financialLedger']);
   const [rows, setRows] = useState<PaymentHistoryRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -42,10 +43,11 @@ export const FinancialPaymentHistoryPage: React.FC<{ onBack?: () => void }> = ({
     setError('');
     void (async () => {
       await ensureStoreHydrated();
-      const [payments, customers, allocations] = await Promise.all([
+      const [payments, customers, allocations, ledger] = await Promise.all([
         localDb.list<PaymentEntity>('payments'),
         localDb.list<CustomerEntity>('customers'),
         localDb.list<PaymentAllocationEntity>('paymentAllocations'),
+        localDb.list<FinancialLedgerEntity>('financialLedger'),
       ]);
       if (!active) return;
       const customerNames = new Map(customers.map((customer) => [customer.id, customer.name]));
@@ -55,11 +57,29 @@ export const FinancialPaymentHistoryPage: React.FC<{ onBack?: () => void }> = ({
         list.push(allocation);
         allocationsByPayment.set(allocation.paymentId, list);
       }
-      const result = payments.map((payment) => ({
+      const paymentRows: PaymentHistoryRow[] = payments.map((payment) => ({
         ...payment,
         customerName: customerNames.get(payment.customerId) || (isAr ? 'زبون غير معروف' : 'Unknown customer'),
         allocations: allocationsByPayment.get(payment.id) || [],
-      })).sort((a, b) => {
+      }));
+      // BONUS is a customer reward ledger event, not a PaymentEntity. Include it
+      // in this unified history without changing or reclassifying the financial ledger.
+      const bonusRows: PaymentHistoryRow[] = ledger
+        .filter((event) => event.eventType === 'BONUS')
+        .map((event) => ({
+          id: event.id,
+          customerId: event.customerId,
+          amountMinor: event.amountMinor,
+          paymentMethod: 'BONUS',
+          reference: String(event.metadata?.note ?? event.metadata?.description ?? ''),
+          actorAdminId: event.actorAdminId || '',
+          commandId: event.referenceId || event.id,
+          createdAt: event.createdAt,
+          customerName: customerNames.get(event.customerId) || (isAr ? 'زبون غير معروف' : 'Unknown customer'),
+          allocations: [],
+          isBonus: true,
+        }));
+      const result = [...paymentRows, ...bonusRows].sort((a, b) => {
         const timeDifference = new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
         return timeDifference || a.id.localeCompare(b.id);
       });
@@ -124,7 +144,7 @@ export const FinancialPaymentHistoryPage: React.FC<{ onBack?: () => void }> = ({
                 >
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-semibold">{payment.customerName}</span>
-                    <span className="mt-1 block text-[11px] text-gray-500 dark:text-[#8eb698]">{paymentMethodLabel(payment.paymentMethod, isAr)} · {displayDate(payment.createdAt)}</span>
+                    <span className="mt-1 block text-[11px] text-gray-500 dark:text-[#8eb698]">{payment.isBonus ? (isAr ? 'مكافأة / بونص' : 'Bonus reward') : paymentMethodLabel(payment.paymentMethod, isAr)} · {displayDate(payment.createdAt)}</span>
                   </span>
                   <span className="flex shrink-0 items-center gap-2">
                     <span className="font-mono text-sm font-bold tabular-nums">{formatCurrency(payment.amountMinor)}</span>
@@ -134,7 +154,7 @@ export const FinancialPaymentHistoryPage: React.FC<{ onBack?: () => void }> = ({
                 {expanded && (
                   <div id={`payment-details-${payment.id}`} className="mb-3 space-y-2 border-s-2 border-emerald-600/50 py-2 ps-3 text-xs dark:border-emerald-400/40">
                     <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-[#8eb698]">{isAr ? 'المبلغ' : 'Amount'}</span><strong className="font-mono tabular-nums">{formatCurrency(payment.amountMinor)}</strong></div>
-                    <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-[#8eb698]">{isAr ? 'نوع / طريقة الدفع' : 'Payment type / method'}</span><strong>{paymentMethodLabel(payment.paymentMethod, isAr)}</strong></div>
+                    <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-[#8eb698]">{isAr ? 'نوع العملية' : 'Transaction type'}</span><strong>{payment.isBonus ? (isAr ? 'مكافأة / بونص' : 'Bonus reward') : paymentMethodLabel(payment.paymentMethod, isAr)}</strong></div>
                     <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-[#8eb698]">{isAr ? 'تاريخ ووقت التسجيل' : 'Recorded at'}</span><strong className="text-end">{displayDate(payment.createdAt)}</strong></div>
                     {payment.reference && <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-[#8eb698]">{isAr ? 'الملاحظات / المرجع' : 'Notes / reference'}</span><strong className="max-w-[65%] whitespace-pre-wrap break-words text-end">{payment.reference}</strong></div>}
                     <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-[#8eb698]">{isAr ? 'عدد التخصيصات' : 'Allocations'}</span><strong>{payment.allocations.length}</strong></div>
