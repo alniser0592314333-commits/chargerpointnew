@@ -39,6 +39,8 @@ export type SarahLiveRealtimeConnection = {
   setMuted(muted: boolean): void;
   sendText(text: string): Promise<void>;
   isConnected(): boolean;
+  startScreenVision(): void;
+  stopScreenVision(): void;
 };
 
 const SESSION_URL = () => {
@@ -74,6 +76,8 @@ export class SarahLiveRealtimeClient {
   private closed = false;
   private processingTool = false;
   private callbacks: SarahLiveRealtimeCallbacks = {};
+  private screenVisionTimer: ReturnType<typeof setInterval> | null = null;
+  private screenCaptureInFlight = false;
 
   async connect(audioElement: HTMLAudioElement, callbacks: SarahLiveRealtimeCallbacks = {}): Promise<SarahLiveRealtimeConnection> {
     if (this.session) await this.stop();
@@ -123,6 +127,8 @@ export class SarahLiveRealtimeClient {
       setMuted: (muted) => this.session?.transport.setAudioEnabled(!muted),
       sendText: (text) => this.sendText(text),
       isConnected: () => Boolean(this.session && !this.closed),
+      startScreenVision: () => this.startScreenVision(),
+      stopScreenVision: () => this.stopScreenVision(),
     };
   }
 
@@ -136,11 +142,42 @@ export class SarahLiveRealtimeClient {
   async stop(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
+    this.stopScreenVision();
     const session = this.session;
     this.session = null;
     try { if (session) await session.complete(); } catch { /* The media still must be released. */ }
     this.releaseMedia();
     this.callbacks.onState?.("disconnected");
+  }
+
+  private startScreenVision() {
+    if (this.screenVisionTimer || !this.session || this.closed) return;
+    const sendFrame = async () => {
+      if (this.screenCaptureInFlight || !this.session || this.closed) return;
+      this.screenCaptureInFlight = true;
+      try {
+        const frame = await sarahLiveControl.captureScreen();
+        const estimatedBytes = Math.floor(frame.data.length * 0.75);
+        if (frame.mimeType === "image/jpeg" && estimatedBytes <= 48 * 1024 && this.session && !this.closed) {
+          await this.session.send({ event_type: "input.video.append", mime_type: "image/jpeg", data: frame.data });
+        } else {
+          this.callbacks.onError?.("SARAH_LIVE_SCREEN_FRAME_TOO_LARGE");
+        }
+      } catch (error) {
+        this.callbacks.onError?.(error instanceof Error ? error.message : "SARAH_LIVE_SCREEN_CAPTURE_FAILED");
+      } finally {
+        this.screenCaptureInFlight = false;
+      }
+    };
+    void sendFrame();
+    this.screenVisionTimer = setInterval(() => { void sendFrame(); }, 1000);
+    this.callbacks.onToolEvent?.("screen_vision", "بدأت مشاركة الشاشة بمعدل إطار واحد في الثانية.");
+  }
+
+  private stopScreenVision() {
+    if (this.screenVisionTimer) clearInterval(this.screenVisionTimer);
+    this.screenVisionTimer = null;
+    this.callbacks.onToolEvent?.("screen_vision", "توقفت مشاركة الشاشة.");
   }
 
   private releaseMedia() {
