@@ -1,0 +1,206 @@
+import {
+  authorizeSarahExecutionTarget,
+  type SarahExecutionScope,
+} from "../application/ai/sarahExecutionScope";
+import { sarahLiveControl, type SarahLiveObservation } from "./sarahLiveControl";
+
+type ExpectedScreenState = {
+  packageName?: string;
+  containsText?: string;
+  notContainsText?: string;
+};
+
+type SarahLiveStepBase = {
+  id: string;
+  expected: ExpectedScreenState;
+  requiresConfirmation?: boolean;
+  confirmed?: boolean;
+};
+
+export type SarahLiveStep =
+  | (SarahLiveStepBase & { kind: "tapText"; label: string })
+  | (SarahLiveStepBase & { kind: "typeText"; text: string; sensitive?: boolean })
+  | (SarahLiveStepBase & { kind: "scroll"; direction: "forward" | "backward" })
+  | (SarahLiveStepBase & { kind: "navigate"; action: "BACK" | "HOME" | "RECENTS" });
+
+export type SarahLivePlan = {
+  scope: SarahExecutionScope;
+  steps: SarahLiveStep[];
+  maxDurationMs?: number;
+};
+
+export type SarahLiveExecutionEvent = {
+  phase: "started" | "step_started" | "step_verified" | "paused" | "stopped" | "completed" | "failed";
+  stepId?: string;
+  message: string;
+};
+
+const MAX_STEPS = 12;
+const DEFAULT_DEADLINE_MS = 20000;
+const MAX_DEADLINE_MS = 45000;
+const STABILITY_TIMEOUT_MS = 4000;
+const STABILITY_INTERVAL_MS = 250;
+
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+const fingerprint = (observation: SarahLiveObservation): string => JSON.stringify({
+  packageName: observation.packageName,
+  elements: observation.elements.map((item) => [
+    item.className, item.text, item.description, item.viewId,
+    item.clickable, item.editable, item.enabled, item.focused, item.bounds,
+  ]),
+});
+
+const assertExpectedState = (observation: SarahLiveObservation, expected: ExpectedScreenState) => {
+  if (!expected || (!expected.packageName && !expected.containsText && !expected.notContainsText)) {
+    throw new Error("PLAN_EXPECTATION_REQUIRED");
+  }
+  if (expected.packageName && observation.packageName !== expected.packageName) {
+    throw new Error("POSTCONDITION_PACKAGE_MISMATCH");
+  }
+  const visibleText = observation.elements
+    .filter((item) => !item.password)
+    .map((item) => [item.text, item.description].join(" "))
+    .join(" ");
+  if (expected.containsText && !visibleText.includes(expected.containsText)) {
+    throw new Error("POSTCONDITION_TEXT_NOT_FOUND");
+  }
+  if (expected.notContainsText && visibleText.includes(expected.notContainsText)) {
+    throw new Error("POSTCONDITION_FORBIDDEN_TEXT_FOUND");
+  }
+};
+
+export class SarahLiveExecutor {
+  private cancelled = false;
+  private paused = false;
+  private running = false;
+
+  cancel() {
+    this.cancelled = true;
+    this.paused = false;
+  }
+
+  pause() {
+    if (this.running) this.paused = true;
+  }
+
+  resume() {
+    this.paused = false;
+  }
+
+  private async checkpoint(deadline: number) {
+    while (this.paused && !this.cancelled) {
+      if (Date.now() >= deadline) throw new Error("EXECUTION_DEADLINE_EXCEEDED");
+      await wait(100);
+    }
+    if (this.cancelled) throw new Error("EXECUTION_CANCELLED");
+    if (Date.now() >= deadline) throw new Error("EXECUTION_DEADLINE_EXCEEDED");
+  }
+
+  private async waitForStableScreen(deadline: number): Promise<SarahLiveObservation> {
+    const until = Math.min(deadline, Date.now() + STABILITY_TIMEOUT_MS);
+    let previous = "";
+    let stableCount = 0;
+    while (Date.now() < until) {
+      await this.checkpoint(deadline);
+      const current = await sarahLiveControl.observeScreen();
+      const next = fingerprint(current);
+      stableCount = next === previous ? stableCount + 1 : 0;
+      if (stableCount >= 2 && Date.now() - current.windowChangedAt >= 300) return current;
+      previous = next;
+      await wait(STABILITY_INTERVAL_MS);
+    }
+    throw new Error("SCREEN_DID_NOT_STABILIZE");
+  }
+
+  async execute(
+    plan: SarahLivePlan,
+    onEvent?: (event: SarahLiveExecutionEvent) => void,
+  ): Promise<void> {
+    if (this.running) throw new Error("EXECUTION_ALREADY_RUNNING");
+    if (!sarahLiveControl.isNative()) throw new Error("NATIVE_CONTROL_UNAVAILABLE");
+    if (!Array.isArray(plan.steps) || plan.steps.length < 1 || plan.steps.length > MAX_STEPS) {
+      throw new Error("PLAN_STEP_LIMIT");
+    }
+    this.cancelled = false;
+    this.paused = false;
+    this.running = true;
+    const maxDuration = Math.min(Math.max(plan.maxDurationMs ?? DEFAULT_DEADLINE_MS, 1000), MAX_DEADLINE_MS);
+    const deadline = Date.now() + maxDuration;
+    const emit = (event: SarahLiveExecutionEvent) => onEvent?.(event);
+
+    try {
+      const status = await sarahLiveControl.getStatus();
+      const initialDecision = authorizeSarahExecutionTarget({
+        selectedScope: plan.scope,
+        target: plan.scope === "APP_ONLY" ? "APP_UI" : "ANDROID_DEVICE",
+        device: {
+          accessibilityEnabled: status.accessibilityEnabled,
+          controlSessionActive: status.sessionActive,
+          mediaProjectionActive: false,
+        },
+      });
+      if (!initialDecision.allowed) throw new Error(initialDecision.reason);
+      emit({ phase: "started", message: "Sarah Live execution started." });
+
+      for (const step of plan.steps) {
+        await this.checkpoint(deadline);
+        if (step.requiresConfirmation && step.confirmed !== true) {
+          throw new Error("EXPLICIT_CONFIRMATION_REQUIRED");
+        }
+        if (step.kind === "typeText" && step.sensitive) {
+          throw new Error("SENSITIVE_INPUT_MUST_NOT_ENTER_MODEL_PLAN");
+        }
+
+        const before = await sarahLiveControl.observeScreen();
+        if (plan.scope === "APP_ONLY" && before.packageName !== "com.chargerpointnew.admin" &&
+            before.packageName !== "com.chargerpointnew.admin.debug") {
+          throw new Error("APP_ONLY_TARGET_OUTSIDE_CHARGERPOINT");
+        }
+        const decision = authorizeSarahExecutionTarget({
+          selectedScope: plan.scope,
+          target: plan.scope === "APP_ONLY" ? "APP_UI" : "ANDROID_DEVICE",
+          device: {
+            accessibilityEnabled: status.accessibilityEnabled,
+            controlSessionActive: status.sessionActive,
+            mediaProjectionActive: false,
+          },
+        });
+        if (!decision.allowed) throw new Error(decision.reason);
+        emit({ phase: "step_started", stepId: step.id, message: "Executing one verified UI action." });
+
+        switch (step.kind) {
+          case "tapText":
+            await sarahLiveControl.tapText(step.label);
+            break;
+          case "typeText":
+            await sarahLiveControl.typeText(step.text);
+            break;
+          case "scroll":
+            await sarahLiveControl.scroll(step.direction);
+            break;
+          case "navigate":
+            await sarahLiveControl.navigate(step.action);
+            break;
+        }
+
+        const after = await this.waitForStableScreen(deadline);
+        assertExpectedState(after, step.expected);
+        emit({ phase: "step_verified", stepId: step.id, message: "The expected screen state was verified." });
+      }
+      emit({ phase: "completed", message: "All planned steps were verified." });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "UNKNOWN_EXECUTION_FAILURE";
+      emit({
+        phase: this.cancelled ? "stopped" : "failed",
+        message,
+      });
+      throw error;
+    } finally {
+      this.running = false;
+      this.paused = false;
+    }
+  }
+}
+
+export const sarahLiveExecutor = new SarahLiveExecutor();
