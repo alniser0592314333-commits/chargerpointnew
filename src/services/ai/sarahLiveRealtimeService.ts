@@ -250,9 +250,15 @@ export class SarahLiveRealtimeClient {
       } else if (name === "sarah_live_ui_action") {
         const action = typeof args.action === "string" ? args.action : "";
         const expectedVisibleText = typeof args.expected_visible_text === "string" ? args.expected_visible_text.trim() : "";
-        if (!expectedVisibleText) throw new Error("SARAH_LIVE_EXPECTED_STATE_REQUIRED");
+        const beforeAction = await sarahLiveControl.observeScreen();
+        if (!expectedVisibleText && (action === "home" || action === "recents")) {
+          throw new Error("SARAH_LIVE_EXPECTED_STATE_REQUIRED_FOR_NAVIGATION");
+        }
         let step: SarahLiveStep;
-        const common = { id: crypto.randomUUID(), expected: { containsText: expectedVisibleText } };
+        const expected = expectedVisibleText
+          ? { containsText: expectedVisibleText }
+          : { packageName: beforeAction.packageName };
+        const common = { id: crypto.randomUUID(), expected };
         switch (action) {
           case "tap_text": {
             const label = typeof args.target_text === "string" ? args.target_text.trim() : "";
