@@ -5,6 +5,8 @@ import android.accessibilityservice.AccessibilityServiceInfo;
 import android.content.Context;
 import android.graphics.PixelFormat;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.hardware.HardwareBuffer;
 import android.os.Build;
 import android.util.Base64;
@@ -36,6 +38,7 @@ public class SarahLiveAccessibilityService extends AccessibilityService {
     private WindowManager.LayoutParams orbParams;
     private String activeScope = "APP_ONLY";
     private long lastWindowChangeAt = 0L;
+    private static final java.util.regex.Pattern SENSITIVE_SCREEN_HINT = java.util.regex.Pattern.compile("(?:password|passwd|passcode|otp|verification|one.?time|pin|bin|secret|token|recovery|كلمة.?المرور|رمز.?التحقق|رمز.?الدخول|الرقم.?السري|رمز.?الاستعادة)", java.util.regex.Pattern.CASE_INSENSITIVE);
 
     @Override public void onServiceConnected() {
         super.onServiceConnected();
@@ -123,6 +126,8 @@ public class SarahLiveAccessibilityService extends AccessibilityService {
             appBounds = bounds;
         }
         final Rect cropBounds = appBounds;
+        final List<Rect> sensitiveBounds = new ArrayList<>();
+        collectSensitiveBounds(activeRoot, sensitiveBounds, 0);
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             call.reject("التقاط الشاشة يتطلب Android 11 أو أحدث.");
             return;
@@ -132,6 +137,7 @@ public class SarahLiveAccessibilityService extends AccessibilityService {
                 HardwareBuffer hardwareBuffer = screenshot.getHardwareBuffer();
                 Bitmap wrapped = null;
                 Bitmap cropped = null;
+                Bitmap masked = null;
                 Bitmap scaled = null;
                 try {
                     wrapped = Bitmap.wrapHardwareBuffer(hardwareBuffer, screenshot.getColorSpace());
@@ -145,6 +151,23 @@ public class SarahLiveAccessibilityService extends AccessibilityService {
                         if (right <= left || bottom <= top) throw new IllegalStateException("SCREENSHOT_CROP_INVALID");
                         cropped = Bitmap.createBitmap(wrapped, left, top, right - left, bottom - top);
                         source = cropped;
+                    }
+                    if (!sensitiveBounds.isEmpty()) {
+                        masked = source.copy(Bitmap.Config.ARGB_8888, true);
+                        if (masked == null) throw new IllegalStateException("SCREENSHOT_MASK_BITMAP_UNAVAILABLE");
+                        Canvas canvas = new Canvas(masked);
+                        Paint maskPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                        maskPaint.setColor(0xFF101010);
+                        for (Rect rawBounds : sensitiveBounds) {
+                            Rect mask = new Rect(rawBounds);
+                            if (cropBounds != null) mask.offset(-cropBounds.left, -cropBounds.top);
+                            mask.left = Math.max(0, mask.left);
+                            mask.top = Math.max(0, mask.top);
+                            mask.right = Math.min(masked.getWidth(), mask.right);
+                            mask.bottom = Math.min(masked.getHeight(), mask.bottom);
+                            if (mask.width() > 0 && mask.height() > 0) canvas.drawRect(mask, maskPaint);
+                        }
+                        source = masked;
                     }
                     int maxWidth = 640;
                     float scale = Math.min(1f, (float) maxWidth / source.getWidth());
@@ -164,7 +187,8 @@ public class SarahLiveAccessibilityService extends AccessibilityService {
                 } catch (Exception error) {
                     call.reject("تعذر تجهيز صورة الشاشة.");
                 } finally {
-                    if (scaled != null && scaled != cropped && scaled != wrapped) scaled.recycle();
+                    if (scaled != null && scaled != masked && scaled != cropped && scaled != wrapped) scaled.recycle();
+                    if (masked != null && masked != cropped && masked != wrapped) masked.recycle();
                     if (cropped != null && cropped != wrapped) cropped.recycle();
                     if (wrapped != null) wrapped.recycle();
                     hardwareBuffer.close();
@@ -195,6 +219,24 @@ public class SarahLiveAccessibilityService extends AccessibilityService {
         result.put("observedAt", System.currentTimeMillis());
         result.put("windowChangedAt", lastWindowChangeAt);
         return result;
+    }
+
+    private void collectSensitiveBounds(AccessibilityNodeInfo node, List<Rect> out, int depth) {
+        if (node == null || out.size() >= 80 || depth > 18) return;
+        try {
+            CharSequence text = node.getText();
+            CharSequence desc = node.getContentDescription();
+            String viewId = node.getViewIdResourceName() == null ? "" : node.getViewIdResourceName();
+            String hints = viewId + " " + (text == null ? "" : text.toString()) + " " + (desc == null ? "" : desc.toString());
+            if (node.isVisibleToUser() && (node.isPassword() || node.isEditable() || SENSITIVE_SCREEN_HINT.matcher(hints).find())) {
+                Rect bounds = new Rect();
+                node.getBoundsInScreen(bounds);
+                if (bounds.width() > 0 && bounds.height() > 0) out.add(bounds);
+            }
+            for (int index = 0; index < node.getChildCount() && out.size() < 80; index++) {
+                collectSensitiveBounds(node.getChild(index), out, depth + 1);
+            }
+        } catch (Exception ignored) { }
     }
 
     private void collect(AccessibilityNodeInfo node, JSONArray out, int depth) {
