@@ -159,20 +159,28 @@ RESET ROLE;
 -- Rotation must keep one Vault entry and deletion must remove it.
 SET ROLE service_role;
 SELECT set_config('request.jwt.claim.role', 'service_role', false);
-DO $rotation$
-DECLARE v_secret_count integer; v_result jsonb;
+DO $rotation_secret$
+DECLARE v_result jsonb;
 BEGIN
   v_result := public.sarah_live_get_provider_secret();
   IF v_result->>'api_key' <> 'gemini-live-rotated-key-012345678901234567890123' THEN
     RAISE EXCEPTION 'Sarah Live Vault key rotation failed';
   END IF;
+END;
+$rotation_secret$;
+RESET ROLE;
+
+-- Inspect Vault row count only as the disposable fixture's database owner;
+-- service_role intentionally has no direct SELECT privilege on vault.secrets.
+DO $rotation_count$
+DECLARE v_secret_count integer;
+BEGIN
   SELECT count(*) INTO v_secret_count FROM vault.secrets WHERE name = 'sarah-live-gemini-api-key';
   IF v_secret_count <> 1 THEN
     RAISE EXCEPTION 'Expected exactly one Sarah Live Vault secret after rotation, got %', v_secret_count;
   END IF;
 END;
-$rotation$;
-RESET ROLE;
+$rotation_count$;
 
 SET ROLE authenticated;
 SELECT set_config('request.jwt.claim.role', 'authenticated', false);
