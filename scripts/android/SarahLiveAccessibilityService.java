@@ -48,10 +48,12 @@ public class SarahLiveAccessibilityService extends AccessibilityService {
     }
 
     @Override public void onInterrupt() {
+        getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("session_active", false).apply();
         stopControlSession();
     }
 
     @Override public void onDestroy() {
+        getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("session_active", false).apply();
         stopControlSession();
         if (instance == this) instance = null;
         super.onDestroy();
