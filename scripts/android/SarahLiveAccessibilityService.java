@@ -191,17 +191,21 @@ public class SarahLiveAccessibilityService extends AccessibilityService {
         List<AccessibilityNodeInfo> nodes = new ArrayList<>();
         findScrollable(root, nodes);
         if (nodes.isEmpty()) return ActionResult.fail("لا توجد منطقة قابلة للتمرير.");
+        if (nodes.size() != 1) return ActionResult.fail("وجدت أكثر من منطقة قابلة للتمرير؛ يلزم تحديد المنطقة أولاً.");
         int action = "forward".equals(direction) ? AccessibilityNodeInfo.ACTION_SCROLL_FORWARD : AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD;
         return nodes.get(0).performAction(action) ? ActionResult.ok() : ActionResult.fail("تعذر تمرير الشاشة.");
     }
 
     private void findScrollable(AccessibilityNodeInfo node, List<AccessibilityNodeInfo> matches) {
-        if (node == null || !matches.isEmpty()) return;
-        if (node.isVisibleToUser() && node.isEnabled() && node.isScrollable()) { matches.add(node); return; }
-        for (int i = 0; i < node.getChildCount() && matches.isEmpty(); i++) findScrollable(node.getChild(i), matches);
+        if (node == null) return;
+        if (node.isVisibleToUser() && node.isEnabled() && node.isScrollable()) matches.add(node);
+        for (int i = 0; i < node.getChildCount(); i++) findScrollable(node.getChild(i), matches);
     }
 
     public boolean performNavigation(String action) {
+        // APP_ONLY may navigate within ChargerPointNew, but must never invoke
+        // Android launcher or Recents and thereby intentionally cross packages.
+        if ("APP_ONLY".equals(activeScope) && ("HOME".equals(action) || "RECENTS".equals(action))) return false;
         if ("BACK".equals(action)) return performGlobalAction(GLOBAL_ACTION_BACK);
         if ("HOME".equals(action)) return performGlobalAction(GLOBAL_ACTION_HOME);
         if ("RECENTS".equals(action)) return performGlobalAction(GLOBAL_ACTION_RECENTS);
