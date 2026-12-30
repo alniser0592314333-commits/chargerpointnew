@@ -44,7 +44,7 @@ Deno.serve(async (request: Request) => {
   const serviceKey = Deno.env.get("auth_supabase_secret_key") || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY") || Deno.env.get("SUPABASE_PUBLISHABLE_KEY") || "";
   if (!url || !serviceKey || !anonKey) return respond(503, { ok: false, error: "SERVICE_UNAVAILABLE" });
-  const bearer = request.headers.get("authorization")?.replace(/^Bearer\\s+/i, "").trim() || "";
+  const bearer = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim() || "";
   if (!bearer || bearer === anonKey) return respond(401, { ok: false, error: "ADMIN_SESSION_UNAVAILABLE" });
   let raw: Uint8Array | null;
   try { raw = await readBoundedRequestBody(request, 4096); } catch { return respond(400, { ok: false, error: "INVALID_REQUEST_BODY" }); }
@@ -61,7 +61,7 @@ Deno.serve(async (request: Request) => {
     return respond(401, { ok: false, error: "ADMIN_SESSION_UNAVAILABLE" });
   }
   const permissions = Array.isArray(profile.permissions) ? profile.permissions : [];
-  const role = String(profile.role || "").trim().toUpperCase().replace(/\\s+/g, "_");
+  const role = String(profile.role || "").trim().toUpperCase().replace(/\s+/g, "_");
   if (role !== "SUPER_ADMIN" && !permissions.includes("ai:use")) return respond(403, { ok: false, error: "AI_USE_PERMISSION_REQUIRED" });
 
   const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
