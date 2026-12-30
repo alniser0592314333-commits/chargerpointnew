@@ -3,7 +3,7 @@ import { ChevronDown, ChevronUp, ReceiptText } from 'lucide-react';
 import { useI18n } from '../../i18n/i18nContext';
 import { PaymentAllocationEntity, PaymentEntity, CustomerEntity } from '../../domain/models';
 import { localDb } from '../../infrastructure/localDb/localDb';
-import { useStoreSubscription } from './dayOrdersStore';
+import { ensureStoreHydrated, useStoreSubscription } from './dayOrdersStore';
 
 interface PaymentHistoryRow extends PaymentEntity {
   customerName: string;
@@ -40,11 +40,13 @@ export const FinancialPaymentHistoryPage: React.FC<{ onBack?: () => void }> = ({
     let active = true;
     setLoading(true);
     setError('');
-    void Promise.all([
-      localDb.list<PaymentEntity>('payments'),
-      localDb.list<CustomerEntity>('customers'),
-      localDb.list<PaymentAllocationEntity>('paymentAllocations'),
-    ]).then(([payments, customers, allocations]) => {
+    void (async () => {
+      await ensureStoreHydrated();
+      const [payments, customers, allocations] = await Promise.all([
+        localDb.list<PaymentEntity>('payments'),
+        localDb.list<CustomerEntity>('customers'),
+        localDb.list<PaymentAllocationEntity>('paymentAllocations'),
+      ]);
       if (!active) return;
       const customerNames = new Map(customers.map((customer) => [customer.id, customer.name]));
       const allocationsByPayment = new Map<string, PaymentAllocationEntity[]>();
@@ -62,7 +64,7 @@ export const FinancialPaymentHistoryPage: React.FC<{ onBack?: () => void }> = ({
         return timeDifference || a.id.localeCompare(b.id);
       });
       setRows(result);
-    }).catch((loadError) => {
+    })().catch((loadError) => {
       console.error('Failed to load complete payment history:', loadError);
       if (active) setError(isAr ? 'تعذّر تحميل سجل الدفعات. حاول تحديث الصفحة.' : 'Could not load payment history. Try refreshing the page.');
     }).finally(() => {
