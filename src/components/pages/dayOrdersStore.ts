@@ -5416,7 +5416,10 @@ export interface UICustomerFinancialItem {
   id: string;
   eventType: string;
   amountMinor: number;
+  /** Customer balance immediately before this immutable ledger event. */
+  preBalanceMinor: number;
   postBalanceMinor: number;
+  referenceId?: string;
   createdAt: string;
   /** Business date inherited from the linked order, not ledger event time. */
   businessDate?: string;
@@ -5694,7 +5697,9 @@ export const getCustomerFinancialHistory = async (
       id: ev.id || `ledger-${ev.createdAt}-${items.length}`,
       eventType: ev.eventType,
       amountMinor: ev.amountMinor,
+      preBalanceMinor: runningBalance - ev.amountMinor,
       postBalanceMinor: runningBalance,
+      referenceId: ev.referenceId,
       createdAt: ev.createdAt,
       ...(ev.orderId && effectiveOrdersMap.get(ev.orderId)
         ? { businessDate: getCanonicalDayKey(effectiveOrdersMap.get(ev.orderId)!.dayId) }
