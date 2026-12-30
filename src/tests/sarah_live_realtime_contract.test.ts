@@ -41,6 +41,9 @@ describe("Sarah Live isolated real-time channel", () => {
     expect(component).toContain("Sarah Live");
     expect(realtime).not.toContain("SarahVoiceCall");
     expect(realtime).not.toContain("onSendTranscript");
+    expect(realtime).toContain('from "@google/genai-live"');
+    const legacyVoice = read("../components/pages/SarahVoiceCall.tsx");
+    expect(legacyVoice).toContain('from "@google/genai"');
   });
 
   it("requires selected scope and verifies the expected screen state before UI actions", () => {
