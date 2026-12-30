@@ -24,7 +24,7 @@ describe("Sarah execution scope policy", () => {
     })).toMatchObject({ allowed: false, reason: "DEVICE_SCOPE_NOT_SELECTED" });
   });
 
-  it("requires Accessibility permission for device-wide control", () => {
+  it("allows app UI automation in APP_ONLY only with an active Accessibility session", () => {\n    expect(authorizeSarahExecutionTarget({ selectedScope: "APP_ONLY", target: "APP_UI", device: granted })).toMatchObject({ allowed: true, scope: "APP_ONLY" });\n    expect(authorizeSarahExecutionTarget({ selectedScope: "APP_ONLY", target: "APP_UI", device: { ...granted, controlSessionActive: false } })).toMatchObject({ allowed: false, reason: "DEVICE_CONTROL_SESSION_NOT_ACTIVE" });\n  });\n\n  it("requires Accessibility permission for device-wide control", () => {
     expect(authorizeSarahExecutionTarget({
       selectedScope: "DEVICE_WIDE",
       target: "ANDROID_DEVICE",
