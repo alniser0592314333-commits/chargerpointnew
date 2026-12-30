@@ -111,12 +111,13 @@ export class SarahLiveRealtimeClient {
       audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       video: false,
     });
-    this.clientAi = new GoogleGenAI({ apiKey: payload.authToken, apiVersion: "v1beta" });
+    const clientAi = new GoogleGenAI({ apiKey: payload.authToken, apiVersion: "v1beta" });
+    this.clientAi = clientAi;
     this.interactionId = payload.interactionId;
     const transport = new InteractionWebRTCTransport({ mediaStream: this.mediaStream, audioElement });
     this.transport = transport;
     try {
-      this.session = await this.clientAi.interactions.connect(
+      this.session = await clientAi.interactions.connect(
         this.interactionId,
         { transport, api_version: "v1beta" },
         { timeout_ms: 30000 },
