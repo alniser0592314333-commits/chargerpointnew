@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Activity, Eye, EyeOff, Mic, MicOff, PhoneOff, Send, X } from "lucide-react";
 import { sarahLiveControl } from "../../services/sarahLiveControl";
-import { createSarahLiveRealtimeClient, type SarahLiveRealtimeConnection } from "../../services/ai/sarahLiveRealtimeService";
+import type { SarahLiveRealtimeConnection } from "../../services/ai/sarahLiveRealtimeService";
 
 type LiveLine = { id: string; source: "user" | "sarah"; text: string };
 
@@ -15,7 +15,6 @@ export const SarahLiveFloatingAssistant: React.FC = () => {
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const audioRef = useRef<HTMLAudioElement>(null);
-  const clientRef = useRef<ReturnType<typeof createSarahLiveRealtimeClient> | null>(null);
   const connectionRef = useRef<SarahLiveRealtimeConnection | null>(null);
 
   const addLine = useCallback((source: "user" | "sarah", text: string) => {
@@ -27,7 +26,6 @@ export const SarahLiveFloatingAssistant: React.FC = () => {
     try {
       await connectionRef.current?.stop();
       connectionRef.current = null;
-      clientRef.current = null;
       setStatus("disconnected");
       setMuted(false);
     } finally {
@@ -44,8 +42,8 @@ export const SarahLiveFloatingAssistant: React.FC = () => {
       if (!controlStatus.sessionActive || !controlStatus.accessibilityEnabled) {
         throw new Error("فعّل جلسة التحكم من إعدادات Sarah Live أولاً.");
       }
+      const { createSarahLiveRealtimeClient } = await import("../../services/ai/sarahLiveRealtimeService");
       const client = createSarahLiveRealtimeClient();
-      clientRef.current = client;
       const connection = await client.connect(audioRef.current, {
         onState: (next, message) => { setStatus(next); if (message) setDetail(message); },
         onTranscript: (source, text) => addLine(source, text),
@@ -60,7 +58,6 @@ export const SarahLiveFloatingAssistant: React.FC = () => {
     } catch (error) {
       setStatus("error");
       setDetail(error instanceof Error ? error.message : "تعذر بدء الاتصال المباشر.");
-      clientRef.current = null;
     } finally {
       setBusy(false);
     }
