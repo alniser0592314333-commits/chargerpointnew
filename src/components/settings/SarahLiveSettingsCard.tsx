@@ -219,7 +219,7 @@ export const SarahLiveSettingsCard: React.FC<{ locale: "ar" | "en" }> = ({ local
           {status?.serviceConnected ? <CheckCircle2 className="w-4 h-4 text-emerald-600" /> : <AlertTriangle className="w-4 h-4 text-amber-600" />}
           {ar ? "اتصال محرك التحكم" : "Control engine"}: {status?.serviceConnected ? (ar ? "متصل" : "Connected") : (ar ? "غير متصل" : "Disconnected")}
         </div>
-        <p className="text-gray-500 dark:text-[#8eb698]">{ar ? "التقاط الشاشة المرئي سيطلب موافقة Android بشكل منفصل عند تفعيله. الميكروفون لن يعمل إلا بعد بدء جلسة صوتية واضحة." : "Screen capture requires a separate Android consent. The microphone only starts with an explicit voice session."}</p>
+        <p className="text-gray-500 dark:text-[#8eb698]">{ar ? "مشاركة الشاشة تعتمد على تفعيل خدمة إمكانية الوصول، ولا تبدأ إلا عند ضغط زر المشاركة. الميكروفون لن يعمل إلا بعد بدء جلسة صوتية واضحة." : "Screen sharing uses the enabled Accessibility service and starts only when you tap the share button. The microphone only starts with an explicit voice session."}</p>
       </div>
 
       {orbPanelOpen && <div className="rounded-xl border border-emerald-300 dark:border-[#24554b] bg-emerald-50/60 dark:bg-[#071f1b] p-3 space-y-3">
