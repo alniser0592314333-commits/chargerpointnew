@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Activity, AlertTriangle, CheckCircle2, CircleStop, Eye, Mic, Smartphone } from "lucide-react";
 import { Button } from "../ui/Button";
 import { sarahLiveControl, type SarahLiveObservation, type SarahLiveScope, type SarahLiveStatus } from "../../services/sarahLiveControl";
+import { sarahLiveSettingsService, type SarahLiveProviderConfig } from "../../services/ai/sarahLiveSettingsService";
 
 export const SarahLiveSettingsCard: React.FC<{ locale: "ar" | "en" }> = ({ locale }) => {
   const ar = locale === "ar";
@@ -13,11 +14,57 @@ export const SarahLiveSettingsCard: React.FC<{ locale: "ar" | "en" }> = ({ local
   const [accessibilityDisclosureAccepted, setAccessibilityDisclosureAccepted] = useState(false);
   const [orbPanelOpen, setOrbPanelOpen] = useState(false);
   const [observation, setObservation] = useState<SarahLiveObservation | null>(null);
+  const [providerConfig, setProviderConfig] = useState<SarahLiveProviderConfig | null>(null);
+  const [liveApiKey, setLiveApiKey] = useState("");
+  const [providerBusy, setProviderBusy] = useState(false);
+  const [providerError, setProviderError] = useState("");
+  const [providerNotice, setProviderNotice] = useState("");
   const refresh = useCallback(async () => {
     try { const current = await sarahLiveControl.getStatus(); setStatus(current); setScope(current.scope); } catch { setStatus(null); }
   }, []);
 
   useEffect(() => { void refresh(); }, [refresh]);
+
+  const refreshProvider = useCallback(async () => {
+    try { setProviderConfig(await sarahLiveSettingsService.read()); }
+    catch (cause) { setProviderError(cause instanceof Error ? cause.message : "SARAH_LIVE_SETTINGS_FAILED"); }
+  }, []);
+  useEffect(() => { void refreshProvider(); }, [refreshProvider]);
+
+  const saveLiveApi = async () => {
+    if (!liveApiKey.trim() && !providerConfig?.hasApiKey) {
+      setProviderError(ar ? "أدخل مفتاح Gemini Live API أولاً." : "Enter a Gemini Live API key first.");
+      return;
+    }
+    setProviderBusy(true); setProviderError(""); setProviderNotice("");
+    try {
+      await sarahLiveSettingsService.save(liveApiKey.trim() || undefined);
+      setLiveApiKey("");
+      await refreshProvider();
+      setProviderNotice(ar ? "تم حفظ مفتاح Sarah Live بشكل مشفر في الخادم. اختبر الاتصال قبل التفعيل." : "Sarah Live key saved securely on the server. Test the connection before enabling it.");
+    } catch (cause) { setProviderError(cause instanceof Error ? cause.message : "SARAH_LIVE_CONFIG_SAVE_FAILED"); }
+    finally { setProviderBusy(false); }
+  };
+  const testLiveApi = async () => {
+    setProviderBusy(true); setProviderError(""); setProviderNotice("");
+    try {
+      await sarahLiveSettingsService.test();
+      await refreshProvider();
+      setProviderNotice(ar ? "اتصال Gemini Live API ناجح." : "Gemini Live API connection succeeded.");
+    } catch (cause) {
+      setProviderError(cause instanceof Error ? cause.message : "SARAH_LIVE_PROVIDER_UNAVAILABLE");
+      await refreshProvider();
+    } finally { setProviderBusy(false); }
+  };
+  const toggleLiveApi = async (enabled: boolean) => {
+    setProviderBusy(true); setProviderError(""); setProviderNotice("");
+    try {
+      await sarahLiveSettingsService.setEnabled(enabled);
+      await refreshProvider();
+      setProviderNotice(enabled ? (ar ? "تم تفعيل مزود Sarah Live." : "Sarah Live provider enabled.") : (ar ? "تم إيقاف مزود Sarah Live." : "Sarah Live provider disabled."));
+    } catch (cause) { setProviderError(cause instanceof Error ? cause.message : "SARAH_LIVE_TEST_REQUIRED"); }
+    finally { setProviderBusy(false); }
+  };
 
   useEffect(() => {
     if (!sarahLiveControl.isNative()) return;
@@ -110,6 +157,34 @@ export const SarahLiveSettingsCard: React.FC<{ locale: "ar" | "en" }> = ({ local
           <p className="text-xs text-gray-500 dark:text-[#8eb698]">{ar ? "تحكم مباشر تفاعلي — مستقل عن عقل سارة الحالي" : "Live interactive control — separate from Sarah's current agent"}</p>
         </div>
         {status?.sessionActive && <span className="rounded-full bg-emerald-100 dark:bg-emerald-900/30 px-2 py-1 text-[10px] font-bold text-emerald-800 dark:text-emerald-200">{ar ? "جلسة نشطة" : "Active"}</span>}
+      </div>
+
+      <div className="rounded-xl border border-sky-200 dark:border-[#17443c] bg-sky-50/50 dark:bg-[#071f1b] p-3 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <div className="text-sm font-bold text-gray-900 dark:text-[#daf1de]">{ar ? "مزود الصوت والرؤية المباشر — Sarah Live" : "Sarah Live real-time voice & vision provider"}</div>
+            <p className="mt-1 text-[11px] leading-5 text-gray-600 dark:text-[#8eb698]">{ar ? "مفتاح مستقل واحد لـ Gemini Live. الصوت والنص والأدوات والصورة ضمن جلسة مباشرة واحدة؛ لا يستخدم مفاتيح STT أو TTS المنفصلة." : "One dedicated Gemini Live key for live audio, text, tools and vision. It does not use the separate STT or TTS keys."}</p>
+          </div>
+          {providerConfig?.enabled && <span className="rounded-full bg-emerald-100 dark:bg-emerald-900/30 px-2 py-1 text-[10px] font-bold text-emerald-800 dark:text-emerald-200">{ar ? "مفعّل" : "Enabled"}</span>}
+        </div>
+        <div className="text-xs text-gray-600 dark:text-[#8eb698]">{ar ? "المزود: Google Gemini Live 1 · النموذج: gemini-live-1 · الاتصال: WebRTC مباشر" : "Provider: Google Gemini Live 1 · Model: gemini-live-1 · Transport: direct WebRTC"}</div>
+        <label className="block space-y-1">
+          <span className="text-xs font-semibold text-gray-700 dark:text-[#daf1de]">{ar ? "مفتاح API الخاص بسارة لايف" : "Sarah Live API key"}</span>
+          <input type="password" autoComplete="off" value={liveApiKey} onChange={(event) => setLiveApiKey(event.target.value)} placeholder={providerConfig?.hasApiKey ? (ar ? "مفتاح محفوظ — اكتب مفتاحاً جديداً للاستبدال" : "Key saved — enter a new key to replace it") : "AIza…"} className="w-full rounded-lg border border-gray-300 dark:border-[#24554b] bg-white dark:bg-[#0b3029] px-3 py-2 text-sm text-gray-900 dark:text-[#daf1de]" />
+        </label>
+        <div className="flex flex-wrap items-center gap-2 text-[11px] text-gray-600 dark:text-[#8eb698]">
+          <span>{ar ? "حالة المفتاح:" : "Key:"} {providerConfig?.hasApiKey ? (ar ? "محفوظ بالخادم" : "Stored on server") : (ar ? "غير مضاف" : "Not configured")}</span>
+          <span>·</span>
+          <span>{ar ? "اختبار الاتصال:" : "Connection test:"} {providerConfig?.lastTestStatus === "connected" ? (ar ? "ناجح" : "Passed") : providerConfig?.lastTestStatus === "failed" ? (ar ? "فشل" : "Failed") : (ar ? "لم يُختبر" : "Not tested")}</span>
+        </div>
+        {providerError && <p role="alert" className="text-xs text-red-600 dark:text-red-300">{providerError}</p>}
+        {providerNotice && <p role="status" className="text-xs text-emerald-700 dark:text-emerald-300">{providerNotice}</p>}
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => void saveLiveApi()} disabled={providerBusy} className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">{ar ? "حفظ مفتاح Sarah Live" : "Save Sarah Live key"}</button>
+          <button type="button" onClick={() => void testLiveApi()} disabled={providerBusy || !providerConfig?.hasApiKey} className="rounded-lg border border-gray-300 dark:border-[#24554b] px-3 py-2 text-xs font-semibold text-gray-700 dark:text-[#daf1de] disabled:opacity-50">{ar ? "اختبار API" : "Test API"}</button>
+          <button type="button" onClick={() => void toggleLiveApi(!providerConfig?.enabled)} disabled={providerBusy || !providerConfig?.hasApiKey || (providerConfig?.lastTestStatus !== "connected" && !providerConfig?.enabled)} className="rounded-lg border border-gray-300 dark:border-[#24554b] px-3 py-2 text-xs font-semibold text-gray-700 dark:text-[#daf1de] disabled:opacity-50">{providerConfig?.enabled ? (ar ? "إيقاف المزود" : "Disable provider") : (ar ? "تفعيل المزود" : "Enable provider")}</button>
+        </div>
+        <p className="text-[10px] leading-5 text-gray-500 dark:text-[#8eb698]">{ar ? "المفتاح الأصلي لا يصل إلى الهاتف؛ يبقى في Vault على الخادم، والتطبيق يحصل على تصريح جلسة قصير العمر فقط." : "The master key never reaches the phone; it stays in server Vault and the app receives only a short-lived session credential."}</p>
       </div>
 
       <div className="space-y-2">
