@@ -4,6 +4,11 @@ import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.content.Context;
 import android.graphics.PixelFormat;
+import android.graphics.Bitmap;
+import android.hardware.HardwareBuffer;
+import android.os.Build;
+import android.util.Base64;
+import java.io.ByteArrayOutputStream;
 import android.graphics.Rect;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -93,6 +98,52 @@ public class SarahLiveAccessibilityService extends AccessibilityService {
 
     private boolean isPackageAllowed(String packageName) {
         return "DEVICE_WIDE".equals(activeScope) || getPackageName().equals(packageName);
+    }
+
+    public void captureScreen(PluginCall call) {
+        if (!isSessionActive()) {
+            call.reject("جلسة Sarah Live غير نشطة.");
+            return;
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            call.reject("التقاط الشاشة يتطلب Android 11 أو أحدث.");
+            return;
+        }
+        takeScreenshot(android.view.Display.DEFAULT_DISPLAY, getMainExecutor(), new TakeScreenshotCallback() {
+            @Override public void onSuccess(ScreenshotResult screenshot) {
+                HardwareBuffer hardwareBuffer = screenshot.getHardwareBuffer();
+                Bitmap wrapped = null;
+                Bitmap scaled = null;
+                try {
+                    wrapped = Bitmap.wrapHardwareBuffer(hardwareBuffer, screenshot.getColorSpace());
+                    if (wrapped == null) throw new IllegalStateException("SCREENSHOT_BITMAP_UNAVAILABLE");
+                    int maxWidth = 1280;
+                    float scale = Math.min(1f, (float) maxWidth / wrapped.getWidth());
+                    int width = Math.max(1, Math.round(wrapped.getWidth() * scale));
+                    int height = Math.max(1, Math.round(wrapped.getHeight() * scale));
+                    scaled = Bitmap.createScaledBitmap(wrapped, width, height, true);
+                    ByteArrayOutputStream output = new ByteArrayOutputStream();
+                    if (!scaled.compress(Bitmap.CompressFormat.JPEG, 62, output)) {
+                        throw new IllegalStateException("SCREENSHOT_ENCODE_FAILED");
+                    }
+                    JSObject result = new JSObject();
+                    result.put("mimeType", "image/jpeg");
+                    result.put("data", Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP));
+                    result.put("width", width);
+                    result.put("height", height);
+                    call.resolve(result);
+                } catch (Exception error) {
+                    call.reject("تعذر تجهيز صورة الشاشة.");
+                } finally {
+                    if (scaled != null && scaled != wrapped) scaled.recycle();
+                    if (wrapped != null) wrapped.recycle();
+                    hardwareBuffer.close();
+                }
+            }
+            @Override public void onFailure(int errorCode) {
+                call.reject("رفض Android التقاط الشاشة أو تعذر تنفيذه. رمز الخطأ: " + errorCode);
+            }
+        });
     }
 
     public JSObject observeScreen() {
