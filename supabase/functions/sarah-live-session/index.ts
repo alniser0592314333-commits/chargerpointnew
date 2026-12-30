@@ -32,7 +32,7 @@ const tools = [
         text: { type: "string", description: "نص عادي غير سري فقط لإدخاله في حقل غير حساس." },
         expected_visible_text: { type: "string", description: "نص واضح متوقع ظهوره بعد تنفيذ الفعل للتحقق من النتيجة." },
       },
-      required: ["action", "expected_visible_text"],
+      required: ["action"],
     },
   },
 ];
