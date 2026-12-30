@@ -28,7 +28,7 @@ type LiveSession = {
 
 export type SarahLiveRealtimeCallbacks = {
   onState?: (state: "connecting" | "listening" | "speaking" | "executing" | "disconnected" | "error", detail?: string) => void;
-  onTranscript?: (source: "user" | "sarah", text: string, final: boolean) => void;
+  onTranscript?: (source: "user" | "sarah", text: string, final: boolean, transcriptId: string) => void;
   onToolEvent?: (name: string, detail: string) => void;
   onError?: (error: string) => void;
   confirmSensitiveAction?: (step: SarahLiveStep) => Promise<boolean>;
@@ -208,20 +208,16 @@ export class SarahLiveRealtimeClient {
           const event = record(raw) as LiveWireEvent | null;
           if (!event || typeof event.event_type !== "string") continue;
           const type = event.event_type;
-          if (type === "output.transcript.delta" || type === "output.transcript") {
+          if (type === "output.transcript.start" || type === "output.transcript.delta" || type === "output.transcript.stop") {
+            const source = event.source === "user" ? "user" : event.source === "model" ? "sarah" : null;
+            const transcriptId = typeof event.transcript_id === "string" ? event.transcript_id : "";
             const delta = record(event.delta);
             const text = typeof event.text === "string" ? event.text
-              : typeof delta?.text === "string" ? delta.text
-              : typeof event.transcript === "string" ? event.transcript : "";
-            if (text) this.callbacks.onTranscript?.("sarah", text, type === "output.transcript");
-            this.callbacks.onState?.("speaking");
-          } else if (type === "input.transcript.delta" || type === "input.transcript") {
-            const delta = record(event.delta);
-            const text = typeof event.text === "string" ? event.text
-              : typeof delta?.text === "string" ? delta.text
-              : typeof event.transcript === "string" ? event.transcript : "";
-            if (text) this.callbacks.onTranscript?.("user", text, type === "input.transcript");
-            this.callbacks.onState?.("listening");
+              : typeof delta?.text === "string" ? delta.text : "";
+            if (source && transcriptId) {
+              this.callbacks.onTranscript?.(source, text, type === "output.transcript.stop", transcriptId);
+              this.callbacks.onState?.(source === "user" ? "listening" : "speaking");
+            }
           } else if (type === "function_call") {
             this.enqueueFunctionCall(event);
           } else if (type === "output.interrupted") {
