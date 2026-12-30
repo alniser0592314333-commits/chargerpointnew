@@ -28,6 +28,7 @@ export const SarahLiveFloatingAssistant: React.FC = () => {
       connectionRef.current = null;
       setStatus("disconnected");
       setMuted(false);
+      setScreenVisionOn(false);
     } finally {
       setBusy(false);
     }
