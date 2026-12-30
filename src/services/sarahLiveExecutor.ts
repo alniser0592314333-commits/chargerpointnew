@@ -152,17 +152,18 @@ export class SarahLiveExecutor {
           throw new Error("SENSITIVE_INPUT_MUST_NOT_ENTER_MODEL_PLAN");
         }
 
+        const currentStatus = await sarahLiveControl.getStatus();
         const before = await sarahLiveControl.observeScreen();
-        if (plan.scope === "APP_ONLY" && before.packageName !== "com.chargerpointnew.admin" &&
-            before.packageName !== "com.chargerpointnew.admin.debug") {
-          throw new Error("APP_ONLY_TARGET_OUTSIDE_CHARGERPOINT");
+        if (before.scope !== plan.scope) throw new Error("EXECUTION_SCOPE_CHANGED");
+        if (step.kind === "typeText" && before.elements.some((item) => item.focused && item.password)) {
+          throw new Error("SENSITIVE_FIELD_BLOCKED");
         }
         const decision = authorizeSarahExecutionTarget({
           selectedScope: plan.scope,
           target: plan.scope === "APP_ONLY" ? "APP_UI" : "ANDROID_DEVICE",
           device: {
-            accessibilityEnabled: status.accessibilityEnabled,
-            controlSessionActive: status.sessionActive,
+            accessibilityEnabled: currentStatus.accessibilityEnabled,
+            controlSessionActive: currentStatus.sessionActive,
             mediaProjectionActive: false,
           },
         });
