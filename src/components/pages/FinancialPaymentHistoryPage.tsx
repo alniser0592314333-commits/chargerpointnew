@@ -96,11 +96,11 @@ export const FinancialPaymentHistoryPage: React.FC<{ onBack?: () => void }> = ({
   const normalizeSearch = (value: string): string => value
     .toLocaleLowerCase()
     .normalize('NFD')
-    .replace(/[\\u0300-\\u036f\\u064B-\\u065F\\u0670]/g, '')
+    .replace(/[\u0300-\u036f\u064B-\u065F\u0670]/g, '')
     .replace(/[أإآٱ]/g, 'ا')
     .replace(/ى/g, 'ي')
     .replace(/ة/g, 'ه')
-    .replace(/\\s+/g, ' ')
+    .replace(/\s+/g, ' ')
     .trim();
 
   const filteredRows = useMemo(() => {
