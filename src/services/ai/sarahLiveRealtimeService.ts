@@ -1,0 +1,271 @@
+import { GoogleGenAI, InteractionWebRTCTransport } from "@google/genai";
+import { config } from "../../config/env";
+import { getFreshSupabaseAuthToken } from "../supabase/client";
+import { sarahLiveControl, type SarahLiveObservation } from "../sarahLiveControl";
+import { sarahLiveExecutor, type SarahLiveStep } from "../sarahLiveExecutor";
+
+type LiveWireEvent = {
+  event_type?: string;
+  status?: string;
+  text?: string;
+  delta?: unknown;
+  transcript?: string;
+  source?: string;
+  name?: string;
+  call_id?: string;
+  arguments?: unknown;
+  args?: unknown;
+  [key: string]: unknown;
+};
+
+type LiveSession = {
+  receive(): AsyncIterable<unknown>;
+  send(event: Record<string, unknown>): Promise<void>;
+  complete(): Promise<void>;
+  detach(): void;
+  transport: { setAudioEnabled(enabled: boolean): void };
+};
+
+export type SarahLiveRealtimeCallbacks = {
+  onState?: (state: "connecting" | "listening" | "speaking" | "executing" | "disconnected" | "error", detail?: string) => void;
+  onTranscript?: (source: "user" | "sarah", text: string, final: boolean) => void;
+  onToolEvent?: (name: string, detail: string) => void;
+  onError?: (error: string) => void;
+  confirmSensitiveAction?: (step: SarahLiveStep) => Promise<boolean>;
+};
+
+export type SarahLiveRealtimeConnection = {
+  stop(): Promise<void>;
+  setMuted(muted: boolean): void;
+  sendText(text: string): Promise<void>;
+  isConnected(): boolean;
+};
+
+const SESSION_URL = () => {
+  if (!config.supabaseUrl || !config.supabaseAnonKey) throw new Error("SUPABASE_NOT_CONFIGURED");
+  return `${config.supabaseUrl.replace(/\/+$/, "")}/functions/v1/sarah-live-session`;
+};
+
+const record = (value: unknown): Record<string, unknown> | null =>
+  value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+
+const safeObservationForModel = (observation: SarahLiveObservation) => ({
+  packageName: observation.packageName,
+  scope: observation.scope,
+  elements: observation.elements.slice(0, 100).map((item) => ({
+    index: item.index,
+    className: item.className,
+    text: item.password || item.editable ? "" : item.text.slice(0, 160),
+    description: item.description.slice(0, 120),
+    viewId: item.viewId.slice(0, 120),
+    clickable: item.clickable,
+    editable: item.editable,
+    enabled: item.enabled,
+    focused: item.focused,
+    password: item.password,
+    bounds: item.bounds,
+  })),
+});
+
+export class SarahLiveRealtimeClient {
+  private session: LiveSession | null = null;
+  private mediaStream: MediaStream | null = null;
+  private transport: InstanceType<typeof InteractionWebRTCTransport> | null = null;
+  private closed = false;
+  private processingTool = false;
+  private callbacks: SarahLiveRealtimeCallbacks = {};
+
+  async connect(audioElement: HTMLAudioElement, callbacks: SarahLiveRealtimeCallbacks = {}): Promise<SarahLiveRealtimeConnection> {
+    if (this.session) await this.stop();
+    this.callbacks = callbacks;
+    this.closed = false;
+    this.callbacks.onState?.("connecting", "تهيئة جلسة Gemini Live");
+
+    const auth = await getFreshSupabaseAuthToken();
+    if (!auth.token) throw new Error(auth.reason || "AUTH_SESSION_REQUIRED");
+    const response = await fetch(SESSION_URL(), {
+      method: "POST",
+      headers: {
+        apikey: config.supabaseAnonKey,
+        Authorization: `Bearer ${auth.token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({}),
+      cache: "no-store",
+    });
+    const payload = await response.json().catch(() => null) as Record<string, unknown> | null;
+    if (!response.ok || payload?.ok !== true || typeof payload.interactionId !== "string" || typeof payload.authToken !== "string") {
+      throw new Error(typeof payload?.error === "string" ? payload.error : "SARAH_LIVE_SESSION_CREATE_FAILED");
+    }
+
+    this.mediaStream = await navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      video: false,
+    });
+    const ai = new GoogleGenAI({ apiKey: payload.authToken, apiVersion: "v1beta" });
+    const transport = new InteractionWebRTCTransport({ mediaStream: this.mediaStream, audioElement });
+    this.transport = transport;
+    try {
+      this.session = await ai.interactions.connect(
+        payload.interactionId,
+        { transport, api_version: "v1beta" },
+        { timeout_ms: 30000 },
+      ) as unknown as LiveSession;
+    } catch (error) {
+      this.releaseMedia();
+      throw error;
+    }
+
+    this.callbacks.onState?.("listening", "اتصال صوتي مباشر جاهز");
+    void this.receiveLoop();
+    return {
+      stop: () => this.stop(),
+      setMuted: (muted) => this.session?.transport.setAudioEnabled(!muted),
+      sendText: (text) => this.sendText(text),
+      isConnected: () => Boolean(this.session && !this.closed),
+    };
+  }
+
+  async sendText(text: string): Promise<void> {
+    const clean = text.trim();
+    if (!clean || clean.length > 1200) return;
+    if (!this.session || this.closed) throw new Error("SARAH_LIVE_NOT_CONNECTED");
+    await this.session.send(clean);
+  }
+
+  async stop(): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
+    const session = this.session;
+    this.session = null;
+    try { if (session) await session.complete(); } catch { /* The media still must be released. */ }
+    this.releaseMedia();
+    this.callbacks.onState?.("disconnected");
+  }
+
+  private releaseMedia() {
+    this.mediaStream?.getTracks().forEach((track) => track.stop());
+    this.mediaStream = null;
+    this.transport = null;
+  }
+
+  private async receiveLoop() {
+    const session = this.session;
+    if (!session) return;
+    try {
+      for await (const raw of session.receive()) {
+        if (this.closed || this.session !== session) break;
+        const event = record(raw) as LiveWireEvent | null;
+        if (!event || typeof event.event_type !== "string") continue;
+        const type = event.event_type;
+        if (type === "output.transcript.delta" || type === "output.transcript") {
+          const delta = record(event.delta);
+          const text = typeof event.text === "string" ? event.text
+            : typeof delta?.text === "string" ? delta.text
+            : typeof event.transcript === "string" ? event.transcript : "";
+          if (text) this.callbacks.onTranscript?.("sarah", text, type === "output.transcript");
+          this.callbacks.onState?.("speaking");
+        } else if (type === "input.transcript.delta" || type === "input.transcript") {
+          const delta = record(event.delta);
+          const text = typeof event.text === "string" ? event.text
+            : typeof delta?.text === "string" ? delta.text
+            : typeof event.transcript === "string" ? event.transcript : "";
+          if (text) this.callbacks.onTranscript?.("user", text, type === "input.transcript");
+          this.callbacks.onState?.("listening");
+        } else if (type === "function_call") {
+          void this.handleFunctionCall(event);
+        } else if (type === "interaction.requires_reconnection") {
+          this.callbacks.onState?.("error", "انقطع مسار WebRTC ويحتاج إعادة اتصال.");
+          this.callbacks.onError?.("SARAH_LIVE_RECONNECTION_REQUIRED");
+          break;
+        } else if (type === "interaction.completed" || type === "interaction.cancelled" || type === "interaction.canceled") {
+          this.callbacks.onState?.("disconnected", type);
+          break;
+        } else if (type === "error") {
+          const error = record(event.error);
+          this.callbacks.onError?.(typeof error?.message === "string" ? error.message : "SARAH_LIVE_STREAM_ERROR");
+        }
+      }
+    } catch (error) {
+      if (!this.closed) {
+        const message = error instanceof Error ? error.message : "SARAH_LIVE_STREAM_ERROR";
+        this.callbacks.onState?.("error", message);
+        this.callbacks.onError?.(message);
+      }
+    }
+  }
+
+  private async handleFunctionCall(event: LiveWireEvent) {
+    if (this.processingTool || !this.session || this.closed) return;
+    const name = typeof event.name === "string" ? event.name : "";
+    const callId = typeof event.call_id === "string" ? event.call_id : "";
+    const args = record(event.arguments ?? event.args) || {};
+    if (!name || !callId) return;
+    this.processingTool = true;
+    this.callbacks.onState?.("executing", name);
+    this.callbacks.onToolEvent?.(name, "بدأ تنفيذ طلب Sarah Live");
+    let result: Record<string, unknown>;
+    let isError = false;
+    try {
+      if (name === "sarah_live_observe_screen") {
+        const observation = await sarahLiveControl.observeScreen();
+        result = safeObservationForModel(observation);
+      } else if (name === "sarah_live_ui_action") {
+        const action = typeof args.action === "string" ? args.action : "";
+        const expectedVisibleText = typeof args.expected_visible_text === "string" ? args.expected_visible_text.trim() : "";
+        if (!expectedVisibleText) throw new Error("SARAH_LIVE_EXPECTED_STATE_REQUIRED");
+        let step: SarahLiveStep;
+        const common = { id: crypto.randomUUID(), expected: { containsText: expectedVisibleText } };
+        switch (action) {
+          case "tap_text": {
+            const label = typeof args.target_text === "string" ? args.target_text.trim() : "";
+            if (!label) throw new Error("SARAH_LIVE_TARGET_REQUIRED");
+            step = { ...common, kind: "tapText", label };
+            break;
+          }
+          case "type_text": {
+            const text = typeof args.text === "string" ? args.text : "";
+            if (!text || text.length > 500) throw new Error("SARAH_LIVE_TEXT_REQUIRED");
+            step = { ...common, kind: "typeText", text, sensitive: false };
+            break;
+          }
+          case "scroll_forward":
+          case "scroll_backward":
+            step = { ...common, kind: "scroll", direction: action === "scroll_forward" ? "forward" : "backward" };
+            break;
+          case "back":
+          case "home":
+          case "recents":
+            step = { ...common, kind: "navigate", action: action === "back" ? "BACK" : action === "home" ? "HOME" : "RECENTS" };
+            break;
+          default: throw new Error("SARAH_LIVE_ACTION_UNSUPPORTED");
+        }
+        await sarahLiveExecutor.execute(
+          { scope: (await sarahLiveControl.getStatus()).scope, steps: [step], maxDurationMs: 12000 },
+          (progress) => this.callbacks.onToolEvent?.(name, progress.message),
+          this.callbacks.confirmSensitiveAction,
+        );
+        result = { completed: true, verifiedBy: expectedVisibleText };
+      } else {
+        throw new Error("SARAH_LIVE_TOOL_NOT_ALLOWED");
+      }
+    } catch (error) {
+      isError = true;
+      result = { error: error instanceof Error ? error.message : "SARAH_LIVE_TOOL_FAILED" };
+    } finally {
+      this.processingTool = false;
+    }
+    if (this.session && !this.closed) {
+      await this.session.send({
+        event_type: "function_result",
+        call_id: callId,
+        name,
+        is_error: isError,
+        result,
+      }).catch(() => undefined);
+    }
+    this.callbacks.onState?.("listening");
+  }
+}
+
+export const createSarahLiveRealtimeClient = () => new SarahLiveRealtimeClient();
