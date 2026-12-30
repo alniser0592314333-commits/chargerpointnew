@@ -14,7 +14,6 @@ const paymentMethodLabel = (method: string, isAr: boolean): string => {
   const key = String(method || '').trim().toUpperCase();
   const labels: Record<string, [string, string]> = {
     CASH: ['نقدي', 'Cash'],
-    JAWwal_PAY: ['جوال باي', 'Jawwal Pay'],
     JAWAL_PAY: ['جوال باي', 'Jawwal Pay'],
     JAWALPAY: ['جوال باي', 'Jawwal Pay'],
     ALPAL_PAY: ['بال باي', 'Al Pal Pay'],
@@ -22,6 +21,7 @@ const paymentMethodLabel = (method: string, isAr: boolean): string => {
     BANK_TRANSFER: ['حوالة بنكية', 'Bank transfer'],
     TRANSFER: ['حوالة', 'Transfer'],
     GIFT: ['هدية', 'Gift'],
+    GIFT_PAYMENT: ['هدية', 'Gift'],
     BONUS: ['هدية', 'Gift'],
   };
   return labels[key]?.[isAr ? 0 : 1] || method || (isAr ? 'غير محدد' : 'Unspecified');
