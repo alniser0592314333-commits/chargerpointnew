@@ -3,12 +3,14 @@ import { ChevronDown, ChevronUp, ReceiptText, Search, X } from 'lucide-react';
 import { useI18n } from '../../i18n/i18nContext';
 import { FinancialLedgerEntity, PaymentAllocationEntity, PaymentEntity, CustomerEntity } from '../../domain/models';
 import { localDb } from '../../infrastructure/localDb/localDb';
-import { ensureStoreHydrated, useStoreSubscription } from './dayOrdersStore';
+import { ensureStoreHydrated, getCustomerFinancialHistory, UICustomerFinancialItem, useStoreSubscription } from './dayOrdersStore';
 
 interface PaymentHistoryRow extends PaymentEntity {
   customerName: string;
   allocations: PaymentAllocationEntity[];
   isBonus?: boolean;
+  preBalanceMinor?: number;
+  postBalanceMinor?: number;
 }
 
 const paymentMethodLabel = (method: string, isAr: boolean): string => {
@@ -50,6 +52,19 @@ export const FinancialPaymentHistoryPage: React.FC<{ onBack?: () => void }> = ({
         localDb.list<PaymentAllocationEntity>('paymentAllocations'),
         localDb.list<FinancialLedgerEntity>('financialLedger'),
       ]);
+      // Use the canonical customer ledger projection for historical balances.
+      // It includes accepted ledger rows and pending local-first ledger overlays.
+      const customerIds = Array.from(new Set([
+        ...payments.map((payment) => payment.customerId),
+        ...ledger.filter((event) => event.eventType === 'BONUS').map((event) => event.customerId),
+      ]));
+      const histories = await Promise.all(customerIds.map(async (customerId) => ({
+        customerId,
+        history: await getCustomerFinancialHistory(customerId, isAr ? 'ar' : 'en'),
+      })));
+      const historyByCustomer = new Map<string, UICustomerFinancialItem[]>(
+        histories.map(({ customerId, history }) => [customerId, history])
+      );
       if (!active) return;
       const customerNames = new Map(customers.map((customer) => [customer.id, customer.name]));
       const allocationsByPayment = new Map<string, PaymentAllocationEntity[]>();
@@ -62,6 +77,16 @@ export const FinancialPaymentHistoryPage: React.FC<{ onBack?: () => void }> = ({
         ...payment,
         customerName: customerNames.get(payment.customerId) || (isAr ? 'زبون غير معروف' : 'Unknown customer'),
         allocations: allocationsByPayment.get(payment.id) || [],
+        ...(() => {
+          const ledgerEvent = (historyByCustomer.get(payment.customerId) || []).find((event) =>
+            (event.referenceId === payment.id || event.id === payment.id) &&
+            ['PAYMENT', 'CREDIT_ADJUSTMENT'].includes(event.eventType)
+          );
+          return ledgerEvent ? {
+            preBalanceMinor: ledgerEvent.preBalanceMinor,
+            postBalanceMinor: ledgerEvent.postBalanceMinor,
+          } : {};
+        })(),
       }));
       // BONUS is a customer reward ledger event, not a PaymentEntity. Include it
       // in this unified history without changing or reclassifying the financial ledger.
@@ -79,6 +104,15 @@ export const FinancialPaymentHistoryPage: React.FC<{ onBack?: () => void }> = ({
           customerName: customerNames.get(event.customerId) || (isAr ? 'زبون غير معروف' : 'Unknown customer'),
           allocations: [],
           isBonus: true,
+          ...(() => {
+            const ledgerEvent = (historyByCustomer.get(event.customerId) || []).find((entry) =>
+              entry.id === event.id && entry.eventType === 'BONUS'
+            );
+            return ledgerEvent ? {
+              preBalanceMinor: ledgerEvent.preBalanceMinor,
+              postBalanceMinor: ledgerEvent.postBalanceMinor,
+            } : {};
+          })(),
         }));
       const result = [...paymentRows, ...bonusRows].sort((a, b) => {
         const timeDifference = new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
@@ -192,6 +226,8 @@ export const FinancialPaymentHistoryPage: React.FC<{ onBack?: () => void }> = ({
                     <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-[#8eb698]">{isAr ? 'المبلغ' : 'Amount'}</span><strong className="font-mono tabular-nums">{formatCurrency(payment.amountMinor)}</strong></div>
                     <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-[#8eb698]">{isAr ? 'نوع العملية' : 'Transaction type'}</span><strong>{payment.isBonus ? (isAr ? 'مكافأة / بونص' : 'Bonus reward') : paymentMethodLabel(payment.paymentMethod, isAr)}</strong></div>
                     <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-[#8eb698]">{isAr ? 'تاريخ ووقت التسجيل' : 'Recorded at'}</span><strong className="text-end">{displayDate(payment.createdAt)}</strong></div>
+                    <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-[#8eb698]">{isAr ? 'الرصيد قبل العملية' : 'Balance before transaction'}</span><strong className="font-mono tabular-nums">{payment.preBalanceMinor === undefined ? (isAr ? 'غير متاح' : 'Unavailable') : formatCurrency(payment.preBalanceMinor)}</strong></div>
+                    <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-[#8eb698]">{isAr ? 'الرصيد بعد العملية' : 'Balance after transaction'}</span><strong className="font-mono tabular-nums">{payment.postBalanceMinor === undefined ? (isAr ? 'غير متاح' : 'Unavailable') : formatCurrency(payment.postBalanceMinor)}</strong></div>
                     {payment.reference && <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-[#8eb698]">{isAr ? 'الملاحظات / المرجع' : 'Notes / reference'}</span><strong className="max-w-[65%] whitespace-pre-wrap break-words text-end">{payment.reference}</strong></div>}
                     <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-[#8eb698]">{isAr ? 'عدد التخصيصات' : 'Allocations'}</span><strong>{payment.allocations.length}</strong></div>
                     {payment.allocations.length > 0 && <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-[#8eb698]">{isAr ? 'المبلغ الموزع على الطلبات' : 'Amount allocated to orders'}</span><strong className="font-mono tabular-nums">{formatCurrency(allocatedMinor)}</strong></div>}
