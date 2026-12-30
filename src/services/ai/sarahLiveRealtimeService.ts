@@ -150,6 +150,7 @@ export class SarahLiveRealtimeClient {
   async stop(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
+    sarahLiveExecutor.cancel();
     this.stopScreenVision();
     const session = this.session;
     this.session = null;
