@@ -40,6 +40,7 @@ const MAX_DEADLINE_MS = 45000;
 const STABILITY_TIMEOUT_MS = 4000;
 const STABILITY_INTERVAL_MS = 250;
 const CONFIRMATION_LABEL = /(?:delete|remove|send|submit|pay|payment|purchase|transfer|approve|reject|confirm|حذف|إرسال|ارسال|دفع|شراء|تحويل|موافقة|رفض|تأكيد|تاكيد|مسح|نهائي)/i;
+const SENSITIVE_FIELD_PATTERN = /(?:password|passwd|passcode|otp|one.?time|verification.?code|pin|bin|secret|token|recovery.?code|كلمة.?المرور|رمز.?التحقق|رمز.?الدخول|الرقم.?السري|رمز.?الاستعادة|بن|كود.?التفعيل)/i;
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -174,7 +175,11 @@ export class SarahLiveExecutor {
         const currentStatus = await withDeadline(sarahLiveControl.getStatus(), deadline);
         const before = await withDeadline(sarahLiveControl.observeScreen(), deadline);
         if (before.scope !== plan.scope) throw new Error("EXECUTION_SCOPE_CHANGED");
-        if (step.kind === "typeText" && before.elements.some((item) => item.focused && item.password)) {
+        if (step.kind === "typeText" && before.elements.some((item) =>
+          item.focused && (item.password || SENSITIVE_FIELD_PATTERN.test(
+            [item.className, item.description, item.viewId].join(" "),
+          ))
+        )) {
           throw new Error("SENSITIVE_FIELD_BLOCKED");
         }
         const decision = authorizeSarahExecutionTarget({
