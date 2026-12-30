@@ -1,5 +1,5 @@
 export type SarahExecutionScope = "APP_ONLY" | "DEVICE_WIDE";
-export type SarahExecutionTarget = "APP_CAPABILITY" | "ANDROID_DEVICE";
+export type SarahExecutionTarget = "APP_CAPABILITY" | "APP_UI" | "ANDROID_DEVICE";
 
 export type SarahDevicePermissionState = {
   accessibilityEnabled: boolean;
@@ -39,7 +39,7 @@ export function authorizeSarahExecutionTarget(input: {
     return { allowed: true, scope: selectedScope, target };
   }
 
-  if (selectedScope !== "DEVICE_WIDE") {
+  if (target === "ANDROID_DEVICE" && selectedScope !== "DEVICE_WIDE") {
     return {
       allowed: false,
       scope: selectedScope,
