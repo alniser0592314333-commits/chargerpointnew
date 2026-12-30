@@ -1,4 +1,4 @@
-import { GoogleGenAI, InteractionWebRTCTransport } from "@google/genai";
+import { GoogleGenAI, InteractionWebRTCTransport } from "@google/genai-live";
 import { config } from "../../config/env";
 import { getFreshSupabaseAuthToken } from "../supabase/client";
 import { sarahLiveControl, type SarahLiveObservation } from "../sarahLiveControl";
