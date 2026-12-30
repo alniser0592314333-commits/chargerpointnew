@@ -106,7 +106,7 @@ export class SarahLiveExecutor {
       const current = await sarahLiveControl.observeScreen();
       const next = fingerprint(current);
       stableCount = next === previous ? stableCount + 1 : 0;
-      if (stableCount >= 2 && Date.now() - current.windowChangedAt >= 300) return current;
+      if (stableCount >= 2) return current;
       previous = next;
       await wait(STABILITY_INTERVAL_MS);
     }
