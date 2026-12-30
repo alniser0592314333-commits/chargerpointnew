@@ -1,0 +1,113 @@
+import React, { useCallback, useEffect, useState } from "react";
+import { Activity, AlertTriangle, CheckCircle2, CircleStop, Eye, Mic, Move, Smartphone } from "lucide-react";
+import { Button } from "../ui/Button";
+import { sarahLiveControl, type SarahLiveScope, type SarahLiveStatus } from "../../services/sarahLiveControl";
+
+export const SarahLiveSettingsCard: React.FC<{ locale: "ar" | "en" }> = ({ locale }) => {
+  const ar = locale === "ar";
+  const [scope, setScope] = useState<SarahLiveScope>("APP_ONLY");
+  const [status, setStatus] = useState<SarahLiveStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const refresh = useCallback(async () => {
+    try { setStatus(await sarahLiveControl.getStatus()); } catch { setStatus(null); }
+  }, []);
+
+  useEffect(() => { void refresh(); }, [refresh]);
+
+  const enable = async () => {
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const current = await sarahLiveControl.getStatus();
+      setStatus(current);
+      if (!current.accessibilityEnabled) {
+        await sarahLiveControl.openAccessibilitySettings();
+        setNotice(ar ? "فعّل Sarah Live من قائمة خدمات إمكانية الوصول، ثم ارجع لهذه الصفحة." : "Enable Sarah Live in Accessibility Services, then return here.");
+        return;
+      }
+      await sarahLiveControl.startSession(scope);
+      setNotice(ar ? "بدأت جلسة Sarah Live. الأيقونة العائمة أصبحت متاحة." : "Sarah Live session started. The floating orb is now available.");
+      await refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : (ar ? "تعذر بدء الجلسة." : "Could not start the session."));
+    } finally { setBusy(false); }
+  };
+
+  const stop = async () => {
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await sarahLiveControl.stopSession();
+      setNotice(ar ? "تم إيقاف جلسة التحكم." : "The control session has stopped.");
+      await refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : (ar ? "تعذر إيقاف الجلسة." : "Could not stop the session."));
+    } finally { setBusy(false); }
+  };
+
+  if (!sarahLiveControl.isNative()) {
+    return (
+      <div className="mt-5 rounded-2xl border border-gray-200 dark:border-[#17443c] p-4 space-y-2">
+        <div className="flex items-center gap-2 font-bold text-gray-900 dark:text-[#daf1de]"><Activity className="w-5 h-5 text-emerald-600" />Sarah Live</div>
+        <p className="text-sm text-gray-500 dark:text-[#8eb698]">{ar ? "التحكم المرئي والعائم متاح في نسخة Android APK فقط." : "Visual and floating control is available in the Android APK only."}</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-5 rounded-2xl border border-emerald-200 dark:border-[#17443c] bg-white dark:bg-[#08231e] p-4 space-y-4">
+      <div className="flex items-center gap-2">
+        <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-[#123832] flex items-center justify-center text-emerald-700 dark:text-[#8eb698]"><Activity className="w-5 h-5" /></div>
+        <div className="min-w-0 flex-1">
+          <h3 className="text-sm font-bold text-gray-900 dark:text-[#daf1de]">Sarah Live</h3>
+          <p className="text-xs text-gray-500 dark:text-[#8eb698]">{ar ? "تحكم مباشر تفاعلي — مستقل عن عقل سارة الحالي" : "Live interactive control — separate from Sarah's current agent"}</p>
+        </div>
+        {status?.sessionActive && <span className="rounded-full bg-emerald-100 dark:bg-emerald-900/30 px-2 py-1 text-[10px] font-bold text-emerald-800 dark:text-emerald-200">{ar ? "جلسة نشطة" : "Active"}</span>}
+      </div>
+
+      <div className="space-y-2">
+        <label className="flex items-start gap-3 rounded-xl border border-gray-200 dark:border-[#17443c] p-3 cursor-pointer">
+          <input type="radio" name="sarah-live-scope" checked={scope === "APP_ONLY"} onChange={() => setScope("APP_ONLY")} className="mt-1 accent-emerald-600" />
+          <span className="min-w-0 flex-1">
+            <span className="flex items-center gap-2 text-sm font-semibold text-gray-900 dark:text-[#daf1de]"><Smartphone className="w-4 h-4" />{ar ? "داخل نقطة الشحن فقط" : "ChargerPointNew only"}</span>
+            <span className="block mt-1 text-xs leading-5 text-gray-500 dark:text-[#8eb698]">{ar ? "يسمح لسارة بالتنقل والتفاعل مع واجهات التطبيق، ويمنعها النظام من التحكم بأي تطبيق آخر." : "Sarah can navigate and interact with ChargerPointNew, while native policy blocks other apps."}</span>
+          </span>
+        </label>
+        <label className="flex items-start gap-3 rounded-xl border border-gray-200 dark:border-[#17443c] p-3 cursor-pointer">
+          <input type="radio" name="sarah-live-scope" checked={scope === "DEVICE_WIDE"} onChange={() => setScope("DEVICE_WIDE")} className="mt-1 accent-emerald-600" />
+          <span className="min-w-0 flex-1">
+            <span className="flex items-center gap-2 text-sm font-semibold text-gray-900 dark:text-[#daf1de]"><Eye className="w-4 h-4" />{ar ? "الهاتف بالكامل" : "Entire phone"}</span>
+            <span className="block mt-1 text-xs leading-5 text-gray-500 dark:text-[#8eb698]">{ar ? "يسمح بالتفاعل مع التطبيقات الأخرى وواجهات Android ضمن صلاحيات النظام." : "Allows interaction with other apps and Android UI within system permissions."}</span>
+          </span>
+        </label>
+      </div>
+
+      <div className="rounded-xl bg-gray-50 dark:bg-[#071f1b] p-3 space-y-2 text-xs">
+        <div className="flex items-center gap-2 text-gray-700 dark:text-[#daf1de]">
+          {status?.accessibilityEnabled ? <CheckCircle2 className="w-4 h-4 text-emerald-600" /> : <AlertTriangle className="w-4 h-4 text-amber-600" />}
+          {ar ? "خدمة إمكانية الوصول" : "Accessibility service"}: {status?.accessibilityEnabled ? (ar ? "مفعّلة" : "Enabled") : (ar ? "غير مفعّلة" : "Not enabled")}
+        </div>
+        <div className="flex items-center gap-2 text-gray-700 dark:text-[#daf1de]">
+          {status?.serviceConnected ? <CheckCircle2 className="w-4 h-4 text-emerald-600" /> : <AlertTriangle className="w-4 h-4 text-amber-600" />}
+          {ar ? "اتصال محرك التحكم" : "Control engine"}: {status?.serviceConnected ? (ar ? "متصل" : "Connected") : (ar ? "غير متصل" : "Disconnected")}
+        </div>
+        <p className="text-gray-500 dark:text-[#8eb698]">{ar ? "التقاط الشاشة المرئي سيطلب موافقة Android بشكل منفصل عند تفعيله. الميكروفون لن يعمل إلا بعد بدء جلسة صوتية واضحة." : "Screen capture requires a separate Android consent. The microphone only starts with an explicit voice session."}</p>
+      </div>
+
+      {error && <p role="alert" className="text-xs text-red-600 dark:text-red-300">{error}</p>}
+      {notice && <p role="status" className="text-xs text-emerald-700 dark:text-emerald-300">{notice}</p>}
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" onClick={() => void enable()} isLoading={busy} disabled={busy || !!status?.sessionActive}>
+          <Mic className="w-4 h-4" />{ar ? "تفعيل وبدء Sarah Live" : "Enable & start Sarah Live"}
+        </Button>
+        <Button type="button" variant="outline" onClick={() => void stop()} isLoading={busy} disabled={busy || !status?.sessionActive}>
+          <CircleStop className="w-4 h-4" />{ar ? "إيقاف التحكم" : "Stop control"}
+        </Button>
+        <Button type="button" variant="outline" onClick={() => void refresh()} disabled={busy}>
+          {ar ? "تحديث الحالة" : "Refresh status"}
+        </Button>
+      </div>
+      <p className="text-[11px] leading-5 text-gray-500 dark:text-[#8eb698]">{ar ? "الأيقونة العائمة تظهر أثناء جلسة بدأتها أنت، ويمكنك إيقافها فوراً. لا يوجد استماع خفي أو تحكم تلقائي بعد إغلاق الجلسة." : "The floating orb appears only in a session you started. You can stop it immediately; there is no hidden listening or control after the session ends."}</p>
+    </div>
+  );
+};
