@@ -1827,6 +1827,15 @@ jobs:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/sarah_ai_add_item_to_existing_order.test.sql
 
+      - name: Apply dedicated Sarah Live Vault configuration migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261230103000_sarah_live_dedicated_provider.sql
+      - name: Verify Sarah Live Vault storage, rotation, permissions, enable gating, and deletion
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/sarah_live_provider_config.test.sql
+
   verify-sarah-order-batch-migration:
     name: Verify Sarah order batch RPC migration
     runs-on: ubuntu-latest
