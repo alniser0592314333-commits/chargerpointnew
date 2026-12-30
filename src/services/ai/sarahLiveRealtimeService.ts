@@ -76,12 +76,17 @@ export class SarahLiveRealtimeClient {
   private closed = false;
   private processingTool = false;
   private callbacks: SarahLiveRealtimeCallbacks = {};
+  private clientAi: GoogleGenAI | null = null;
+  private interactionId = "";
+  private audioElement: HTMLAudioElement | null = null;
+  private toolQueue: Promise<void> = Promise.resolve();
   private screenVisionTimer: ReturnType<typeof setInterval> | null = null;
   private screenCaptureInFlight = false;
 
   async connect(audioElement: HTMLAudioElement, callbacks: SarahLiveRealtimeCallbacks = {}): Promise<SarahLiveRealtimeConnection> {
     if (this.session) await this.stop();
     this.callbacks = callbacks;
+    this.audioElement = audioElement;
     this.closed = false;
     this.callbacks.onState?.("connecting", "تهيئة جلسة Gemini Live");
 
@@ -106,12 +111,13 @@ export class SarahLiveRealtimeClient {
       audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       video: false,
     });
-    const ai = new GoogleGenAI({ apiKey: payload.authToken, apiVersion: "v1beta" });
+    this.clientAi = new GoogleGenAI({ apiKey: payload.authToken, apiVersion: "v1beta" });
+    this.interactionId = payload.interactionId;
     const transport = new InteractionWebRTCTransport({ mediaStream: this.mediaStream, audioElement });
     this.transport = transport;
     try {
-      this.session = await ai.interactions.connect(
-        payload.interactionId,
+      this.session = await this.clientAi.interactions.connect(
+        this.interactionId,
         { transport, api_version: "v1beta" },
         { timeout_ms: 30000 },
       ) as unknown as LiveSession;
@@ -147,6 +153,9 @@ export class SarahLiveRealtimeClient {
     this.session = null;
     try { if (session) await session.complete(); } catch { /* The media still must be released. */ }
     this.releaseMedia();
+    this.clientAi = null;
+    this.interactionId = "";
+    this.audioElement = null;
     this.callbacks.onState?.("disconnected");
   }
 
@@ -210,11 +219,12 @@ export class SarahLiveRealtimeClient {
           if (text) this.callbacks.onTranscript?.("user", text, type === "input.transcript");
           this.callbacks.onState?.("listening");
         } else if (type === "function_call") {
-          void this.handleFunctionCall(event);
+          this.enqueueFunctionCall(event);
+        } else if (type === "output.interrupted") {
+          this.callbacks.onState?.("listening", "تمت مقاطعة رد سارة بسبب كلامك.");
         } else if (type === "interaction.requires_reconnection") {
-          this.callbacks.onState?.("error", "انقطع مسار WebRTC ويحتاج إعادة اتصال.");
-          this.callbacks.onError?.("SARAH_LIVE_RECONNECTION_REQUIRED");
-          break;
+          await this.reconnectWebRtcLeg();
+          continue;
         } else if (type === "interaction.completed" || type === "interaction.cancelled" || type === "interaction.canceled") {
           this.callbacks.onState?.("disconnected", type);
           break;
@@ -230,6 +240,34 @@ export class SarahLiveRealtimeClient {
         this.callbacks.onError?.(message);
       }
     }
+  }
+
+  private async reconnectWebRtcLeg() {
+    const previous = this.session;
+    if (!previous || !this.clientAi || !this.audioElement || !this.mediaStream || this.closed) return;
+    this.callbacks.onState?.("connecting", "إعادة ربط جلسة الصوت الحية...");
+    try {
+      previous.detach();
+      const transport = new InteractionWebRTCTransport({ mediaStream: this.mediaStream, audioElement: this.audioElement });
+      this.session = await this.clientAi.interactions.connect(
+        this.interactionId,
+        { transport, api_version: "v1beta" },
+        { timeout_ms: 30000 },
+      ) as unknown as LiveSession;
+      this.transport = transport;
+      this.callbacks.onState?.("listening", "عاد الاتصال الصوتي المباشر.");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "SARAH_LIVE_RECONNECTION_FAILED";
+      this.callbacks.onState?.("error", message);
+      this.callbacks.onError?.(message);
+      await this.stop();
+    }
+  }
+
+  private enqueueFunctionCall(event: LiveWireEvent) {
+    this.toolQueue = this.toolQueue
+      .then(() => this.handleFunctionCall(event))
+      .catch((error) => this.callbacks.onError?.(error instanceof Error ? error.message : "SARAH_LIVE_TOOL_QUEUE_FAILED"));
   }
 
   private async handleFunctionCall(event: LiveWireEvent) {
