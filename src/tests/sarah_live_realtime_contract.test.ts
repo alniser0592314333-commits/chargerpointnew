@@ -21,6 +21,8 @@ describe("Sarah Live isolated real-time channel", () => {
     expect(endpoint).toContain("/v1beta/interactions");
     expect(endpoint).toContain("/auth_tokens");
     expect(endpoint).toContain("SARAH_LIVE_PROVIDER_NOT_ENABLED");
+    expect(endpoint).toContain("replace(/^Bearer\\s+/i");
+    expect(endpoint).not.toContain("replace(/^Bearer\\\\s+/i");
     expect(endpoint).not.toContain("console.log(config.api_key");
   });
 
