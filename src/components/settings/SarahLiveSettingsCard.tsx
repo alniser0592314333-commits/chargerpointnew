@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Activity, AlertTriangle, CheckCircle2, CircleStop, Eye, Mic, Move, Smartphone } from "lucide-react";
+import { Activity, AlertTriangle, CheckCircle2, CircleStop, Eye, Mic, Smartphone } from "lucide-react";
 import { Button } from "../ui/Button";
 import { sarahLiveControl, type SarahLiveScope, type SarahLiveStatus } from "../../services/sarahLiveControl";
 
@@ -10,6 +10,7 @@ export const SarahLiveSettingsCard: React.FC<{ locale: "ar" | "en" }> = ({ local
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [accessibilityDisclosureAccepted, setAccessibilityDisclosureAccepted] = useState(false);
   const refresh = useCallback(async () => {
     try { setStatus(await sarahLiveControl.getStatus()); } catch { setStatus(null); }
   }, []);
@@ -19,6 +20,10 @@ export const SarahLiveSettingsCard: React.FC<{ locale: "ar" | "en" }> = ({ local
   const enable = async () => {
     setBusy(true); setError(""); setNotice("");
     try {
+      if (!accessibilityDisclosureAccepted) {
+        setError(ar ? "قبل المتابعة، لازم توافق إن خدمة إمكانية الوصول قد تقرأ عناصر الشاشة وتنفّذ نقرات أو إدخال نص ضمن النطاق الذي تختاره. الجلسة لا تبدأ إلا بطلبك ويمكنك إيقافها." : "Before continuing, acknowledge that Accessibility may read on-screen elements and perform taps or text entry within your selected scope. The session starts only on your request and can be stopped.");
+        return;
+      }
       const current = await sarahLiveControl.getStatus();
       setStatus(current);
       if (!current.accessibilityEnabled) {
@@ -82,6 +87,11 @@ export const SarahLiveSettingsCard: React.FC<{ locale: "ar" | "en" }> = ({ local
         </label>
       </div>
 
+      <label className="flex items-start gap-2 rounded-xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/70 dark:bg-amber-950/20 p-3 text-xs leading-5 text-gray-700 dark:text-amber-100 cursor-pointer">
+        <input type="checkbox" checked={accessibilityDisclosureAccepted} onChange={(event) => setAccessibilityDisclosureAccepted(event.target.checked)} className="mt-1 accent-emerald-600" />
+        <span>{ar ? "أفهم أن خدمة إمكانية الوصول تستطيع قراءة عناصر الشاشة وتنفيذ التفاعلات المطلوبة. في وضع الهاتف بالكامل قد تشمل تطبيقات أخرى، ولن أفعّل الجلسة إلا وأنا واعٍ بذلك." : "I understand Accessibility can read screen elements and perform requested interactions. Entire phone mode may include other apps, and I will only start a session knowingly."}</span>
+      </label>
+
       <div className="rounded-xl bg-gray-50 dark:bg-[#071f1b] p-3 space-y-2 text-xs">
         <div className="flex items-center gap-2 text-gray-700 dark:text-[#daf1de]">
           {status?.accessibilityEnabled ? <CheckCircle2 className="w-4 h-4 text-emerald-600" /> : <AlertTriangle className="w-4 h-4 text-amber-600" />}
@@ -97,7 +107,7 @@ export const SarahLiveSettingsCard: React.FC<{ locale: "ar" | "en" }> = ({ local
       {error && <p role="alert" className="text-xs text-red-600 dark:text-red-300">{error}</p>}
       {notice && <p role="status" className="text-xs text-emerald-700 dark:text-emerald-300">{notice}</p>}
       <div className="flex flex-wrap gap-2">
-        <Button type="button" onClick={() => void enable()} isLoading={busy} disabled={busy || !!status?.sessionActive}>
+        <Button type="button" onClick={() => void enable()} isLoading={busy} disabled={busy || !!status?.sessionActive || !accessibilityDisclosureAccepted}>
           <Mic className="w-4 h-4" />{ar ? "تفعيل وبدء Sarah Live" : "Enable & start Sarah Live"}
         </Button>
         <Button type="button" variant="outline" onClick={() => void stop()} isLoading={busy} disabled={busy || !status?.sessionActive}>
