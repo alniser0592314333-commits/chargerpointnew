@@ -9,7 +9,8 @@ export const SarahLiveFloatingAssistant: React.FC = () => {
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState("idle");
   const [detail, setDetail] = useState("");
-  const [muted, setMuted] = useState(false);\n  const [screenVisionOn, setScreenVisionOn] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [screenVisionOn, setScreenVisionOn] = useState(false);
   const [lines, setLines] = useState<LiveLine[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
