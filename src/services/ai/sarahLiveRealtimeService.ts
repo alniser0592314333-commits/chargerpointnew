@@ -196,49 +196,58 @@ export class SarahLiveRealtimeClient {
   }
 
   private async receiveLoop() {
-    const session = this.session;
-    if (!session) return;
-    try {
-      for await (const raw of session.receive()) {
-        if (this.closed || this.session !== session) break;
-        const event = record(raw) as LiveWireEvent | null;
-        if (!event || typeof event.event_type !== "string") continue;
-        const type = event.event_type;
-        if (type === "output.transcript.delta" || type === "output.transcript") {
-          const delta = record(event.delta);
-          const text = typeof event.text === "string" ? event.text
-            : typeof delta?.text === "string" ? delta.text
-            : typeof event.transcript === "string" ? event.transcript : "";
-          if (text) this.callbacks.onTranscript?.("sarah", text, type === "output.transcript");
-          this.callbacks.onState?.("speaking");
-        } else if (type === "input.transcript.delta" || type === "input.transcript") {
-          const delta = record(event.delta);
-          const text = typeof event.text === "string" ? event.text
-            : typeof delta?.text === "string" ? delta.text
-            : typeof event.transcript === "string" ? event.transcript : "";
-          if (text) this.callbacks.onTranscript?.("user", text, type === "input.transcript");
-          this.callbacks.onState?.("listening");
-        } else if (type === "function_call") {
-          this.enqueueFunctionCall(event);
-        } else if (type === "output.interrupted") {
-          this.callbacks.onState?.("listening", "تمت مقاطعة رد سارة بسبب كلامك.");
-        } else if (type === "interaction.requires_reconnection") {
-          await this.reconnectWebRtcLeg();
-          continue;
-        } else if (type === "interaction.completed" || type === "interaction.cancelled" || type === "interaction.canceled") {
-          this.callbacks.onState?.("disconnected", type);
-          break;
-        } else if (type === "error") {
-          const error = record(event.error);
-          this.callbacks.onError?.(typeof error?.message === "string" ? error.message : "SARAH_LIVE_STREAM_ERROR");
+    while (!this.closed && this.session) {
+      const activeSession = this.session;
+      let reconnectRequested = false;
+      try {
+        for await (const raw of activeSession.receive()) {
+          if (this.closed || this.session !== activeSession) break;
+          const event = record(raw) as LiveWireEvent | null;
+          if (!event || typeof event.event_type !== "string") continue;
+          const type = event.event_type;
+          if (type === "output.transcript.delta" || type === "output.transcript") {
+            const delta = record(event.delta);
+            const text = typeof event.text === "string" ? event.text
+              : typeof delta?.text === "string" ? delta.text
+              : typeof event.transcript === "string" ? event.transcript : "";
+            if (text) this.callbacks.onTranscript?.("sarah", text, type === "output.transcript");
+            this.callbacks.onState?.("speaking");
+          } else if (type === "input.transcript.delta" || type === "input.transcript") {
+            const delta = record(event.delta);
+            const text = typeof event.text === "string" ? event.text
+              : typeof delta?.text === "string" ? delta.text
+              : typeof event.transcript === "string" ? event.transcript : "";
+            if (text) this.callbacks.onTranscript?.("user", text, type === "input.transcript");
+            this.callbacks.onState?.("listening");
+          } else if (type === "function_call") {
+            this.enqueueFunctionCall(event);
+          } else if (type === "output.interrupted") {
+            this.callbacks.onState?.("listening", "تمت مقاطعة رد سارة بسبب كلامك.");
+          } else if (type === "interaction.requires_reconnection") {
+            reconnectRequested = true;
+            break;
+          } else if (type === "interaction.completed" || type === "interaction.cancelled" || type === "interaction.canceled") {
+            this.callbacks.onState?.("disconnected", type);
+            await this.stop();
+            return;
+          } else if (type === "error") {
+            const error = record(event.error);
+            this.callbacks.onError?.(typeof error?.message === "string" ? error.message : "SARAH_LIVE_STREAM_ERROR");
+          }
         }
-      }
-    } catch (error) {
-      if (!this.closed) {
+      } catch (error) {
+        if (this.closed) break;
         const message = error instanceof Error ? error.message : "SARAH_LIVE_STREAM_ERROR";
         this.callbacks.onState?.("error", message);
         this.callbacks.onError?.(message);
+        break;
       }
+      if (this.closed) break;
+      if (reconnectRequested) {
+        await this.reconnectWebRtcLeg();
+        continue;
+      }
+      break;
     }
   }
 
