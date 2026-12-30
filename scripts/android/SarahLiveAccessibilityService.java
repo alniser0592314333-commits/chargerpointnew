@@ -35,9 +35,11 @@ public class SarahLiveAccessibilityService extends AccessibilityService {
         super.onServiceConnected();
         instance = this;
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
-        boolean active = getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("session_active", false);
-        String scope = getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("scope", "APP_ONLY");
-        if (active) startControlSession(scope);
+        // Never resume a control session after Android reconnects the service.
+        // Every session must be started again by an explicit in-app user action.
+        getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean("session_active", false).apply();
+        removeOrb();
     }
 
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
