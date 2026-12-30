@@ -20,6 +20,7 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.TextView;
 
 import com.getcapacitor.JSObject;
+import com.getcapacitor.PluginCall;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
