@@ -48,7 +48,8 @@ describe("Sarah Live isolated real-time channel", () => {
     const android = read("../../scripts/android/SarahLiveAccessibilityService.java");
     const serviceXml = read("../../scripts/android/sarah_live_accessibility_service.xml");
     expect(executor).toContain("authorizeSarahExecutionTarget");
-    expect(executor).toContain("assertExpectedState(after, step.expected)");
+    expect(executor).toContain("assertExpectedState(after, step.expected, fingerprint(before))");
+    expect(executor).toContain("POSTCONDITION_SCREEN_UNCHANGED");
     expect(serviceXml).toContain("android:canTakeScreenshot");
     expect(android).toContain("isPackageAllowed(activePackage)");
     expect(android).toContain("node.isPassword()");
