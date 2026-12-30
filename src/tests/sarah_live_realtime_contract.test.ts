@@ -46,9 +46,10 @@ describe("Sarah Live isolated real-time channel", () => {
   it("requires selected scope and verifies the expected screen state before UI actions", () => {
     const executor = read("../services/sarahLiveExecutor.ts");
     const android = read("../../scripts/android/SarahLiveAccessibilityService.java");
+    const serviceXml = read("../../scripts/android/sarah_live_accessibility_service.xml");
     expect(executor).toContain("authorizeSarahExecutionTarget");
     expect(executor).toContain("assertExpectedState(after, step.expected)");
-    expect(android).toContain("android:canTakeScreenshot");
+    expect(serviceXml).toContain("android:canTakeScreenshot");
     expect(android).toContain("isPackageAllowed(activePackage)");
     expect(android).toContain("node.isPassword()");
   });
