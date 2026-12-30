@@ -8,6 +8,7 @@ type ExpectedScreenState = {
   packageName?: string;
   containsText?: string;
   notContainsText?: string;
+  mustChange?: boolean;
 };
 
 type SarahLiveStepBase = {
@@ -68,9 +69,12 @@ const fingerprint = (observation: SarahLiveObservation): string => JSON.stringif
   ]),
 });
 
-const assertExpectedState = (observation: SarahLiveObservation, expected: ExpectedScreenState) => {
+const assertExpectedState = (observation: SarahLiveObservation, expected: ExpectedScreenState, beforeFingerprint: string) => {
   if (!expected || (!expected.packageName && !expected.containsText && !expected.notContainsText)) {
     throw new Error("PLAN_EXPECTATION_REQUIRED");
+  }
+  if (expected.mustChange && fingerprint(observation) === beforeFingerprint) {
+    throw new Error("POSTCONDITION_SCREEN_UNCHANGED");
   }
   if (expected.packageName && observation.packageName !== expected.packageName) {
     throw new Error("POSTCONDITION_PACKAGE_MISMATCH");
@@ -210,7 +214,7 @@ export class SarahLiveExecutor {
         }
 
         const after = await this.waitForStableScreen(deadline);
-        assertExpectedState(after, step.expected);
+        assertExpectedState(after, step.expected, fingerprint(before));
         emit({ phase: "step_verified", stepId: step.id, message: "The expected screen state was verified." });
       }
       emit({ phase: "completed", message: "All planned steps were verified." });
