@@ -112,6 +112,17 @@ public class SarahLiveAccessibilityService extends AccessibilityService {
             call.reject("التقاط الشاشة خارج نطاق التحكم المختار.");
             return;
         }
+        Rect appBounds = null;
+        if ("APP_ONLY".equals(activeScope)) {
+            Rect bounds = new Rect();
+            activeRoot.getBoundsInScreen(bounds);
+            if (bounds.width() < 1 || bounds.height() < 1) {
+                call.reject("تعذر تحديد حدود نافذة التطبيق لالتقاطها بأمان.");
+                return;
+            }
+            appBounds = bounds;
+        }
+        final Rect cropBounds = appBounds;
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             call.reject("التقاط الشاشة يتطلب Android 11 أو أحدث.");
             return;
@@ -120,15 +131,26 @@ public class SarahLiveAccessibilityService extends AccessibilityService {
             @Override public void onSuccess(ScreenshotResult screenshot) {
                 HardwareBuffer hardwareBuffer = screenshot.getHardwareBuffer();
                 Bitmap wrapped = null;
+                Bitmap cropped = null;
                 Bitmap scaled = null;
                 try {
                     wrapped = Bitmap.wrapHardwareBuffer(hardwareBuffer, screenshot.getColorSpace());
                     if (wrapped == null) throw new IllegalStateException("SCREENSHOT_BITMAP_UNAVAILABLE");
+                    Bitmap source = wrapped;
+                    if (cropBounds != null) {
+                        int left = Math.max(0, cropBounds.left);
+                        int top = Math.max(0, cropBounds.top);
+                        int right = Math.min(wrapped.getWidth(), cropBounds.right);
+                        int bottom = Math.min(wrapped.getHeight(), cropBounds.bottom);
+                        if (right <= left || bottom <= top) throw new IllegalStateException("SCREENSHOT_CROP_INVALID");
+                        cropped = Bitmap.createBitmap(wrapped, left, top, right - left, bottom - top);
+                        source = cropped;
+                    }
                     int maxWidth = 640;
-                    float scale = Math.min(1f, (float) maxWidth / wrapped.getWidth());
-                    int width = Math.max(1, Math.round(wrapped.getWidth() * scale));
-                    int height = Math.max(1, Math.round(wrapped.getHeight() * scale));
-                    scaled = Bitmap.createScaledBitmap(wrapped, width, height, true);
+                    float scale = Math.min(1f, (float) maxWidth / source.getWidth());
+                    int width = Math.max(1, Math.round(source.getWidth() * scale));
+                    int height = Math.max(1, Math.round(source.getHeight() * scale));
+                    scaled = Bitmap.createScaledBitmap(source, width, height, true);
                     ByteArrayOutputStream output = new ByteArrayOutputStream();
                     if (!scaled.compress(Bitmap.CompressFormat.JPEG, 42, output)) {
                         throw new IllegalStateException("SCREENSHOT_ENCODE_FAILED");
@@ -142,7 +164,8 @@ public class SarahLiveAccessibilityService extends AccessibilityService {
                 } catch (Exception error) {
                     call.reject("تعذر تجهيز صورة الشاشة.");
                 } finally {
-                    if (scaled != null && scaled != wrapped) scaled.recycle();
+                    if (scaled != null && scaled != cropped && scaled != wrapped) scaled.recycle();
+                    if (cropped != null && cropped != wrapped) cropped.recycle();
                     if (wrapped != null) wrapped.recycle();
                     hardwareBuffer.close();
                 }
