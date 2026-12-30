@@ -5,7 +5,7 @@ import {
   UIFinancialsOverviewData,
   useStoreSubscription,
 } from './dayOrdersStore';
-import { Users, Banknote, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Users, Banknote, ReceiptText, ChevronLeft, ChevronRight } from 'lucide-react';
 
 export interface FinancialsPageProps {
   onNavigate?: (path: string) => void;
@@ -63,6 +63,10 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({ onNavigate }) =>
         </button>
         <button type="button" onClick={() => navigateTo('/app/financials/payments')} className="flex w-full items-center justify-between gap-3 py-4 text-start text-sm font-semibold text-gray-700 transition-colors hover:text-emerald-700 dark:text-[#c1d5c8] dark:hover:text-emerald-300">
           <span className="flex items-center gap-2"><Banknote className="h-4 w-4" />{isRTL ? 'دفعات الزبائن المعلّقة ومراجعتها' : 'Pending customer payments and review'}</span>
+          {isRTL ? <ChevronLeft size={16} /> : <ChevronRight size={16} />}
+        </button>
+        <button type="button" onClick={() => navigateTo('/app/financials/history')} className="flex w-full items-center justify-between gap-3 py-4 text-start text-sm font-semibold text-gray-700 transition-colors hover:text-emerald-700 dark:text-[#c1d5c8] dark:hover:text-emerald-300">
+          <span className="flex items-center gap-2"><ReceiptText className="h-4 w-4" />{isRTL ? 'سجل الدفعات' : 'Payment history'}</span>
           {isRTL ? <ChevronLeft size={16} /> : <ChevronRight size={16} />}
         </button>
       </section>
