@@ -5,6 +5,7 @@ import { Header } from './Header';
 import { UserSession } from '../../services/auth/authService';
 import { useAdminNotificationCount } from '../../hooks/useAdminNotificationCount';
 import SarahFloatingAssistant from './SarahFloatingAssistant';
+import SarahLiveFloatingAssistant from './SarahLiveFloatingAssistant';
 
 export interface AuthenticatedLayoutProps {
   currentPath: string;
@@ -27,6 +28,7 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
     return <div className="min-h-screen bg-gray-50 dark:bg-[#061f1c] text-gray-900 dark:text-gray-100" dir="rtl">
       <main className="min-h-screen w-full">{children}</main>
       <SarahFloatingAssistant userSession={userSession} currentPath={currentPath} onNavigate={onNavigate} />
+      <SarahLiveFloatingAssistant />
     </div>;
   }
 
