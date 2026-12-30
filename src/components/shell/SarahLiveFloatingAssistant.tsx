@@ -46,7 +46,15 @@ export const SarahLiveFloatingAssistant: React.FC = () => {
       const { createSarahLiveRealtimeClient } = await import("../../services/ai/sarahLiveRealtimeService");
       const client = createSarahLiveRealtimeClient();
       const connection = await client.connect(audioRef.current, {
-        onState: (next, message) => { setStatus(next); if (message) setDetail(message); },
+        onState: (next, message) => {
+          setStatus(next);
+          if (message) setDetail(message);
+          if (next === "disconnected") {
+            connectionRef.current = null;
+            setMuted(false);
+            setScreenVisionOn(false);
+          }
+        },
         onTranscript: (source, text, final, transcriptId) => {
           setLines((current) => {
             const index = current.findIndex((line) => line.id === transcriptId);
