@@ -10,7 +10,9 @@ export interface CustomerFinancialHistoryDisplayItem {
   id: string;
   eventType: string;
   amountMinor: number;
+  preBalanceMinor: number;
   postBalanceMinor: number;
+  referenceId?: string;
   createdAt: string;
   businessDate?: string;
   orderId?: string;
