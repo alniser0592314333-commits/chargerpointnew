@@ -14,12 +14,11 @@ type SarahLiveStepBase = {
   id: string;
   expected: ExpectedScreenState;
   requiresConfirmation?: boolean;
-  confirmed?: boolean;
 };
 
 export type SarahLiveStep =
   | (SarahLiveStepBase & { kind: "tapText"; label: string })
-  | (SarahLiveStepBase & { kind: "typeText"; text: string; sensitive?: boolean })
+  | (SarahLiveStepBase & { kind: "typeText"; text: string; sensitive: boolean })
   | (SarahLiveStepBase & { kind: "scroll"; direction: "forward" | "backward" })
   | (SarahLiveStepBase & { kind: "navigate"; action: "BACK" | "HOME" | "RECENTS" });
 
@@ -40,6 +39,7 @@ const DEFAULT_DEADLINE_MS = 20000;
 const MAX_DEADLINE_MS = 45000;
 const STABILITY_TIMEOUT_MS = 4000;
 const STABILITY_INTERVAL_MS = 250;
+const CONFIRMATION_LABEL = /(?:delete|remove|send|submit|pay|payment|purchase|transfer|approve|reject|confirm|حذف|إرسال|ارسال|دفع|شراء|تحويل|موافقة|رفض|تأكيد|تاكيد|مسح|نهائي)/i;
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -116,6 +116,7 @@ export class SarahLiveExecutor {
   async execute(
     plan: SarahLivePlan,
     onEvent?: (event: SarahLiveExecutionEvent) => void,
+    confirmStep?: (step: SarahLiveStep) => Promise<boolean>,
   ): Promise<void> {
     if (this.running) throw new Error("EXECUTION_ALREADY_RUNNING");
     if (!sarahLiveControl.isNative()) throw new Error("NATIVE_CONTROL_UNAVAILABLE");
@@ -145,7 +146,9 @@ export class SarahLiveExecutor {
 
       for (const step of plan.steps) {
         await this.checkpoint(deadline);
-        if (step.requiresConfirmation && step.confirmed !== true) {
+        const confirmationRequired = step.requiresConfirmation === true ||
+          (step.kind === "tapText" && CONFIRMATION_LABEL.test(step.label));
+        if (confirmationRequired && (!confirmStep || !(await confirmStep(step)))) {
           throw new Error("EXPLICIT_CONFIRMATION_REQUIRED");
         }
         if (step.kind === "typeText" && step.sensitive) {
