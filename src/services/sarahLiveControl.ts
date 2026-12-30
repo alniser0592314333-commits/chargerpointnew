@@ -33,6 +33,7 @@ type NativeSarahLivePlugin = {
   startSession(options: { scope: SarahLiveScope }): Promise<{ started: boolean; scope: SarahLiveScope }>;
   stopSession(): Promise<void>;
   observeScreen(): Promise<SarahLiveObservation>;
+  captureScreen(): Promise<{ mimeType: string; data: string; width: number; height: number }>;
   tapText(options: { label: string }): Promise<void>;
   typeText(options: { text: string }): Promise<void>;
   scroll(options: { direction: "forward" | "backward" }): Promise<void>;
@@ -54,6 +55,7 @@ export const sarahLiveControl = {
   startSession: (scope: SarahLiveScope) => NativePlugin.startSession({ scope }),
   stopSession: () => NativePlugin.stopSession(),
   observeScreen: () => NativePlugin.observeScreen(),
+  captureScreen: () => NativePlugin.captureScreen(),
   tapText: (label: string) => NativePlugin.tapText({ label }),
   typeText: (text: string) => NativePlugin.typeText({ text }),
   scroll: (direction: "forward" | "backward") => NativePlugin.scroll({ direction }),
