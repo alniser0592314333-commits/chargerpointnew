@@ -37,6 +37,8 @@ describe("Sarah Live isolated real-time channel", () => {
     expect(service.indexOf("requestMicrophonePermission")).toBeLessThan(service.indexOf("fetch(SESSION_URL"));
     expect(service).toContain("input.video.append");
     expect(service).toContain("startScreenVision");
+    expect(service).toContain("await this.stop();");
+    expect(service).toContain("A stream that ends without a terminal event");
     expect(service).not.toContain("sarahVoiceService.upload");
     expect(service).not.toContain("sarahVoiceService.transcribe");
   });
