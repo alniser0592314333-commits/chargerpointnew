@@ -90,56 +90,62 @@ export class SarahLiveRealtimeClient {
     this.closed = false;
     this.callbacks.onState?.("connecting", "تهيئة جلسة Gemini Live");
 
-    const auth = await getFreshSupabaseAuthToken();
-    if (!auth.token) throw new Error(auth.reason || "AUTH_SESSION_REQUIRED");
-    const response = await fetch(SESSION_URL(), {
-      method: "POST",
-      headers: {
-        apikey: config.supabaseAnonKey,
-        Authorization: `Bearer ${auth.token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({}),
-      cache: "no-store",
-    });
-    const payload = await response.json().catch(() => null) as Record<string, unknown> | null;
-    if (!response.ok || payload?.ok !== true || typeof payload.interactionId !== "string" || typeof payload.authToken !== "string") {
-      throw new Error(typeof payload?.error === "string" ? payload.error : "SARAH_LIVE_SESSION_CREATE_FAILED");
-    }
-
-    await sarahLiveControl.requestMicrophonePermission();
-    this.mediaStream = await navigator.mediaDevices.getUserMedia({
-      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      video: false,
-    });
-    const clientAi = new GoogleGenAI({ apiKey: payload.authToken, apiVersion: "v1beta" });
-    this.clientAi = clientAi;
-    this.interactionId = payload.interactionId;
-    const transport = new InteractionWebRTCTransport({ mediaStream: this.mediaStream, audioElement });
-    this.transport = transport;
     try {
+      // Acquire microphone permission and media before creating a server interaction.
+      // A denied permission must not leave an unused Live interaction occupying a session slot.
+      await sarahLiveControl.requestMicrophonePermission();
+      this.mediaStream = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        video: false,
+      });
+
+      const auth = await getFreshSupabaseAuthToken();
+      if (!auth.token) throw new Error(auth.reason || "AUTH_SESSION_REQUIRED");
+      const response = await fetch(SESSION_URL(), {
+        method: "POST",
+        headers: {
+          apikey: config.supabaseAnonKey,
+          Authorization: `Bearer ${auth.token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({}),
+        cache: "no-store",
+      });
+      const payload = await response.json().catch(() => null) as Record<string, unknown> | null;
+      if (!response.ok || payload?.ok !== true || typeof payload.interactionId !== "string" || typeof payload.authToken !== "string") {
+        throw new Error(typeof payload?.error === "string" ? payload.error : "SARAH_LIVE_SESSION_CREATE_FAILED");
+      }
+
+      const clientAi = new GoogleGenAI({ apiKey: payload.authToken, apiVersion: "v1beta" });
+      this.clientAi = clientAi;
+      this.interactionId = payload.interactionId;
+      const transport = new InteractionWebRTCTransport({ mediaStream: this.mediaStream, audioElement });
+      this.transport = transport;
       this.session = await clientAi.interactions.connect(
         this.interactionId,
         { transport, api_version: "v1beta" },
         { timeout_ms: 30000 },
       ) as unknown as LiveSession;
+
+      this.callbacks.onState?.("listening", "اتصال صوتي مباشر جاهز");
+      void this.receiveLoop();
+      return {
+        stop: () => this.stop(),
+        setMuted: (muted) => this.session?.transport.setAudioEnabled(!muted),
+        sendText: (text) => this.sendText(text),
+        isConnected: () => Boolean(this.session && !this.closed),
+        startScreenVision: () => this.startScreenVision(),
+        stopScreenVision: () => this.stopScreenVision(),
+      };
     } catch (error) {
+      this.closed = true;
       this.releaseMedia();
+      this.clientAi = null;
+      this.interactionId = "";
+      this.audioElement = null;
       throw error;
     }
-
-    this.callbacks.onState?.("listening", "اتصال صوتي مباشر جاهز");
-    void this.receiveLoop();
-    return {
-      stop: () => this.stop(),
-      setMuted: (muted) => this.session?.transport.setAudioEnabled(!muted),
-      sendText: (text) => this.sendText(text),
-      isConnected: () => Boolean(this.session && !this.closed),
-      startScreenVision: () => this.startScreenVision(),
-      stopScreenVision: () => this.stopScreenVision(),
-    };
   }
-
   async sendText(text: string): Promise<void> {
     const clean = text.trim();
     if (!clean || clean.length > 1200) return;
