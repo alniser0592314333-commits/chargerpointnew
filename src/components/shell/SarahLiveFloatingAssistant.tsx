@@ -16,12 +16,14 @@ export const SarahLiveFloatingAssistant: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const audioRef = useRef<HTMLAudioElement>(null);
   const connectionRef = useRef<SarahLiveRealtimeConnection | null>(null);
+  const startAttemptRef = useRef(0);
 
   const addLine = useCallback((source: "user" | "sarah", text: string) => {
     setLines((current) => [...current.slice(-29), { id: crypto.randomUUID(), source, text }]);
   }, []);
 
   const stopSession = useCallback(async () => {
+    startAttemptRef.current += 1;
     setBusy(true);
     try {
       await connectionRef.current?.stop();
@@ -36,14 +38,17 @@ export const SarahLiveFloatingAssistant: React.FC = () => {
 
   const startSession = async () => {
     if (!audioRef.current || busy) return;
+    const attempt = ++startAttemptRef.current;
     setBusy(true);
     setDetail("");
     try {
       const controlStatus = await sarahLiveControl.getStatus();
+      if (attempt !== startAttemptRef.current) return;
       if (!controlStatus.sessionActive || !controlStatus.accessibilityEnabled) {
         throw new Error("فعّل جلسة التحكم من إعدادات Sarah Live أولاً.");
       }
       const { createSarahLiveRealtimeClient } = await import("../../services/ai/sarahLiveRealtimeService");
+      if (attempt !== startAttemptRef.current) return;
       const client = createSarahLiveRealtimeClient();
       const connection = await client.connect(audioRef.current, {
         onState: (next, message) => {
@@ -73,13 +78,18 @@ export const SarahLiveFloatingAssistant: React.FC = () => {
           `سارة تطلب تأكيد تنفيذ إجراء قد يكون حساساً: ${step.kind === "tapText" ? step.label : step.kind}. هل تسمح بتنفيذه؟`,
         ),
       });
+      if (attempt !== startAttemptRef.current) {
+        await connection.stop();
+        return;
+      }
       connectionRef.current = connection;
       await audioRef.current.play().catch(() => undefined);
     } catch (error) {
+      if (attempt !== startAttemptRef.current) return;
       setStatus("error");
       setDetail(error instanceof Error ? error.message : "تعذر بدء الاتصال المباشر.");
     } finally {
-      setBusy(false);
+      if (attempt === startAttemptRef.current) setBusy(false);
     }
   };
 
@@ -104,6 +114,7 @@ export const SarahLiveFloatingAssistant: React.FC = () => {
     }).catch(() => undefined);
     return () => {
       disposed = true;
+      startAttemptRef.current += 1;
       if (removeListener) void removeListener();
       void connectionRef.current?.stop();
     };
