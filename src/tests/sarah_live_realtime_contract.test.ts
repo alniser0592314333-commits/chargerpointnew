@@ -45,7 +45,12 @@ describe("Sarah Live isolated real-time channel", () => {
 
   it("keeps Sarah Live separate from the legacy Sarah voice pipeline", () => {
     const component = read("../components/settings/SarahLiveSettingsCard.tsx");
+    const floating = read("../components/shell/SarahLiveFloatingAssistant.tsx");
     const realtime = read("../services/ai/sarahLiveRealtimeService.ts");
+    expect(floating).toContain("startAttemptRef");
+    expect(floating).toContain("await connection.stop()");
+    expect(floating).toContain('if (next === "disconnected")');
+    expect(floating).toContain("setScreenVisionOn(false)");
     expect(component).toContain("sarahLiveSettingsService");
     expect(component).toContain("Sarah Live");
     expect(realtime).not.toContain("SarahVoiceCall");
