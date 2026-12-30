@@ -249,12 +249,14 @@ public class SarahLiveAccessibilityService extends AccessibilityService {
             CharSequence text = node.getText();
             CharSequence desc = node.getContentDescription();
             boolean password = node.isPassword();
-            boolean redactValue = password || node.isEditable();
+            String viewId = node.getViewIdResourceName() == null ? "" : node.getViewIdResourceName();
+            String sensitiveHints = viewId + " " + (text == null ? "" : text.toString()) + " " + (desc == null ? "" : desc.toString());
+            boolean redactValue = password || node.isEditable() || SENSITIVE_SCREEN_HINT.matcher(sensitiveHints).find();
             item.put("index", out.length());
             item.put("className", cls == null ? "" : cls.toString());
             item.put("text", redactValue || text == null ? "" : text.toString().substring(0, Math.min(180, text.length())));
-            item.put("description", password || desc == null ? "" : desc.toString().substring(0, Math.min(180, desc.length())));
-            item.put("viewId", node.getViewIdResourceName() == null ? "" : node.getViewIdResourceName());
+            item.put("description", redactValue || desc == null ? "" : desc.toString().substring(0, Math.min(180, desc.length())));
+            item.put("viewId", viewId);
             item.put("clickable", node.isClickable());
             item.put("editable", node.isEditable());
             item.put("enabled", node.isEnabled());
