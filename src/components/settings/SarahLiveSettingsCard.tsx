@@ -167,7 +167,8 @@ export const SarahLiveSettingsCard: React.FC<{ locale: "ar" | "en" }> = ({ local
           </div>
           {providerConfig?.enabled && <span className="rounded-full bg-emerald-100 dark:bg-emerald-900/30 px-2 py-1 text-[10px] font-bold text-emerald-800 dark:text-emerald-200">{ar ? "مفعّل" : "Enabled"}</span>}
         </div>
-        <div className="text-xs text-gray-600 dark:text-[#8eb698]">{ar ? "المزود: Google Gemini Live 1 · النموذج: gemini-live-1 · الاتصال: WebRTC مباشر" : "Provider: Google Gemini Live 1 · Model: gemini-live-1 · Transport: direct WebRTC"}</div>
+        <div className="text-xs text-gray-600 dark:text-[#8eb698]">{ar ? "المزود: Google Gemini Live 1 · النموذج: gemini-live-1 · الاتصال: WebRTC مباشر" : "Provider: Google Gemini Live 1 · Model: gemini-live-1 · Transport: direct WebRTC"}
+        <p className="text-[10px] leading-5 text-amber-700 dark:text-amber-200">{ar ? "ملاحظة: Gemini Live يتطلب مفتاح API من مشروع Google AI Studio على خطة مدفوعة. أنشئ مفتاحاً مخصصاً لسارة لايف، ولا تستخدم مفتاح عقل سارة الحالي." : "Note: Gemini Live requires an API key from a paid-tier Google AI Studio project. Create a dedicated key for Sarah Live; do not reuse Sarah's existing key."}</p></div>
         <label className="block space-y-1">
           <span className="text-xs font-semibold text-gray-700 dark:text-[#daf1de]">{ar ? "مفتاح API الخاص بسارة لايف" : "Sarah Live API key"}</span>
           <input type="password" autoComplete="off" value={liveApiKey} onChange={(event) => setLiveApiKey(event.target.value)} placeholder={providerConfig?.hasApiKey ? (ar ? "مفتاح محفوظ — اكتب مفتاحاً جديداً للاستبدال" : "Key saved — enter a new key to replace it") : "AIza…"} className="w-full rounded-lg border border-gray-300 dark:border-[#24554b] bg-white dark:bg-[#0b3029] px-3 py-2 text-sm text-gray-900 dark:text-[#daf1de]" />
