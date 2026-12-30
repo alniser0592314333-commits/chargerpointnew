@@ -8,6 +8,7 @@ describe("Sarah Live bounded executor contract", () => {
     expect(executor).toContain("MAX_STEPS = 12");
     expect(executor).toContain("MAX_DEADLINE_MS = 45000");
     expect(executor).toContain("EXECUTION_DEADLINE_EXCEEDED");
+    expect(executor).toContain("withDeadline");
   });
 
   it("checks the selected scope and live session before every action", () => {
