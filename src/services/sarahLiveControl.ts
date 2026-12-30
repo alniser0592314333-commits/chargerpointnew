@@ -29,6 +29,7 @@ export type SarahLiveObservation = {
 
 type NativeSarahLivePlugin = {
   getStatus(): Promise<SarahLiveStatus>;
+  requestMicrophonePermission(): Promise<void>;
   openAccessibilitySettings(): Promise<void>;
   startSession(options: { scope: SarahLiveScope }): Promise<{ started: boolean; scope: SarahLiveScope }>;
   stopSession(): Promise<void>;
@@ -45,6 +46,10 @@ const NativePlugin = registerPlugin<NativeSarahLivePlugin>("SarahLiveControl");
 
 export const sarahLiveControl = {
   isNative: () => Capacitor.isNativePlatform(),
+  async requestMicrophonePermission(): Promise<void> {
+    if (!Capacitor.isNativePlatform()) throw new Error("NATIVE_CONTROL_UNAVAILABLE");
+    await NativePlugin.requestMicrophonePermission();
+  },
   async getStatus(): Promise<SarahLiveStatus> {
     if (!Capacitor.isNativePlatform()) return {
       accessibilityEnabled: false, sessionActive: false, scope: "APP_ONLY", serviceConnected: false,
