@@ -1,0 +1,265 @@
+package com.chargerpointnew.sarahlive;
+
+import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.AccessibilityServiceInfo;
+import android.content.Context;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.WindowManager;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.TextView;
+
+import com.getcapacitor.JSObject;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.List;
+
+public class SarahLiveAccessibilityService extends AccessibilityService {
+    public static volatile SarahLiveAccessibilityService instance;
+    private static final String PREFS = "sarah_live_control";
+    private WindowManager windowManager;
+    private View orb;
+    private WindowManager.LayoutParams orbParams;
+    private String activeScope = "APP_ONLY";
+    private long lastWindowChangeAt = 0L;
+
+    @Override public void onServiceConnected() {
+        super.onServiceConnected();
+        instance = this;
+        windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
+        boolean active = getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("session_active", false);
+        String scope = getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("scope", "APP_ONLY");
+        if (active) startControlSession(scope);
+    }
+
+    @Override public void onAccessibilityEvent(AccessibilityEvent event) {
+        if (!isSessionActive() || event == null) return;
+        CharSequence pkg = event.getPackageName();
+        if (pkg != null && !isPackageAllowed(pkg.toString())) return;
+        lastWindowChangeAt = android.os.SystemClock.uptimeMillis();
+    }
+
+    @Override public void onInterrupt() {
+        stopControlSession();
+    }
+
+    @Override public void onDestroy() {
+        stopControlSession();
+        if (instance == this) instance = null;
+        super.onDestroy();
+    }
+
+    public void startControlSession(String scope) {
+        if (!"APP_ONLY".equals(scope) && !"DEVICE_WIDE".equals(scope)) return;
+        activeScope = scope;
+        AccessibilityServiceInfo info = getServiceInfo();
+        if (info != null) {
+            info.packageNames = "APP_ONLY".equals(scope) ? new String[]{getPackageName()} : null;
+            info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED |
+                AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED |
+                AccessibilityEvent.TYPE_WINDOWS_CHANGED |
+                AccessibilityEvent.TYPE_VIEW_SCROLLED |
+                AccessibilityEvent.TYPE_VIEW_CLICKED |
+                AccessibilityEvent.TYPE_VIEW_FOCUSED |
+                AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED;
+            info.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS |
+                AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS |
+                AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS;
+            info.notificationTimeout = 50;
+            setServiceInfo(info);
+        }
+        showOrb();
+    }
+
+    public void stopControlSession() {
+        removeOrb();
+    }
+
+    private boolean isSessionActive() {
+        return getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("session_active", false);
+    }
+
+    private boolean isPackageAllowed(String packageName) {
+        return "DEVICE_WIDE".equals(activeScope) || getPackageName().equals(packageName);
+    }
+
+    public JSObject observeScreen() {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        JSObject result = new JSObject();
+        JSONArray elements = new JSONArray();
+        if (root == null) {
+            result.put("packageName", "");
+            result.put("elements", elements);
+            result.put("observedAt", System.currentTimeMillis());
+            return result;
+        }
+        String packageName = root.getPackageName() == null ? "" : root.getPackageName().toString();
+        if (!isPackageAllowed(packageName)) throw new SecurityException("Target package is outside the selected scope.");
+        collect(root, elements, 0);
+        result.put("packageName", packageName);
+        result.put("scope", activeScope);
+        result.put("elements", elements);
+        result.put("observedAt", System.currentTimeMillis());
+        result.put("windowChangedAt", lastWindowChangeAt);
+        return result;
+    }
+
+    private void collect(AccessibilityNodeInfo node, JSONArray out, int depth) {
+        if (node == null || out.length() >= 120 || depth > 18) return;
+        try {
+            Rect bounds = new Rect();
+            node.getBoundsInScreen(bounds);
+            JSONObject item = new JSONObject();
+            CharSequence cls = node.getClassName();
+            CharSequence text = node.getText();
+            CharSequence desc = node.getContentDescription();
+            boolean password = node.isPassword();
+            item.put("index", out.length());
+            item.put("className", cls == null ? "" : cls.toString());
+            item.put("text", password || text == null ? "" : text.toString().substring(0, Math.min(180, text.length())));
+            item.put("description", password || desc == null ? "" : desc.toString().substring(0, Math.min(180, desc.length())));
+            item.put("viewId", node.getViewIdResourceName() == null ? "" : node.getViewIdResourceName());
+            item.put("clickable", node.isClickable());
+            item.put("editable", node.isEditable());
+            item.put("enabled", node.isEnabled());
+            item.put("focused", node.isFocused());
+            item.put("password", password);
+            item.put("bounds", new JSONArray().put(bounds.left).put(bounds.top).put(bounds.right).put(bounds.bottom));
+            if (node.isVisibleToUser()) out.put(item);
+            for (int i = 0; i < node.getChildCount() && out.length() < 120; i++) collect(node.getChild(i), out, depth + 1);
+        } catch (Exception ignored) { }
+    }
+
+    public ActionResult tapUniqueLabel(String label) {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) return ActionResult.fail("لا توجد شاشة نشطة.");
+        if (!isPackageAllowed(root.getPackageName() == null ? "" : root.getPackageName().toString()))
+            return ActionResult.fail("الشاشة خارج نطاق التحكم المختار.");
+        List<AccessibilityNodeInfo> matches = new ArrayList<>();
+        findClickable(root, label, matches);
+        if (matches.size() != 1) return ActionResult.fail(matches.isEmpty() ? "لم أجد عنصراً مطابقاً." : "وجدت أكثر من عنصر بنفس الاسم؛ يلزم تحديد أدق.");
+        return matches.get(0).performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            ? ActionResult.ok() : ActionResult.fail("رفض النظام النقر على العنصر.");
+    }
+
+    private void findClickable(AccessibilityNodeInfo node, String label, List<AccessibilityNodeInfo> matches) {
+        if (node == null || matches.size() > 1) return;
+        CharSequence text = node.getText();
+        CharSequence desc = node.getContentDescription();
+        String a = text == null ? "" : text.toString().trim();
+        String b = desc == null ? "" : desc.toString().trim();
+        if (node.isVisibleToUser() && node.isEnabled() && node.isClickable() &&
+            (label.equalsIgnoreCase(a) || label.equalsIgnoreCase(b))) matches.add(node);
+        for (int i = 0; i < node.getChildCount() && matches.size() <= 1; i++) findClickable(node.getChild(i), label, matches);
+    }
+
+    public ActionResult typeIntoFocusedField(String value) {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null || !isPackageAllowed(root.getPackageName() == null ? "" : root.getPackageName().toString()))
+            return ActionResult.fail("لا توجد خانة إدخال ضمن نطاق التحكم.");
+        List<AccessibilityNodeInfo> focused = new ArrayList<>();
+        findFocusedEditable(root, focused);
+        if (focused.size() != 1) return ActionResult.fail("لم أجد خانة إدخال نشطة وواضحة.");
+        Bundle args = new Bundle();
+        args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value);
+        return focused.get(0).performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+            ? ActionResult.ok() : ActionResult.fail("تعذر إدخال النص في الخانة.");
+    }
+
+    private void findFocusedEditable(AccessibilityNodeInfo node, List<AccessibilityNodeInfo> matches) {
+        if (node == null || matches.size() > 1) return;
+        if (node.isVisibleToUser() && node.isEnabled() && node.isEditable() && node.isFocused()) matches.add(node);
+        for (int i = 0; i < node.getChildCount() && matches.size() <= 1; i++) findFocusedEditable(node.getChild(i), matches);
+    }
+
+    public ActionResult scroll(String direction) {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null || !isPackageAllowed(root.getPackageName() == null ? "" : root.getPackageName().toString()))
+            return ActionResult.fail("لا توجد شاشة ضمن نطاق التحكم.");
+        List<AccessibilityNodeInfo> nodes = new ArrayList<>();
+        findScrollable(root, nodes);
+        if (nodes.isEmpty()) return ActionResult.fail("لا توجد منطقة قابلة للتمرير.");
+        int action = "forward".equals(direction) ? AccessibilityNodeInfo.ACTION_SCROLL_FORWARD : AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD;
+        return nodes.get(0).performAction(action) ? ActionResult.ok() : ActionResult.fail("تعذر تمرير الشاشة.");
+    }
+
+    private void findScrollable(AccessibilityNodeInfo node, List<AccessibilityNodeInfo> matches) {
+        if (node == null || !matches.isEmpty()) return;
+        if (node.isVisibleToUser() && node.isEnabled() && node.isScrollable()) { matches.add(node); return; }
+        for (int i = 0; i < node.getChildCount() && matches.isEmpty(); i++) findScrollable(node.getChild(i), matches);
+    }
+
+    public boolean performNavigation(String action) {
+        if ("BACK".equals(action)) return performGlobalAction(GLOBAL_ACTION_BACK);
+        if ("HOME".equals(action)) return performGlobalAction(GLOBAL_ACTION_HOME);
+        if ("RECENTS".equals(action)) return performGlobalAction(GLOBAL_ACTION_RECENTS);
+        return false;
+    }
+
+    private void showOrb() {
+        if (orb != null || windowManager == null) return;
+        TextView bubble = new TextView(this);
+        bubble.setText("س");
+        bubble.setTextColor(0xFFFFFFFF);
+        bubble.setTextSize(18);
+        bubble.setGravity(Gravity.CENTER);
+        bubble.setBackgroundColor(0xFF176B55);
+        bubble.setElevation(12f);
+        int size = (int) (52 * getResources().getDisplayMetrics().density);
+        orbParams = new WindowManager.LayoutParams(size, size,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT);
+        orbParams.gravity = Gravity.TOP | Gravity.START;
+        orbParams.x = (int) (12 * getResources().getDisplayMetrics().density);
+        orbParams.y = (int) (180 * getResources().getDisplayMetrics().density);
+        bubble.setOnTouchListener(new View.OnTouchListener() {
+            private float downX, downY;
+            private int startX, startY;
+            private boolean moved;
+            @Override public boolean onTouch(View view, MotionEvent event) {
+                switch (event.getAction()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downX = event.getRawX(); downY = event.getRawY();
+                        startX = orbParams.x; startY = orbParams.y; moved = false; return true;
+                    case MotionEvent.ACTION_MOVE:
+                        float dx = event.getRawX() - downX, dy = event.getRawY() - downY;
+                        if (Math.abs(dx) + Math.abs(dy) > 8) moved = true;
+                        orbParams.x = startX + (int) dx; orbParams.y = startY + (int) dy;
+                        try { windowManager.updateViewLayout(orb, orbParams); } catch (Exception ignored) { }
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                        if (!moved) SarahLiveControlPlugin.emitOrbTap();
+                        return true;
+                }
+                return true;
+            }
+        });
+        orb = bubble;
+        try { windowManager.addView(orb, orbParams); } catch (Exception error) { orb = null; }
+    }
+
+    private void removeOrb() {
+        if (orb != null && windowManager != null) {
+            try { windowManager.removeView(orb); } catch (Exception ignored) { }
+            orb = null;
+            orbParams = null;
+        }
+    }
+
+    public static final class ActionResult {
+        public final boolean ok;
+        public final String reason;
+        private ActionResult(boolean ok, String reason) { this.ok = ok; this.reason = reason; }
+        static ActionResult ok() { return new ActionResult(true, ""); }
+        static ActionResult fail(String reason) { return new ActionResult(false, reason); }
+    }
+}
