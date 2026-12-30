@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Activity, Mic, MicOff, PhoneOff, Send, X } from "lucide-react";
+import { Activity, Eye, EyeOff, Mic, MicOff, PhoneOff, Send, X } from "lucide-react";
 import { sarahLiveControl } from "../../services/sarahLiveControl";
 import { createSarahLiveRealtimeClient, type SarahLiveRealtimeConnection } from "../../services/ai/sarahLiveRealtimeService";
 
@@ -9,7 +9,7 @@ export const SarahLiveFloatingAssistant: React.FC = () => {
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState("idle");
   const [detail, setDetail] = useState("");
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useState(false);\n  const [screenVisionOn, setScreenVisionOn] = useState(false);
   const [lines, setLines] = useState<LiveLine[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -115,7 +115,7 @@ export const SarahLiveFloatingAssistant: React.FC = () => {
             {!connectionRef.current
               ? <button type="button" onClick={() => void startSession()} disabled={busy} className="flex-1 rounded-xl bg-emerald-700 text-white text-xs font-semibold px-3 py-2.5 disabled:opacity-50"><Mic className="inline w-4 h-4 ml-1" />ابدأ المحادثة المباشرة</button>
               : <>
-                <button type="button" onClick={() => { const next = !muted; connectionRef.current?.setMuted(next); setMuted(next); }} className="rounded-xl border border-gray-300 dark:border-[#24554b] px-3 py-2 text-xs text-gray-700 dark:text-[#daf1de]">{muted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}</button>
+                <button type="button" onClick={() => { const next = !muted; connectionRef.current?.setMuted(next); setMuted(next); }} className="rounded-xl border border-gray-300 dark:border-[#24554b] px-3 py-2 text-xs text-gray-700 dark:text-[#daf1de]">{muted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}</button>\n                <button type="button" onClick={() => { const next = !screenVisionOn; if (next) connectionRef.current?.startScreenVision(); else connectionRef.current?.stopScreenVision(); setScreenVisionOn(next); }} className={screenVisionOn ? "rounded-xl border border-emerald-500 bg-emerald-50 dark:bg-[#123832] px-3 py-2 text-xs text-emerald-700 dark:text-[#daf1de]" : "rounded-xl border border-gray-300 dark:border-[#24554b] px-3 py-2 text-xs text-gray-700 dark:text-[#daf1de]"}>{screenVisionOn ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}</button>
                 <button type="button" onClick={() => void stopSession()} disabled={busy} className="flex-1 rounded-xl bg-red-600 text-white text-xs font-semibold px-3 py-2 disabled:opacity-50"><PhoneOff className="inline w-4 h-4 ml-1" />إنهاء الجلسة</button>
               </>}
           </div>
@@ -123,7 +123,7 @@ export const SarahLiveFloatingAssistant: React.FC = () => {
             <input value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void sendText(); }} disabled={!connectionRef.current} placeholder="اكتب رسالة لسارة..." className="min-w-0 flex-1 rounded-xl border border-gray-300 dark:border-[#24554b] bg-white dark:bg-[#0b3029] px-3 py-2 text-xs text-gray-900 dark:text-[#daf1de] disabled:opacity-50" />
             <button type="button" onClick={() => void sendText()} disabled={!connectionRef.current || !draft.trim()} className="rounded-xl bg-emerald-700 p-2 text-white disabled:opacity-40"><Send className="w-4 h-4" /></button>
           </div>
-          <p className="text-[10px] leading-4 text-gray-500 dark:text-[#8eb698]">الصوت يُرسل مباشرة للمزود عبر WebRTC. إغلاق اللوحة ينهي جلسة الميكروفون.</p>
+          <p className="text-[10px] leading-4 text-gray-500 dark:text-[#8eb698]">الصوت مباشر عبر WebRTC. زر العين يشارك صورة الشاشة كل ثانية بعد طلبك؛ إغلاق اللوحة ينهي الصوت ويوقف المشاركة.</p>
         </div>
         <audio ref={audioRef} autoPlay playsInline className="hidden" />
       </div>}
