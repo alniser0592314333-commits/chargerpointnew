@@ -419,6 +419,8 @@ jobs:
 
           manifest = Path("android/app/src/main/AndroidManifest.xml")
           manifest_text = manifest.read_text(encoding="utf-8")
+          if "android.permission.RECORD_AUDIO" not in manifest_text:
+              manifest_text = manifest_text.replace("<application", '    <uses-permission android:name="android.permission.RECORD_AUDIO" />\\n    <application', 1)
           declaration = """        <service
               android:name="com.chargerpointnew.sarahlive.SarahLiveAccessibilityService"
               android:label="Sarah Live"
