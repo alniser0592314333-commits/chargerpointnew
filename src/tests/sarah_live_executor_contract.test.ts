@@ -13,7 +13,7 @@ describe("Sarah Live bounded executor contract", () => {
 
   it("checks the selected scope and live session before every action", () => {
     expect(executor).toContain("EXECUTION_SCOPE_CHANGED");
-    expect(executor).toContain("const currentStatus = await sarahLiveControl.getStatus()");
+    expect(executor).toContain("const currentStatus = await withDeadline(sarahLiveControl.getStatus(), deadline)");
     expect(executor).toContain("authorizeSarahExecutionTarget");
   });
 
