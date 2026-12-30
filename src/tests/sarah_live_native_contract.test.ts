@@ -20,6 +20,8 @@ describe("Sarah Live native integration boundary", () => {
     expect(nativeService).toContain('return "DEVICE_WIDE".equals(activeScope) || getPackageName().equals(packageName)');
     expect(nativeService).toContain("if (!isPackageAllowed(packageName))");
     expect(nativeService).toContain("if (!isPackageAllowed(root.getPackageName()");
+    expect(nativeService).toContain('"APP_ONLY".equals(activeScope) && ("HOME".equals(action) || "RECENTS".equals(action))');
+    expect(nativeService).toContain("nodes.size() != 1");
   });
 
   it("requires an enabled service and an explicit user-started session", () => {
