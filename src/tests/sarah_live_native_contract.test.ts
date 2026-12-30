@@ -27,6 +27,8 @@ describe("Sarah Live native integration boundary", () => {
     expect(nativePlugin).toContain("service.startControlSession(scope)");
     expect(nativePlugin).toContain("putBoolean(KEY_SESSION, true)");
     expect(nativeService).toContain('putBoolean("session_active", false)');
+    expect(nativeService).toContain("Never resume a control session");
+    expect(nativeService).not.toContain("if (active) startControlSession(scope)");
   });
 
   it("offers a movable accessibility overlay with an explicit stop path", () => {
@@ -49,5 +51,7 @@ describe("Sarah Live native integration boundary", () => {
     expect(settings).toContain('"APP_ONLY"');
     expect(settings).toContain('"DEVICE_WIDE"');
     expect(settings).toContain("Screen capture requires a separate Android consent");
+    expect(settings).toContain("accessibilityDisclosureAccepted");
+    expect(settings).toContain("خدمة إمكانية الوصول تستطيع قراءة عناصر الشاشة");
   });
 });
