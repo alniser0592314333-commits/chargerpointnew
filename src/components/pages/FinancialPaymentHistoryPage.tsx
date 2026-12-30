@@ -114,7 +114,7 @@ export const FinancialPaymentHistoryPage: React.FC<{ onBack?: () => void }> = ({
       <section className="flex items-center justify-between gap-3 border-b border-gray-200 pb-3 dark:border-[#14423b]" aria-live="polite">
         <div className="flex items-center gap-2 text-sm font-semibold">
           <ReceiptText size={17} className="text-emerald-700 dark:text-emerald-300" />
-          <span>{isAr ? 'إجمالي الدفعات' : 'Recorded payments'}</span>
+          <span>{isAr ? 'إجمالي المبالغ المعروضة' : 'Total displayed amounts'}</span>
           <span className="text-xs font-normal text-gray-500">({rows.length})</span>
         </div>
         <span className="font-mono text-sm font-bold tabular-nums text-emerald-700 dark:text-emerald-300">{formatCurrency(totalMinor)}</span>
