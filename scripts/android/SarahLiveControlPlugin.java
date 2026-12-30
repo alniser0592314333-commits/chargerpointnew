@@ -97,6 +97,13 @@ public class SarahLiveControlPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void captureScreen(PluginCall call) {
+        SarahLiveAccessibilityService service = activeService(call);
+        if (service == null) return;
+        service.captureScreen(call);
+    }
+
+    @PluginMethod
     public void tapText(PluginCall call) {
         String label = call.getString("label", "").trim();
         if (label.isEmpty() || label.length() > 160) { call.reject("اسم العنصر غير صالح."); return; }
