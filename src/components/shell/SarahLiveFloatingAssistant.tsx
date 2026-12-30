@@ -55,6 +55,7 @@ export const SarahLiveFloatingAssistant: React.FC = () => {
         ),
       });
       connectionRef.current = connection;
+      await audioRef.current.play().catch(() => undefined);
     } catch (error) {
       setStatus("error");
       setDetail(error instanceof Error ? error.message : "تعذر بدء الاتصال المباشر.");
