@@ -14,7 +14,7 @@ export const SarahLiveSettingsCard: React.FC<{ locale: "ar" | "en" }> = ({ local
   const [orbPanelOpen, setOrbPanelOpen] = useState(false);
   const [observation, setObservation] = useState<SarahLiveObservation | null>(null);
   const refresh = useCallback(async () => {
-    try { setStatus(await sarahLiveControl.getStatus()); } catch { setStatus(null); }
+    try { const current = await sarahLiveControl.getStatus(); setStatus(current); setScope(current.scope); } catch { setStatus(null); }
   }, []);
 
   useEffect(() => { void refresh(); }, [refresh]);
