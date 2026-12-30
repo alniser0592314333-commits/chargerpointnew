@@ -10,7 +10,7 @@ export interface CustomerFinancialHistoryDisplayItem {
   id: string;
   eventType: string;
   amountMinor: number;
-  preBalanceMinor: number;
+  preBalanceMinor?: number;
   postBalanceMinor: number;
   referenceId?: string;
   createdAt: string;
