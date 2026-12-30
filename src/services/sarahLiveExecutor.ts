@@ -43,6 +43,22 @@ const CONFIRMATION_LABEL = /(?:delete|remove|send|submit|pay|payment|purchase|tr
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+const withDeadline = async <T>(operation: Promise<T>, deadline: number): Promise<T> => {
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) throw new Error("EXECUTION_DEADLINE_EXCEEDED");
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("EXECUTION_DEADLINE_EXCEEDED")), remaining);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+};
+
 const fingerprint = (observation: SarahLiveObservation): string => JSON.stringify({
   packageName: observation.packageName,
   elements: observation.elements.map((item) => [
@@ -103,7 +119,7 @@ export class SarahLiveExecutor {
     let stableCount = 0;
     while (Date.now() < until) {
       await this.checkpoint(deadline);
-      const current = await sarahLiveControl.observeScreen();
+      const current = await withDeadline(sarahLiveControl.observeScreen(), deadline);
       const next = fingerprint(current);
       stableCount = next === previous ? stableCount + 1 : 0;
       if (stableCount >= 2) return current;
@@ -155,8 +171,8 @@ export class SarahLiveExecutor {
           throw new Error("SENSITIVE_INPUT_MUST_NOT_ENTER_MODEL_PLAN");
         }
 
-        const currentStatus = await sarahLiveControl.getStatus();
-        const before = await sarahLiveControl.observeScreen();
+        const currentStatus = await withDeadline(sarahLiveControl.getStatus(), deadline);
+        const before = await withDeadline(sarahLiveControl.observeScreen(), deadline);
         if (before.scope !== plan.scope) throw new Error("EXECUTION_SCOPE_CHANGED");
         if (step.kind === "typeText" && before.elements.some((item) => item.focused && item.password)) {
           throw new Error("SENSITIVE_FIELD_BLOCKED");
@@ -175,16 +191,16 @@ export class SarahLiveExecutor {
 
         switch (step.kind) {
           case "tapText":
-            await sarahLiveControl.tapText(step.label);
+            await withDeadline(sarahLiveControl.tapText(step.label), deadline);
             break;
           case "typeText":
-            await sarahLiveControl.typeText(step.text);
+            await withDeadline(sarahLiveControl.typeText(step.text), deadline);
             break;
           case "scroll":
-            await sarahLiveControl.scroll(step.direction);
+            await withDeadline(sarahLiveControl.scroll(step.direction), deadline);
             break;
           case "navigate":
-            await sarahLiveControl.navigate(step.action);
+            await withDeadline(sarahLiveControl.navigate(step.action), deadline);
             break;
         }
 
@@ -199,6 +215,9 @@ export class SarahLiveExecutor {
         phase: this.cancelled ? "stopped" : "failed",
         message,
       });
+      if (message === "EXECUTION_DEADLINE_EXCEEDED") {
+        void sarahLiveControl.stopSession().catch(() => undefined);
+      }
       throw error;
     } finally {
       this.running = false;
