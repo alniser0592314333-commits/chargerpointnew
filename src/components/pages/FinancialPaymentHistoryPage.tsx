@@ -1,0 +1,152 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { ChevronDown, ChevronUp, ReceiptText } from 'lucide-react';
+import { useI18n } from '../../i18n/i18nContext';
+import { PaymentAllocationEntity, PaymentEntity, CustomerEntity } from '../../domain/models';
+import { localDb } from '../../infrastructure/localDb/localDb';
+import { useStoreSubscription } from './dayOrdersStore';
+
+interface PaymentHistoryRow extends PaymentEntity {
+  customerName: string;
+  allocations: PaymentAllocationEntity[];
+}
+
+const paymentMethodLabel = (method: string, isAr: boolean): string => {
+  const key = String(method || '').trim().toUpperCase();
+  const labels: Record<string, [string, string]> = {
+    CASH: ['نقدي', 'Cash'],
+    JAWwal_PAY: ['جوال باي', 'Jawwal Pay'],
+    JAWAL_PAY: ['جوال باي', 'Jawwal Pay'],
+    JAWALPAY: ['جوال باي', 'Jawwal Pay'],
+    ALPAL_PAY: ['بال باي', 'Al Pal Pay'],
+    ALPALPAY: ['بال باي', 'Al Pal Pay'],
+    BANK_TRANSFER: ['حوالة بنكية', 'Bank transfer'],
+    TRANSFER: ['حوالة', 'Transfer'],
+    GIFT: ['هدية', 'Gift'],
+    BONUS: ['هدية', 'Gift'],
+  };
+  return labels[key]?.[isAr ? 0 : 1] || method || (isAr ? 'غير محدد' : 'Unspecified');
+};
+
+export const FinancialPaymentHistoryPage: React.FC<{ onBack?: () => void }> = ({ onBack }) => {
+  const { locale, formatCurrency, formatDateTime } = useI18n();
+  const isAr = locale === 'ar';
+  const storeVersion = useStoreSubscription(['payments', 'customers', 'paymentAllocations']);
+  const [rows, setRows] = useState<PaymentHistoryRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError('');
+    void Promise.all([
+      localDb.list<PaymentEntity>('payments'),
+      localDb.list<CustomerEntity>('customers'),
+      localDb.list<PaymentAllocationEntity>('paymentAllocations'),
+    ]).then(([payments, customers, allocations]) => {
+      if (!active) return;
+      const customerNames = new Map(customers.map((customer) => [customer.id, customer.name]));
+      const allocationsByPayment = new Map<string, PaymentAllocationEntity[]>();
+      for (const allocation of allocations) {
+        const list = allocationsByPayment.get(allocation.paymentId) || [];
+        list.push(allocation);
+        allocationsByPayment.set(allocation.paymentId, list);
+      }
+      const result = payments.map((payment) => ({
+        ...payment,
+        customerName: customerNames.get(payment.customerId) || (isAr ? 'زبون غير معروف' : 'Unknown customer'),
+        allocations: allocationsByPayment.get(payment.id) || [],
+      })).sort((a, b) => {
+        const timeDifference = new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+        return timeDifference || a.id.localeCompare(b.id);
+      });
+      setRows(result);
+    }).catch((loadError) => {
+      console.error('Failed to load complete payment history:', loadError);
+      if (active) setError(isAr ? 'تعذّر تحميل سجل الدفعات. حاول تحديث الصفحة.' : 'Could not load payment history. Try refreshing the page.');
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, [storeVersion, isAr]);
+
+  const totalMinor = useMemo(() => rows.reduce((sum, payment) => sum + Number(payment.amountMinor || 0), 0), [rows]);
+
+  const displayDate = (value: string): string => {
+    if (!value) return isAr ? 'غير متوفر' : 'Not available';
+    const timestamp = new Date(value).getTime();
+    return Number.isFinite(timestamp) ? formatDateTime(value) : value;
+  };
+
+  return (
+    <main className="mx-auto max-w-3xl space-y-5 px-4 pb-24 pt-2 text-gray-900 dark:text-[#daf1de] sm:px-6">
+      <header className="flex items-center gap-3 border-b border-gray-200 pb-4 dark:border-[#14423b]">
+        {onBack && <button type="button" onClick={onBack} aria-label={isAr ? 'العودة إلى المالية' : 'Back to finances'} className="rounded-full p-2 text-gray-500 hover:bg-gray-100 dark:hover:bg-[#0c312b]"><span aria-hidden="true">{isAr ? '→' : '←'}</span></button>}
+        <div className="min-w-0">
+          <h1 className="text-xl font-bold tracking-tight">{isAr ? 'سجل الدفعات' : 'Payment history'}</h1>
+          <p className="mt-1 text-xs text-gray-500 dark:text-[#8eb698]">{isAr ? 'جميع الدفعات المسجلة، مرتبة من الأقدم إلى الأحدث' : 'All recorded payments, from oldest to newest'}</p>
+        </div>
+      </header>
+
+      <section className="flex items-center justify-between gap-3 border-b border-gray-200 pb-3 dark:border-[#14423b]" aria-live="polite">
+        <div className="flex items-center gap-2 text-sm font-semibold">
+          <ReceiptText size={17} className="text-emerald-700 dark:text-emerald-300" />
+          <span>{isAr ? 'إجمالي الدفعات' : 'Recorded payments'}</span>
+          <span className="text-xs font-normal text-gray-500">({rows.length})</span>
+        </div>
+        <span className="font-mono text-sm font-bold tabular-nums text-emerald-700 dark:text-emerald-300">{formatCurrency(totalMinor)}</span>
+      </section>
+
+      {loading ? (
+        <div className="space-y-4 py-3" aria-label={isAr ? 'جارٍ التحميل' : 'Loading'}>
+          {[1, 2, 3, 4, 5].map((item) => <div key={item} className="h-12 animate-pulse rounded bg-gray-100 dark:bg-[#0c312b]" />)}
+        </div>
+      ) : error ? (
+        <p role="alert" className="py-8 text-center text-xs text-rose-600 dark:text-rose-400">{error}</p>
+      ) : rows.length === 0 ? (
+        <p className="py-10 text-center text-xs text-gray-500 dark:text-[#8eb698]">{isAr ? 'لا توجد دفعات مسجلة حتى الآن.' : 'No recorded payments yet.'}</p>
+      ) : (
+        <div className="divide-y divide-gray-100 dark:divide-[#123d37]">
+          {rows.map((payment) => {
+            const expanded = expandedId === payment.id;
+            const allocatedMinor = payment.allocations.reduce((sum, allocation) => sum + Number(allocation.allocatedAmountMinor || 0), 0);
+            return (
+              <article key={payment.id} className="min-w-0">
+                <button
+                  type="button"
+                  aria-expanded={expanded}
+                  aria-controls={`payment-details-${payment.id}`}
+                  onClick={() => setExpandedId(expanded ? null : payment.id)}
+                  className="flex w-full items-center justify-between gap-3 py-3 text-start transition-colors hover:bg-gray-50 dark:hover:bg-[#0c312b]/40"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold">{payment.customerName}</span>
+                    <span className="mt-1 block text-[11px] text-gray-500 dark:text-[#8eb698]">{paymentMethodLabel(payment.paymentMethod, isAr)} · {displayDate(payment.createdAt)}</span>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-2">
+                    <span className="font-mono text-sm font-bold tabular-nums">{formatCurrency(payment.amountMinor)}</span>
+                    {expanded ? <ChevronUp size={17} className="text-gray-400" /> : <ChevronDown size={17} className="text-gray-400" />}
+                  </span>
+                </button>
+                {expanded && (
+                  <div id={`payment-details-${payment.id}`} className="mb-3 space-y-2 border-s-2 border-emerald-600/50 py-2 ps-3 text-xs dark:border-emerald-400/40">
+                    <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-[#8eb698]">{isAr ? 'المبلغ' : 'Amount'}</span><strong className="font-mono tabular-nums">{formatCurrency(payment.amountMinor)}</strong></div>
+                    <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-[#8eb698]">{isAr ? 'نوع / طريقة الدفع' : 'Payment type / method'}</span><strong>{paymentMethodLabel(payment.paymentMethod, isAr)}</strong></div>
+                    <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-[#8eb698]">{isAr ? 'تاريخ ووقت التسجيل' : 'Recorded at'}</span><strong className="text-end">{displayDate(payment.createdAt)}</strong></div>
+                    {payment.reference && <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-[#8eb698]">{isAr ? 'الملاحظات / المرجع' : 'Notes / reference'}</span><strong className="max-w-[65%] whitespace-pre-wrap break-words text-end">{payment.reference}</strong></div>}
+                    <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-[#8eb698]">{isAr ? 'عدد التخصيصات' : 'Allocations'}</span><strong>{payment.allocations.length}</strong></div>
+                    {payment.allocations.length > 0 && <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-[#8eb698]">{isAr ? 'المبلغ الموزع على الطلبات' : 'Amount allocated to orders'}</span><strong className="font-mono tabular-nums">{formatCurrency(allocatedMinor)}</strong></div>}
+                    <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-[#8eb698]">{isAr ? 'رقم العملية' : 'Payment ID'}</span><span className="max-w-[65%] break-all text-end font-mono text-[10px]">{payment.id}</span></div>
+                    {payment.actorAdminId && <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-[#8eb698]">{isAr ? 'معرّف المسؤول المسجّل' : 'Recorded by (admin ID)'}</span><span className="max-w-[65%] break-all text-end font-mono text-[10px]">{payment.actorAdminId}</span></div>}
+                    {payment.commandId && <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-[#8eb698]">{isAr ? 'معرّف أمر التسجيل' : 'Command ID'}</span><span className="max-w-[65%] break-all text-end font-mono text-[10px]">{payment.commandId}</span></div>}
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </main>
+  );
+};
