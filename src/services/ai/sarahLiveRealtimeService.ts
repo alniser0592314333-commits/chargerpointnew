@@ -245,13 +245,16 @@ export class SarahLiveRealtimeClient {
         const message = error instanceof Error ? error.message : "SARAH_LIVE_STREAM_ERROR";
         this.callbacks.onState?.("error", message);
         this.callbacks.onError?.(message);
-        break;
+        await this.stop();
+        return;
       }
       if (this.closed) break;
       if (reconnectRequested) {
         await this.reconnectWebRtcLeg();
         continue;
       }
+      // A stream that ends without a terminal event is still a disconnected session.
+      await this.stop();
       break;
     }
   }
