@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Activity, AlertTriangle, CheckCircle2, CircleStop, Eye, Mic, Smartphone } from "lucide-react";
 import { Button } from "../ui/Button";
-import { sarahLiveControl, type SarahLiveScope, type SarahLiveStatus } from "../../services/sarahLiveControl";
+import { sarahLiveControl, type SarahLiveObservation, type SarahLiveScope, type SarahLiveStatus } from "../../services/sarahLiveControl";
 
 export const SarahLiveSettingsCard: React.FC<{ locale: "ar" | "en" }> = ({ locale }) => {
   const ar = locale === "ar";
@@ -11,11 +11,53 @@ export const SarahLiveSettingsCard: React.FC<{ locale: "ar" | "en" }> = ({ local
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [accessibilityDisclosureAccepted, setAccessibilityDisclosureAccepted] = useState(false);
+  const [orbPanelOpen, setOrbPanelOpen] = useState(false);
+  const [observation, setObservation] = useState<SarahLiveObservation | null>(null);
   const refresh = useCallback(async () => {
     try { setStatus(await sarahLiveControl.getStatus()); } catch { setStatus(null); }
   }, []);
 
   useEffect(() => { void refresh(); }, [refresh]);
+
+  useEffect(() => {
+    if (!sarahLiveControl.isNative()) return;
+    let disposed = false;
+    let removeListener: (() => Promise<void>) | undefined;
+    void sarahLiveControl.addOrbTapListener(() => {
+      if (disposed) return;
+      setOrbPanelOpen(true);
+      void sarahLiveControl.observeScreen().then(setObservation).catch(() => setObservation(null));
+    }).then((handle) => {
+      if (disposed) void handle.remove();
+      else removeListener = () => handle.remove();
+    }).catch(() => undefined);
+    return () => {
+      disposed = true;
+      if (removeListener) void removeListener();
+    };
+  }, []);
+
+  const observeNow = async () => {
+    try {
+      setObservation(await sarahLiveControl.observeScreen());
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : (ar ? "تعذر قراءة الشاشة." : "Could not inspect the screen."));
+    }
+  };
+
+  const tapObservedLabel = async (label: string) => {
+    setBusy(true);
+    setError("");
+    try {
+      await sarahLiveControl.tapText(label);
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      await observeNow();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : (ar ? "تعذر تنفيذ النقر." : "Could not tap the target."));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const enable = async () => {
     setBusy(true); setError(""); setNotice("");
@@ -103,6 +145,25 @@ export const SarahLiveSettingsCard: React.FC<{ locale: "ar" | "en" }> = ({ local
         </div>
         <p className="text-gray-500 dark:text-[#8eb698]">{ar ? "التقاط الشاشة المرئي سيطلب موافقة Android بشكل منفصل عند تفعيله. الميكروفون لن يعمل إلا بعد بدء جلسة صوتية واضحة." : "Screen capture requires a separate Android consent. The microphone only starts with an explicit voice session."}</p>
       </div>
+
+      {orbPanelOpen && <div className="rounded-xl border border-emerald-300 dark:border-[#24554b] bg-emerald-50/60 dark:bg-[#071f1b] p-3 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="text-sm font-bold text-gray-900 dark:text-[#daf1de]">{ar ? "لوحة Sarah Live" : "Sarah Live panel"}</div>
+          <button type="button" onClick={() => setOrbPanelOpen(false)} className="text-xs text-gray-500">{ar ? "إغلاق" : "Close"}</button>
+        </div>
+        <div className="flex items-center justify-between gap-2 text-xs text-gray-600 dark:text-[#8eb698]">
+          <span>{observation?.packageName || (ar ? "لم تُقرأ الشاشة بعد" : "Screen not observed yet")}</span>
+          <button type="button" onClick={() => void observeNow()} disabled={busy} className="underline">{ar ? "تحديث الشاشة" : "Refresh screen"}</button>
+        </div>
+        <div className="max-h-56 overflow-y-auto space-y-1">
+          {(observation?.elements || []).filter((item) => item.enabled && item.clickable && !item.password && (item.text || item.description)).slice(0, 30).map((item) => {
+            const label = item.text || item.description;
+            return <button key={item.index} type="button" disabled={busy} onClick={() => void tapObservedLabel(label)} className="block w-full rounded-lg border border-gray-200 dark:border-[#17443c] bg-white dark:bg-[#0b3029] px-3 py-2 text-start text-xs text-gray-800 dark:text-[#daf1de]">{label}</button>;
+          })}
+          {(!observation || observation.elements.filter((item) => item.enabled && item.clickable && !item.password && (item.text || item.description)).length === 0) && <p className="text-xs text-gray-500">{ar ? "لا توجد عناصر نقر واضحة في الشاشة الحالية." : "No clear clickable elements were found on the current screen."}</p>}
+        </div>
+        <p className="text-[10px] leading-5 text-gray-500 dark:text-[#8eb698]">{ar ? "هذه لوحة تحكم أولية للعناصر المرئية. كل نقرة تُطابق النص بشكل فريد داخل Android؛ لا يوجد بعد اتصال محادثة صوتية أو رؤية بالذكاء الاصطناعي." : "This is an initial accessible-element control panel. Android requires a unique text match for each tap; AI voice conversation and vision are not connected yet."}</p>
+      </div>}
 
       {error && <p role="alert" className="text-xs text-red-600 dark:text-red-300">{error}</p>}
       {notice && <p role="status" className="text-xs text-emerald-700 dark:text-emerald-300">{notice}</p>}
