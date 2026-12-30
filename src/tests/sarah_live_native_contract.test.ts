@@ -22,6 +22,8 @@ describe("Sarah Live native integration boundary", () => {
     expect(nativeService).toContain("if (!isPackageAllowed(root.getPackageName()");
     expect(nativeService).toContain('"APP_ONLY".equals(activeScope) && ("HOME".equals(action) || "RECENTS".equals(action))');
     expect(nativeService).toContain("nodes.size() != 1");
+    expect(nativeService).toContain("boolean redactValue = password || node.isEditable()");
+    expect(nativeService).toContain("focused.get(0).isPassword()");
   });
 
   it("requires an enabled service and an explicit user-started session", () => {
