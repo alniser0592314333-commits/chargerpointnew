@@ -29,6 +29,10 @@ describe("Sarah Live isolated real-time channel", () => {
   it("uses direct WebRTC audio and explicit screen-frame sharing instead of recorded audio uploads", () => {
     const service = read("../services/ai/sarahLiveRealtimeService.ts");
     expect(service).toContain("InteractionWebRTCTransport");
+    expect(service).toContain('output.transcript.start');
+    expect(service).toContain('event.source === "user"');
+    expect(service).toContain("transcript_id");
+    expect(service).not.toContain('input.transcript.delta');
     expect(service).toContain("getUserMedia");
     expect(service).toContain("input.video.append");
     expect(service).toContain("startScreenVision");
