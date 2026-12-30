@@ -222,18 +222,22 @@ export const FinancialPaymentHistoryPage: React.FC<{ onBack?: () => void }> = ({
                   </span>
                 </button>
                 {expanded && (
-                  <div id={`payment-details-${payment.id}`} className="mb-3 space-y-2 border-s-2 border-emerald-600/50 py-2 ps-3 text-xs dark:border-emerald-400/40">
-                    <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-[#8eb698]">{isAr ? 'المبلغ' : 'Amount'}</span><strong className="font-mono tabular-nums">{formatCurrency(payment.amountMinor)}</strong></div>
-                    <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-[#8eb698]">{isAr ? 'نوع العملية' : 'Transaction type'}</span><strong>{payment.isBonus ? (isAr ? 'مكافأة / بونص' : 'Bonus reward') : paymentMethodLabel(payment.paymentMethod, isAr)}</strong></div>
-                    <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-[#8eb698]">{isAr ? 'تاريخ ووقت التسجيل' : 'Recorded at'}</span><strong className="text-end">{displayDate(payment.createdAt)}</strong></div>
-                    <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-[#8eb698]">{isAr ? (payment.isBonus ? 'الرصيد قبل البونص' : 'الرصيد قبل الدفعة') : (payment.isBonus ? 'Balance before bonus' : 'Balance before payment')}</span><strong className="font-mono tabular-nums">{payment.preBalanceMinor === undefined ? (isAr ? 'غير متاح' : 'Unavailable') : formatCurrency(payment.preBalanceMinor)}</strong></div>
-                    <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-[#8eb698]">{isAr ? (payment.isBonus ? 'الرصيد بعد البونص' : 'الرصيد بعد الدفعة') : (payment.isBonus ? 'Balance after bonus' : 'Balance after payment')}</span><strong className="font-mono tabular-nums">{payment.postBalanceMinor === undefined ? (isAr ? 'غير متاح' : 'Unavailable') : formatCurrency(payment.postBalanceMinor)}</strong></div>
-                    {payment.reference && <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-[#8eb698]">{isAr ? 'الملاحظات / المرجع' : 'Notes / reference'}</span><strong className="max-w-[65%] whitespace-pre-wrap break-words text-end">{payment.reference}</strong></div>}
-                    <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-[#8eb698]">{isAr ? 'عدد التخصيصات' : 'Allocations'}</span><strong>{payment.allocations.length}</strong></div>
-                    {payment.allocations.length > 0 && <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-[#8eb698]">{isAr ? 'المبلغ الموزع على الطلبات' : 'Amount allocated to orders'}</span><strong className="font-mono tabular-nums">{formatCurrency(allocatedMinor)}</strong></div>}
-                    <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-[#8eb698]">{isAr ? 'رقم العملية' : 'Payment ID'}</span><span className="max-w-[65%] break-all text-end font-mono text-[10px]">{payment.id}</span></div>
-                    {payment.actorAdminId && <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-[#8eb698]">{isAr ? 'معرّف المسؤول المسجّل' : 'Recorded by (admin ID)'}</span><span className="max-w-[65%] break-all text-end font-mono text-[10px]">{payment.actorAdminId}</span></div>}
-                    {payment.commandId && <div className="flex justify-between gap-3"><span className="text-gray-500 dark:text-[#8eb698]">{isAr ? 'معرّف أمر التسجيل' : 'Command ID'}</span><span className="max-w-[65%] break-all text-end font-mono text-[10px]">{payment.commandId}</span></div>}
+                  <div
+                    id={`payment-details-${payment.id}`}
+                    className="mb-3 grid grid-cols-2 divide-x divide-gray-200 overflow-hidden rounded-lg border border-gray-100 bg-gray-50/70 py-2 dark:divide-[#245247] dark:border-[#17483e] dark:bg-[#0b2b26]/70"
+                  >
+                    <div className="min-w-0 px-3 text-center">
+                      <span className="block text-[11px] text-gray-500 dark:text-[#8eb698]">{isAr ? 'قبل الدفعة' : 'Before payment'}</span>
+                      <strong className="mt-1 block truncate font-mono text-sm font-semibold tabular-nums">
+                        {payment.preBalanceMinor === undefined ? (isAr ? 'غير متاح' : 'Unavailable') : formatCurrency(payment.preBalanceMinor)}
+                      </strong>
+                    </div>
+                    <div className="min-w-0 px-3 text-center">
+                      <span className="block text-[11px] text-gray-500 dark:text-[#8eb698]">{isAr ? 'بعد الدفعة' : 'After payment'}</span>
+                      <strong className="mt-1 block truncate font-mono text-sm font-semibold tabular-nums">
+                        {payment.postBalanceMinor === undefined ? (isAr ? 'غير متاح' : 'Unavailable') : formatCurrency(payment.postBalanceMinor)}
+                      </strong>
+                    </div>
                   </div>
                 )}
               </article>
