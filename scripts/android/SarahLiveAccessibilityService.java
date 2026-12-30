@@ -126,9 +126,10 @@ public class SarahLiveAccessibilityService extends AccessibilityService {
             CharSequence text = node.getText();
             CharSequence desc = node.getContentDescription();
             boolean password = node.isPassword();
+            boolean redactValue = password || node.isEditable();
             item.put("index", out.length());
             item.put("className", cls == null ? "" : cls.toString());
-            item.put("text", password || text == null ? "" : text.toString().substring(0, Math.min(180, text.length())));
+            item.put("text", redactValue || text == null ? "" : text.toString().substring(0, Math.min(180, text.length())));
             item.put("description", password || desc == null ? "" : desc.toString().substring(0, Math.min(180, desc.length())));
             item.put("viewId", node.getViewIdResourceName() == null ? "" : node.getViewIdResourceName());
             item.put("clickable", node.isClickable());
@@ -172,6 +173,7 @@ public class SarahLiveAccessibilityService extends AccessibilityService {
         List<AccessibilityNodeInfo> focused = new ArrayList<>();
         findFocusedEditable(root, focused);
         if (focused.size() != 1) return ActionResult.fail("لم أجد خانة إدخال نشطة وواضحة.");
+        if (focused.get(0).isPassword()) return ActionResult.fail("إدخال النص في حقول كلمات المرور والرموز السرية محظور في Sarah Live.");
         Bundle args = new Bundle();
         args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value);
         return focused.get(0).performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
