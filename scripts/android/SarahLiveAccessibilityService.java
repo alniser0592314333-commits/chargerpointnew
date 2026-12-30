@@ -106,6 +106,12 @@ public class SarahLiveAccessibilityService extends AccessibilityService {
             call.reject("جلسة Sarah Live غير نشطة.");
             return;
         }
+        AccessibilityNodeInfo activeRoot = getRootInActiveWindow();
+        String activePackage = activeRoot == null || activeRoot.getPackageName() == null ? "" : activeRoot.getPackageName().toString();
+        if (!isPackageAllowed(activePackage)) {
+            call.reject("التقاط الشاشة خارج نطاق التحكم المختار.");
+            return;
+        }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             call.reject("التقاط الشاشة يتطلب Android 11 أو أحدث.");
             return;
@@ -118,13 +124,13 @@ public class SarahLiveAccessibilityService extends AccessibilityService {
                 try {
                     wrapped = Bitmap.wrapHardwareBuffer(hardwareBuffer, screenshot.getColorSpace());
                     if (wrapped == null) throw new IllegalStateException("SCREENSHOT_BITMAP_UNAVAILABLE");
-                    int maxWidth = 1280;
+                    int maxWidth = 640;
                     float scale = Math.min(1f, (float) maxWidth / wrapped.getWidth());
                     int width = Math.max(1, Math.round(wrapped.getWidth() * scale));
                     int height = Math.max(1, Math.round(wrapped.getHeight() * scale));
                     scaled = Bitmap.createScaledBitmap(wrapped, width, height, true);
                     ByteArrayOutputStream output = new ByteArrayOutputStream();
-                    if (!scaled.compress(Bitmap.CompressFormat.JPEG, 62, output)) {
+                    if (!scaled.compress(Bitmap.CompressFormat.JPEG, 42, output)) {
                         throw new IllegalStateException("SCREENSHOT_ENCODE_FAILED");
                     }
                     JSObject result = new JSObject();
