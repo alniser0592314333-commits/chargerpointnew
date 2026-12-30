@@ -26,6 +26,9 @@ describe("Sarah Live bounded executor contract", () => {
     expect(executor).toContain("SENSITIVE_INPUT_MUST_NOT_ENTER_MODEL_PLAN");
     expect(executor).toContain("SENSITIVE_FIELD_BLOCKED");
     expect(executor).toContain("EXPLICIT_CONFIRMATION_REQUIRED");
+    expect(executor).toContain("confirmStep?: (step: SarahLiveStep) => Promise<boolean>");
+    expect(executor).toContain("CONFIRMATION_LABEL.test(step.label)");
+    expect(executor).not.toContain("step.confirmed !== true");
   });
 
   it("supports cancellation and pause/resume checkpoints", () => {
