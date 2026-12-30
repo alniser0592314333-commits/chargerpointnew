@@ -20,7 +20,7 @@ type LiveWireEvent = {
 
 type LiveSession = {
   receive(): AsyncIterable<unknown>;
-  send(event: Record<string, unknown>): Promise<void>;
+  send(event: string | Record<string, unknown>): Promise<void>;
   complete(): Promise<void>;
   detach(): void;
   transport: { setAudioEnabled(enabled: boolean): void };
