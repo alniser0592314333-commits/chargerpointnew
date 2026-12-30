@@ -305,9 +305,11 @@ export class SarahLiveRealtimeClient {
           throw new Error("SARAH_LIVE_EXPECTED_STATE_REQUIRED_FOR_NAVIGATION");
         }
         let step: SarahLiveStep;
-        const expected = expectedVisibleText
-          ? { containsText: expectedVisibleText }
-          : { packageName: beforeAction.packageName };
+        const expected = action === "type_text"
+          ? { packageName: beforeAction.packageName, mustChange: false }
+          : expectedVisibleText
+            ? { containsText: expectedVisibleText, mustChange: true }
+            : { packageName: beforeAction.packageName, mustChange: true };
         const common = { id: crypto.randomUUID(), expected };
         switch (action) {
           case "tap_text": {
