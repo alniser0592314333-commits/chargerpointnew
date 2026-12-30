@@ -35,7 +35,8 @@ export const FinancialPaymentHistoryPage: React.FC<{ onBack?: () => void }> = ({
   const [rows, setRows] = useState<PaymentHistoryRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [expandedId, setExpandedId] = useState<string | null>(null);\n  const [searchQuery, setSearchQuery] = useState('');
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
 
   useEffect(() => {
     let active = true;
