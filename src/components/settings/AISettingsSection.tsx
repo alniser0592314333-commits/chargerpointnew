@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { MultiProviderSettingsSection } from "./MultiProviderSettingsSection";
+import { SarahLiveSettingsCard } from "./SarahLiveSettingsCard";
 import {
   AlertCircle,
   CheckCircle2,
@@ -434,6 +435,7 @@ export const AISettingsSection: React.FC<{ locale: "ar" | "en" }> = ({ locale })
       <div className="border-t border-gray-200 dark:border-[#17443c] pt-5">
         <MultiProviderSettingsSection locale={locale} />
       </div>
+      <SarahLiveSettingsCard locale={locale} />
     </section>
   );
 };
