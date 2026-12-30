@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ChevronUp, ReceiptText } from 'lucide-react';
+import { ChevronDown, ChevronUp, ReceiptText, Search, X } from 'lucide-react';
 import { useI18n } from '../../i18n/i18nContext';
 import { FinancialLedgerEntity, PaymentAllocationEntity, PaymentEntity, CustomerEntity } from '../../domain/models';
 import { localDb } from '../../infrastructure/localDb/localDb';
@@ -35,7 +35,7 @@ export const FinancialPaymentHistoryPage: React.FC<{ onBack?: () => void }> = ({
   const [rows, setRows] = useState<PaymentHistoryRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);\n  const [searchQuery, setSearchQuery] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -93,7 +93,23 @@ export const FinancialPaymentHistoryPage: React.FC<{ onBack?: () => void }> = ({
     return () => { active = false; };
   }, [storeVersion, isAr]);
 
-  const totalMinor = useMemo(() => rows.reduce((sum, payment) => sum + Number(payment.amountMinor || 0), 0), [rows]);
+  const normalizeSearch = (value: string): string => value
+    .toLocaleLowerCase()
+    .normalize('NFD')
+    .replace(/[\\u0300-\\u036f\\u064B-\\u065F\\u0670]/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .replace(/\\s+/g, ' ')
+    .trim();
+
+  const filteredRows = useMemo(() => {
+    const query = normalizeSearch(searchQuery);
+    if (!query) return rows;
+    return rows.filter((payment) => normalizeSearch(payment.customerName).includes(query));
+  }, [rows, searchQuery]);
+
+  const totalMinor = useMemo(() => filteredRows.reduce((sum, payment) => sum + Number(payment.amountMinor || 0), 0), [filteredRows]);
 
   const displayDate = (value: string): string => {
     if (!value) return isAr ? 'غير متوفر' : 'Not available';
@@ -111,11 +127,30 @@ export const FinancialPaymentHistoryPage: React.FC<{ onBack?: () => void }> = ({
         </div>
       </header>
 
+      <div className="relative">
+        <label htmlFor="payment-history-customer-search" className="sr-only">{isAr ? 'ابحث باسم العميل' : 'Search by customer name'}</label>
+        <Search size={18} aria-hidden="true" className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-[#789b87]" />
+        <input
+          id="payment-history-customer-search"
+          type="search"
+          value={searchQuery}
+          onChange={(event) => setSearchQuery(event.target.value)}
+          placeholder={isAr ? 'ابحث عن اسم العميل...' : 'Search customer name...'}
+          autoComplete="off"
+          className="w-full rounded-xl border border-gray-200 bg-gray-50/80 py-3 ps-10 pe-10 text-sm text-gray-800 outline-none transition placeholder:text-gray-400 focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-500/10 dark:border-[#1c5145] dark:bg-[#0b2b26] dark:text-[#daf1de] dark:placeholder:text-[#789b87] dark:focus:bg-[#0d332c]"
+        />
+        {searchQuery && (
+          <button type="button" onClick={() => setSearchQuery('')} aria-label={isAr ? 'مسح البحث' : 'Clear search'} className="absolute end-2 top-1/2 -translate-y-1/2 rounded-full p-2 text-gray-400 hover:bg-gray-200/70 dark:hover:bg-[#17453b]">
+            <X size={15} />
+          </button>
+        )}
+      </div>
+
       <section className="flex items-center justify-between gap-3 border-b border-gray-200 pb-3 dark:border-[#14423b]" aria-live="polite">
         <div className="flex items-center gap-2 text-sm font-semibold">
           <ReceiptText size={17} className="text-emerald-700 dark:text-emerald-300" />
           <span>{isAr ? 'إجمالي المبالغ المعروضة' : 'Total displayed amounts'}</span>
-          <span className="text-xs font-normal text-gray-500">({rows.length})</span>
+          <span className="text-xs font-normal text-gray-500">({filteredRows.length})</span>
         </div>
         <span className="font-mono text-sm font-bold tabular-nums text-emerald-700 dark:text-emerald-300">{formatCurrency(totalMinor)}</span>
       </section>
@@ -126,11 +161,11 @@ export const FinancialPaymentHistoryPage: React.FC<{ onBack?: () => void }> = ({
         </div>
       ) : error ? (
         <p role="alert" className="py-8 text-center text-xs text-rose-600 dark:text-rose-400">{error}</p>
-      ) : rows.length === 0 ? (
-        <p className="py-10 text-center text-xs text-gray-500 dark:text-[#8eb698]">{isAr ? 'لا توجد دفعات مسجلة حتى الآن.' : 'No recorded payments yet.'}</p>
+      ) : filteredRows.length === 0 ? (
+        <p className="py-10 text-center text-xs text-gray-500 dark:text-[#8eb698]">{searchQuery.trim() ? (isAr ? 'ما لقينا أي عمليات مسجلة لهذا العميل.' : 'No transactions found for this customer.') : (isAr ? 'لا توجد دفعات مسجلة حتى الآن.' : 'No recorded payments yet.')}</p>
       ) : (
         <div className="divide-y divide-gray-100 dark:divide-[#123d37]">
-          {rows.map((payment) => {
+          {filteredRows.map((payment) => {
             const expanded = expandedId === payment.id;
             const allocatedMinor = payment.allocations.reduce((sum, allocation) => sum + Number(allocation.allocatedAmountMinor || 0), 0);
             return (
