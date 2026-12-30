@@ -107,6 +107,7 @@ export class SarahLiveRealtimeClient {
       throw new Error(typeof payload?.error === "string" ? payload.error : "SARAH_LIVE_SESSION_CREATE_FAILED");
     }
 
+    await sarahLiveControl.requestMicrophonePermission();
     this.mediaStream = await navigator.mediaDevices.getUserMedia({
       audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       video: false,
