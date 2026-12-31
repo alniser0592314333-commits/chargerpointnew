@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { localDb } from '../infrastructure/localDb/localDb';
 import { SyncCommandRequest, SyncCommandResponse, SyncEngine, SyncPullResponse } from '../infrastructure/sync/syncEngine';
-import { ensureStoreHydrated, reconcileAcceptedBusinessDay, resetStoreMemory } from '../components/pages/dayOrdersStore';
+import { ensureStoreHydrated, reconcileAcceptedBusinessDay, reconcileBusinessDayRecoveryAfterServerCheck, resetStoreMemory } from '../components/pages/dayOrdersStore';
 import { initializeCanonicalSyncState, setTestAppAuthSession } from './utils/testSetup';
 
 describe('canonical business-day ID reconciliation', () => {
@@ -950,6 +950,127 @@ describe('canonical business-day ID reconciliation', () => {
     expect(await localDb.get('businessDays', 'local-day-id')).toBeTruthy();
     expect(await localDb.get('businessDays', 'server-day-id')).toBeNull();
     expect(await localDb.get('orders', 'local-order-id')).toMatchObject({ dayId: 'local-day-id' });
+  });
+
+  it('does not release dependent orders while the recovered OPEN_DAY creator is only pending', async () => {
+    const now = '2026-12-26T06:00:00.000Z';
+    await localDb.saveOutbox({
+      commandId: 'pending-day-creator',
+      commandType: 'OPEN_DAY',
+      aggregateType: 'business_days',
+      aggregateId: 'local-day-id',
+      payload: { id: 'local-day-id', businessDate: '2026-12-26' },
+      createdAt: now,
+      deviceId: 'device-1',
+      actorAdminId: 'admin-1',
+      status: 'pending',
+      retryCount: 0,
+    });
+    await localDb.saveOutbox({
+      commandId: 'dependent-order-command',
+      commandType: 'CREATE_ORDER',
+      aggregateType: 'orders',
+      aggregateId: 'local-order-id',
+      payload: { id: 'local-order-id', dayId: 'local-day-id', customerId: 'customer-1' },
+      createdAt: now,
+      deviceId: 'device-1',
+      actorAdminId: 'admin-1',
+      status: 'blocked',
+      retryCount: 1,
+      lastError: 'MISSING_BUSINESS_DAY: local-day-id',
+    });
+
+    const result = await reconcileBusinessDayRecoveryAfterServerCheck({
+      commandId: 'pending-day-creator',
+      originalDayId: 'local-day-id',
+      targetDayId: 'local-day-id',
+      businessDate: '2026-12-26',
+      actorAdminId: 'admin-1',
+      authoritativeDay: null,
+    });
+
+    expect(result.serverAccepted).toBe(false);
+    expect(await localDb.get('orders', 'local-order-id')).toMatchObject({ dayId: 'local-day-id' });
+    expect(await localDb.getOutbox('dependent-order-command')).toMatchObject({
+      status: 'blocked',
+      lastError: 'MISSING_BUSINESS_DAY: local-day-id',
+    });
+
+    const acceptedCreator = await localDb.getOutbox('pending-day-creator');
+    acceptedCreator!.status = 'accepted';
+    acceptedCreator!.serverProcessedAt = now;
+    await localDb.saveOutbox(acceptedCreator!);
+    await expect(reconcileBusinessDayRecoveryAfterServerCheck({
+      commandId: 'pending-day-creator',
+      originalDayId: 'local-day-id',
+      targetDayId: 'local-day-id',
+      businessDate: '2026-12-26',
+      actorAdminId: 'admin-1',
+      authoritativeDay: null,
+    })).rejects.toThrow('RECOVERY_DAY_CREATOR_ACCEPTED_REQUIRES_AUTHORITATIVE_RECHECK');
+    expect(await localDb.getOutbox('dependent-order-command')).toMatchObject({ status: 'blocked' });
+  });
+
+  it('releases dependent orders only after the real OPEN_DAY server response is accepted', async () => {
+    const pushed: string[] = [];
+    const engine = new SyncEngine({
+      pushCommand: async (request: SyncCommandRequest): Promise<SyncCommandResponse> => {
+        pushed.push(request.commandType);
+        if (request.commandType === 'OPEN_DAY') {
+          return {
+            success: true,
+            result: { businessDayId: 'server-day-id' },
+            rpcReached: true,
+          };
+        }
+        return { success: true, rpcReached: true };
+      },
+      pullChanges: async (cursor: number): Promise<SyncPullResponse> => ({
+        changes: [],
+        latestSequence: cursor,
+        serverResetGeneration: 1,
+      }),
+    });
+    engine.onCommandAccepted = reconcileAcceptedBusinessDay;
+
+    await engine.queueCommand(
+      'open-day-command',
+      'OPEN_DAY',
+      'business_days',
+      'local-day-id',
+      { id: 'local-day-id', businessDate: '2026-12-26' },
+      'device-1',
+      'admin-1'
+    );
+    await engine.queueCommand(
+      'create-order-command',
+      'CREATE_ORDER',
+      'orders',
+      'local-order-id',
+      { id: 'local-order-id', dayId: 'local-day-id', customerId: 'customer-1' },
+      'device-1',
+      'admin-1'
+    );
+
+    const blockedOrder = await localDb.getOutbox('create-order-command');
+    blockedOrder!.status = 'blocked';
+    blockedOrder!.lastError = 'MISSING_BUSINESS_DAY: local-day-id';
+    await localDb.saveOutbox(blockedOrder!);
+    const blockedHistory = await localDb.getHistoryByCommandId('create-order-command');
+    blockedHistory!.state = 'BLOCKED';
+    blockedHistory!.errorClass = 'MISSING_BUSINESS_DAY';
+    blockedHistory!.errorMessage = blockedOrder!.lastError;
+    await localDb.saveHistory(blockedHistory!);
+
+    await engine.synchronize();
+
+    expect(pushed).toEqual(['OPEN_DAY', 'CREATE_ORDER']);
+    expect(await localDb.getOutbox('open-day-command')).toMatchObject({ status: 'accepted' });
+    expect(await localDb.getOutbox('create-order-command')).toMatchObject({
+      status: 'accepted',
+      payload: { dayId: 'server-day-id' },
+    });
+    expect(await localDb.get('orders', 'local-order-id')).toMatchObject({ dayId: 'server-day-id' });
   });
 
 });
