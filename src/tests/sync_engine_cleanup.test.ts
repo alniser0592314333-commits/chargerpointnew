@@ -142,7 +142,7 @@ describe('safe sync engine cleanup primitives', () => {
     const engine = new SyncEngine(new MockServerSyncTransport());
     const internals = engine as any;
     internals.diagnosticStageStartedAt = Date.now() - 1000;
-    engine['updateDiagnosticProgress']('outbox.schedule_dependencies.dependency.start', 'command-1', 'candidate=1/4 | dependencyIndex=2/3');
+    (engine as any).updateDiagnosticProgress('outbox.schedule_dependencies.dependency.start', 'command-1', 'candidate=1/4 | dependencyIndex=2/3');
     const diagnostics = engine.getDiagnostics();
     expect(diagnostics.stage).toBe('outbox.schedule_dependencies.dependency.start');
     expect(diagnostics.commandId).toBe('command-1');
