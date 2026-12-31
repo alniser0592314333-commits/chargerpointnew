@@ -33,7 +33,7 @@ import {
 import { PaymentStatus } from '../domain/enums';
 import { DomainInvariants } from '../domain/invariants';
 import { AuthorizationContext } from './authContext';
-import { setTransientBinCredential } from '../infrastructure/sync/binAuthorization';
+import { clearTransientBinCredential, setTransientBinCredential } from '../infrastructure/sync/binAuthorization';
 import { 
   InactiveCustomerError, 
   ClosedDayError, 
