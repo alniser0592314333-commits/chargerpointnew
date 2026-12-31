@@ -1954,6 +1954,76 @@ export const reconcileAcceptedBusinessDay = async (
   notifyStore('all');
 };
 
+/**
+ * Completes day recovery only when the server-side parent day is authoritative.
+ * A locally queued OPEN_DAY command is not proof of server acceptance: dependent
+ * orders must remain blocked until SyncEngine invokes onCommandAccepted.
+ */
+export const reconcileBusinessDayRecoveryAfterServerCheck = async (input: {
+  commandId?: string | null;
+  originalDayId: string;
+  targetDayId: string;
+  businessDate: string;
+  actorAdminId: string;
+  authoritativeDay?: Record<string, any> | null;
+}): Promise<{ serverAccepted: boolean }> => {
+  const activeAdminId = getAuthorizedAdminContext().requireAuth().id;
+  if (!input.actorAdminId || activeAdminId !== input.actorAdminId) {
+    throw new Error('ACCOUNT_CHANGED_DURING_BUSINESS_DAY_RECOVERY');
+  }
+
+  if (input.commandId) {
+    const creator = (await localDb.listOutbox()).find(item => item.commandId === input.commandId);
+    if (!creator || creator.actorAdminId !== input.actorAdminId ||
+        !['OPEN_DAY', 'CREATE_BUSINESS_DAY'].includes(creator.commandType)) {
+      throw new Error('RECOVERY_DAY_CREATOR_NOT_VERIFIABLE');
+    }
+    const payload = (creator.payload || {}) as Record<string, any>;
+    const creatorDayId = String(
+      payload.id || payload.businessDayId || payload.business_day_id || creator.aggregateId || ''
+    );
+    const creatorDate = String(payload.businessDate || payload.business_date || payload.date || '');
+    if (creatorDayId !== input.originalDayId || creatorDate !== input.businessDate) {
+      throw new Error('RECOVERY_DAY_CREATOR_PAYLOAD_MISMATCH');
+    }
+    if (creator.status === 'accepted') {
+      throw new Error('RECOVERY_DAY_CREATOR_ACCEPTED_REQUIRES_AUTHORITATIVE_RECHECK');
+    }
+    if (!['pending', 'syncing'].includes(creator.status)) {
+      throw new Error('RECOVERY_DAY_CREATOR_NOT_AWAITING_SERVER_ACCEPTANCE');
+    }
+    return { serverAccepted: false };
+  }
+
+  const authoritativeDay = input.authoritativeDay;
+  const authoritativeId = String(authoritativeDay?.id || '');
+  const authoritativeDate = String(
+    authoritativeDay?.businessDate || authoritativeDay?.business_date || ''
+  );
+  if (!authoritativeDay || authoritativeId !== input.targetDayId || authoritativeDate !== input.businessDate) {
+    throw new Error('RECOVERY_EXISTING_SERVER_DAY_NOT_VERIFIED');
+  }
+
+  const recoveryCommand = {
+    commandId: '',
+    commandType: 'OPEN_DAY',
+    aggregateType: 'business_days',
+    aggregateId: input.originalDayId,
+    payload: { id: input.originalDayId, businessDate: input.businessDate },
+    status: 'accepted',
+    retryCount: 0,
+    createdAt: new Date().toISOString(),
+    deviceId: '',
+    actorAdminId: input.actorAdminId,
+  } as OutboxRecord;
+  await reconcileAcceptedBusinessDay(recoveryCommand, {
+    success: true,
+    result: { businessDayId: input.targetDayId, businessDay: authoritativeDay },
+    rpcReached: true,
+  });
+  return { serverAccepted: true };
+};
+
 export const globalSyncTransport = new SupabaseSyncTransport();
 export const globalSyncEngine = new SyncEngine(globalSyncTransport);
 globalSyncEngine.onDeltaApplied = applyRemoteChange;
