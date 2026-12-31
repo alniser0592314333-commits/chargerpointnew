@@ -1526,13 +1526,7 @@ export class FinalUseCases {
   ): Promise<Result<PaymentEntity>> {
     const actor = auth.requireAuth();
     auth.assertPermission('finance:create-payment');
-    if (!options?.deferBinVerification) {
-      await auth.verifyBin(bin || '');
-      // Bind the freshly verified credential to this exact command in memory.
-      // SyncEngine consumes it for the RPC and redacts it from IndexedDB; offline
-      // payments deliberately skip this path and still require later approval.
-      setTransientBinCredential(commandId, actor.id, bin || '');
-    }
+    if (!options?.deferBinVerification) await auth.verifyBin(bin || '');
     DomainInvariants.assertValidPaymentAmount(amountMinor);
 
     const customer = await this.deps.customerRepo.findById(customerId);
@@ -1575,6 +1569,12 @@ export class FinalUseCases {
         referenceId: payment.id,
       };
       await this.createOverlay(`${commandId}:ledger`, mutationKey, 'ledger', commandId, 'CREATE', ledgerEvent as unknown as Record<string, unknown>);
+    }
+
+    // Register only after all local validation/projection work succeeded, but
+    // before the Outbox write can wake SyncEngine. The credential remains memory-only.
+    if (!options?.deferBinVerification) {
+      setTransientBinCredential(commandId, actor.id, bin || '');
     }
 
     // 3. Outbox Recording
