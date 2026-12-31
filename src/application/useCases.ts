@@ -1577,13 +1577,20 @@ export class FinalUseCases {
       setTransientBinCredential(commandId, actor.id, bin || '');
     }
 
-    // 3. Outbox Recording
-    await this.deps.commandRepo.record(commandId, 'CREATE_PAYMENT', {
-      ...payment,
-      resetGeneration,
-      ...(!options?.deferBinVerification && bin ? { bin } : {}),
-      ...(options?.deferBinVerification ? { deferBinVerification: true } : {})
-    });
+    // Never persist a BIN (or an offline authorization secret/flag) in the
+    // durable Outbox. The sync engine receives a just-verified online BIN from
+    // the command-scoped in-memory credential store; offline commands remain
+    // blocked by the payment command's normal fresh-BIN preflight.
+    try {
+      await this.deps.commandRepo.record(commandId, 'CREATE_PAYMENT', {
+        ...payment,
+        resetGeneration,
+        requiresBinAuthorization: true,
+      });
+    } catch (error) {
+      if (!options?.deferBinVerification) clearTransientBinCredential(commandId, actor.id);
+      throw error;
+    }
 
     return { success: true, data: payment };
   }
