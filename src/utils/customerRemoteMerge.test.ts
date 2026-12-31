@@ -25,7 +25,19 @@ describe('mergeCustomerRemoteDelta', () => {
 
   it('does not create a customer from a partial event when no canonical base exists', () => {
     expect(shouldApplyCustomerRemoteDelta(undefined, { id: prior.id, chargerFeeExempt: true })).toBe(false);
-    expect(shouldApplyCustomerRemoteDelta(undefined, { id: prior.id, name: 'مؤيد العطاونة' })).toBe(true);
+    expect(shouldApplyCustomerRemoteDelta(undefined, { id: prior.id, name: 'مؤيد العطاونة' })).toBe(false);
+  });
+
+  it('accepts a complete authoritative row when no local base exists', () => {
+    expect(shouldApplyCustomerRemoteDelta(undefined, {
+      id: prior.id,
+      name: 'مؤيد العطاونة',
+      phone: prior.phone,
+      status: 'ACTIVE',
+      is_active: true,
+      created_at: prior.createdAt,
+      updated_at: prior.updatedAt,
+    })).toBe(true);
   });
 
   it('rejects partial deltas when the cached customer exists but has a blank or missing name', () => {
