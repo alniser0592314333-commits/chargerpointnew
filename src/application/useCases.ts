@@ -33,6 +33,7 @@ import {
 import { PaymentStatus } from '../domain/enums';
 import { DomainInvariants } from '../domain/invariants';
 import { AuthorizationContext } from './authContext';
+import { clearTransientBinCredential, setTransientBinCredential } from '../infrastructure/sync/binAuthorization';
 import { 
   InactiveCustomerError, 
   ClosedDayError, 
@@ -1570,13 +1571,26 @@ export class FinalUseCases {
       await this.createOverlay(`${commandId}:ledger`, mutationKey, 'ledger', commandId, 'CREATE', ledgerEvent as unknown as Record<string, unknown>);
     }
 
-    // 3. Outbox Recording
-    await this.deps.commandRepo.record(commandId, 'CREATE_PAYMENT', {
-      ...payment,
-      resetGeneration,
-      ...(!options?.deferBinVerification && bin ? { bin } : {}),
-      ...(options?.deferBinVerification ? { deferBinVerification: true } : {})
-    });
+    // Register only after all local validation/projection work succeeded, but
+    // before the Outbox write can wake SyncEngine. The credential remains memory-only.
+    if (!options?.deferBinVerification) {
+      setTransientBinCredential(commandId, actor.id, bin || '');
+    }
+
+    // Never persist a BIN (or an offline authorization secret/flag) in the
+    // durable Outbox. The sync engine receives a just-verified online BIN from
+    // the command-scoped in-memory credential store; offline commands remain
+    // blocked by the payment command's normal fresh-BIN preflight.
+    try {
+      await this.deps.commandRepo.record(commandId, 'CREATE_PAYMENT', {
+        ...payment,
+        resetGeneration,
+        requiresBinAuthorization: true,
+      });
+    } catch (error) {
+      if (!options?.deferBinVerification) clearTransientBinCredential(commandId, actor.id);
+      throw error;
+    }
 
     return { success: true, data: payment };
   }
