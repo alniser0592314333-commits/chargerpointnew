@@ -904,8 +904,6 @@ export class IndexedDBLocalDatabase {
         const result = work(mockTx);
         if (result && typeof (result as any).then === 'function') {
           Promise.resolve(result).catch(() => undefined).finally(rollbackMemory);
-          rollbackMemory();
-          dispatchMemoryEvent('abort');
           throw new Error('LOCAL_DB_ASYNC_TRANSACTION_CALLBACK_UNSUPPORTED');
         }
         dispatchMemoryEvent('complete');
