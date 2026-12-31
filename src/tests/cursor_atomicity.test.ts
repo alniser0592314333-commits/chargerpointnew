@@ -69,7 +69,7 @@ describe('Cursor Atomicity & Transaction Boundary Tests', () => {
         entityType: 'customers',
         entityId: 'cust-101',
         action: 'INSERT',
-        payload: { id: 'cust-101', name: 'Atomic Customer', isActive: true, debtLimitMinor: 0 },
+        payload: { id: 'cust-101', name: 'Atomic Customer', phone: '0590000101', status: 'ACTIVE', isActive: true, debtLimitMinor: 0, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
         changedAt: new Date().toISOString(),
       },
     ];
