@@ -797,6 +797,13 @@ export const applyRemoteChange = (change: {
         queuedAt: new Date().toISOString(),
         changeVersion: change.version,
       });
+      notifyStoreAfterTransaction('customers', change.entityId, tx);
+      const reconcileAfterCommit = () => { void reconcileMalformedCustomerReadModels(); };
+      if (tx && typeof tx.addEventListener === 'function') {
+        tx.addEventListener('complete', reconcileAfterCommit, { once: true });
+      } else {
+        reconcileAfterCommit();
+      }
       return;
     }
     const entity: CustomerEntity = mergeCustomerRemoteDelta(prior, p, change.entityId, change.version, change.changedAt);
