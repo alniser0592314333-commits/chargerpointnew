@@ -259,13 +259,15 @@ export class IndexedDBLocalDatabase {
         const request = indexedDB.open(this.dbName, this.dbVersion);
         request.onerror = () => fail(request.error || new Error('LOCAL_DB_OPEN_FAILED'));
         request.onblocked = () => {
-          // A blocked upgrade is a lifecycle conflict, not a successful in-memory
-          // fallback. Current-version tabs receive versionchange and close below.
           if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
             window.dispatchEvent(new CustomEvent('chargerpoint:indexeddb-blocked', {
               detail: { databaseName: this.dbName, requestedVersion: this.dbVersion },
             }));
           }
+          // This is an explicit browser lifecycle event, not a timer. Reject the
+          // inspection so the UI can explain the blocking tab and let the user
+          // close it/retry. If the request later succeeds, onsuccess closes it.
+          fail(new Error('LOCAL_DB_UPGRADE_BLOCKED: close older ChargerPoint tabs/windows, then retry'));
         };
         request.onupgradeneeded = (event) => {
           const db = (event.target as IDBOpenDBRequest).result;
@@ -341,7 +343,6 @@ export class IndexedDBLocalDatabase {
   private async readStoresAtomically(db: IDBDatabase, storeNames: string[]): Promise<Map<string, any[]>> {
     const records = new Map<string, any[]>();
     if (storeNames.length === 0) return records;
-
     await new Promise<void>((resolve, reject) => {
       let tx: IDBTransaction;
       try {
@@ -362,12 +363,7 @@ export class IndexedDBLocalDatabase {
   }
 
   private async hydrateFromIndexedDB(db: IDBDatabase): Promise<void> {
-    const allStores = Array.from(db.objectStoreNames);
-    const records = await this.readStoresAtomically(db, allStores);
-
-    // Build a complete replacement snapshot off to the side. No live in-memory
-    // cache is changed until every requested object store and the transaction
-    // itself have completed successfully.
+    const records = await this.readStoresAtomically(db, Array.from(db.objectStoreNames));
     const nextFallback = new Map<string, Map<ID, any>>();
     const nextOutbox = new Map<ID, OutboxRecord>();
     const nextSyncState = new Map<string, SyncStateRecord>();
@@ -399,7 +395,6 @@ export class IndexedDBLocalDatabase {
         nextOverlaySequence = Math.max(nextOverlaySequence, Number(val.sequence) || 0);
       }
     }
-
     if (this.db !== db) throw new Error('LOCAL_DB_CONNECTION_CHANGED_DURING_HYDRATION');
     this.memoryFallback = nextFallback;
     this.memoryOutbox = nextOutbox;
@@ -410,9 +405,7 @@ export class IndexedDBLocalDatabase {
     this.memoryOverlays = nextOverlays;
     this.overlaySequence = nextOverlaySequence;
     this.historyHydrationComplete = true;
-
-    // Hydration is read-only. Orphan snapshots remain forensic recovery evidence;
-    // deletion requires separate reconciliation with durable proof.
+    // Hydration is read-only. Orphan snapshots remain forensic recovery evidence.
   }
 
   private getMemoryTable(table: string): Map<ID, any> {
@@ -461,15 +454,11 @@ export class IndexedDBLocalDatabase {
   }
 
   async set<T>(table: string, id: ID, item: T): Promise<void> {
-    await this.runTransaction(['kvStore'], 'readwrite', (tx) => {
-      this.setWithTx(tx, table, id, item);
-    });
+    await this.runTransaction(['kvStore'], 'readwrite', (tx) => this.setWithTx(tx, table, id, item));
   }
 
   async remove(table: string, id: ID): Promise<void> {
-    await this.runTransaction(['kvStore'], 'readwrite', (tx) => {
-      this.removeWithTx(tx, table, id);
-    });
+    await this.runTransaction(['kvStore'], 'readwrite', (tx) => this.removeWithTx(tx, table, id));
   }
 
     async captureRecoverySnapshot(): Promise<{
@@ -925,9 +914,7 @@ export class IndexedDBLocalDatabase {
     if (!this.db) return runMemoryTransaction();
 
     const missingStores = stores.filter((store) => !this.db!.objectStoreNames.contains(store));
-    if (missingStores.length > 0) {
-      throw new Error('LOCAL_DB_REQUIRED_STORE_MISSING: ' + missingStores.join(','));
-    }
+    if (missingStores.length > 0) throw new Error('LOCAL_DB_REQUIRED_STORE_MISSING: ' + missingStores.join(','));
     const availableStores = stores;
 
     return new Promise<T>((resolve, reject) => {
@@ -970,9 +957,7 @@ export class IndexedDBLocalDatabase {
   }
 
   async saveMutationSnapshot(record: MutationSnapshotRecord): Promise<void> {
-    await this.runTransaction(['mutationSnapshots'], 'readwrite', (tx) => {
-      this.saveMutationSnapshotWithTx(tx, record);
-    });
+    await this.runTransaction(['mutationSnapshots'], 'readwrite', (tx) => this.saveMutationSnapshotWithTx(tx, record));
   }
 
   saveMutationSnapshotWithTx(tx: IDBTransaction, record: MutationSnapshotRecord): void {
@@ -1010,9 +995,7 @@ export class IndexedDBLocalDatabase {
   }
 
   async deleteMutationSnapshot(commandId: ID): Promise<void> {
-    await this.runTransaction(['mutationSnapshots'], 'readwrite', (tx) => {
-      this.deleteMutationSnapshotWithTx(tx, commandId);
-    });
+    await this.runTransaction(['mutationSnapshots'], 'readwrite', (tx) => this.deleteMutationSnapshotWithTx(tx, commandId));
   }
 
   deleteMutationSnapshotWithTx(tx: IDBTransaction, commandId: ID): void {
@@ -1043,9 +1026,7 @@ export class IndexedDBLocalDatabase {
   }
 
   async saveOutbox(record: OutboxRecord): Promise<void> {
-    await this.runTransaction(['outbox'], 'readwrite', (tx) => {
-      this.saveOutboxWithTx(tx, record);
-    });
+    await this.runTransaction(['outbox'], 'readwrite', (tx) => this.saveOutboxWithTx(tx, record));
   }
 
   /**
@@ -1335,9 +1316,7 @@ export class IndexedDBLocalDatabase {
   }
 
   async setSyncState(record: SyncStateRecord): Promise<void> {
-    await this.runTransaction(['syncState'], 'readwrite', (tx) => {
-      this.setSyncStateWithTx(tx, record);
-    });
+    await this.runTransaction(['syncState'], 'readwrite', (tx) => this.setSyncStateWithTx(tx, record));
   }
   saveHistoryWithTx(tx: IDBTransaction, record: SyncHistoryRecord): void {
     this.memorySyncHistory.set(record.historyId, record);
@@ -1359,9 +1338,7 @@ export class IndexedDBLocalDatabase {
   }
 
   async saveHistory(record: SyncHistoryRecord): Promise<void> {
-    await this.runTransaction(['syncHistory'], 'readwrite', (tx) => {
-      this.saveHistoryWithTx(tx, record);
-    });
+    await this.runTransaction(['syncHistory'], 'readwrite', (tx) => this.saveHistoryWithTx(tx, record));
   }
 
   async getHistory(historyId: ID): Promise<SyncHistoryRecord | null> {
@@ -1738,9 +1715,7 @@ export class IndexedDBLocalDatabase {
   }
 
   async saveOverlay(record: OptimisticOverlayRecord): Promise<void> {
-    await this.runTransaction(['optimisticOverlays'], 'readwrite', (tx) => {
-      this.saveOverlayWithTx(tx, record);
-    });
+    await this.runTransaction(['optimisticOverlays'], 'readwrite', (tx) => this.saveOverlayWithTx(tx, record));
   }
 
   saveOverlayWithTx(tx: IDBTransaction, record: OptimisticOverlayRecord): void {
@@ -1823,9 +1798,7 @@ export class IndexedDBLocalDatabase {
   }
 
   async removeOverlaysForCommand(commandId: ID): Promise<void> {
-    await this.runTransaction(['optimisticOverlays'], 'readwrite', (tx) => {
-      this.removeOverlaysForCommandWithTx(tx, commandId);
-    });
+    await this.runTransaction(['optimisticOverlays'], 'readwrite', (tx) => this.removeOverlaysForCommandWithTx(tx, commandId));
   }
 
   async removeOverlay(commandId: ID): Promise<void> {
