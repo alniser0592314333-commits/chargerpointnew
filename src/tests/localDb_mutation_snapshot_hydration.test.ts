@@ -7,7 +7,7 @@ describe('IndexedDB mutation snapshot hydration', () => {
     vi.unstubAllGlobals();
   });
 
-  it('preserves snapshots and optimistic overlays for blocked commands across an app restart', async () => {
+  it('preserves snapshots and optimistic overlays, including orphan evidence, across an app restart', async () => {
     vi.stubGlobal('window', {});
     const databaseName = 'mutation-snapshot-hydration-regression';
 
@@ -47,7 +47,7 @@ describe('IndexedDB mutation snapshot hydration', () => {
       status: 'PENDING',
     });
 
-    // This orphan snapshot has no matching Outbox command and should be pruned.
+    // Orphan snapshots are retained as recovery evidence; hydration is read-only.
     await firstSession.saveMutationSnapshot({
       commandId: 'orphaned-command',
       createdAt: '2026-12-26T10:01:00.000Z',
@@ -67,7 +67,8 @@ describe('IndexedDB mutation snapshot hydration', () => {
       .toMatchObject({ commandId: 'blocked-order-command', mutationKey: 'order:order-1' });
     expect(await restartedSession.getOverlay('blocked-order-command'))
       .toMatchObject({ entityId: 'order-1', status: 'PENDING' });
-    expect(await restartedSession.getMutationSnapshot('orphaned-command')).toBeNull();
+    expect(await restartedSession.getMutationSnapshot('orphaned-command'))
+      .toMatchObject({ commandId: 'orphaned-command' });
 
     (restartedSession as any).db?.close();
   });
