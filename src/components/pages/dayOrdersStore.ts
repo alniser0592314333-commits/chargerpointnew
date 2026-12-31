@@ -2613,7 +2613,6 @@ let lastCustomerReadModelRepairAt = 0;
 const reconcileMalformedCustomerReadModels = async (): Promise<void> => {
   if (isBrowserOffline() || customerReadModelRepairPromise) return customerReadModelRepairPromise ?? undefined;
   if (Date.now() - lastCustomerReadModelRepairAt < 30_000) return;
-  lastCustomerReadModelRepairAt = Date.now();
 
   customerReadModelRepairPromise = (async () => {
     const queuedRepairs = await localDb.list<{ id: string }>('customerRepairQueue');
@@ -2635,6 +2634,7 @@ const reconcileMalformedCustomerReadModels = async (): Promise<void> => {
       command.status !== 'rejected'
     ));
     if (safeIds.length === 0) return;
+    lastCustomerReadModelRepairAt = Date.now();
 
     // Bound URL size and response payload; malformed rows are rare and repaired
     // in small groups without replacing the complete customer collection.
