@@ -3,13 +3,22 @@ import type { CustomerEntity } from '../domain/models';
 type CustomerRemotePayload = Record<string, unknown>;
 
 /** A patch without a cached base cannot create a valid customer read model. */
+export const hasCanonicalCustomerName = (value: unknown): value is string =>
+  typeof value === 'string' && value.trim().length > 0;
+
+/**
+ * Partial customer deltas may only be merged onto a usable canonical base.
+ * A malformed cached row is not a valid base: only a full event carrying a
+ * non-empty name may repair it. Otherwise the caller must reconcile by UUID
+ * against the authoritative customer row before trusting this read model.
+ */
 export const shouldApplyCustomerRemoteDelta = (
   prior: CustomerEntity | undefined,
   payload: CustomerRemotePayload
 ): boolean => {
-  if (prior) return true;
   const incomingName = payload.name;
-  return typeof incomingName === 'string' && incomingName.trim().length > 0;
+  if (hasCanonicalCustomerName(prior?.name)) return true;
+  return hasCanonicalCustomerName(incomingName);
 };
 
 /**
