@@ -2584,8 +2584,91 @@ export const refreshStoreFromRemote = async (): Promise<void> => {
   }
 };
 
+let customerReadModelRepairPromise: Promise<void> | null = null;
+let lastCustomerReadModelRepairAt = 0;
+
+/**
+ * Reconcile only malformed local customer projections by their existing UUID.
+ * The Outbox is checked before and after the remote read so an offline/local
+ * customer mutation is never overwritten by this read-only repair.
+ */
+const reconcileMalformedCustomerReadModels = async (): Promise<void> => {
+  if (isBrowserOffline() || customerReadModelRepairPromise) return customerReadModelRepairPromise ?? undefined;
+  if (Date.now() - lastCustomerReadModelRepairAt < 30_000) return;
+  lastCustomerReadModelRepairAt = Date.now();
+
+  customerReadModelRepairPromise = (async () => {
+    const malformedIds = Array.from(customersMap.values())
+      .filter((customer) => !hasCanonicalCustomerName(customer.name))
+      .map((customer) => customer.id);
+    if (malformedIds.length === 0) return;
+
+    const outbox = await localDb.listOutbox();
+    const safeIds = malformedIds.filter((id) => !outbox.some((command) =>
+      String(command.aggregateType || '').toLowerCase().includes('customer') &&
+      command.aggregateId === id &&
+      command.status !== 'accepted' &&
+      command.status !== 'rejected'
+    ));
+    if (safeIds.length === 0) return;
+
+    // Bound URL size and response payload; malformed rows are rare and repaired
+    // in small groups without replacing the complete customer collection.
+    for (let offset = 0; offset < safeIds.length; offset += 100) {
+      const batch = safeIds.slice(offset, offset + 100);
+      const { data, error } = await invokeSupabaseRestGet<any>(
+        'customers',
+        `select=*&id=in.(${batch.join(',')})`
+      );
+      if (error || !Array.isArray(data)) {
+        console.warn('Malformed customer cache reconciliation deferred; authoritative read failed.');
+        return;
+      }
+
+      const authoritativeById = new Map(
+        data
+          .filter((row) => typeof row?.id === 'string' && hasCanonicalCustomerName(row?.name))
+          .map((row) => [row.id, row] as const)
+      );
+      for (const id of batch) {
+        const current = customersMap.get(id);
+        const serverRow = authoritativeById.get(id);
+        if (!current || hasCanonicalCustomerName(current.name) || !serverRow) continue;
+
+        const latestOutbox = await localDb.listOutbox();
+        const hasPendingMutation = latestOutbox.some((command) =>
+          String(command.aggregateType || '').toLowerCase().includes('customer') &&
+          command.aggregateId === id &&
+          command.status !== 'accepted' &&
+          command.status !== 'rejected'
+        );
+        if (hasPendingMutation) continue;
+
+        const repaired = mergeCustomerRemoteDelta(
+          undefined,
+          serverRow,
+          id,
+          Number(serverRow.version ?? current.version ?? 1),
+          serverRow.updated_at ?? serverRow.updatedAt
+        );
+        await localDb.set('customers', id, repaired);
+        customersMap.set(id, repaired);
+      }
+    }
+  })().catch(() => {
+    console.warn('Malformed customer cache reconciliation deferred.');
+  }).finally(() => {
+    customerReadModelRepairPromise = null;
+  });
+
+  return customerReadModelRepairPromise;
+};
+
 export const ensureStoreHydrated = async (): Promise<void> => {
-  if (isStoreHydrated) return;
+  if (isStoreHydrated) {
+    await reconcileMalformedCustomerReadModels();
+    return;
+  }
   if (hydrationPromise) return hydrationPromise;
 
   hydrationPromise = (async () => {
@@ -2716,67 +2799,8 @@ export const ensureStoreHydrated = async (): Promise<void> => {
       }
     });
 
-    // Repair legacy malformed customer cache rows from the authoritative server
-    // snapshot. Never overwrite a customer with an unresolved local mutation.
-    // This is a read-only server fetch followed by a local read-model repair;
-    // orders, ledger, payments, and outbox records are not modified.
-    const malformedCustomerIds = Array.from(customersMap.values())
-      .filter((customer) => !hasCanonicalCustomerName(customer.name))
-      .filter((customer) => !persistedOutbox.some((command) =>
-        command.aggregateType?.toLowerCase().includes('customer') &&
-        command.aggregateId === customer.id &&
-        command.status !== 'accepted' &&
-        command.status !== 'rejected'
-      ))
-      .map((customer) => customer.id);
-
-    if (malformedCustomerIds.length > 0 && !isBrowserOffline()) {
-      try {
-        const idsFilter = malformedCustomerIds.join(',');
-        const { data: authoritativeRows, error: customerRepairError } =
-          await invokeSupabaseRestGet<any>(
-            'customers',
-            `select=*&id=in.(${idsFilter})`
-          );
-        if (!customerRepairError && Array.isArray(authoritativeRows)) {
-          const authoritativeById = new Map(
-            authoritativeRows
-              .filter((row) => typeof row?.id === 'string' && hasCanonicalCustomerName(row?.name))
-              .map((row) => [row.id, row] as const)
-          );
-          for (const customerId of malformedCustomerIds) {
-            const current = customersMap.get(customerId);
-            const serverRow = authoritativeById.get(customerId);
-            if (!current || hasCanonicalCustomerName(current.name) || !serverRow) continue;
-            // Re-check the outbox immediately before writing; a local mutation
-            // may have been queued while the authoritative read was in flight.
-            const latestOutbox = await localDb.listOutbox();
-            const hasPendingCustomerMutation = latestOutbox.some((command) =>
-              command.aggregateType?.toLowerCase().includes('customer') &&
-              command.aggregateId === customerId &&
-              command.status !== 'accepted' &&
-              command.status !== 'rejected'
-            );
-            if (hasPendingCustomerMutation) continue;
-
-            const repaired = mergeCustomerRemoteDelta(
-              undefined,
-              serverRow,
-              customerId,
-              Number(serverRow.version ?? current.version ?? 1),
-              serverRow.updated_at ?? serverRow.updatedAt
-            );
-            await localDb.set('customers', customerId, repaired);
-            customersMap.set(customerId, repaired);
-          }
-        } else if (customerRepairError) {
-          console.warn('Malformed customer cache reconciliation deferred; authoritative read failed.');
-        }
-      } catch {
-        // Keep the original local row intact and retry on a later hydration.
-        console.warn('Malformed customer cache reconciliation deferred.');
-      }
-    }
+    // Repair legacy malformed customer rows without changing business records.
+    await reconcileMalformedCustomerReadModels();
 
     // 2. Devices Hydration
     devicesMap.clear();
