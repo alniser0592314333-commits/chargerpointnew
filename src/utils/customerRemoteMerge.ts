@@ -12,13 +12,29 @@ export const hasCanonicalCustomerName = (value: unknown): value is string =>
  * non-empty name may repair it. Otherwise the caller must reconcile by UUID
  * against the authoritative customer row before trusting this read model.
  */
+const hasAnyField = (payload: CustomerRemotePayload, ...keys: string[]): boolean =>
+  keys.some((key) => Object.prototype.hasOwnProperty.call(payload, key));
+
+/** A new local row requires a complete server snapshot, not a name-only patch. */
 export const shouldApplyCustomerRemoteDelta = (
   prior: CustomerEntity | undefined,
   payload: CustomerRemotePayload
 ): boolean => {
   const incomingName = payload.name;
   if (hasCanonicalCustomerName(prior?.name)) return true;
-  return hasCanonicalCustomerName(incomingName);
+  // A malformed existing row can be repaired by a named patch because the
+  // remaining fields can be retained. With no prior row, require the full
+  // canonical fields so a partial UPDATE can never create an incomplete entity.
+  if (prior) return hasCanonicalCustomerName(incomingName);
+  return (
+    hasCanonicalCustomerName(incomingName) &&
+    typeof payload.id === 'string' &&
+    hasAnyField(payload, 'phone') &&
+    hasAnyField(payload, 'status') &&
+    hasAnyField(payload, 'isActive', 'is_active') &&
+    hasAnyField(payload, 'createdAt', 'created_at') &&
+    hasAnyField(payload, 'updatedAt', 'updated_at')
+  );
 };
 
 /**
