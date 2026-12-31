@@ -140,3 +140,22 @@ describe('per-aggregate causal ordering', () => {
     expect(result.ready.map(item => item.commandId)).toContain(independent.commandId);
   });
 });
+
+describe('scheduler progress diagnostics', () => {
+  it('reports dependency lookup progress to an optional observer', async () => {
+    const item = record({ dependencies: ['missing-prerequisite'] });
+    const events: Array<{ stage: string; commandId?: string; dependencyId?: string }> = [];
+    await new OutboxScheduler().schedule(
+      [item],
+      [item],
+      async () => null,
+      event => events.push(event)
+    );
+    const stages = events.map(event => event.stage);
+    expect(stages).toContain('candidate.start');
+    expect(stages).toContain('dependency.history_lookup.start');
+    expect(stages).toContain('dependency.history_lookup.complete');
+    expect(stages).toContain('candidate.complete');
+    expect(stages).toContain('scheduler.complete');
+  });
+});
