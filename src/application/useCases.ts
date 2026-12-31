@@ -33,6 +33,7 @@ import {
 import { PaymentStatus } from '../domain/enums';
 import { DomainInvariants } from '../domain/invariants';
 import { AuthorizationContext } from './authContext';
+import { setTransientBinCredential } from '../infrastructure/sync/binAuthorization';
 import { 
   InactiveCustomerError, 
   ClosedDayError, 
@@ -1525,7 +1526,13 @@ export class FinalUseCases {
   ): Promise<Result<PaymentEntity>> {
     const actor = auth.requireAuth();
     auth.assertPermission('finance:create-payment');
-    if (!options?.deferBinVerification) await auth.verifyBin(bin || '');
+    if (!options?.deferBinVerification) {
+      await auth.verifyBin(bin || '');
+      // Bind the freshly verified credential to this exact command in memory.
+      // SyncEngine consumes it for the RPC and redacts it from IndexedDB; offline
+      // payments deliberately skip this path and still require later approval.
+      setTransientBinCredential(commandId, actor.id, bin || '');
+    }
     DomainInvariants.assertValidPaymentAmount(amountMinor);
 
     const customer = await this.deps.customerRepo.findById(customerId);
