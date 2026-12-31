@@ -35,7 +35,7 @@ on:
       - 'src/tests/fifo_payment_status_allocation.test.ts'
       - 'src/tests/business_day_canonical_id_reconciliation.test.ts'
       - 'src/infrastructure/localDb/localDb.ts'
-      - 'src/tests/sync_engine_cleanup.test.ts'
+      - 'src/tests/sync_engine_cleanup.test.ts src/tests/localdb_transaction_snapshot_scope.test.ts'
       - 'src/services/auth/authService.ts'
       - 'src/components/settings/SyncEngineCleanup.tsx'
       - '.github/workflows/sync-recovery-check.yml'
