@@ -74,7 +74,7 @@ describe('Phase 6.13: Remote Hydration and Offline Sync Architecture Tests', () 
     expect(before).toHaveLength(1);
     expect(before[0].amountMinor).toBe(-1000);
 
-    await expect(localDb.runTransaction(['kvStore', 'syncState'], 'readwrite', async (tx) => {
+    await expect(localDb.runTransaction(['kvStore', 'syncState'], 'readwrite', (tx) => {
       applyRemoteChange({
         sequenceId: 1,
         entityType: 'financial_ledger',
@@ -103,7 +103,7 @@ describe('Phase 6.13: Remote Hydration and Offline Sync Architecture Tests', () 
     const orderId = '00000000-0000-4000-8000-000000000701';
     const changedAt = '2026-11-11T08:00:00.000Z';
 
-    await expect(localDb.runTransaction(['kvStore', 'syncState'], 'readwrite', async (tx) => {
+    await expect(localDb.runTransaction(['kvStore', 'syncState'], 'readwrite', (tx) => {
       applyRemoteChange({
         sequenceId: 1,
         entityType: 'purchase_orders',
