@@ -779,6 +779,7 @@ export const applyRemoteChange = (change: {
       snapshotRemoteMapEntry(tx, 'customers', customersMap, change.entityId);
       customersMap.delete(change.entityId);
       localDb.removeWithTx(tx as any, 'customers', change.entityId);
+      localDb.removeWithTx(tx, 'customerRepairQueue', change.entityId);
       notifyStoreAfterTransaction('customers', change.entityId, tx);
       return;
     }
@@ -788,9 +789,19 @@ export const applyRemoteChange = (change: {
     // A partial event cannot establish a customer record when no canonical base
     // exists. Skip it rather than inserting a blank-name customer; bootstrap or a
     // later full customer event will provide the authoritative row.
-    if (!shouldApplyCustomerRemoteDelta(prior, p)) return;
+    if (!shouldApplyCustomerRemoteDelta(prior, p)) {
+      // Persist the skipped identity so a later online hydration can fetch its
+      // authoritative full row even though the global change cursor advances.
+      localDb.setWithTx(tx, 'customerRepairQueue', change.entityId, {
+        id: change.entityId,
+        queuedAt: new Date().toISOString(),
+        changeVersion: change.version,
+      });
+      return;
+    }
     const entity: CustomerEntity = mergeCustomerRemoteDelta(prior, p, change.entityId, change.version, change.changedAt);
     localDb.setWithTx(tx, 'customers', entity.id, entity);
+    localDb.removeWithTx(tx, 'customerRepairQueue', change.entityId);
     snapshotRemoteMapEntry(tx, 'customers', customersMap, entity.id);
     customersMap.set(entity.id, entity);
     notifyStoreAfterTransaction('customers', entity.id, tx);
@@ -2598,10 +2609,15 @@ const reconcileMalformedCustomerReadModels = async (): Promise<void> => {
   lastCustomerReadModelRepairAt = Date.now();
 
   customerReadModelRepairPromise = (async () => {
-    const malformedIds = Array.from(customersMap.values())
-      .filter((customer) => !hasCanonicalCustomerName(customer.name))
-      .map((customer) => customer.id)
-      .filter((id) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id));
+    const queuedRepairs = await localDb.list<{ id: string }>('customerRepairQueue');
+    const malformedIds = Array.from(new Set([
+      ...Array.from(customersMap.values())
+        .filter((customer) => !hasCanonicalCustomerName(customer.name))
+        .map((customer) => customer.id),
+      ...queuedRepairs.map((entry) => entry.id),
+    ])).filter((id) =>
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+    );
     if (malformedIds.length === 0) return;
 
     const outbox = await localDb.listOutbox();
@@ -2634,7 +2650,7 @@ const reconcileMalformedCustomerReadModels = async (): Promise<void> => {
       for (const id of batch) {
         const current = customersMap.get(id);
         const serverRow = authoritativeById.get(id);
-        if (!current || hasCanonicalCustomerName(current.name) || !serverRow) continue;
+        if ((current && hasCanonicalCustomerName(current.name)) || !serverRow) continue;
 
         const latestOutbox = await localDb.listOutbox();
         const hasPendingMutation = latestOutbox.some((command) =>
@@ -2649,11 +2665,12 @@ const reconcileMalformedCustomerReadModels = async (): Promise<void> => {
           undefined,
           serverRow,
           id,
-          Number(serverRow.version ?? current.version ?? 1),
+          Number(serverRow.version ?? current?.version ?? 1),
           serverRow.updated_at ?? serverRow.updatedAt
         );
         await localDb.set('customers', id, repaired);
         customersMap.set(id, repaired);
+        await localDb.remove('customerRepairQueue', id);
         notifyStore('customers', id);
       }
     }
