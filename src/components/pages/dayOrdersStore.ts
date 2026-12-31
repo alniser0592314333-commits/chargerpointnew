@@ -779,7 +779,7 @@ export const applyRemoteChange = (change: {
       snapshotRemoteMapEntry(tx, 'customers', customersMap, change.entityId);
       customersMap.delete(change.entityId);
       localDb.removeWithTx(tx as any, 'customers', change.entityId);
-      localDb.removeWithTx(tx, 'customerRepairQueue', change.entityId);
+      localDb.removeWithTx(tx as any, 'customerRepairQueue', change.entityId);
       notifyStoreAfterTransaction('customers', change.entityId, tx);
       return;
     }
@@ -801,7 +801,7 @@ export const applyRemoteChange = (change: {
     }
     const entity: CustomerEntity = mergeCustomerRemoteDelta(prior, p, change.entityId, change.version, change.changedAt);
     localDb.setWithTx(tx, 'customers', entity.id, entity);
-    localDb.removeWithTx(tx, 'customerRepairQueue', change.entityId);
+    localDb.removeWithTx(tx as any, 'customerRepairQueue', change.entityId);
     snapshotRemoteMapEntry(tx, 'customers', customersMap, entity.id);
     customersMap.set(entity.id, entity);
     notifyStoreAfterTransaction('customers', entity.id, tx);
