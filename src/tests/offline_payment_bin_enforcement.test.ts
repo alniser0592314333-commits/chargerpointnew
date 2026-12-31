@@ -49,7 +49,8 @@ describe('offline customer payment BIN enforcement', () => {
     expect(getTransientBinCredential(commandId, actor.id)).toBe('1234');
     clearTransientBinCredential(commandId, actor.id);
     expect(recorded[0]?.[1]).toBe('CREATE_PAYMENT');
-    expect(recorded[0]?.[2]).toMatchObject({ bin: '1234' });
+    expect(recorded[0]?.[2]).toMatchObject({ requiresBinAuthorization: true });
+    expect(recorded[0]?.[2]).not.toHaveProperty('bin');
     expect(recorded[0]?.[2]).not.toHaveProperty('deferBinVerification');
     expect(overlays).toHaveLength(2);
   });
@@ -72,8 +73,9 @@ describe('offline customer payment BIN enforcement', () => {
 
     expect(result.success).toBe(true);
     expect(recorded[0]?.[1]).toBe('CREATE_PAYMENT');
-    expect(recorded[0]?.[2]).toMatchObject({ deferBinVerification: true });
+    expect(recorded[0]?.[2]).toMatchObject({ requiresBinAuthorization: true });
     expect(recorded[0]?.[2]).not.toHaveProperty('bin');
+    expect(recorded[0]?.[2]).not.toHaveProperty('deferBinVerification');
     expect(overlays).toHaveLength(0);
   });
 
