@@ -22,10 +22,9 @@ export const shouldApplyCustomerRemoteDelta = (
 ): boolean => {
   const incomingName = payload.name;
   if (hasCanonicalCustomerName(prior?.name)) return true;
-  // A malformed existing row can be repaired by a named patch because the
-  // remaining fields can be retained. With no prior row, require the full
-  // canonical fields so a partial UPDATE can never create an incomplete entity.
-  if (prior) return hasCanonicalCustomerName(incomingName);
+  // Whether the local base is missing or malformed, require a full canonical
+  // row before accepting remote data. A name-only patch cannot prove that the
+  // remaining fields (including phone) are authoritative.
   return (
     hasCanonicalCustomerName(incomingName) &&
     typeof payload.id === 'string' &&
