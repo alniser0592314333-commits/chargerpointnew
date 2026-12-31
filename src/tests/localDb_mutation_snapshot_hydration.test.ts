@@ -168,4 +168,89 @@ describe('IndexedDB mutation snapshot hydration', () => {
     })).rejects.toThrow('SIMULATED_ABORT');
     expect(await database.getOutbox('rollback-command')).toMatchObject({ status: 'pending' });
   });
+  it('closes its connection on versionchange so a newer tab can upgrade the database', async () => {
+    vi.stubGlobal('window', {});
+    const databaseName = 'indexeddb-versionchange-lifecycle';
+    const firstSession = new IndexedDBLocalDatabase();
+    (firstSession as any).dbName = databaseName;
+    await firstSession.init();
+    expect((firstSession as any).db).not.toBeNull();
+
+    const upgradedDb = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open(databaseName, 7);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+
+    expect((firstSession as any).db).toBeNull();
+    expect((firstSession as any).isHydrated).toBe(false);
+    upgradedDb.close();
+  });
+
+  it('rejects hydration failures instead of reporting a hydrated memory-only database', async () => {
+    vi.stubGlobal('window', {});
+    const database = new IndexedDBLocalDatabase();
+    (database as any).dbName = 'indexeddb-hydration-failure';
+    vi.spyOn(database as any, 'hydrateFromIndexedDB').mockRejectedValue(new Error('SIMULATED_READ_FAILURE'));
+
+    await expect(database.init()).rejects.toThrow('SIMULATED_READ_FAILURE');
+    expect((database as any).isHydrated).toBe(false);
+    expect((database as any).db).toBeNull();
+    expect((database as any).hydrationPromise).toBeNull();
+  });
+
+  it('rejects async transaction callbacks and rolls back their in-memory writes', async () => {
+    vi.stubGlobal('window', {});
+    const database = new IndexedDBLocalDatabase();
+    (database as any).dbName = 'indexeddb-async-transaction-rejected';
+    await database.init();
+
+    const record = {
+      commandId: 'async-command',
+      commandType: 'CREATE_ORDER',
+      aggregateType: 'orders',
+      aggregateId: 'order-async',
+      payload: { id: 'order-async' },
+      createdAt: '2026-12-31T10:00:00.000Z',
+      deviceId: 'device-1',
+      actorAdminId: 'admin-1',
+      status: 'pending' as const,
+      retryCount: 0,
+    };
+    const unsafeAsyncWork = (async (tx: IDBTransaction) => {
+      database.saveOutboxWithTx(tx, record);
+      await Promise.resolve();
+      database.saveHistoryWithTx(tx, {
+        historyId: 'async-command',
+        commandId: 'async-command',
+        commandType: 'CREATE_ORDER',
+        entityType: 'orders',
+        entityId: 'order-async',
+        state: 'READY',
+        createdAt: record.createdAt,
+        updatedAt: record.createdAt,
+        attemptCount: 0,
+      });
+    }) as any;
+
+    await expect(database.runTransaction(['outbox', 'syncHistory'], 'readwrite', unsafeAsyncWork))
+      .rejects.toThrow('LOCAL_DB_ASYNC_TRANSACTION_CALLBACK_UNSUPPORTED');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(await database.getOutbox('async-command')).toBeNull();
+    expect(await database.getHistory('async-command')).toBeNull();
+    (database as any).db?.close();
+  });
+
+  it('fails closed when a requested IndexedDB object store does not exist', async () => {
+    vi.stubGlobal('window', {});
+    const database = new IndexedDBLocalDatabase();
+    (database as any).dbName = 'indexeddb-missing-required-store';
+    await database.init();
+
+    await expect(database.runTransaction(['missingRequiredStore'], 'readwrite', () => undefined))
+      .rejects.toThrow('LOCAL_DB_REQUIRED_STORE_MISSING');
+    (database as any).db?.close();
+  });
+
 });
