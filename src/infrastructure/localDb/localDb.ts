@@ -629,7 +629,7 @@ export class IndexedDBLocalDatabase {
     await this.ensureHydrated();
     const clone = <T>(value: T): T => cloneForRollback(value);
     const tableNames = [
-      'customers','businessDays','orders','orderItems','financialLedger','payments',
+      'customers','customerRepairQueue','businessDays','orders','orderItems','financialLedger','payments',
       'paymentAllocations','deviceTypes','goals','goalRequests','qr_tokens','qrTokens',
       'orderNumberReservations','deletedDeviceTypeMarkers','changeLog','purchaseSuppliers','purchaseItems','purchasePaymentMethods','purchaseMonths','purchaseWeeks','purchaseDays','purchaseOrders'
     ];
