@@ -2600,7 +2600,8 @@ const reconcileMalformedCustomerReadModels = async (): Promise<void> => {
   customerReadModelRepairPromise = (async () => {
     const malformedIds = Array.from(customersMap.values())
       .filter((customer) => !hasCanonicalCustomerName(customer.name))
-      .map((customer) => customer.id);
+      .map((customer) => customer.id)
+      .filter((id) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id));
     if (malformedIds.length === 0) return;
 
     const outbox = await localDb.listOutbox();
@@ -2653,6 +2654,7 @@ const reconcileMalformedCustomerReadModels = async (): Promise<void> => {
         );
         await localDb.set('customers', id, repaired);
         customersMap.set(id, repaired);
+        notifyStore('customers', id);
       }
     }
   })().catch(() => {
