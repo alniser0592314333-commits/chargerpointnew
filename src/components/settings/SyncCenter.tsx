@@ -13,7 +13,7 @@ import { clearSyncDiagnosticJournal } from '../../infrastructure/sync/syncDiagno
 import { authService } from '../../services/auth/authService';
 import { invokeSupabaseRpc } from '../../services/supabase/client';
 import { getLocalBusinessDateStr } from '../../utils/dateFormatter';
-import { reconcileAcceptedBusinessDay, restoreMissingBusinessDay } from '../pages/dayOrdersStore';
+import { reconcileAcceptedBusinessDay, reconcileBusinessDayRecoveryAfterServerCheck, restoreMissingBusinessDay } from '../pages/dayOrdersStore';
 import {
   RefreshCw,
   CheckCircle2,
@@ -698,25 +698,25 @@ export const SyncCenter: React.FC<{ view?: 'management' | 'queue' | 'diagnostics
       if (String((latestSessionBeforeReconcile as any)?.userId ?? (latestSessionBeforeReconcile as any)?.id ?? '') !== currentAdminId) {
         throw new Error('ACCOUNT_CHANGED_DURING_BUSINESS_DAY_RECOVERY');
       }
-      const recoveryCommand = {
-        commandId: createdDayCommandId || '',
-        commandType: 'OPEN_DAY',
-        aggregateType: 'business_days',
-        aggregateId: oldDayId,
-        payload: { id: oldDayId, businessDate },
-        status: createdDayCommandId ? 'pending' : 'accepted',
-        retryCount: 0,
-        createdAt: new Date().toISOString(),
-        deviceId: '',
+      const recoveryResult = await reconcileBusinessDayRecoveryAfterServerCheck({
+        commandId: createdDayCommandId,
+        originalDayId: oldDayId,
+        targetDayId,
+        businessDate,
         actorAdminId: currentAdminId,
-      } as OutboxRecord;
-      await reconcileAcceptedBusinessDay(recoveryCommand, {
-        success: true,
-        result: { businessDayId: targetDayId, businessDay: authoritativeDay || undefined },
-        rpcReached: true,
+        authoritativeDay,
       });
       await refreshSyncData();
-      showToast(locale === 'ar' ? 'تم تجهيز ' + affected.length + ' طلباً للاستعادة. جارٍ التحقق من المزامنة.' : 'Prepared ' + affected.length + ' orders for recovery. Verifying sync now.', 'success');
+      showToast(
+        locale === 'ar'
+          ? recoveryResult.serverAccepted
+            ? 'تم ربط الطلبات باليوم المفتوح المؤكد على الخادم. جارٍ فحص المزامنة.'
+            : 'تم وضع أمر إنشاء اليوم في طابور المزامنة. ستبقى الطلبات التابعة محمية حتى يؤكد الخادم إنشاء اليوم.'
+          : recoveryResult.serverAccepted
+            ? 'Orders were reattached to the verified open server day. Checking sync.'
+            : 'The day-creation command is queued. Dependent orders remain protected until the server confirms the day.',
+        recoveryResult.serverAccepted ? 'success' : 'info'
+      );
       await globalSyncBridge.requestManualSync();
     } catch (err: any) {
       showToast(err?.message || (locale === 'ar' ? 'تعذرت استعادة اليوم والطلبات.' : 'Could not recover the day and queued orders.'), 'error');
