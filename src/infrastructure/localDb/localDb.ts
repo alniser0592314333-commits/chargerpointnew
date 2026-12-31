@@ -259,7 +259,7 @@ export class IndexedDBLocalDatabase {
         const request = indexedDB.open(this.dbName, this.dbVersion);
         request.onerror = () => fail(request.error || new Error('LOCAL_DB_OPEN_FAILED'));
         request.onblocked = () => {
-          if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
+          if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent !== 'undefined') {
             window.dispatchEvent(new CustomEvent('chargerpoint:indexeddb-blocked', {
               detail: { databaseName: this.dbName, requestedVersion: this.dbVersion },
             }));
@@ -295,7 +295,7 @@ export class IndexedDBLocalDatabase {
               this.historyHydrationComplete = false;
               this.hydrationPromise = null;
             }
-            if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
+            if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent !== 'undefined') {
               window.dispatchEvent(new CustomEvent('chargerpoint:indexeddb-versionchange', {
                 detail: { databaseName: this.dbName, oldVersion: event.oldVersion, newVersion: event.newVersion },
               }));
