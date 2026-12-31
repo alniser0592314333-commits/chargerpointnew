@@ -387,7 +387,7 @@ describe('CENTRAL SYNC BRIDGE + CUSTOMERS PILOT TESTS', () => {
 
   it('rolls back in-memory remote entities when the IndexedDB delta transaction aborts', async () => {
     const customerId = 'customer-abort-rollback-test';
-    await expect(localDb.runTransaction(['kvStore', 'syncState'], 'readwrite', async (tx) => {
+    await expect(localDb.runTransaction(['kvStore', 'syncState'], 'readwrite', (tx) => {
       applyRemoteChange({
         sequenceId: 8,
         entityType: 'customers',
@@ -409,7 +409,7 @@ describe('CENTRAL SYNC BRIDGE + CUSTOMERS PILOT TESTS', () => {
       if (scope === 'customers' && id === customerId) notified = true;
     });
     try {
-      await localDb.runTransaction(['kvStore', 'syncState'], 'readwrite', async (tx) => {
+      await localDb.runTransaction(['kvStore', 'syncState'], 'readwrite', (tx) => {
         applyRemoteChange({
           sequenceId: 7,
           entityType: 'customers',
