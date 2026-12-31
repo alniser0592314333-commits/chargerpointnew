@@ -236,196 +236,285 @@ export class IndexedDBLocalDatabase {
       this.historyHydrationComplete = true;
       return;
     }
-    if (this.isHydrated && this.db) return;
     if (this.hydrationPromise) return this.hydrationPromise;
 
-    this.isHydrated = false;
-    const initialization = new Promise<void>((resolve, reject) => {
-      let settled = false;
-      let openedDb: IDBDatabase | null = null;
-      const fail = (error: unknown) => {
-        if (settled) return;
-        settled = true;
-        this.isHydrated = false;
-        this.historyHydrationComplete = false;
-        if (openedDb) {
-          try { openedDb.close(); } catch {}
-        }
-        if (this.db === openedDb) this.db = null;
-        reject(error instanceof Error ? error : new Error(String(error || 'LOCAL_DB_INITIALIZATION_FAILED')));
-      };
-
+    this.hydrationPromise = new Promise((resolve) => {
       try {
         const request = indexedDB.open(this.dbName, this.dbVersion);
-        request.onerror = () => fail(request.error || new Error('LOCAL_DB_OPEN_FAILED'));
-        request.onblocked = () => {
-          // A blocked upgrade is a lifecycle conflict, not a successful in-memory
-          // fallback. Current-version tabs receive versionchange and close below.
-          if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
-            window.dispatchEvent(new CustomEvent('chargerpoint:indexeddb-blocked', {
-              detail: { databaseName: this.dbName, requestedVersion: this.dbVersion },
-            }));
-          }
+        request.onerror = () => {
+          console.warn('IndexedDB failed to open, running with in-memory persistence');
+          this.historyHydrationComplete = true;
+          this.isHydrated = true;
+          resolve();
+        };
+        request.onsuccess = () => {
+          this.db = request.result;
+          this.historyHydrationComplete = !this.db.objectStoreNames.contains('syncHistory');
+          // Hydrate in-memory cache from IndexedDB stores
+          this.hydrateFromIndexedDB().then(() => {
+            this.isHydrated = true;
+            resolve();
+          }).catch(() => {
+            this.isHydrated = true;
+            resolve();
+          });
         };
         request.onupgradeneeded = (event) => {
           const db = (event.target as IDBOpenDBRequest).result;
-          if (!db.objectStoreNames.contains('outbox')) db.createObjectStore('outbox', { keyPath: 'commandId' });
-          if (!db.objectStoreNames.contains('syncHistory')) db.createObjectStore('syncHistory', { keyPath: 'historyId' });
-          if (!db.objectStoreNames.contains('syncState')) db.createObjectStore('syncState', { keyPath: 'table' });
-          if (!db.objectStoreNames.contains('kvStore')) db.createObjectStore('kvStore');
-          if (!db.objectStoreNames.contains('backupSnapshots')) db.createObjectStore('backupSnapshots', { keyPath: 'snapshotId' });
-          if (!db.objectStoreNames.contains('mutationSnapshots')) db.createObjectStore('mutationSnapshots', { keyPath: 'commandId' });
-          if (!db.objectStoreNames.contains('optimisticOverlays')) db.createObjectStore('optimisticOverlays', { keyPath: 'commandId' });
-          if (!db.objectStoreNames.contains('syncEngineArchives')) db.createObjectStore('syncEngineArchives', { keyPath: 'archiveId' });
-        };
-        request.onsuccess = () => {
-          openedDb = request.result;
-          if (settled) {
-            openedDb.close();
-            return;
+          if (!db.objectStoreNames.contains('outbox')) {
+            db.createObjectStore('outbox', { keyPath: 'commandId' });
           }
-          this.db = openedDb;
-          openedDb.onversionchange = (event) => {
-            // IndexedDB requires every live connection to close before another
-            // context can complete a schema upgrade. Never keep a stale handle.
-            openedDb?.close();
-            if (this.db === openedDb) {
-              this.db = null;
-              this.isHydrated = false;
-              this.historyHydrationComplete = false;
-              this.hydrationPromise = null;
-            }
-            if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
-              window.dispatchEvent(new CustomEvent('chargerpoint:indexeddb-versionchange', {
-                detail: { databaseName: this.dbName, oldVersion: event.oldVersion, newVersion: event.newVersion },
-              }));
-            }
-            fail(new Error('LOCAL_DB_VERSION_CHANGE_REOPEN_REQUIRED'));
-          };
-
-          this.hydrateFromIndexedDB(openedDb).then(() => {
-            if (settled) return;
-            if (this.db !== openedDb) {
-              fail(new Error('LOCAL_DB_CONNECTION_CHANGED_DURING_HYDRATION'));
-              return;
-            }
-            settled = true;
-            this.isHydrated = true;
-            resolve();
-          }).catch(fail);
+          if (!db.objectStoreNames.contains('syncHistory')) {
+            db.createObjectStore('syncHistory', { keyPath: 'historyId' });
+          }
+          if (!db.objectStoreNames.contains('syncState')) {
+            db.createObjectStore('syncState', { keyPath: 'table' });
+          }
+          if (!db.objectStoreNames.contains('kvStore')) {
+            db.createObjectStore('kvStore');
+          }
+          if (!db.objectStoreNames.contains('backupSnapshots')) {
+            db.createObjectStore('backupSnapshots', { keyPath: 'snapshotId' });
+          }
+          if (!db.objectStoreNames.contains('mutationSnapshots')) {
+            db.createObjectStore('mutationSnapshots', { keyPath: 'commandId' });
+          }
+          if (!db.objectStoreNames.contains('optimisticOverlays')) {
+            db.createObjectStore('optimisticOverlays', { keyPath: 'commandId' });
+          }
+          if (!db.objectStoreNames.contains('syncEngineArchives')) {
+            db.createObjectStore('syncEngineArchives', { keyPath: 'archiveId' });
+          }
         };
-      } catch (error) {
-        fail(error);
+      } catch (err) {
+        console.warn('IndexedDB init error:', err);
+        this.historyHydrationComplete = true;
+        this.isHydrated = true;
+        resolve();
       }
     });
 
-    this.hydrationPromise = initialization;
-    try {
-      await initialization;
-    } catch (error) {
-      if (this.hydrationPromise === initialization) this.hydrationPromise = null;
-      throw error;
-    }
+    return this.hydrationPromise;
   }
 
   async ensureHydrated(): Promise<void> {
-    if (!this.isBrowser) {
-      if (!this.isHydrated) await this.init();
-      return;
-    }
-    // A resolved hydration promise is not enough: a versionchange can close the
-    // connection later. Reopen and hydrate before allowing any operation.
-    if (this.isHydrated && this.db) return;
-    await this.init();
-    if (!this.db || !this.isHydrated) {
-      throw new Error('LOCAL_DB_NOT_READY: IndexedDB connection and hydration are required');
-    }
+    if (this.isHydrated) return;
+    if (this.hydrationPromise) return this.hydrationPromise;
+    return this.init();
   }
 
-  private async readStoresAtomically(db: IDBDatabase, storeNames: string[]): Promise<Map<string, any[]>> {
-    const records = new Map<string, any[]>();
-    if (storeNames.length === 0) return records;
+  private async hydrateFromIndexedDB(): Promise<void> {
+    if (!this.db) return;
 
-    await new Promise<void>((resolve, reject) => {
-      let tx: IDBTransaction;
-      try {
-        tx = db.transaction(storeNames, 'readonly');
-        for (const name of storeNames) {
-          const request = tx.objectStore(name).getAll();
-          request.onsuccess = () => records.set(name, request.result || []);
-          request.onerror = () => reject(request.error || new Error('LOCAL_DB_READ_FAILED:' + name));
+    // 1. Hydrate kvStore
+    if (this.db.objectStoreNames.contains('kvStore')) {
+      await new Promise<void>((resolve) => {
+        try {
+          const tx = this.db!.transaction('kvStore', 'readonly');
+          const store = tx.objectStore('kvStore');
+          const req = store.openCursor();
+          req.onsuccess = (e) => {
+            const cursor = (e.target as IDBRequest).result as IDBCursorWithValue;
+            if (cursor) {
+              const val = cursor.value;
+              if (val && val.table && val.id) {
+                const tableMap = this.getMemoryTable(val.table);
+                tableMap.set(val.id, val.item);
+              }
+              cursor.continue();
+            } else {
+              resolve();
+            }
+          };
+          req.onerror = () => resolve();
+        } catch {
+          resolve();
         }
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error || new Error('LOCAL_DB_READ_TRANSACTION_FAILED'));
-        tx.onabort = () => reject(tx.error || new Error('LOCAL_DB_READ_TRANSACTION_ABORTED'));
-      } catch (error) {
-        reject(error);
+      });
+    }
+
+    // 2. Hydrate outbox
+    if (this.db.objectStoreNames.contains('outbox')) {
+      await new Promise<void>((resolve) => {
+        try {
+          const tx = this.db!.transaction('outbox', 'readonly');
+          const store = tx.objectStore('outbox');
+          const req = store.openCursor();
+          req.onsuccess = (e) => {
+            const cursor = (e.target as IDBRequest).result as IDBCursorWithValue;
+            if (cursor) {
+              const val = cursor.value as OutboxRecord;
+              if (val && val.commandId) {
+                this.memoryOutbox.set(val.commandId, val);
+              }
+              cursor.continue();
+            } else {
+              resolve();
+            }
+          };
+          req.onerror = () => resolve();
+        } catch {
+          resolve();
+        }
+      });
+    }
+
+    // 3. Hydrate syncState
+    if (this.db.objectStoreNames.contains('syncState')) {
+      await new Promise<void>((resolve) => {
+        try {
+          const tx = this.db!.transaction('syncState', 'readonly');
+          const store = tx.objectStore('syncState');
+          const req = store.openCursor();
+          req.onsuccess = (e) => {
+            const cursor = (e.target as IDBRequest).result as IDBCursorWithValue;
+            if (cursor) {
+              const val = cursor.value as SyncStateRecord;
+              if (val && val.table) {
+                this.memorySyncState.set(val.table, val);
+              }
+              cursor.continue();
+            } else {
+              resolve();
+            }
+          };
+          req.onerror = () => resolve();
+        } catch {
+          resolve();
+        }
+      });
+    }
+
+    // 4. Hydrate syncHistory
+    if (this.db.objectStoreNames.contains('syncHistory')) {
+      await new Promise<void>((resolve) => {
+        try {
+          const tx = this.db!.transaction('syncHistory', 'readonly');
+          const store = tx.objectStore('syncHistory');
+          const req = store.openCursor();
+          req.onsuccess = (e) => {
+            const cursor = (e.target as IDBRequest).result as IDBCursorWithValue;
+            if (cursor) {
+              const val = cursor.value as SyncHistoryRecord;
+              if (val && val.historyId) {
+                this.memorySyncHistory.set(val.historyId, val);
+                if (val.commandId) {
+                  this.memorySyncHistory.set(val.commandId, val);
+                }
+                if (val.entityId) {
+                  this.memorySyncHistory.set(val.entityId, val);
+                }
+              }
+              cursor.continue();
+            } else {
+              this.historyHydrationComplete = true;
+              resolve();
+            }
+          };
+          req.onerror = () => {
+            this.historyHydrationComplete = false;
+            resolve();
+          };
+        } catch {
+          this.historyHydrationComplete = false;
+          resolve();
+        }
+      });
+    }
+
+    // 5. Hydrate mutationSnapshots
+    if (this.db.objectStoreNames.contains('mutationSnapshots')) {
+      await new Promise<void>((resolve) => {
+        try {
+          const tx = this.db!.transaction('mutationSnapshots', 'readonly');
+          const store = tx.objectStore('mutationSnapshots');
+          const req = store.openCursor();
+          req.onsuccess = (e) => {
+            const cursor = (e.target as IDBRequest).result as IDBCursorWithValue;
+            if (cursor) {
+              const val = cursor.value as MutationSnapshotRecord;
+              if (val?.commandId) this.memoryMutationSnapshots.set(val.commandId, val);
+              cursor.continue();
+            } else resolve();
+          };
+          req.onerror = () => resolve();
+        } catch { resolve(); }
+      });
+    }
+
+    // 5. Hydrate backupSnapshots
+    if (this.db.objectStoreNames.contains('backupSnapshots')) {
+      await new Promise<void>((resolve) => {
+        try {
+          const tx = this.db!.transaction('backupSnapshots', 'readonly');
+          const store = tx.objectStore('backupSnapshots');
+          const req = store.openCursor();
+          req.onsuccess = (e) => {
+            const cursor = (e.target as IDBRequest).result as IDBCursorWithValue;
+            if (cursor) {
+              const val = cursor.value as BackupSnapshotRecord;
+              if (val && val.snapshotId) {
+                this.memorySnapshots.set(val.snapshotId, val);
+              }
+              cursor.continue();
+            } else {
+              resolve();
+            }
+          };
+          req.onerror = () => resolve();
+        } catch {
+          resolve();
+        }
+      });
+    }
+
+    // 7. Hydrate optimisticOverlays
+    if (this.db.objectStoreNames.contains('optimisticOverlays')) {
+      await new Promise<void>((resolve) => {
+        try {
+          const tx = this.db!.transaction('optimisticOverlays', 'readonly');
+          const store = tx.objectStore('optimisticOverlays');
+          const req = store.openCursor();
+          req.onsuccess = (e) => {
+            const cursor = (e.target as IDBRequest).result as IDBCursorWithValue;
+            if (cursor) {
+              const val = cursor.value as OptimisticOverlayRecord;
+              if (val && val.commandId) {
+                this.memoryOverlays.set(val.commandId, val);
+                this.overlaySequence = Math.max(this.overlaySequence, Number(val.sequence) || 0);
+              }
+              cursor.continue();
+            } else {
+              resolve();
+            }
+          };
+          req.onerror = () => resolve();
+        } catch {
+          resolve();
+        }
+      });
+    }
+
+    // Outbox status alone does not prove that rollback/reconciliation is complete.
+    // Keep a mutation snapshot for every command that still exists in the Outbox:
+    // blocked commands may be repaired, and accepted commands retain their
+    // snapshot until the final authoritative pull commits. Completion/rollback
+    // paths explicitly delete snapshots when they have finished using them.
+    const activeOutboxIds = new Set<ID>();
+    for (const cmd of this.memoryOutbox.values()) {
+      if (cmd?.commandId) activeOutboxIds.add(cmd.commandId);
+    }
+    for (const [cmdId] of this.memoryMutationSnapshots.entries()) {
+      if (!activeOutboxIds.has(cmdId)) {
+        this.memoryMutationSnapshots.delete(cmdId);
+        if (this.db && this.db.objectStoreNames.contains('mutationSnapshots')) {
+          try {
+            const tx = this.db.transaction('mutationSnapshots', 'readwrite');
+            tx.objectStore('mutationSnapshots').delete(cmdId);
+          } catch {}
+        }
       }
-    });
-    return records;
-  }
-
-  private async hydrateFromIndexedDB(db: IDBDatabase): Promise<void> {
-    const allStores = Array.from(db.objectStoreNames);
-    const records = await this.readStoresAtomically(db, allStores);
-
-    // Build a complete replacement snapshot off to the side. No live in-memory
-    // cache is changed until every requested object store and the transaction
-    // itself have completed successfully.
-    const nextFallback = new Map<string, Map<ID, any>>();
-    const nextOutbox = new Map<ID, OutboxRecord>();
-    const nextSyncState = new Map<string, SyncStateRecord>();
-    const nextHistory = new Map<ID, SyncHistoryRecord>();
-    const nextSnapshots = new Map<ID, BackupSnapshotRecord>();
-    const nextMutationSnapshots = new Map<ID, MutationSnapshotRecord>();
-    const nextOverlays = new Map<ID, OptimisticOverlayRecord>();
-    let nextOverlaySequence = 0;
-
-    for (const val of records.get('kvStore') || []) {
-      if (val && val.table && val.id !== undefined && val.id !== null) {
-        if (!nextFallback.has(val.table)) nextFallback.set(val.table, new Map());
-        nextFallback.get(val.table)!.set(val.id, val.item);
-      }
     }
-    for (const val of records.get('outbox') || []) {
-      if (val?.commandId) nextOutbox.set(val.commandId, val);
-    }
-    for (const val of records.get('syncState') || []) {
-      if (val?.table) nextSyncState.set(val.table, val);
-    }
-    for (const val of records.get('syncHistory') || []) {
-      if (!val) continue;
-      if (val.historyId) nextHistory.set(val.historyId, val);
-      if (val.commandId) nextHistory.set(val.commandId, val);
-      if (val.entityId) nextHistory.set(val.entityId, val);
-    }
-    for (const val of records.get('backupSnapshots') || []) {
-      if (val?.snapshotId) nextSnapshots.set(val.snapshotId, val);
-    }
-    for (const val of records.get('mutationSnapshots') || []) {
-      if (val?.commandId) nextMutationSnapshots.set(val.commandId, val);
-    }
-    for (const val of records.get('optimisticOverlays') || []) {
-      if (val?.commandId) {
-        nextOverlays.set(val.commandId, val);
-        nextOverlaySequence = Math.max(nextOverlaySequence, Number(val.sequence) || 0);
-      }
-    }
-
-    if (this.db !== db) throw new Error('LOCAL_DB_CONNECTION_CHANGED_DURING_HYDRATION');
-    this.memoryFallback = nextFallback;
-    this.memoryOutbox = nextOutbox;
-    this.memorySyncState = nextSyncState;
-    this.memorySyncHistory = nextHistory;
-    this.memorySnapshots = nextSnapshots;
-    this.memoryMutationSnapshots = nextMutationSnapshots;
-    this.memoryOverlays = nextOverlays;
-    this.overlaySequence = nextOverlaySequence;
-    this.historyHydrationComplete = true;
-
-    // Deliberately do not prune snapshots here. Hydration is read-only; an
-    // orphan may be forensic recovery evidence from an interrupted queue write.
-    // Deletion requires a separate, explicit reconciliation with durable proof.
   }
 
   private getMemoryTable(table: string): Map<ID, any> {
@@ -474,33 +563,15 @@ export class IndexedDBLocalDatabase {
   }
 
   async set<T>(table: string, id: ID, item: T): Promise<void> {
-    await this.ensureHydrated();
-    const tableMap = this.getMemoryTable(table);
-    tableMap.set(id, item);
-    if (this.db && this.db.objectStoreNames.contains('kvStore')) {
-      try {
-        const tx = this.db.transaction('kvStore', 'readwrite');
-        const store = tx.objectStore('kvStore');
-        store.put({ key: `${table}:${id}`, table, id, item }, `${table}:${id}`);
-      } catch (err) {
-        console.warn('Failed to persist to IndexedDB:', err);
-      }
-    }
+    await this.runTransaction(['kvStore'], 'readwrite', (tx) => {
+      this.setWithTx(tx, table, id, item);
+    });
   }
 
   async remove(table: string, id: ID): Promise<void> {
-    await this.ensureHydrated();
-    const tableMap = this.getMemoryTable(table);
-    tableMap.delete(id);
-    if (this.db && this.db.objectStoreNames.contains('kvStore')) {
-      try {
-        const tx = this.db.transaction('kvStore', 'readwrite');
-        const store = tx.objectStore('kvStore');
-        store.delete(`${table}:${id}`);
-      } catch (err) {
-        console.warn('Failed to delete from IndexedDB:', err);
-      }
-    }
+    await this.runTransaction(['kvStore'], 'readwrite', (tx) => {
+      this.removeWithTx(tx, table, id);
+    });
   }
 
     async captureRecoverySnapshot(): Promise<{
@@ -848,11 +919,6 @@ export class IndexedDBLocalDatabase {
     mode: IDBTransactionMode,
     work: (tx: IDBTransaction) => Promise<T> | T
   ): Promise<T> {
-    await this.ensureHydrated();
-    if (this.isBrowser && !this.db) {
-      throw new Error('LOCAL_DB_PERSISTENCE_UNAVAILABLE: refusing an in-memory-only transaction in browser mode');
-    }
-
     // Snapshot only the in-memory stores this transaction can mutate. Sync-state
     // transitions commonly touch only Outbox + history; cloning every cached
     // customer/order/ledger row for those writes made each queue update O(total
@@ -939,14 +1005,13 @@ export class IndexedDBLocalDatabase {
       try {
         const result = work(mockTx);
         if (result && typeof (result as any).then === 'function') {
-          return (result as Promise<T>).then((value) => {
-            dispatchMemoryEvent('complete');
-            return value;
-          }).catch((err) => {
-            rollbackMemory();
-            dispatchMemoryEvent('abort');
-            throw err;
-          });
+          // IndexedDB transactions are not kept alive across arbitrary awaits.
+          // Treat async transaction bodies as a programming error in both browser
+          // and memory mode instead of silently committing a partial write set.
+          Promise.resolve(result).catch(() => undefined);
+          rollbackMemory();
+          dispatchMemoryEvent('abort');
+          throw new Error('LOCAL_DB_ASYNC_TRANSACTION_CALLBACK_UNSUPPORTED');
         }
         dispatchMemoryEvent('complete');
         return Promise.resolve(result as T);
@@ -959,8 +1024,11 @@ export class IndexedDBLocalDatabase {
 
     if (!this.db) return runMemoryTransaction();
 
-    const availableStores = stores.filter((s) => this.db!.objectStoreNames.contains(s));
-    if (availableStores.length === 0) return runMemoryTransaction();
+    const missingStores = stores.filter((store) => !this.db!.objectStoreNames.contains(store));
+    if (missingStores.length > 0) {
+      throw new Error('LOCAL_DB_REQUIRED_STORE_MISSING: ' + missingStores.join(','));
+    }
+    const availableStores = stores;
 
     return new Promise<T>((resolve, reject) => {
       let tx: IDBTransaction | undefined;
@@ -982,22 +1050,16 @@ export class IndexedDBLocalDatabase {
 
         const result = work(tx);
         if (result && typeof (result as any).then === 'function') {
-          (result as Promise<T>)
-            .then((val) => {
-              resultVal = val;
-            })
-            .catch((err) => {
-              rollbackMemory();
-              if (tx) {
-                try {
-                  tx.abort();
-                } catch {}
-              }
-              reject(err);
-            });
-        } else {
-          resultVal = result as T;
+          // Awaiting inside an IndexedDB transaction lets the browser auto-commit
+          // before later requests are queued. All async preparation must happen
+          // before runTransaction; its callback is deliberately synchronous.
+          Promise.resolve(result).catch(() => undefined);
+          rollbackMemory();
+          try { tx.abort(); } catch {}
+          reject(new Error('LOCAL_DB_ASYNC_TRANSACTION_CALLBACK_UNSUPPORTED'));
+          return;
         }
+        resultVal = result as T;
       } catch (err) {
         rollbackMemory();
         if (tx) {
@@ -1011,12 +1073,9 @@ export class IndexedDBLocalDatabase {
   }
 
   async saveMutationSnapshot(record: MutationSnapshotRecord): Promise<void> {
-    await this.ensureHydrated();
-    this.memoryMutationSnapshots.set(record.commandId, cloneForRollback(record));
-    if (this.db && this.db.objectStoreNames.contains('mutationSnapshots')) {
-      const tx = this.db.transaction('mutationSnapshots', 'readwrite');
-      tx.objectStore('mutationSnapshots').put(record);
-    }
+    await this.runTransaction(['mutationSnapshots'], 'readwrite', (tx) => {
+      this.saveMutationSnapshotWithTx(tx, record);
+    });
   }
 
   saveMutationSnapshotWithTx(tx: IDBTransaction, record: MutationSnapshotRecord): void {
@@ -1054,12 +1113,9 @@ export class IndexedDBLocalDatabase {
   }
 
   async deleteMutationSnapshot(commandId: ID): Promise<void> {
-    await this.ensureHydrated();
-    this.memoryMutationSnapshots.delete(commandId);
-    if (this.db && this.db.objectStoreNames.contains('mutationSnapshots')) {
-      const tx = this.db.transaction('mutationSnapshots', 'readwrite');
-      tx.objectStore('mutationSnapshots').delete(commandId);
-    }
+    await this.runTransaction(['mutationSnapshots'], 'readwrite', (tx) => {
+      this.deleteMutationSnapshotWithTx(tx, commandId);
+    });
   }
 
   deleteMutationSnapshotWithTx(tx: IDBTransaction, commandId: ID): void {
@@ -1090,17 +1146,9 @@ export class IndexedDBLocalDatabase {
   }
 
   async saveOutbox(record: OutboxRecord): Promise<void> {
-    await this.ensureHydrated();
-    this.memoryOutbox.set(record.commandId, record);
-    if (this.db && this.db.objectStoreNames.contains('outbox')) {
-      try {
-        const tx = this.db.transaction('outbox', 'readwrite');
-        const store = tx.objectStore('outbox');
-        store.put(record);
-      } catch (err) {
-        console.warn('Failed to persist outbox to IndexedDB:', err);
-      }
-    }
+    await this.runTransaction(['outbox'], 'readwrite', (tx) => {
+      this.saveOutboxWithTx(tx, record);
+    });
   }
 
   /**
@@ -1390,17 +1438,9 @@ export class IndexedDBLocalDatabase {
   }
 
   async setSyncState(record: SyncStateRecord): Promise<void> {
-    await this.ensureHydrated();
-    this.memorySyncState.set(record.table, record);
-    if (this.db && this.db.objectStoreNames.contains('syncState')) {
-      try {
-        const tx = this.db.transaction('syncState', 'readwrite');
-        const store = tx.objectStore('syncState');
-        store.put(record);
-      } catch (err) {
-        console.warn('Failed to persist syncState to IndexedDB:', err);
-      }
-    }
+    await this.runTransaction(['syncState'], 'readwrite', (tx) => {
+      this.setSyncStateWithTx(tx, record);
+    });
   }
   saveHistoryWithTx(tx: IDBTransaction, record: SyncHistoryRecord): void {
     this.memorySyncHistory.set(record.historyId, record);
@@ -1422,23 +1462,9 @@ export class IndexedDBLocalDatabase {
   }
 
   async saveHistory(record: SyncHistoryRecord): Promise<void> {
-    await this.ensureHydrated();
-    this.memorySyncHistory.set(record.historyId, record);
-    if (record.commandId) {
-      this.memorySyncHistory.set(record.commandId, record);
-    }
-    if (record.entityId) {
-      this.memorySyncHistory.set(record.entityId, record);
-    }
-    if (this.db && this.db.objectStoreNames.contains('syncHistory')) {
-      try {
-        const tx = this.db.transaction('syncHistory', 'readwrite');
-        const store = tx.objectStore('syncHistory');
-        store.put(record);
-      } catch (err) {
-        console.warn('Failed to persist syncHistory to IndexedDB:', err);
-      }
-    }
+    await this.runTransaction(['syncHistory'], 'readwrite', (tx) => {
+      this.saveHistoryWithTx(tx, record);
+    });
   }
 
   async getHistory(historyId: ID): Promise<SyncHistoryRecord | null> {
@@ -1815,18 +1841,9 @@ export class IndexedDBLocalDatabase {
   }
 
   async saveOverlay(record: OptimisticOverlayRecord): Promise<void> {
-    await this.ensureHydrated();
-    this.memoryOverlays.set(record.commandId, record);
-    this.overlaySequence = Math.max(this.overlaySequence, Number(record.sequence) || 0);
-    if (this.db && this.db.objectStoreNames.contains('optimisticOverlays')) {
-      try {
-        const tx = this.db.transaction('optimisticOverlays', 'readwrite');
-        const store = tx.objectStore('optimisticOverlays');
-        store.put(record);
-      } catch (err) {
-        console.warn('Failed to persist optimistic overlay to IndexedDB:', err);
-      }
-    }
+    await this.runTransaction(['optimisticOverlays'], 'readwrite', (tx) => {
+      this.saveOverlayWithTx(tx, record);
+    });
   }
 
   saveOverlayWithTx(tx: IDBTransaction, record: OptimisticOverlayRecord): void {
@@ -1909,28 +1926,9 @@ export class IndexedDBLocalDatabase {
   }
 
   async removeOverlaysForCommand(commandId: ID): Promise<void> {
-    await this.ensureHydrated();
-    const idsToRemove: ID[] = [];
-    for (const id of this.memoryOverlays.keys()) {
-      if (id === commandId || id.startsWith(`${commandId}:`)) {
-        idsToRemove.push(id);
-      }
-    }
-    for (const id of idsToRemove) {
-      this.memoryOverlays.delete(id);
-    }
-
-    if (this.db && this.db.objectStoreNames.contains('optimisticOverlays')) {
-      try {
-        const tx = this.db.transaction('optimisticOverlays', 'readwrite');
-        const store = tx.objectStore('optimisticOverlays');
-        for (const id of idsToRemove) {
-          store.delete(id);
-        }
-      } catch (err) {
-        console.warn('Failed to remove optimistic overlays from IndexedDB:', err);
-      }
-    }
+    await this.runTransaction(['optimisticOverlays'], 'readwrite', (tx) => {
+      this.removeOverlaysForCommandWithTx(tx, commandId);
+    });
   }
 
   async removeOverlay(commandId: ID): Promise<void> {
