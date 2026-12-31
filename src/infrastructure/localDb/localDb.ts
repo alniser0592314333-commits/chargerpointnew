@@ -963,41 +963,53 @@ export class IndexedDBLocalDatabase {
     mode: IDBTransactionMode,
     work: (tx: IDBTransaction) => Promise<T> | T
   ): Promise<T> {
+    // Snapshot only the in-memory stores this transaction can mutate. Sync-state
+    // transitions commonly touch only Outbox + history; cloning every cached
+    // customer/order/ledger row for those writes made each queue update O(total
+    // local database size), which became increasingly expensive as the offline
+    // dataset grew. Domain-table writes are routed through kvStore (or an
+    // explicitly named fallback table in memory-only tests), so retain the
+    // complete fallback snapshot only for those transactions.
+    const internalStores = new Set([
+      'outbox', 'syncHistory', 'syncState', 'mutationSnapshots',
+      'optimisticOverlays', 'backupSnapshots', 'syncEngineArchives',
+    ]);
+    const snapshotsFallback = stores.includes('kvStore') || stores.some(store => !internalStores.has(store));
     const snapshotFallback = new Map<string, Map<ID, any>>();
-    for (const [table, map] of this.memoryFallback.entries()) {
-      snapshotFallback.set(table, cloneForRollback(new Map(map)));
-    }
-    const snapshotOutbox = new Map<ID, OutboxRecord>();
-    for (const [id, record] of this.memoryOutbox.entries()) {
-      snapshotOutbox.set(id, cloneForRollback(record));
-    }
-    const snapshotSyncState = new Map<string, SyncStateRecord>();
-    for (const [table, record] of this.memorySyncState.entries()) {
-      snapshotSyncState.set(table, cloneForRollback(record));
-    }
-    const snapshotSyncHistory = new Map<ID, SyncHistoryRecord>();
-    for (const [id, record] of this.memorySyncHistory.entries()) {
-      snapshotSyncHistory.set(id, cloneForRollback(record));
-    }
-    const snapshotMutationSnapshots = new Map<ID, MutationSnapshotRecord>();
-    for (const [id, record] of this.memoryMutationSnapshots.entries()) {
-      snapshotMutationSnapshots.set(id, cloneForRollback(record));
-    }
-    const snapshotOverlays = new Map<ID, OptimisticOverlayRecord>();
-    for (const [id, record] of this.memoryOverlays.entries()) {
-      snapshotOverlays.set(id, cloneForRollback(record));
+    if (snapshotsFallback) {
+      for (const [table, map] of this.memoryFallback.entries()) {
+        snapshotFallback.set(table, cloneForRollback(new Map(map)));
+      }
     }
 
+    const snapshotOutbox = stores.includes('outbox')
+      ? cloneForRollback(new Map(this.memoryOutbox))
+      : null;
+    const snapshotSyncState = stores.includes('syncState')
+      ? cloneForRollback(new Map(this.memorySyncState))
+      : null;
+    const snapshotSyncHistory = stores.includes('syncHistory')
+      ? cloneForRollback(new Map(this.memorySyncHistory))
+      : null;
+    const snapshotMutationSnapshots = stores.includes('mutationSnapshots')
+      ? cloneForRollback(new Map(this.memoryMutationSnapshots))
+      : null;
+    const snapshotOverlays = stores.includes('optimisticOverlays')
+      ? cloneForRollback(new Map(this.memoryOverlays))
+      : null;
+
     const rollbackMemory = () => {
-      this.memoryFallback = new Map();
-      for (const [table, map] of snapshotFallback.entries()) {
-        this.memoryFallback.set(table, new Map(map));
+      if (snapshotsFallback) {
+        this.memoryFallback = new Map();
+        for (const [table, map] of snapshotFallback.entries()) {
+          this.memoryFallback.set(table, new Map(map));
+        }
       }
-      this.memoryOutbox = cloneForRollback(new Map(snapshotOutbox));
-      this.memorySyncState = cloneForRollback(new Map(snapshotSyncState));
-      this.memorySyncHistory = cloneForRollback(new Map(snapshotSyncHistory));
-      this.memoryMutationSnapshots = cloneForRollback(new Map(snapshotMutationSnapshots));
-      this.memoryOverlays = cloneForRollback(new Map(snapshotOverlays));
+      if (snapshotOutbox) this.memoryOutbox = cloneForRollback(new Map(snapshotOutbox));
+      if (snapshotSyncState) this.memorySyncState = cloneForRollback(new Map(snapshotSyncState));
+      if (snapshotSyncHistory) this.memorySyncHistory = cloneForRollback(new Map(snapshotSyncHistory));
+      if (snapshotMutationSnapshots) this.memoryMutationSnapshots = cloneForRollback(new Map(snapshotMutationSnapshots));
+      if (snapshotOverlays) this.memoryOverlays = cloneForRollback(new Map(snapshotOverlays));
     };
 
     // Memory fallback transaction emulates the IndexedDB completion/abort events
