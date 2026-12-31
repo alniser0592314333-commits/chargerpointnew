@@ -230,7 +230,15 @@ describe('CENTRAL SYNC BRIDGE + CUSTOMERS PILOT TESTS', () => {
               entityType: 'customers',
               entityId: 'customer-after-filtered-page',
               action: 'INSERT',
-              payload: { id: 'customer-after-filtered-page', name: 'Visible after filtered page', phone: '' },
+              payload: {
+                id: 'customer-after-filtered-page',
+                name: 'Visible after filtered page',
+                phone: '',
+                status: 'ACTIVE',
+                is_active: true,
+                created_at: new Date().toISOString(),
+                updated_at: new Date().toISOString(),
+              },
               changedAt: new Date().toISOString(),
             }],
             latestSequence: 501,
@@ -472,7 +480,15 @@ describe('CENTRAL SYNC BRIDGE + CUSTOMERS PILOT TESTS', () => {
         entityType: 'customers',
         entityId: 'cust-temp-999',
         action: 'INSERT' as const,
-        payload: { id: 'cust-temp-999', name: 'عميل الترتيب الصحيح', phone: '0599111222', isActive: true },
+        payload: {
+          id: 'cust-temp-999',
+          name: 'عميل الترتيب الصحيح',
+          phone: '0599111222',
+          status: 'ACTIVE',
+          isActive: true,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        },
         changedAt: new Date().toISOString(),
       };
 

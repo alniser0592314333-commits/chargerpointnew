@@ -3,13 +3,37 @@ import type { CustomerEntity } from '../domain/models';
 type CustomerRemotePayload = Record<string, unknown>;
 
 /** A patch without a cached base cannot create a valid customer read model. */
+export const hasCanonicalCustomerName = (value: unknown): value is string =>
+  typeof value === 'string' && value.trim().length > 0;
+
+/**
+ * Partial customer deltas may only be merged onto a usable canonical base.
+ * A malformed cached row is not a valid base: only a full event carrying a
+ * non-empty name may repair it. Otherwise the caller must reconcile by UUID
+ * against the authoritative customer row before trusting this read model.
+ */
+const hasAnyField = (payload: CustomerRemotePayload, ...keys: string[]): boolean =>
+  keys.some((key) => Object.prototype.hasOwnProperty.call(payload, key));
+
+/** A new local row requires a complete server snapshot, not a name-only patch. */
 export const shouldApplyCustomerRemoteDelta = (
   prior: CustomerEntity | undefined,
   payload: CustomerRemotePayload
 ): boolean => {
-  if (prior) return true;
   const incomingName = payload.name;
-  return typeof incomingName === 'string' && incomingName.trim().length > 0;
+  if (hasCanonicalCustomerName(prior?.name)) return true;
+  // Whether the local base is missing or malformed, require a full canonical
+  // row before accepting remote data. A name-only patch cannot prove that the
+  // remaining fields (including phone) are authoritative.
+  return (
+    hasCanonicalCustomerName(incomingName) &&
+    typeof payload.id === 'string' &&
+    hasAnyField(payload, 'phone') &&
+    hasAnyField(payload, 'status') &&
+    hasAnyField(payload, 'isActive', 'is_active') &&
+    hasAnyField(payload, 'createdAt', 'created_at') &&
+    hasAnyField(payload, 'updatedAt', 'updated_at')
+  );
 };
 
 /**

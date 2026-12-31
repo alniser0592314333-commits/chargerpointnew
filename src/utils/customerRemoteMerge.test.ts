@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mergeCustomerRemoteDelta, shouldApplyCustomerRemoteDelta } from './customerRemoteMerge';
+import { hasCanonicalCustomerName, mergeCustomerRemoteDelta, shouldApplyCustomerRemoteDelta } from './customerRemoteMerge';
 import type { CustomerEntity } from '../domain/models';
 
 const prior = {
@@ -25,7 +25,51 @@ describe('mergeCustomerRemoteDelta', () => {
 
   it('does not create a customer from a partial event when no canonical base exists', () => {
     expect(shouldApplyCustomerRemoteDelta(undefined, { id: prior.id, chargerFeeExempt: true })).toBe(false);
-    expect(shouldApplyCustomerRemoteDelta(undefined, { id: prior.id, name: 'مؤيد العطاونة' })).toBe(true);
+    expect(shouldApplyCustomerRemoteDelta(undefined, { id: prior.id, name: 'مؤيد العطاونة' })).toBe(false);
+  });
+
+  it('accepts a complete authoritative row when no local base exists', () => {
+    expect(shouldApplyCustomerRemoteDelta(undefined, {
+      id: prior.id,
+      name: 'مؤيد العطاونة',
+      phone: prior.phone,
+      status: 'ACTIVE',
+      is_active: true,
+      created_at: prior.createdAt,
+      updated_at: prior.updatedAt,
+    })).toBe(true);
+  });
+
+  it('rejects partial deltas when the cached customer exists but has a blank or missing name', () => {
+    for (const name of ['', '   ', null, undefined]) {
+      const malformed = { ...prior, name } as unknown as CustomerEntity;
+      expect(shouldApplyCustomerRemoteDelta(malformed, { id: prior.id, chargerFeeExempt: true })).toBe(false);
+    }
+  });
+
+  it('does not repair a malformed cached customer from a name-only patch', () => {
+    const malformed = { ...prior, name: '' } as CustomerEntity;
+    expect(shouldApplyCustomerRemoteDelta(malformed, { id: prior.id, name: 'مؤيد العطاونة' })).toBe(false);
+  });
+
+  it('repairs a malformed cached customer only from a complete authoritative row', () => {
+    const malformed = { ...prior, name: '' } as CustomerEntity;
+    expect(shouldApplyCustomerRemoteDelta(malformed, {
+      id: prior.id,
+      name: 'مؤيد العطاونة',
+      phone: prior.phone,
+      status: 'ACTIVE',
+      is_active: true,
+      created_at: prior.createdAt,
+      updated_at: prior.updatedAt,
+    })).toBe(true);
+  });
+
+  it('validates customer names without accepting whitespace or non-string values', () => {
+    expect(hasCanonicalCustomerName('مؤيد العطاونة')).toBe(true);
+    for (const value of ['', '  ', null, undefined, 123]) {
+      expect(hasCanonicalCustomerName(value)).toBe(false);
+    }
   });
 
   it('allows a later authoritative full snapshot to populate the customer after a skipped partial event', () => {
