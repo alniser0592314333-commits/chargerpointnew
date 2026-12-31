@@ -20,6 +20,7 @@ describe('safe sync engine cleanup primitives', () => {
       commandId: null,
       stageAgeMs: null,
       lastProgressAt: null,
+      detail: null,
     });
   });
 
@@ -136,4 +137,16 @@ describe('safe sync engine cleanup primitives', () => {
     await new Promise<void>(resolve => { const request = indexedDB.deleteDatabase(databaseName); request.onsuccess = () => resolve(); request.onerror = () => resolve(); request.onblocked = () => resolve(); });
   });
 
+
+  it('updates in-memory progress detail without resetting the phase start time', () => {
+    const engine = new SyncEngine(new MockServerSyncTransport());
+    const internals = engine as any;
+    internals.diagnosticStageStartedAt = Date.now() - 1000;
+    (engine as any).updateDiagnosticProgress('outbox.schedule_dependencies.dependency.start', 'command-1', 'candidate=1/4 | dependencyIndex=2/3');
+    const diagnostics = engine.getDiagnostics();
+    expect(diagnostics.stage).toBe('outbox.schedule_dependencies.dependency.start');
+    expect(diagnostics.commandId).toBe('command-1');
+    expect(diagnostics.detail).toContain('dependencyIndex=2/3');
+    expect(diagnostics.stageAgeMs).toBeGreaterThanOrEqual(900);
+  });
 });
