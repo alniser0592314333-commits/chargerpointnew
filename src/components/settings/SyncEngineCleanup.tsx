@@ -32,13 +32,30 @@ export const SyncEngineCleanup: React.FC = () => {
     setLoading(true);
     setError('');
     try {
-      const [outbox, snapshots, overlays, history, syncState] = await Promise.all([
+      // IndexedDB can leave open()/hydration pending indefinitely when another
+      // tab holds an older connection during a version upgrade. Never leave the
+      // inspection spinner (and both actions) disabled forever in that case.
+      let timeoutId: ReturnType<typeof setTimeout> | undefined;
+      const inspection = Promise.all([
         localDb.listOutbox(),
         localDb.listMutationSnapshots(),
         localDb.listOverlays(),
         localDb.listHistory(),
         localDb.getSyncState('global'),
       ]);
+      const timeout = new Promise<never>((_, reject) => {
+        timeoutId = setTimeout(() => reject(new Error('LOCAL_DB_INSPECTION_TIMEOUT: close other ChargerPoint tabs/windows, then reload and inspect again. No cleanup was performed.')), 15000);
+      });
+      let outbox: Awaited<ReturnType<typeof localDb.listOutbox>>;
+      let snapshots: Awaited<ReturnType<typeof localDb.listMutationSnapshots>>;
+      let overlays: Awaited<ReturnType<typeof localDb.listOverlays>>;
+      let history: Awaited<ReturnType<typeof localDb.listHistory>>;
+      let syncState: Awaited<ReturnType<typeof localDb.getSyncState>>;
+      try {
+        [outbox, snapshots, overlays, history, syncState] = await Promise.race([inspection, timeout]);
+      } finally {
+        if (timeoutId !== undefined) clearTimeout(timeoutId);
+      }
       setSnapshot({
         outbox: outbox.length,
         acceptedOutbox: outbox.filter(item => item.status === 'accepted' && Boolean(item.serverProcessedAt)).length,
