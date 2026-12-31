@@ -579,7 +579,7 @@ export class SyncEngine {
     this.diagnosticLastProgressAt = Date.now();
   }
   public onAuthoritativeReset?: () => void;
-  public onDeltaApplied?: (change: ChangeLogEntry, tx?: IDBTransaction) => Promise<void> | void;
+  public onDeltaApplied?: (change: ChangeLogEntry, tx?: IDBTransaction) => void;
   /** Reconcile server-canonical identifiers before dependent outbox commands are scheduled. */
   public onCommandAccepted?: (command: OutboxRecord, response: SyncCommandResponse) => Promise<void> | void;
 
@@ -1070,11 +1070,11 @@ export class SyncEngine {
           lastPulledAt: pulledAt,
         };
         if (sortedChanges.length > 0) {
-          await localDb.runTransaction(['kvStore', 'syncState'], 'readwrite', (tx) => {
+          await localDb.runTransaction(['kvStore', 'syncState'], 'readwrite', async (tx) => {
             for (const change of sortedChanges) {
               try {
                 if (this.onDeltaApplied) {
-                  this.onDeltaApplied(change, tx);
+                  await this.onDeltaApplied(change, tx);
                 } else if (change.action === 'DELETE' || change.action === 'TOMBSTONE') {
                   localDb.removeWithTx(tx, change.entityType, change.entityId);
                 } else {
@@ -1990,10 +1990,10 @@ export class SyncEngine {
             reconciliationRequired: false,
           };
           if (sortedFinalChanges.length > 0) {
-            await localDb.runTransaction(['kvStore', 'syncState'], 'readwrite', (tx) => {
+            await localDb.runTransaction(['kvStore', 'syncState'], 'readwrite', async (tx) => {
               for (const change of sortedFinalChanges) {
                 if (this.onDeltaApplied) {
-                  this.onDeltaApplied(change, tx);
+                  await this.onDeltaApplied(change, tx);
                 } else if (change.action === 'DELETE' || change.action === 'TOMBSTONE') {
                   localDb.removeWithTx(tx, change.entityType, change.entityId);
                 } else {
