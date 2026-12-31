@@ -253,4 +253,26 @@ describe('IndexedDB mutation snapshot hydration', () => {
     (database as any).db?.close();
   });
 
+  it('surfaces a blocked schema upgrade and closes the late connection instead of waiting forever', async () => {
+    vi.stubGlobal('window', {});
+    const databaseName = 'indexeddb-blocked-upgrade';
+    const blockerDb = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open(databaseName, 6);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+
+    const waitingSession = new IndexedDBLocalDatabase();
+    (waitingSession as any).dbName = databaseName;
+    (waitingSession as any).dbVersion = 7;
+    await expect(waitingSession.init()).rejects.toThrow('LOCAL_DB_UPGRADE_BLOCKED');
+    expect((waitingSession as any).isHydrated).toBe(false);
+    expect((waitingSession as any).db).toBeNull();
+
+    blockerDb.close();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect((waitingSession as any).db).toBeNull();
+    expect((waitingSession as any).isHydrated).toBe(false);
+  });
+
 });
