@@ -468,32 +468,6 @@ export class IndexedDBLocalDatabase {
       });
     }
 
-    // 6. Hydrate mutationSnapshots
-    if (this.db.objectStoreNames.contains('mutationSnapshots')) {
-      await new Promise<void>((resolve) => {
-        try {
-          const tx = this.db!.transaction('mutationSnapshots', 'readonly');
-          const store = tx.objectStore('mutationSnapshots');
-          const req = store.openCursor();
-          req.onsuccess = (e) => {
-            const cursor = (e.target as IDBRequest).result as IDBCursorWithValue;
-            if (cursor) {
-              const val = cursor.value as MutationSnapshotRecord;
-              if (val && val.commandId) {
-                this.memoryMutationSnapshots.set(val.commandId, val);
-              }
-              cursor.continue();
-            } else {
-              resolve();
-            }
-          };
-          req.onerror = () => resolve();
-        } catch {
-          resolve();
-        }
-      });
-    }
-
     // 7. Hydrate optimisticOverlays
     if (this.db.objectStoreNames.contains('optimisticOverlays')) {
       await new Promise<void>((resolve) => {
