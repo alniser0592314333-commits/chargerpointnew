@@ -47,9 +47,22 @@ describe('mergeCustomerRemoteDelta', () => {
     }
   });
 
-  it('allows a full named event to repair a malformed cached customer', () => {
+  it('does not repair a malformed cached customer from a name-only patch', () => {
     const malformed = { ...prior, name: '' } as CustomerEntity;
-    expect(shouldApplyCustomerRemoteDelta(malformed, { id: prior.id, name: 'مؤيد العطاونة' })).toBe(true);
+    expect(shouldApplyCustomerRemoteDelta(malformed, { id: prior.id, name: 'مؤيد العطاونة' })).toBe(false);
+  });
+
+  it('repairs a malformed cached customer only from a complete authoritative row', () => {
+    const malformed = { ...prior, name: '' } as CustomerEntity;
+    expect(shouldApplyCustomerRemoteDelta(malformed, {
+      id: prior.id,
+      name: 'مؤيد العطاونة',
+      phone: prior.phone,
+      status: 'ACTIVE',
+      is_active: true,
+      created_at: prior.createdAt,
+      updated_at: prior.updatedAt,
+    })).toBe(true);
   });
 
   it('validates customer names without accepting whitespace or non-string values', () => {
