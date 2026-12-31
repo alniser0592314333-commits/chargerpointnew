@@ -305,11 +305,11 @@ export class SyncBridge {
             lastPulledAt: pulledAt,
           };
           if (sortedChanges.length > 0) {
-            await localDb.runTransaction(['kvStore', 'syncState'], 'readwrite', async (tx) => {
+            await localDb.runTransaction(['kvStore', 'syncState'], 'readwrite', (tx) => {
               for (const change of sortedChanges) {
                 assertStoredAccount();
-                if (globalSyncEngine.onDeltaApplied) await globalSyncEngine.onDeltaApplied(change, tx);
-                else await applyRemoteChange(change, tx);
+                if (globalSyncEngine.onDeltaApplied) globalSyncEngine.onDeltaApplied(change, tx);
+                else applyRemoteChange(change, tx);
                 assertStoredAccount();
               }
               assertStoredAccount();
