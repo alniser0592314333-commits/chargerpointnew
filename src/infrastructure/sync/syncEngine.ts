@@ -537,6 +537,7 @@ export class SyncEngine {
   private diagnosticCommandId: ID | null = null;
   private diagnosticStageStartedAt: number | null = null;
   private diagnosticLastProgressAt: number | null = null;
+  private diagnosticDetail: string | null = null;
 
   /** Reset only in-memory runtime diagnostics while the engine is idle. */
   resetRuntimeDiagnosticsWhenIdle(): void {
@@ -545,24 +546,37 @@ export class SyncEngine {
     this.diagnosticCommandId = null;
     this.diagnosticStageStartedAt = null;
     this.diagnosticLastProgressAt = null;
+    this.diagnosticDetail = null;
   }
 
-  getDiagnostics(): { isSyncing: boolean; stage: string; commandId: ID | null; stageAgeMs: number | null; lastProgressAt: string | null } {
+  getDiagnostics(): { isSyncing: boolean; stage: string; commandId: ID | null; stageAgeMs: number | null; lastProgressAt: string | null; detail: string | null } {
     return {
       isSyncing: this.isSyncing,
       stage: this.diagnosticStage,
       commandId: this.diagnosticCommandId,
       stageAgeMs: this.diagnosticStageStartedAt === null ? null : Math.max(0, Date.now() - this.diagnosticStageStartedAt),
       lastProgressAt: this.diagnosticLastProgressAt === null ? null : new Date(this.diagnosticLastProgressAt).toISOString(),
+      detail: this.diagnosticDetail,
     };
   }
 
-  private markDiagnosticStage(stage: string, commandId: ID | null = null): void {
+  private markDiagnosticStage(stage: string, commandId: ID | null = null, detail: string | null = null): void {
     this.diagnosticStage = stage;
     this.diagnosticCommandId = commandId;
+    this.diagnosticDetail = detail;
     this.diagnosticStageStartedAt = Date.now();
     this.diagnosticLastProgressAt = this.diagnosticStageStartedAt;
+    // Persist only coarse phase boundaries. Per-item progress uses the in-memory
+    // updater below so diagnostics cannot turn a large queue into synchronous
+    // localStorage JSON parse/stringify work on every item.
     recordSyncDiagnosticEvent({ type: 'sync_diagnostic_stage', stage, commandId, timestamp: new Date(this.diagnosticStageStartedAt).toISOString() } as any);
+  }
+
+  private updateDiagnosticProgress(stage: string, commandId: ID | null, detail: string | null): void {
+    this.diagnosticStage = stage;
+    this.diagnosticCommandId = commandId;
+    this.diagnosticDetail = detail;
+    this.diagnosticLastProgressAt = Date.now();
   }
   public onAuthoritativeReset?: () => void;
   public onDeltaApplied?: (change: ChangeLogEntry, tx?: IDBTransaction) => Promise<void> | void;
@@ -1199,20 +1213,32 @@ export class SyncEngine {
         // same in-memory records, so a second full Outbox read adds no new state.
         const outboxItems = rawOutboxItems;
         const paymentHistoryByCommandId = new Map<string, SyncHistoryRecord | null>();
-        await Promise.all(outboxItems
-          .filter(item => isPaymentOutboxCommandType(item.commandType))
-          .map(async item => {
-            paymentHistoryByCommandId.set(
-              item.commandId,
-              await localDb.getHistoryByCommandId(item.commandId)
-            );
-          })
-        );
+        const paymentHistoryItems = outboxItems.filter(item => isPaymentOutboxCommandType(item.commandType));
+        this.markDiagnosticStage('outbox.payment_history_lookup', null, `count=${paymentHistoryItems.length}`);
+        let paymentHistoryCompleted = 0;
+        await Promise.all(paymentHistoryItems.map(async item => {
+          const history = await localDb.getHistoryByCommandId(item.commandId);
+          paymentHistoryByCommandId.set(item.commandId, history);
+          paymentHistoryCompleted += 1;
+          this.updateDiagnosticProgress(
+            'outbox.payment_history_lookup',
+            item.commandId,
+            `completed=${paymentHistoryCompleted}/${paymentHistoryItems.length}`
+          );
+        }));
+        this.updateDiagnosticProgress('outbox.payment_history_lookup.complete', null, `count=${paymentHistoryItems.length}`);
 
         // Any financial/security command requiring a fresh BIN must remain
         // outside the transport queue until it has been explicitly authorized.
         // This includes legacy CREATE_PAYMENT and POST_PAYMENT rows without the deferred marker.
-        for (const item of outboxItems) {
+        this.markDiagnosticStage('outbox.bin_authorization_scan', null, `count=${outboxItems.length}`);
+        for (let outboxIndex = 0; outboxIndex < outboxItems.length; outboxIndex++) {
+          const item = outboxItems[outboxIndex];
+          this.updateDiagnosticProgress(
+            'outbox.bin_authorization_scan',
+            item.commandId,
+            `item=${outboxIndex + 1}/${outboxItems.length} | type=${item.commandType} | status=${item.status}`
+          );
           if (commandIds && !commandIds.has(item.commandId)) continue;
           const binRequired = isBinRequiredOutboxCommand(item);
           if (import.meta.env.MODE === 'test' && item.commandType === 'DELIVER_ORDER_ITEM') {
@@ -1269,6 +1295,7 @@ export class SyncEngine {
           });
         }
 
+        this.markDiagnosticStage('outbox.filter_candidates', null, `total=${outboxItems.length}`);
         const candidates = outboxItems.filter(
           i =>
             Boolean(activeAdminId) && i.actorAdminId === activeAdminId &&
@@ -1283,15 +1310,29 @@ export class SyncEngine {
               (i.status === 'rejected' && (isRetryableOutboxError(i.lastError) || hasVerifiedPaymentRetryAuthorization(i))))
         );
 
+        this.updateDiagnosticProgress(
+          'outbox.filter_candidates.complete',
+          null,
+          `readyCandidates=${candidates.length} | total=${outboxItems.length}`
+        );
         if (candidates.length === 0) {
           break;
         }
 
-        this.markDiagnosticStage('outbox.schedule_dependencies');
+        this.markDiagnosticStage('outbox.schedule_dependencies', null, `candidates=${candidates.length}`);
         const scheduleResult = await scheduler.schedule(
           candidates,
           outboxItems,
-          (id) => localDb.getHistoryByCommandId(id)
+          (id) => localDb.getHistoryByCommandId(id),
+          (event) => this.updateDiagnosticProgress(
+            `outbox.schedule_dependencies.${event.stage}`,
+            event.commandId || null,
+            [
+              event.dependencyId ? `dependency=${event.dependencyId}` : null,
+              event.candidateIndex !== undefined ? `candidate=${event.candidateIndex}/${event.candidateCount ?? '?'}` : null,
+              event.dependencyIndex !== undefined ? `dependencyIndex=${event.dependencyIndex}/${event.dependencyCount ?? '?'}` : null,
+            ].filter(Boolean).join(' | ') || null
+          )
         );
 
         // A. Handle cyclic commands
