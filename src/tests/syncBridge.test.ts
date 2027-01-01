@@ -172,6 +172,56 @@ describe('CENTRAL SYNC BRIDGE + CUSTOMERS PILOT TESTS', () => {
     expect(syncSpy).not.toHaveBeenCalled();
   });
 
+  it('repairs an incomplete customer through the guarded bootstrap RPC, never direct REST', async () => {
+    const customerId = 'a7b6d2c4-1f80-4b29-9f4b-2b9f5b8c1d21';
+    const serverCustomer = {
+      id: customerId,
+      name: 'مؤيد العطاونة',
+      phone: '0599000111',
+      status: 'ACTIVE',
+      is_active: true,
+      created_at: '2026-01-01T08:00:00.000Z',
+      updated_at: '2027-01-01T08:00:00.000Z',
+      version: 7,
+      charger_fee_exempt: false,
+    };
+    const rpcSpy = vi.spyOn(supabaseClient, 'invokeSupabaseRpc').mockImplementation(async (name: string) => {
+      if (name !== 'read_sync_bootstrap_page') return { data: null, error: `Unexpected RPC: ${name}` };
+      return {
+        data: { entity_type: 'customers', rows: [serverCustomer], next_cursor: null, has_more: false },
+        error: null,
+      } as any;
+    });
+    const restSpy = vi.spyOn(supabaseClient, 'invokeSupabaseRestGet');
+
+    await localDb.runTransaction(['kvStore', 'syncState'], 'readwrite', (tx) => {
+      applyRemoteChange({
+        sequenceId: 9001,
+        entityType: 'customers',
+        entityId: customerId,
+        action: 'UPDATE',
+        payload: { id: customerId, chargerFeeExempt: true },
+        changedAt: '2027-01-01T08:00:00.000Z',
+      }, tx);
+    });
+
+    await vi.waitFor(async () => {
+      expect(await localDb.get('customers', customerId)).toMatchObject({
+        id: customerId,
+        name: 'مؤيد العطاونة',
+        phone: '0599000111',
+      });
+    });
+
+    expect(rpcSpy).toHaveBeenCalledWith('read_sync_bootstrap_page', expect.objectContaining({
+      p_entity_type: 'customers',
+      p_after_id: null,
+      p_limit: 500,
+    }));
+    expect(restSpy.mock.calls.some(([table]) => table === 'customers')).toBe(false);
+    expect(await localDb.get('customerRepairQueue', customerId)).toBeNull();
+  });
+
   it('does not apply an in-flight pull page after the active account changes', async () => {
     await localDb.setSyncState({
       table: 'global',
