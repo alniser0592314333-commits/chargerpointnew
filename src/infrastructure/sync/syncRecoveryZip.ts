@@ -39,6 +39,10 @@ function createStoredZip(entries: ZipEntry[]): Uint8Array {
 
   const output = new Uint8Array(totalSize);
   const view = new DataView(output.buffer);
+  const now = new Date();
+  const dosTime = (now.getHours() << 11) | (now.getMinutes() << 5) | Math.floor(now.getSeconds() / 2);
+  const dosDate = ((Math.max(1980, Math.min(2107, now.getFullYear())) - 1980) << 9) |
+    ((now.getMonth() + 1) << 5) | now.getDate();
   let offset = 0;
   const centralEntries: Array<{ entry: typeof encoded[number]; offset: number }> = [];
 
@@ -48,8 +52,8 @@ function createStoredZip(entries: ZipEntry[]): Uint8Array {
     write16(view, offset + 4, 20);
     write16(view, offset + 6, 0x0800); // UTF-8 filenames
     write16(view, offset + 8, 0); // STORE; no compression
-    write16(view, offset + 10, 0);
-    write16(view, offset + 12, 0);
+    write16(view, offset + 10, dosTime);
+    write16(view, offset + 12, dosDate);
     write32(view, offset + 14, entry.crc);
     write32(view, offset + 18, entry.bytes.length);
     write32(view, offset + 22, entry.bytes.length);
@@ -69,8 +73,8 @@ function createStoredZip(entries: ZipEntry[]): Uint8Array {
     write16(view, offset + 6, 20);
     write16(view, offset + 8, 0x0800);
     write16(view, offset + 10, 0);
-    write16(view, offset + 12, 0);
-    write16(view, offset + 14, 0);
+    write16(view, offset + 12, dosTime);
+    write16(view, offset + 14, dosDate);
     write32(view, offset + 16, entry.crc);
     write32(view, offset + 20, entry.bytes.length);
     write32(view, offset + 24, entry.bytes.length);
