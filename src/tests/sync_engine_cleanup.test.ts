@@ -106,7 +106,10 @@ describe('safe sync engine cleanup primitives', () => {
     await testDb.set('customers', customerId, { id: customerId, name: 'Archive preservation test' });
     await testDb.setSyncState({
       table: 'global', lastAppliedChangeSequence: 321, lastPulledAt: now,
-      resetGeneration: 7, status: 'READY', reconciliationRequired: false,
+      resetGeneration: 7, status: 'STALE', reconciliationRequired: false,
+    });
+    await testDb.set('customerRepairQueue', 'cleanup-repair-customer', {
+      id: 'cleanup-repair-customer', reason: 'malformed-local-row',
     });
     await testDb.saveMutationSnapshot({
       commandId, createdAt: now, records: [{ table: 'orders', id: 'cleanup-archive-order', existed: false }],
@@ -122,16 +125,19 @@ describe('safe sync engine cleanup primitives', () => {
     const persisted = await testDb.getSyncEngineRecoveryArchive(archiveId);
     expect(persisted?.counts).toEqual({
       outbox: 1, syncHistory: 0, syncState: 1, mutationSnapshots: 1,
-      optimisticOverlays: 1, diagnosticJournal: 1,
+      optimisticOverlays: 1, customerRepairQueue: 1, diagnosticJournal: 1,
     });
     await testDb.clearSyncEngineActiveStateAfterArchive(archiveId);
     expect(await testDb.getOutbox(commandId)).toBeNull();
     expect(await testDb.listMutationSnapshots()).toHaveLength(0);
     expect(await testDb.listOverlays()).toHaveLength(0);
+    expect(await testDb.list('customerRepairQueue')).toHaveLength(0);
     expect(await testDb.get('customers', customerId)).toEqual({ id: customerId, name: 'Archive preservation test' });
     const checkpoint = await testDb.getSyncState('global');
     expect(checkpoint?.lastAppliedChangeSequence).toBe(321);
     expect(checkpoint?.resetGeneration).toBe(7);
+    expect(checkpoint?.status).toBe('READY');
+    expect((await testDb.getSyncEngineRecoveryArchive(archiveId))?.customerRepairQueue).toHaveLength(1);
     expect((await testDb.getSyncEngineRecoveryArchive(archiveId))?.outbox[0]?.commandId).toBe(commandId);
     (testDb as any).db?.close();
     await new Promise<void>(resolve => { const request = indexedDB.deleteDatabase(databaseName); request.onsuccess = () => resolve(); request.onerror = () => resolve(); request.onblocked = () => resolve(); });
