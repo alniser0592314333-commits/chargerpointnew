@@ -34,6 +34,7 @@ import {
   supabaseResendEmailOtp,
 } from "../supabase/client";
 import { config } from "../../config/env";
+import { normalizeBinDigits } from "../../utils/normalizeBinDigits";
 
 export type UserRole = "SUPER_ADMIN" | "ADMIN" | "MANAGER" | "STAFF" | "VIEWER" | "OPERATOR" | "FINANCE";
 
@@ -1203,7 +1204,7 @@ class DefaultAuthService implements AuthService {
   }
 
   async verifyCurrentAdminBin(bin: string): Promise<{ success: boolean; error: string | null; remainingAttempts?: number; failedAttempts?: number; status?: string }> {
-    const cleanBin = bin.trim();
+    const cleanBin = normalizeBinDigits(bin.trim());
     if (!/^\d{4,}$/.test(cleanBin)) return { success: false, error: 'WRONG_BIN' };
     if (!this.isSupabaseConfigured()) return { success: false, error: 'SERVER_BIN_VERIFICATION_REQUIRED' };
     const session = await this.getSupabaseAuthSession();
