@@ -254,6 +254,8 @@ jobs:
         run: deno check --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/_shared/ai/sttProviderRouter.ts supabase/functions/_shared/ai/llmProviderRouter.ts supabase/functions/_shared/ai/ttsProviderRouter.ts
       - name: Type-check shared business-hours Edge Function
         run: deno check --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/business-hours/index.ts
+      - name: Run business-hours session guard contract regression
+        run: npx vitest run src/tests/business_hours_session_guard_contract.test.ts
       - name: Type-check authenticated debt reminder Edge Function
         run: deno check --no-lock --minimum-dependency-age 60 --node-modules-dir=none supabase/functions/debt-reminders/index.ts
       - name: Type-check customer history access Edge Function
