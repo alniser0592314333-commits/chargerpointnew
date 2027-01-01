@@ -331,4 +331,39 @@ describe('Auth Architecture: Single Password Authentication & Error Taxonomy', (
     expect(parsed.role).toBe('SUPER_ADMIN');
     expect(parsed.email).toBe('super@system.local');
   });
+  // Regression: the cleanup flow must pass a normal ASCII-digit BIN through
+  // local validation and reach the authoritative server verifier.
+  it('accepts ASCII BIN digits and invokes the server verifier for cleanup', async () => {
+    vi.spyOn(authService, 'isSupabaseConfigured').mockReturnValue(true);
+    storageMap.set('supabase_auth_session', JSON.stringify(MOCK_SIGN_IN_SESSION));
+    const verifySpy = vi.spyOn(supabaseClient, 'rpcVerifyAdminBinWithTracking')
+      .mockResolvedValue(MOCK_BIN_SUCCESS);
+
+    const result = await authService.verifyCurrentAdminBin('123456');
+
+    expect(result).toEqual({ success: true, error: null, status: 'ACTIVE' });
+    expect(verifySpy).toHaveBeenCalledTimes(1);
+    expect(verifySpy).toHaveBeenCalledWith('123456', MOCK_SIGN_IN_SESSION.access_token);
+  });
+
+  it('does not label a server-rejected BIN as wrong before server verification', async () => {
+    vi.spyOn(authService, 'isSupabaseConfigured').mockReturnValue(true);
+    storageMap.set('supabase_auth_session', JSON.stringify(MOCK_SIGN_IN_SESSION));
+    const verifySpy = vi.spyOn(supabaseClient, 'rpcVerifyAdminBinWithTracking')
+      .mockResolvedValue({
+        success: false,
+        status: 'ACTIVE',
+        is_locked: false,
+        remaining_attempts: 2,
+        failed_attempts: 1,
+        error: 'WRONG_BIN',
+      });
+
+    const result = await authService.verifyCurrentAdminBin('123456');
+
+    expect(result.error).toBe('WRONG_BIN');
+    expect(result.status).toBe('ACTIVE');
+    expect(verifySpy).toHaveBeenCalledTimes(1);
+  });
+
 });
