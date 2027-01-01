@@ -66,6 +66,26 @@ jobs:
         run: npx vitest run src/services/publicPortalOrigin.test.ts
       - name: Type-check application changes
         run: npx tsc --noEmit
+
+      - name: Verify Sarah Live real-time isolation and security contracts
+        env:
+          VITE_SUPABASE_URL: ''
+          VITE_SUPABASE_ANON_KEY: ''
+        run: npx vitest run src/tests/sarah_live_realtime_contract.test.ts
+
+      - name: Type-check Sarah Live server endpoints
+        run: deno check --node-modules-dir=auto supabase/functions/sarah-live-settings/index.ts supabase/functions/sarah-live-session/index.ts
+
+      - name: Parse dedicated Sarah Live Vault migration
+        run: |
+          python3 -m pip install --disable-pip-version-check pglast
+          python3 - <<'PY'
+          from pathlib import Path
+          from pglast import parse_sql
+          path = Path("supabase/migrations/20261230103000_sarah_live_dedicated_provider.sql")
+          parse_sql(path.read_text())
+          print("Dedicated Sarah Live Vault migration parses successfully.")
+          PY
       - name: Run customer and home financial history grouping regressions
         env:
           # Test runs must never use the production Supabase project.
@@ -1806,6 +1826,15 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/sarah_ai_add_item_to_existing_order.test.sql
+
+      - name: Apply dedicated Sarah Live Vault configuration migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261230103000_sarah_live_dedicated_provider.sql
+      - name: Verify Sarah Live Vault storage, rotation, permissions, enable gating, and deletion
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/sarah_live_provider_config.test.sql
 
   verify-sarah-order-batch-migration:
     name: Verify Sarah order batch RPC migration

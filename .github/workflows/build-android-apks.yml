@@ -386,6 +386,74 @@ jobs:
           print("Installed encrypted local payment storage, direct USSD calling, and registered the USSD accessibility service.")
           PY
 
+      - name: Install Sarah Live scoped Android controller
+        if: matrix.variant == 'admin'
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          source_root = Path("scripts/android")
+          java_root = Path("android/app/src/main/java/com/chargerpointnew/sarahlive")
+          java_root.mkdir(parents=True, exist_ok=True)
+          for filename in ("SarahLiveControlPlugin.java", "SarahLiveAccessibilityService.java"):
+              source = source_root / filename
+              if not source.is_file():
+                  raise SystemExit(f"Sarah Live native source is missing: {filename}")
+              (java_root / filename).write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+
+          xml_dir = Path("android/app/src/main/res/xml")
+          xml_dir.mkdir(parents=True, exist_ok=True)
+          service_xml = source_root / "sarah_live_accessibility_service.xml"
+          if not service_xml.is_file():
+              raise SystemExit("Sarah Live accessibility service XML is missing")
+          (xml_dir / "sarah_live_accessibility_service.xml").write_text(service_xml.read_text(encoding="utf-8"), encoding="utf-8")
+
+          values_dir = Path("android/app/src/main/res/values")
+          strings_file = values_dir / "strings.xml"
+          strings = strings_file.read_text(encoding="utf-8")
+          key = "sarah_live_accessibility_description"
+          if f'name="{key}"' not in strings:
+              strings = strings.replace("</resources>", '    <string name="sarah_live_accessibility_description">Sarah Live: user-started on-screen control for ChargerPointNew or the whole device, according to the selected scope.</string>\n</resources>')
+              strings_file.write_text(strings, encoding="utf-8")
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          manifest_text = manifest.read_text(encoding="utf-8")
+          if "android.permission.RECORD_AUDIO" not in manifest_text:
+              manifest_text = manifest_text.replace("<application", '    <uses-permission android:name="android.permission.RECORD_AUDIO" />\\n    <application', 1)
+          declaration = """        <service
+              android:name="com.chargerpointnew.sarahlive.SarahLiveAccessibilityService"
+              android:label="Sarah Live"
+              android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+              android:exported="true">
+              <intent-filter>
+                  <action android:name="android.accessibilityservice.AccessibilityService" />
+              </intent-filter>
+              <meta-data
+                  android:name="android.accessibilityservice"
+                  android:resource="@xml/sarah_live_accessibility_service" />
+          </service>"""
+          if "com.chargerpointnew.sarahlive.SarahLiveAccessibilityService" not in manifest_text:
+              manifest_text = manifest_text.replace("</application>", declaration + "\n    </application>", 1)
+              manifest.write_text(manifest_text, encoding="utf-8")
+
+          activities = list(Path("android/app/src/main/java").rglob("MainActivity.java"))
+          if len(activities) != 1:
+              raise SystemExit(f"Expected one MainActivity.java, found {len(activities)}")
+          main = activities[0]
+          code = main.read_text(encoding="utf-8")
+          import_line = "import com.chargerpointnew.sarahlive.SarahLiveControlPlugin;"
+          if import_line not in code:
+              code = code.replace("import com.getcapacitor.BridgeActivity;", "import com.getcapacitor.BridgeActivity;\n" + import_line, 1)
+          if "registerPlugin(SarahLiveControlPlugin.class)" not in code:
+              if "void onCreate(" in code:
+                  code = re.sub(r"(void onCreate\([^)]*\)\s*\{)", r"\1\n    registerPlugin(SarahLiveControlPlugin.class);", code, count=1)
+              else:
+                  code = re.sub(r"(class MainActivity extends BridgeActivity\s*\{)", r"\1\n  @Override\n  public void onCreate(android.os.Bundle savedInstanceState) {\n    registerPlugin(SarahLiveControlPlugin.class);\n    super.onCreate(savedInstanceState);\n  }\n", code, count=1)
+          main.write_text(code, encoding="utf-8")
+          print("Installed Sarah Live native controller in the admin APK only.")
+          PY
+
       - name: Configure Firebase Cloud Messaging for native push
         env:
           GOOGLE_SERVICES_JSON_CUSTOMER_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_CUSTOMER_BASE64 }}

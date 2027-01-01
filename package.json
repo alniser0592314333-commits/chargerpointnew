@@ -35,7 +35,8 @@
     "react-dom": "^19.0.1",
     "tailwind-merge": "^3.7.0",
     "vite": "^8.3.0",
-    "zod": "^4.6.5"
+    "zod": "^4.6.5",
+    "@google/genai-live": "npm:@google/genai@^3.7.0"
   },
   "devDependencies": {
     "@capacitor/android": "^7.4.3",
