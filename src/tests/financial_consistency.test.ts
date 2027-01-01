@@ -66,6 +66,9 @@ describe('Financial Consistency Audit & Idempotency', () => {
             },
             commandRepo: {
               ...mockRepo.commandRepo,
+              getSync: (id: string) => localDb.listOutboxSync().find((command) => command.commandId === id)
+                ? { type: 'CREATE_PAYMENT', payload: localDb.listOutboxSync().find((command) => command.commandId === id)!.payload }
+                : null,
               record: (id: string, type: string, payload: any) => {
                 const existing = localDb.listOutboxSync().find((command) => command.commandId === id);
                 if (existing) {
