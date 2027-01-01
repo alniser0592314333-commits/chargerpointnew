@@ -2714,16 +2714,18 @@ const reconcileMalformedCustomerReadModels = async (): Promise<void> => {
     let afterId: string | null = null;
     let hasMore = true;
     while (hasMore && authoritativeById.size < safeIds.length) {
-      const { data, error } = await invokeSupabaseRpc<any>('read_sync_bootstrap_page', {
+      const rpcResponse: { data: any; error: string | null } = await invokeSupabaseRpc<any>('read_sync_bootstrap_page', {
         p_entity_type: 'customers',
         p_after_id: afterId,
         p_limit: 500,
       });
+      const data: any = rpcResponse.data;
+      const error: string | null = rpcResponse.error;
       if (error || !data || typeof data !== 'object') {
         console.warn('Malformed customer cache reconciliation deferred; authorized bootstrap read failed.');
         return;
       }
-      const page = Array.isArray(data) ? data[0] : data;
+      const page: any = Array.isArray(data) ? data[0] : data;
       if (!Array.isArray(page?.rows)) {
         console.warn('Malformed customer cache reconciliation deferred; bootstrap page contract was invalid.');
         return;
@@ -2734,7 +2736,7 @@ const reconcileMalformedCustomerReadModels = async (): Promise<void> => {
         }
       }
       hasMore = page.has_more === true;
-      const nextCursor = typeof page.next_cursor === 'string' ? page.next_cursor : null;
+      const nextCursor: string | null = typeof page.next_cursor === 'string' ? page.next_cursor : null;
       if (hasMore && (!nextCursor || nextCursor === afterId)) {
         console.warn('Malformed customer cache reconciliation deferred; bootstrap cursor did not advance.');
         return;
