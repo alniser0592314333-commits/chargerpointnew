@@ -3510,6 +3510,7 @@ function createTransactionalRepoContext(
     },
     commandRepo: {
       get: (cmdId: string) => commandsMap.get(cmdId) || null,
+      getSync: (cmdId: string) => commandsMap.get(cmdId) || null,
       record: (cmdId: string, type: string, payload: any, expectedVersion?: number) => {
         const existingCommand = commandsMap.get(cmdId);
         if (existingCommand) {
