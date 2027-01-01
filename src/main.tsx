@@ -11,7 +11,7 @@ const appVariant = import.meta.env.VITE_APP_VARIANT;
 // until the document is backgrounded, so an open form is not discarded.
 if (appVariant === 'web' && 'serviceWorker' in navigator) {
   const PENDING_UPDATE_KEY = 'chargerpoint:pwa-update-pending';
-  let updateSW: ((reloadPage?: boolean) => Promise<void>) | undefined;
+  let updateSW: (reloadPage?: boolean) => Promise<void> = async () => undefined;
   let reloadScheduled = false;
 
   const activateWhenBackgrounded = () => {
@@ -36,14 +36,14 @@ if (appVariant === 'web' && 'serviceWorker' in navigator) {
       }
       activateWhenBackgrounded();
     },
-    onRegisteredSW(_swUrl, registration) {
+    onRegisteredSW(_swUrl: string, registration?: ServiceWorkerRegistration) {
       if (!registration) return;
       // Check at launch and periodically while the app remains open.
-      void registration.update().catch((error) =>
+      void registration.update().catch((error: unknown) =>
         console.warn('PWA update check failed; current app remains available.', error),
       );
       window.setInterval(() => {
-        void registration.update().catch((error) =>
+        void registration.update().catch((error: unknown) =>
           console.warn('PWA periodic update check failed.', error),
         );
       }, 60_000);
