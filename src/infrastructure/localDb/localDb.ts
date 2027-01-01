@@ -524,28 +524,127 @@ export class IndexedDBLocalDatabase {
   ): Promise<SyncEngineRecoveryArchive> {
     await this.ensureHydrated();
     if (!archiveId.trim()) throw new Error('SYNC_RECOVERY_ARCHIVE_ID_REQUIRED');
-    const [outbox, syncHistory, mutationSnapshots, optimisticOverlays, customerRepairQueue] = await Promise.all([
-      this.listOutbox(), this.listHistory(), this.listMutationSnapshots(), this.listOverlays(), this.list('customerRepairQueue'),
-    ]);
-    const syncState = Array.from(this.memorySyncState.values()).map(cloneForRollback);
+    if (!this.db) throw new Error('SYNC_ENGINE_PERSISTENCE_UNAVAILABLE');
+
+    // The recovery archive must describe the durable database, not this tab's
+    // in-memory projection. getSyncState('global') may synthesize a default
+    // checkpoint in memory without persisting it; archiving that phantom row
+    // makes the later IndexedDB read/write verification fail despite no write.
+    const requiredStores = ['outbox', 'syncHistory', 'mutationSnapshots', 'optimisticOverlays', 'syncState', 'kvStore'];
+    const missingStores = requiredStores.filter(name => !this.db!.objectStoreNames.contains(name));
+    if (missingStores.length) throw new Error('SYNC_ENGINE_REQUIRED_STORE_MISSING: ' + missingStores.join(','));
+
+    const durable = await new Promise<{
+      outbox: OutboxRecord[];
+      syncHistory: SyncHistoryRecord[];
+      mutationSnapshots: MutationSnapshotRecord[];
+      optimisticOverlays: OptimisticOverlayRecord[];
+      syncState: SyncStateRecord[];
+      customerRepairQueue: unknown[];
+    }>((resolve, reject) => {
+      let settled = false;
+      const result = {
+        outbox: [] as OutboxRecord[],
+        syncHistory: [] as SyncHistoryRecord[],
+        mutationSnapshots: [] as MutationSnapshotRecord[],
+        optimisticOverlays: [] as OptimisticOverlayRecord[],
+        syncState: [] as SyncStateRecord[],
+        customerRepairQueue: [] as unknown[],
+      };
+      let pendingReads = 6;
+      const finishRead = () => {
+        pendingReads -= 1;
+        if (pendingReads === 0 && !settled) {
+          // Resolve only after tx completion below; all six reads belong to
+          // the same IndexedDB snapshot.
+        }
+      };
+      try {
+        const tx = this.db!.transaction(requiredStores, 'readonly');
+        const readAll = <T,>(
+          name: 'outbox' | 'syncHistory' | 'mutationSnapshots' | 'optimisticOverlays' | 'syncState',
+          assign: (rows: T[]) => void
+        ) => {
+          const request = tx.objectStore(name).getAll();
+          request.onsuccess = () => {
+            assign((request.result || []) as T[]);
+            finishRead();
+          };
+          request.onerror = () => {
+            try { tx.abort(); } catch {}
+            if (!settled) {
+              settled = true;
+              reject(request.error || new Error('SYNC_ENGINE_ARCHIVE_READ_FAILED:' + name));
+            }
+          };
+        };
+        readAll<OutboxRecord>('outbox', rows => { result.outbox = rows; });
+        readAll<SyncHistoryRecord>('syncHistory', rows => { result.syncHistory = rows; });
+        readAll<MutationSnapshotRecord>('mutationSnapshots', rows => { result.mutationSnapshots = rows; });
+        readAll<OptimisticOverlayRecord>('optimisticOverlays', rows => { result.optimisticOverlays = rows; });
+        readAll<SyncStateRecord>('syncState', rows => { result.syncState = rows; });
+        const range = IDBKeyRange.bound('customerRepairQueue:', 'customerRepairQueue:\uffff');
+        const cursorRequest = tx.objectStore('kvStore').openCursor(range);
+        cursorRequest.onsuccess = () => {
+          const cursor = cursorRequest.result;
+          if (cursor) {
+            const row = cursor.value as { item?: unknown };
+            result.customerRepairQueue.push(row?.item);
+            cursor.continue();
+          } else {
+            finishRead();
+          }
+        };
+        cursorRequest.onerror = () => {
+          try { tx.abort(); } catch {}
+          if (!settled) {
+            settled = true;
+            reject(cursorRequest.error || new Error('SYNC_ENGINE_ARCHIVE_READ_FAILED:customerRepairQueue'));
+          }
+        };
+        tx.oncomplete = () => {
+          if (settled) return;
+          settled = true;
+          resolve(result);
+        };
+        tx.onerror = () => {
+          if (!settled) {
+            settled = true;
+            reject(tx.error || new Error('SYNC_ENGINE_ARCHIVE_READ_TRANSACTION_FAILED'));
+          }
+        };
+        tx.onabort = () => {
+          if (!settled) {
+            settled = true;
+            reject(tx.error || new Error('SYNC_ENGINE_ARCHIVE_READ_TRANSACTION_ABORTED'));
+          }
+        };
+      } catch (error) {
+        if (!settled) {
+          settled = true;
+          reject(error);
+        }
+      }
+    });
+
     const archive: SyncEngineRecoveryArchive = {
       archiveId,
       createdAt: new Date().toISOString(),
       schemaVersion: 1,
-      outbox: outbox.map(cloneForRollback),
-      syncHistory: syncHistory.map(cloneForRollback),
-      syncState,
-      mutationSnapshots: mutationSnapshots.map(cloneForRollback),
-      optimisticOverlays: optimisticOverlays.map(cloneForRollback),
-      customerRepairQueue: customerRepairQueue.map(cloneForRollback),
+      outbox: durable.outbox.map(cloneForRollback),
+      syncHistory: durable.syncHistory.map(cloneForRollback),
+      syncState: durable.syncState.map(cloneForRollback),
+      mutationSnapshots: durable.mutationSnapshots.map(cloneForRollback),
+      optimisticOverlays: durable.optimisticOverlays.map(cloneForRollback),
+      customerRepairQueue: durable.customerRepairQueue.map(cloneForRollback),
       diagnosticJournal: diagnosticJournal.map(cloneForRollback),
       counts: {
-        outbox: outbox.length,
-        syncHistory: syncHistory.length,
-        syncState: syncState.length,
-        mutationSnapshots: mutationSnapshots.length,
-        optimisticOverlays: optimisticOverlays.length,
-        customerRepairQueue: customerRepairQueue.length,
+        outbox: durable.outbox.length,
+        syncHistory: durable.syncHistory.length,
+        syncState: durable.syncState.length,
+        mutationSnapshots: durable.mutationSnapshots.length,
+        optimisticOverlays: durable.optimisticOverlays.length,
+        customerRepairQueue: durable.customerRepairQueue.length,
         diagnosticJournal: diagnosticJournal.length,
       },
     };
@@ -608,27 +707,15 @@ export class IndexedDBLocalDatabase {
         archive.counts.diagnosticJournal !== archive.diagnosticJournal.length) {
       throw new Error('SYNC_RECOVERY_ARCHIVE_INTEGRITY_INVALID');
     }
-    const [outbox, history, snapshots, overlays, customerRepairQueue] = await Promise.all([
-      this.listOutbox(), this.listHistory(), this.listMutationSnapshots(), this.listOverlays(), this.list('customerRepairQueue'),
-    ]);
-    const sameRecords = (actual: unknown[], archived: unknown[]) => {
-      const normalize = (items: unknown[]) => items.map(item => JSON.stringify(item)).sort();
-      return JSON.stringify(normalize(actual)) === JSON.stringify(normalize(archived));
-    };
-    const currentSyncState = Array.from(this.memorySyncState.values());
-    if (!sameRecords(outbox, archive.outbox) ||
-        !sameRecords(history, archive.syncHistory) ||
-        !sameRecords(snapshots, archive.mutationSnapshots) ||
-        !sameRecords(overlays, archive.optimisticOverlays) ||
-        !sameRecords(customerRepairQueue, archive.customerRepairQueue) ||
-        !sameRecords(currentSyncState, archive.syncState)) {
-      throw new Error('SYNC_ENGINE_CHANGED_AFTER_ARCHIVE');
-    }
     if (!this.db) throw new Error('SYNC_ENGINE_PERSISTENCE_UNAVAILABLE');
     const requiredStores = ['outbox', 'syncHistory', 'mutationSnapshots', 'optimisticOverlays', 'syncState', 'kvStore'];
     if (requiredStores.some(name => !this.db!.objectStoreNames.contains(name))) {
       throw new Error('SYNC_ENGINE_REQUIRED_STORE_MISSING');
     }
+    const sameRecords = (actual: unknown[], archived: unknown[]) => {
+      const normalize = (items: unknown[]) => items.map(item => JSON.stringify(item)).sort();
+      return JSON.stringify(normalize(actual)) === JSON.stringify(normalize(archived));
+    };
     const resetStates = archive.syncState.map(state => ({
       ...state,
       status: state.cloudResetPending ? 'CLOUD_RESET_PENDING' as SyncStatus
@@ -639,9 +726,10 @@ export class IndexedDBLocalDatabase {
       let settled = false;
       let abortReason: Error | null = null;
       try {
-        // Read, compare, and clear in one readwrite transaction. This is the
-        // cross-tab safety boundary: a command added by another tab after ZIP
-        // creation aborts the reset instead of being silently deleted.
+        // This single readwrite transaction is the only authority for deciding
+        // whether the durable state still matches the exported ZIP. Do not
+        // compare against in-memory maps first: they can contain synthesized
+        // defaults or stale projections from another tab.
         const tx = this.db!.transaction(requiredStores, 'readwrite');
         const current: {
           outbox: OutboxRecord[];
@@ -658,13 +746,20 @@ export class IndexedDBLocalDatabase {
         const finishRead = () => {
           pendingReads -= 1;
           if (pendingReads !== 0) return;
-          if (!sameRecords(current.outbox, archive.outbox) ||
-              !sameRecords(current.syncHistory, archive.syncHistory) ||
-              !sameRecords(current.mutationSnapshots, archive.mutationSnapshots) ||
-              !sameRecords(current.optimisticOverlays, archive.optimisticOverlays) ||
-              !sameRecords(current.syncState, archive.syncState) ||
-              !sameRecords(current.customerRepairQueue, archive.customerRepairQueue)) {
-            abortReason = new Error('SYNC_ENGINE_CHANGED_AFTER_ARCHIVE');
+          const changedSections: string[] = [];
+          if (!sameRecords(current.outbox, archive.outbox)) changedSections.push('outbox');
+          if (!sameRecords(current.syncHistory, archive.syncHistory)) changedSections.push('syncHistory');
+          if (!sameRecords(current.mutationSnapshots, archive.mutationSnapshots)) changedSections.push('mutationSnapshots');
+          if (!sameRecords(current.optimisticOverlays, archive.optimisticOverlays)) changedSections.push('optimisticOverlays');
+          if (!sameRecords(current.syncState, archive.syncState)) changedSections.push('syncState');
+          if (!sameRecords(current.customerRepairQueue, archive.customerRepairQueue)) changedSections.push('customerRepairQueue');
+          if (changedSections.length) {
+            const counts = Object.entries(current).map(([key, rows]) => key + '=' + rows.length).join(',');
+            abortReason = new Error(
+              'SYNC_ENGINE_CHANGED_AFTER_ARCHIVE: sections=' + changedSections.join(',') +
+              '; archivedCounts=' + JSON.stringify(archive.counts) +
+              '; currentCounts=' + counts
+            );
             tx.abort();
             return;
           }
@@ -676,10 +771,16 @@ export class IndexedDBLocalDatabase {
           for (const state of resetStates) syncStateStore.put(state);
           tx.objectStore('kvStore').delete(IDBKeyRange.bound('customerRepairQueue:', 'customerRepairQueue:\uffff'));
         };
-        const readAll = <T,>(name: 'outbox' | 'syncHistory' | 'mutationSnapshots' | 'optimisticOverlays' | 'syncState', assign: (rows: T[]) => void) => {
+        const readAll = <T,>(
+          name: 'outbox' | 'syncHistory' | 'mutationSnapshots' | 'optimisticOverlays' | 'syncState',
+          assign: (rows: T[]) => void
+        ) => {
           const request = tx.objectStore(name).getAll();
           request.onsuccess = () => { assign((request.result || []) as T[]); finishRead(); };
-          request.onerror = () => { abortReason = request.error || new Error('SYNC_ENGINE_ARCHIVE_VERIFY_READ_FAILED'); tx.abort(); };
+          request.onerror = () => {
+            abortReason = request.error || new Error('SYNC_ENGINE_ARCHIVE_VERIFY_READ_FAILED:' + name);
+            try { tx.abort(); } catch {}
+          };
         };
         readAll<OutboxRecord>('outbox', rows => { current.outbox = rows; });
         readAll<SyncHistoryRecord>('syncHistory', rows => { current.syncHistory = rows; });
@@ -699,8 +800,8 @@ export class IndexedDBLocalDatabase {
           }
         };
         cursorRequest.onerror = () => {
-          abortReason = cursorRequest.error || new Error('SYNC_ENGINE_ARCHIVE_VERIFY_READ_FAILED');
-          tx.abort();
+          abortReason = cursorRequest.error || new Error('SYNC_ENGINE_ARCHIVE_VERIFY_READ_FAILED:customerRepairQueue');
+          try { tx.abort(); } catch {}
         };
         tx.oncomplete = () => {
           if (settled) return;
@@ -724,8 +825,7 @@ export class IndexedDBLocalDatabase {
     this.memorySyncHistory.clear();
     this.memoryMutationSnapshots.clear();
     this.memoryOverlays.clear();
-    const repairQueueMap = this.getMemoryTable('customerRepairQueue');
-    repairQueueMap.clear();
+    this.getMemoryTable('customerRepairQueue').clear();
     this.memorySyncState.clear();
     for (const state of resetStates) this.memorySyncState.set(state.table, cloneForRollback(state));
     this.historyHydrationComplete = true;
