@@ -144,6 +144,71 @@ describe('safe sync engine cleanup primitives', () => {
   });
 
 
+  it('aborts reset when another tab adds an Outbox command after the ZIP snapshot', async () => {
+    const testDb = new IndexedDBLocalDatabase();
+    const databaseName = 'SyncEngineCrossTabCleanupTest-' + Date.now();
+    (testDb as any).dbName = databaseName;
+    (testDb as any).isBrowser = true;
+    await testDb.init();
+    const now = new Date().toISOString();
+    await testDb.saveOutbox({
+      commandId: 'cross-tab-original-command',
+      commandType: 'CREATE_ORDER',
+      aggregateType: 'orders',
+      aggregateId: 'cross-tab-order-1',
+      payload: { id: 'cross-tab-order-1' },
+      createdAt: now,
+      deviceId: 'cleanup-test-device',
+      actorAdminId: 'cleanup-test-admin',
+      status: 'blocked',
+      retryCount: 1,
+    });
+    const archive = await testDb.captureSyncEngineRecoveryArchive('cross-tab-archive-' + Date.now(), []);
+    await testDb.saveSyncEngineRecoveryArchive(archive);
+
+    // Simulate a second tab writing directly to the shared IndexedDB after
+    // archive creation without updating this tab's in-memory cache.
+    const db = (testDb as any).db as IDBDatabase;
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction('outbox', 'readwrite');
+      tx.objectStore('outbox').put({
+        commandId: 'cross-tab-new-command',
+        commandType: 'CREATE_ORDER',
+        aggregateType: 'orders',
+        aggregateId: 'cross-tab-order-2',
+        payload: { id: 'cross-tab-order-2' },
+        createdAt: now,
+        deviceId: 'other-tab-device',
+        actorAdminId: 'cleanup-test-admin',
+        status: 'pending',
+        retryCount: 0,
+      });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+
+    await expect(testDb.clearSyncEngineActiveStateAfterArchive(archive))
+      .rejects.toThrow('SYNC_ENGINE_CHANGED_AFTER_ARCHIVE');
+    const actual = await new Promise<OutboxRecord[]>((resolve, reject) => {
+      const tx = db.transaction('outbox', 'readonly');
+      const request = tx.objectStore('outbox').getAll();
+      request.onsuccess = () => resolve(request.result as OutboxRecord[]);
+      request.onerror = () => reject(request.error);
+    });
+    expect(actual.map(item => item.commandId).sort()).toEqual([
+      'cross-tab-new-command',
+      'cross-tab-original-command',
+    ]);
+    (testDb as any).db?.close();
+    await new Promise<void>(resolve => {
+      const request = indexedDB.deleteDatabase(databaseName);
+      request.onsuccess = () => resolve();
+      request.onerror = () => resolve();
+      request.onblocked = () => resolve();
+    });
+  });
+
   it('updates in-memory progress detail without resetting the phase start time', () => {
     const engine = new SyncEngine(new MockServerSyncTransport());
     const internals = engine as any;
