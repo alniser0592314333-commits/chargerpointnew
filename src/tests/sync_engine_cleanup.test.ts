@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
-import { IndexedDBLocalDatabase, localDb } from '../infrastructure/localDb/localDb';
+import { IndexedDBLocalDatabase, localDb, type OutboxRecord } from '../infrastructure/localDb/localDb';
 import { MockServerSyncTransport, SyncEngine } from '../infrastructure/sync/syncEngine';
 
 describe('safe sync engine cleanup primitives', () => {
