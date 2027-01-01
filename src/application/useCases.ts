@@ -1564,6 +1564,11 @@ export class FinalUseCases {
     const ledgerOverlaySequence = projectOptimistically
       ? await this.deps.overlayRepo!.getNextSequence()
       : 0;
+    const commandPayload = {
+      ...payment,
+      resetGeneration,
+      requiresBinAuthorization: true,
+    };
     const ledgerEvent: Omit<FinancialLedgerEntity, 'id' | 'createdAt'> = {
       eventType: 'PAYMENT',
       amountMinor,
@@ -1580,6 +1585,13 @@ export class FinalUseCases {
 
     try {
       await this.deps.transactionManager.runInTransaction((ctx) => {
+        // Idempotent replay must not allocate new overlay sequence numbers or
+        // rewrite the original mutation snapshot. Let commandRepo enforce the
+        // exact command type/payload match before returning.
+        if (ctx.commandRepo.get(commandId)) {
+          ctx.commandRepo.record(commandId, 'CREATE_PAYMENT', commandPayload);
+          return;
+        }
         if (projectOptimistically) {
           if (!ctx.mutationSnapshotRepo || !ctx.overlayRepo?.saveWithTx) {
             throw new Error('ATOMIC_PAYMENT_PERSISTENCE_UNAVAILABLE');
@@ -1615,11 +1627,7 @@ export class FinalUseCases {
         // Outbox and zero-attempt history are written by commandRepo.record in
         // this same transaction. A failure cannot leave a visible payment/ledger
         // projection without its durable command.
-        ctx.commandRepo.record(commandId, 'CREATE_PAYMENT', {
-          ...payment,
-          resetGeneration,
-          requiresBinAuthorization: true,
-        });
+        ctx.commandRepo.record(commandId, 'CREATE_PAYMENT', commandPayload);
       });
     } catch (error) {
       if (projectOptimistically) clearTransientBinCredential(commandId, actor.id);
