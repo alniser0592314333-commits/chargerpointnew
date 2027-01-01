@@ -3,6 +3,26 @@ import { createRoot } from 'react-dom/client';
 import './index.css';
 import { getPortalHostRedirect, isCustomerPortalPath } from './services/publicPortalOrigin';
 
+const appVariant = import.meta.env.VITE_APP_VARIANT;
+
+// The PWA plugin registers the worker from index.html. Explicitly observe
+// controller changes and check for an update at every web-PWA launch: without
+// this, an older worker can keep serving an obsolete JS bundle after a deploy.
+if (appVariant === 'web' && 'serviceWorker' in navigator) {
+  const hadControllerAtBoot = Boolean(navigator.serviceWorker.controller);
+  let reloadingForWorkerUpdate = false;
+
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadControllerAtBoot || reloadingForWorkerUpdate) return;
+    reloadingForWorkerUpdate = true;
+    window.location.reload();
+  });
+
+  void navigator.serviceWorker.ready
+    .then((registration) => registration.update())
+    .catch((error) => console.warn('PWA update check failed; current app remains available.', error));
+}
+
 const root = createRoot(document.getElementById('root')!);
 const pathnameAtEntry = window.location.pathname;
 const hostname = window.location.hostname.toLowerCase();
@@ -34,7 +54,6 @@ if (isAdminHost && pathnameAtEntry === '/') {
   window.location.replace(hostRedirect);
   root.render(<main role="status" style={{ minHeight: '100vh' }} />);
 } else {
-const appVariant = import.meta.env.VITE_APP_VARIANT;
 let pathname = window.location.pathname;
 
 // Production roots are selected by hostname. The admin PWA starts at /app;
