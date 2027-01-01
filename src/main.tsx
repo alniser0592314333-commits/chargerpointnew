@@ -1,26 +1,67 @@
 import { StrictMode } from 'react';
+import { registerSW } from 'virtual:pwa-register';
 import { createRoot } from 'react-dom/client';
 import './index.css';
 import { getPortalHostRedirect, isCustomerPortalPath } from './services/publicPortalOrigin';
 
 const appVariant = import.meta.env.VITE_APP_VARIANT;
 
-// The PWA plugin registers the worker from index.html. Explicitly observe
-// controller changes and check for an update at every web-PWA launch: without
-// this, an older worker can keep serving an obsolete JS bundle after a deploy.
+// Keep the web PWA current without interrupting an active admin operation.
+// New workers are downloaded in the background. Activation/reload is deferred
+// until the document is backgrounded, so an open form is not discarded.
 if (appVariant === 'web' && 'serviceWorker' in navigator) {
-  const hadControllerAtBoot = Boolean(navigator.serviceWorker.controller);
-  let reloadingForWorkerUpdate = false;
+  const PENDING_UPDATE_KEY = 'chargerpoint:pwa-update-pending';
+  let updateSW: ((reloadPage?: boolean) => Promise<void>) | undefined;
+  let reloadScheduled = false;
 
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!hadControllerAtBoot || reloadingForWorkerUpdate) return;
-    reloadingForWorkerUpdate = true;
-    window.location.reload();
+  const activateWhenBackgrounded = () => {
+    if (!updateSW || reloadScheduled || document.visibilityState !== 'hidden') return;
+    reloadScheduled = true;
+    window.setTimeout(() => {
+      if (document.visibilityState === 'hidden') {
+        void updateSW?.(true);
+      } else {
+        reloadScheduled = false;
+      }
+    }, 5000);
+  };
+
+  updateSW = registerSW({
+    immediate: true,
+    onNeedRefresh() {
+      try {
+        window.localStorage.setItem(PENDING_UPDATE_KEY, '1');
+      } catch {
+        // Storage may be unavailable; the waiting worker will be detected again.
+      }
+      activateWhenBackgrounded();
+    },
+    onRegisteredSW(_swUrl, registration) {
+      if (!registration) return;
+      // Check at launch and periodically while the app remains open.
+      void registration.update().catch((error) =>
+        console.warn('PWA update check failed; current app remains available.', error),
+      );
+      window.setInterval(() => {
+        void registration.update().catch((error) =>
+          console.warn('PWA periodic update check failed.', error),
+        );
+      }, 60_000);
+    },
   });
 
-  void navigator.serviceWorker.ready
-    .then((registration) => registration.update())
-    .catch((error) => console.warn('PWA update check failed; current app remains available.', error));
+  // If an update was discovered during the previous session, apply it before
+  // the next foreground use instead of asking the user to restart manually.
+  try {
+    if (window.localStorage.getItem(PENDING_UPDATE_KEY) === '1') {
+      window.localStorage.removeItem(PENDING_UPDATE_KEY);
+      void updateSW(true);
+    }
+  } catch {
+    // Registration/update continues without local storage.
+  }
+
+  document.addEventListener('visibilitychange', activateWhenBackgrounded);
 }
 
 const root = createRoot(document.getElementById('root')!);
