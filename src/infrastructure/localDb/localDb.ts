@@ -727,6 +727,7 @@ export class IndexedDBLocalDatabase {
 
     const operationalTables = [
       'customers',
+      'customerRepairQueue',
       'deviceTypes',
       'businessDays',
       'orders',
@@ -1142,6 +1143,7 @@ export class IndexedDBLocalDatabase {
   clearOperationalTablesWithTx(tx: IDBTransaction): void {
     const operationalTables = [
       'customers',
+      'customerRepairQueue',
       'businessDays',
       'orders',
       'orderItems',
