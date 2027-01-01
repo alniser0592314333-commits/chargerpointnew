@@ -645,7 +645,7 @@ export class IndexedDBLocalDatabase {
           for (const state of resetStates) syncStateStore.put(state);
         }
         if (this.db!.objectStoreNames.contains('kvStore')) {
-          tx.objectStore('kvStore').delete(IDBKeyRange.bound('customerRepairQueue:', 'customerRepairQueue:\\uffff'));
+          tx.objectStore('kvStore').delete(IDBKeyRange.bound('customerRepairQueue:', 'customerRepairQueue:\uffff'));
         }
         tx.oncomplete = () => resolve();
         tx.onerror = () => reject(tx.error || new Error('SYNC_ENGINE_CLEAR_FAILED'));
