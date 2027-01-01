@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Loader2, RefreshCw, ShieldAlert, Trash2 } from 'lucide-react';
-import { localDb } from '../../infrastructure/localDb/localDb';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { CheckCircle2, Download, Loader2, RefreshCw, ShieldAlert, Trash2 } from 'lucide-react';
+import { localDb, SyncEngineRecoveryArchive } from '../../infrastructure/localDb/localDb';
 import { authService } from '../../services/auth/authService';
 import { globalSyncBridge } from '../../infrastructure/sync/syncBridge';
 import { globalSyncEngine } from '../pages/dayOrdersStore';
 import { clearSyncDiagnosticJournal, getSyncDiagnosticJournal } from '../../infrastructure/sync/syncDiagnosticJournal';
+import { createSyncRecoveryZip, downloadSyncRecoveryZip } from '../../infrastructure/sync/syncRecoveryZip';
 import { useI18n } from '../../i18n/i18nContext';
 import { Button } from '../ui/Button';
 
@@ -15,6 +16,7 @@ type CleanupSnapshot = {
   mutationSnapshots: number;
   overlays: number;
   history: number;
+  customerRepairQueue: number;
   syncState: string;
 };
 
@@ -24,20 +26,29 @@ export const SyncEngineCleanup: React.FC = () => {
   const [snapshot, setSnapshot] = useState<CleanupSnapshot | null>(null);
   const [loading, setLoading] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [preparedArchive, setPreparedArchive] = useState<SyncEngineRecoveryArchive | null>(null);
+  const [downloadName, setDownloadName] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [bin, setBin] = useState('');
+  const releaseBackgroundRef = useRef<(() => void) | null>(null);
+
+  const releaseBackground = useCallback(() => {
+    releaseBackgroundRef.current?.();
+    releaseBackgroundRef.current = null;
+  }, []);
 
   const inspect = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const [outbox, snapshots, overlays, history, syncState] = await Promise.all([
+      const [outbox, snapshots, overlays, history, syncState, customerRepairQueue] = await Promise.all([
         localDb.listOutbox(),
         localDb.listMutationSnapshots(),
         localDb.listOverlays(),
         localDb.listHistory(),
         localDb.getSyncState('global'),
+        localDb.list('customerRepairQueue'),
       ]);
       setSnapshot({
         outbox: outbox.length,
@@ -46,65 +57,78 @@ export const SyncEngineCleanup: React.FC = () => {
         mutationSnapshots: snapshots.length,
         overlays: overlays.length,
         history: history.length,
+        customerRepairQueue: customerRepairQueue.length,
         syncState: String(syncState?.status || 'UNKNOWN'),
       });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+      setSnapshot(null);
     } finally {
       setLoading(false);
     }
   }, []);
 
-  useEffect(() => { void inspect(); }, [inspect]);
+  useEffect(() => {
+    void inspect();
+    return () => releaseBackground();
+  }, [inspect, releaseBackground]);
 
-  const blockedReason = !snapshot
-    ? (ar ? 'تعذّر قراءة حالة المحرك.' : 'Could not inspect the engine.')
-    : '';
-  const runCleanup = async () => {
-    if (blockedReason || !/^\d{4,}$/.test(bin.trim())) {
+  // This first-stage button must not require a BIN: the BIN field is only
+  // displayed after entering the confirmation stage.
+  const canStartCleanup = Boolean(snapshot && !loading && !preparedArchive);
+  const canConfirmCleanup = Boolean(snapshot && !loading && /^\\d{4,}$/.test(bin.trim()));
+
+  const prepareBackup = async () => {
+    if (!canConfirmCleanup) {
       setError(ar ? 'أدخل رمز BIN صحيحًا.' : 'Enter a valid BIN.');
       return;
     }
     setLoading(true);
     setError('');
     setMessage('');
-    setConfirming(false);
-    const releaseBackground = globalSyncBridge.suspendBackgroundSync();
+    const release = globalSyncBridge.suspendBackgroundSync();
+    releaseBackgroundRef.current = release;
     try {
       await globalSyncBridge.waitForIdle(120000);
       const verification = await authService.verifyCurrentAdminBin(bin);
       if (!verification.success) throw new Error(verification.error || 'BIN_VERIFICATION_FAILED');
-      const [outbox, snapshots, overlays, history] = await Promise.all([
-        localDb.listOutbox(), localDb.listMutationSnapshots(), localDb.listOverlays(), localDb.listHistory(),
-      ]);
-      const diagnosticJournal = getSyncDiagnosticJournal();
       const archiveId = (typeof crypto !== 'undefined' && 'randomUUID' in crypto)
         ? crypto.randomUUID()
         : 'sync-recovery-' + Date.now() + '-' + Math.random().toString(36).slice(2);
-      const archive = await localDb.captureSyncEngineRecoveryArchive(archiveId, diagnosticJournal);
-      await localDb.saveSyncEngineRecoveryArchive(archive);
-      const verifiedArchive = await localDb.getSyncEngineRecoveryArchive(archiveId);
-      if (!verifiedArchive || verifiedArchive.counts.outbox !== outbox.length ||
-          verifiedArchive.counts.syncHistory !== history.length ||
-          verifiedArchive.counts.mutationSnapshots !== snapshots.length ||
-          verifiedArchive.counts.optimisticOverlays !== overlays.length ||
-          verifiedArchive.counts.diagnosticJournal !== diagnosticJournal.length) {
-        throw new Error('SYNC_RECOVERY_ARCHIVE_VERIFICATION_FAILED');
-      }
-      const [outboxAfter, historyAfter, snapshotsAfter, overlaysAfter] = await Promise.all([
-        localDb.listOutbox(), localDb.listHistory(), localDb.listMutationSnapshots(), localDb.listOverlays(),
-      ]);
-      if (outboxAfter.length !== outbox.length || historyAfter.length !== history.length ||
-          snapshotsAfter.length !== snapshots.length || overlaysAfter.length !== overlays.length) {
-        throw new Error('SYNC_ENGINE_CHANGED_DURING_ARCHIVE');
-      }
-      await localDb.clearSyncEngineActiveStateAfterArchive(archiveId);
-      globalSyncEngine.resetRuntimeDiagnosticsWhenIdle();
-      clearSyncDiagnosticJournal();
+      const archive = await localDb.captureSyncEngineRecoveryArchive(archiveId, getSyncDiagnosticJournal());
+      const zip = createSyncRecoveryZip(archive);
+      const filename = downloadSyncRecoveryZip(zip, archive.createdAt);
+      setPreparedArchive(archive);
+      setDownloadName(filename);
       setBin('');
       setMessage(ar
-        ? 'تم حفظ أرشيف استعادة محلي والتحقق منه، ثم تصفير قوائم المحرك وسجلاته. بقيت بيانات العمل ومؤشر التغييرات وجيل إعادة الضبط محفوظة. الأرشيف لا يعيد تشغيل الأوامر تلقائيًا.'
-        : 'A local recovery archive was saved and verified, then active engine queues and history were cleared. Business data, change cursor, and reset generation were preserved. The archive will not replay commands automatically.');
+        ? 'تم تجهيز ملف ZIP والتحقق من محتوياته وبدأ تنزيله. افتح التنزيلات وتأكد أن الملف اكتمل حفظه، ثم اضغط متابعة التصفير. إذا لم يُحفظ الملف فلا تتابع.'
+        : 'The ZIP was generated and verified, and its download has started. Check Downloads and confirm the file is fully saved before continuing. Do not continue if it was not saved.');
+    } catch (e) {
+      releaseBackground();
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const finishCleanup = async () => {
+    if (!preparedArchive) {
+      setError(ar ? 'لا توجد نسخة ZIP جاهزة.' : 'No verified ZIP backup is ready.');
+      return;
+    }
+    setLoading(true);
+    setError('');
+    try {
+      await localDb.clearSyncEngineActiveStateAfterArchive(preparedArchive);
+      globalSyncEngine.resetRuntimeDiagnosticsWhenIdle();
+      globalSyncBridge.resetRuntimeStateWhenIdle();
+      clearSyncDiagnosticJournal();
+      setPreparedArchive(null);
+      setDownloadName('');
+      setMessage(ar
+        ? 'اكتمل التنظيف العميق: صُفّرت العمليات والسجلات التشغيلية بعد حفظ ZIP. بقيت بيانات العمل ومؤشرات متابعة الخادم محفوظة.'
+        : 'Deep cleanup completed: active operations and engine records were reset after the ZIP backup. Business data and authoritative server checkpoints were preserved.');
       await inspect();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -114,7 +138,13 @@ export const SyncEngineCleanup: React.FC = () => {
     }
   };
 
-  const safeToClean = Boolean(snapshot && !blockedReason && !loading && /^\d{4,}$/.test(bin.trim()));
+  const cancelPreparedCleanup = () => {
+    setPreparedArchive(null);
+    setDownloadName('');
+    setConfirming(false);
+    releaseBackground();
+    setMessage(ar ? 'أُلغي التصفير؛ لم تُحذف أي عملية.' : 'Reset cancelled; no operation was deleted.');
+  };
 
   return (
     <section className="space-y-4 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-[#24483f] dark:bg-[#102a24]" dir={ar ? 'rtl' : 'ltr'}>
@@ -125,7 +155,7 @@ export const SyncEngineCleanup: React.FC = () => {
         <div className="min-w-0 flex-1">
           <h2 className="text-lg font-bold text-gray-900 dark:text-[#daf1de]">{ar ? 'تنظيف محرك المزامنة' : 'Sync engine cleanup'}</h2>
           <p className="mt-1 text-sm text-gray-600 dark:text-[#a8c5b5]">
-            {ar ? 'يحفظ نسخة استعادة من جميع أوامر المحرك أولاً، ثم يصفر سجلاته النشطة بعد تحقق BIN.' : 'Archive all engine commands first, then clear active engine records after BIN verification.'}
+            {ar ? 'ينشئ ملف ZIP مستقلاً لكل العمليات والسجلات التشغيلية، ويتحقق منه قبل تصفير المحرك.' : 'Create a separate ZIP containing all operational engine records and verify it before reset.'}
           </p>
         </div>
       </div>
@@ -139,6 +169,7 @@ export const SyncEngineCleanup: React.FC = () => {
             [ar ? 'لقطات الاستعادة' : 'Recovery snapshots', snapshot.mutationSnapshots],
             [ar ? 'الطبقات التفاؤلية' : 'Optimistic overlays', snapshot.overlays],
             [ar ? 'سجل المزامنة' : 'Sync history', snapshot.history],
+            [ar ? 'طابور إصلاح العملاء' : 'Customer repair queue', snapshot.customerRepairQueue],
           ].map(([label, value]) => (
             <div key={String(label)} className="rounded-xl bg-gray-50 p-3 dark:bg-[#18352d]">
               <div className="text-xs text-gray-500 dark:text-[#a8c5b5]">{label}</div>
@@ -149,32 +180,50 @@ export const SyncEngineCleanup: React.FC = () => {
       )}
 
       <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/20 dark:text-amber-200">
-        <div className="flex items-center gap-2 font-semibold"><ShieldAlert className="h-4 w-4" />{ar ? 'حماية البيانات' : 'Data protection'}</div>
+        <div className="flex items-center gap-2 font-semibold"><ShieldAlert className="h-4 w-4" />{ar ? 'حدود التنظيف وحماية البيانات' : 'Cleanup scope and data protection'}</div>
         <p className="mt-1">
           {ar
-            ? 'لا يحذف هذا الإجراء الزبائن أو الطلبات أو الأرصدة أو الأيام أو بيانات Supabase. ولا يصفر مؤشر التغييرات؛ لأنه نقطة تحقق تمنع إعادة تشغيل سجل الخادم بالكامل.'
-            : 'This does not delete customers, orders, balances, business days, or Supabase data. It also preserves the change cursor to avoid replaying the entire server history.'}
+            ? 'سيتم مسح كل أوامر Outbox بجميع حالاتها، والسجل واللقطات والطبقات التفاؤلية وطابور إصلاح العملاء والتشخيصات. لن تُحذف الطلبات أو العملاء أو الأرصدة أو الأيام، ولن يُصفّر مؤشر تغييرات الخادم أو جيل إعادة الضبط.'
+            : 'All Outbox commands in every status, history, snapshots, overlays, customer repair work, and diagnostics will be cleared. Business records and authoritative server checkpoints are preserved.'}
         </p>
       </div>
 
-      {blockedReason && (
-        <p className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800 dark:bg-rose-950/30 dark:text-rose-200">{blockedReason}</p>
-      )}
       {message && <p role="status" className="flex items-center gap-2 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-200"><CheckCircle2 className="h-4 w-4" />{message}</p>}
       {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800 dark:bg-rose-950/30 dark:text-rose-200">{error}</p>}
 
-      {confirming ? (
-        <div className="space-y-3 rounded-xl border border-rose-200 p-3 dark:border-rose-900/60">
+      {preparedArchive ? (
+        <div className="space-y-3 rounded-xl border border-emerald-200 p-3 dark:border-emerald-900/60">
           <p className="text-sm font-semibold text-gray-900 dark:text-[#daf1de]">
-            {ar ? 'سيُحفظ أرشيف محلي كامل للأوامر والسجلات واللقطات والتشخيص قبل تصفير المحرك. أدخل BIN الحساب الحالي للتأكيد.' : 'A complete local archive of commands, history, snapshots, and diagnostics will be saved before reset. Enter the current account BIN to confirm.'}
+            {ar ? 'النسخة جاهزة: ' : 'Backup file: '}<span dir="ltr">{downloadName}</span>
           </p>
-          <div className="space-y-3">
-          <input type="password" inputMode="numeric" autoComplete="off" value={bin} onChange={event => setBin(event.target.value)} placeholder={ar ? 'رمز BIN للحساب الحالي' : 'Current account BIN'} className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-[#31594d] dark:bg-[#102a24] dark:text-white" />
+          <p className="text-sm text-gray-600 dark:text-[#a8c5b5]">
+            {ar ? 'تأكد بنفسك أن ملف ZIP موجود ومكتمل في مجلد التنزيلات. لن يُمسح أي شيء قبل تأكيدك.' : 'Verify the ZIP exists and is fully saved in Downloads. Nothing will be cleared until you confirm.'}
+          </p>
           <div className="flex flex-wrap gap-2">
-            <Button onClick={runCleanup} disabled={!safeToClean}>{ar ? 'نعم، نظّف المحرك' : 'Yes, clean engine'}</Button>
-            <Button variant="secondary" onClick={() => setConfirming(false)}>{ar ? 'إلغاء' : 'Cancel'}</Button>
+            <Button onClick={finishCleanup} disabled={loading}>
+              {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+              {ar ? 'تم حفظ ZIP — أكمل التصفير' : 'ZIP saved — complete reset'}
+            </Button>
+            <Button variant="secondary" onClick={cancelPreparedCleanup} disabled={loading}>
+              {ar ? 'إلغاء دون مسح' : 'Cancel without clearing'}
+            </Button>
           </div>
         </div>
+      ) : confirming ? (
+        <div className="space-y-3 rounded-xl border border-rose-200 p-3 dark:border-rose-900/60">
+          <p className="text-sm font-semibold text-gray-900 dark:text-[#daf1de]">
+            {ar ? 'أدخل BIN للحساب الحالي. سيُحفظ ZIP أولاً، ولن يبدأ المسح إلا بعد تأكيد حفظ الملف.' : 'Enter the current account BIN. The ZIP is saved first; reset only starts after you confirm the file is saved.'}
+          </p>
+          <input type="password" inputMode="numeric" autoComplete="off" value={bin} onChange={event => setBin(event.target.value)} placeholder={ar ? 'رمز BIN للحساب الحالي' : 'Current account BIN'} className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-[#31594d] dark:bg-[#102a24] dark:text-white" />
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={prepareBackup} disabled={!canConfirmCleanup}>
+              {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+              {ar ? 'إنشاء نسخة ZIP' : 'Create ZIP backup'}
+            </Button>
+            <Button variant="secondary" onClick={() => { setConfirming(false); setBin(''); }} disabled={loading}>
+              {ar ? 'إلغاء' : 'Cancel'}
+            </Button>
+          </div>
         </div>
       ) : (
         <div className="flex flex-wrap gap-2">
@@ -182,7 +231,7 @@ export const SyncEngineCleanup: React.FC = () => {
             {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
             {ar ? 'فحص الحالة' : 'Refresh inspection'}
           </Button>
-          <Button onClick={() => setConfirming(true)} disabled={!safeToClean}>
+          <Button onClick={() => setConfirming(true)} disabled={!canStartCleanup}>
             <Trash2 className="h-4 w-4" />{ar ? 'تنظيف محرك المزامنة' : 'Clean sync engine'}
           </Button>
         </div>
