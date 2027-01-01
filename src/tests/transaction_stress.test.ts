@@ -17,7 +17,7 @@ describe('IndexedDB Transaction Lifecycle Stress Test', () => {
     
     for (let i = 0; i < iterations; i++) {
       promises.push(
-        localDb.runTransaction([table], 'readwrite', (tx) => {
+        localDb.runTransaction(['kvStore'], 'readwrite', (tx) => {
           localDb.setWithTx(tx, table, `key-${i}`, { val: i });
           // Ensure this completes before moving to next in sequence, but not concurrency
         })
