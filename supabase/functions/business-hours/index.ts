@@ -215,6 +215,9 @@ Deno.serve(async (req: Request) => {
       valueNumber: null,
       valueBoolean: null,
       valueJson: config,
+      // The database session-guarded wrapper requires the actor identity
+      // resolved from this authenticated caller before dispatching any command.
+      _expectedActorAdminId: profile.admin_id,
       resetGeneration,
       deviceId: "business-hours-edge",
       payloadHash,
