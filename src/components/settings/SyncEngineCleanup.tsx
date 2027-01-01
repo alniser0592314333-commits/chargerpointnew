@@ -97,7 +97,18 @@ export const SyncEngineCleanup: React.FC = () => {
       const archiveId = (typeof crypto !== 'undefined' && 'randomUUID' in crypto)
         ? crypto.randomUUID()
         : 'sync-recovery-' + Date.now() + '-' + Math.random().toString(36).slice(2);
-      const archive = await localDb.captureSyncEngineRecoveryArchive(archiveId, getSyncDiagnosticJournal());
+      const diagnosticJournal = [
+        ...getSyncDiagnosticJournal(),
+        {
+          recordedAt: new Date().toISOString(),
+          event: {
+            type: 'cleanup_pre_reset_runtime_snapshot',
+            bridge: globalSyncBridge.getDiagnostics(),
+            engine: globalSyncEngine.getDiagnostics(),
+          },
+        },
+      ];
+      const archive = await localDb.captureSyncEngineRecoveryArchive(archiveId, diagnosticJournal);
       const zip = createSyncRecoveryZip(archive);
       setPreparedArchive(archive);
       setPreparedZip(zip);
