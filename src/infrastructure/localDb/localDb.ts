@@ -625,8 +625,10 @@ export class IndexedDBLocalDatabase {
       throw new Error('SYNC_ENGINE_CHANGED_AFTER_ARCHIVE');
     }
     if (!this.db) throw new Error('SYNC_ENGINE_PERSISTENCE_UNAVAILABLE');
-    const stores = ['outbox', 'syncHistory', 'mutationSnapshots', 'optimisticOverlays', 'syncState', 'kvStore']
-      .filter(name => this.db!.objectStoreNames.contains(name));
+    const requiredStores = ['outbox', 'syncHistory', 'mutationSnapshots', 'optimisticOverlays', 'syncState', 'kvStore'];
+    if (requiredStores.some(name => !this.db!.objectStoreNames.contains(name))) {
+      throw new Error('SYNC_ENGINE_REQUIRED_STORE_MISSING');
+    }
     const resetStates = archive.syncState.map(state => ({
       ...state,
       status: state.cloudResetPending ? 'CLOUD_RESET_PENDING' as SyncStatus
@@ -634,23 +636,89 @@ export class IndexedDBLocalDatabase {
         : 'READY' as SyncStatus,
     }));
     await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      let abortReason: Error | null = null;
       try {
-        const tx = this.db!.transaction(stores, 'readwrite');
-        for (const name of ['outbox', 'syncHistory', 'mutationSnapshots', 'optimisticOverlays']) {
-          if (this.db!.objectStoreNames.contains(name)) tx.objectStore(name).clear();
-        }
-        if (this.db!.objectStoreNames.contains('syncState')) {
+        // Read, compare, and clear in one readwrite transaction. This is the
+        // cross-tab safety boundary: a command added by another tab after ZIP
+        // creation aborts the reset instead of being silently deleted.
+        const tx = this.db!.transaction(requiredStores, 'readwrite');
+        const current: {
+          outbox: OutboxRecord[];
+          syncHistory: SyncHistoryRecord[];
+          mutationSnapshots: MutationSnapshotRecord[];
+          optimisticOverlays: OptimisticOverlayRecord[];
+          syncState: SyncStateRecord[];
+          customerRepairQueue: unknown[];
+        } = {
+          outbox: [], syncHistory: [], mutationSnapshots: [], optimisticOverlays: [],
+          syncState: [], customerRepairQueue: [],
+        };
+        let pendingReads = 6;
+        const finishRead = () => {
+          pendingReads -= 1;
+          if (pendingReads !== 0) return;
+          if (!sameRecords(current.outbox, archive.outbox) ||
+              !sameRecords(current.syncHistory, archive.syncHistory) ||
+              !sameRecords(current.mutationSnapshots, archive.mutationSnapshots) ||
+              !sameRecords(current.optimisticOverlays, archive.optimisticOverlays) ||
+              !sameRecords(current.syncState, archive.syncState) ||
+              !sameRecords(current.customerRepairQueue, archive.customerRepairQueue)) {
+            abortReason = new Error('SYNC_ENGINE_CHANGED_AFTER_ARCHIVE');
+            tx.abort();
+            return;
+          }
+          for (const name of ['outbox', 'syncHistory', 'mutationSnapshots', 'optimisticOverlays']) {
+            tx.objectStore(name).clear();
+          }
           const syncStateStore = tx.objectStore('syncState');
           syncStateStore.clear();
           for (const state of resetStates) syncStateStore.put(state);
-        }
-        if (this.db!.objectStoreNames.contains('kvStore')) {
           tx.objectStore('kvStore').delete(IDBKeyRange.bound('customerRepairQueue:', 'customerRepairQueue:\uffff'));
-        }
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error || new Error('SYNC_ENGINE_CLEAR_FAILED'));
-        tx.onabort = () => reject(tx.error || new Error('SYNC_ENGINE_CLEAR_ABORTED'));
-      } catch (error) { reject(error); }
+        };
+        const readAll = <T,>(name: 'outbox' | 'syncHistory' | 'mutationSnapshots' | 'optimisticOverlays' | 'syncState', assign: (rows: T[]) => void) => {
+          const request = tx.objectStore(name).getAll();
+          request.onsuccess = () => { assign((request.result || []) as T[]); finishRead(); };
+          request.onerror = () => { abortReason = request.error || new Error('SYNC_ENGINE_ARCHIVE_VERIFY_READ_FAILED'); tx.abort(); };
+        };
+        readAll<OutboxRecord>('outbox', rows => { current.outbox = rows; });
+        readAll<SyncHistoryRecord>('syncHistory', rows => { current.syncHistory = rows; });
+        readAll<MutationSnapshotRecord>('mutationSnapshots', rows => { current.mutationSnapshots = rows; });
+        readAll<OptimisticOverlayRecord>('optimisticOverlays', rows => { current.optimisticOverlays = rows; });
+        readAll<SyncStateRecord>('syncState', rows => { current.syncState = rows; });
+        const range = IDBKeyRange.bound('customerRepairQueue:', 'customerRepairQueue:\uffff');
+        const cursorRequest = tx.objectStore('kvStore').openCursor(range);
+        cursorRequest.onsuccess = () => {
+          const cursor = cursorRequest.result;
+          if (cursor) {
+            const row = cursor.value as { item?: unknown };
+            current.customerRepairQueue.push(row?.item);
+            cursor.continue();
+          } else {
+            finishRead();
+          }
+        };
+        cursorRequest.onerror = () => {
+          abortReason = cursorRequest.error || new Error('SYNC_ENGINE_ARCHIVE_VERIFY_READ_FAILED');
+          tx.abort();
+        };
+        tx.oncomplete = () => {
+          if (settled) return;
+          settled = true;
+          resolve();
+        };
+        tx.onerror = () => {
+          if (settled) return;
+          abortReason = abortReason || tx.error || new Error('SYNC_ENGINE_CLEAR_FAILED');
+        };
+        tx.onabort = () => {
+          if (settled) return;
+          settled = true;
+          reject(abortReason || tx.error || new Error('SYNC_ENGINE_CLEAR_ABORTED'));
+        };
+      } catch (error) {
+        if (!settled) { settled = true; reject(error); }
+      }
     });
     this.memoryOutbox.clear();
     this.memorySyncHistory.clear();
