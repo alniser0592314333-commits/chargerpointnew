@@ -3512,10 +3512,12 @@ function createTransactionalRepoContext(
       get: (cmdId: string) => commandsMap.get(cmdId) || null,
       getSync: (cmdId: string) => commandsMap.get(cmdId) || null,
       record: (cmdId: string, type: string, payload: any, expectedVersion?: number) => {
+        const currentGen = getCurrentSyncGeneration();
+        const normalizedPayload = { ...(payload || {}), resetGeneration: currentGen };
         const existingCommand = commandsMap.get(cmdId);
         if (existingCommand) {
           const sameType = existingCommand.type === type;
-          const samePayload = JSON.stringify(existingCommand.payload) === JSON.stringify(payload);
+          const samePayload = JSON.stringify(existingCommand.payload) === JSON.stringify(normalizedPayload);
           if (!sameType || !samePayload) {
             throw new ConflictError('Command id is already associated with a different operation');
           }
@@ -3524,7 +3526,6 @@ function createTransactionalRepoContext(
         }
 
         const { actorAdminId, deviceId } = getAuthenticatedIdentity();
-        const currentGen = getCurrentSyncGeneration();
         const payloadRecord = (payload && typeof payload === 'object') ? (payload as any) : {};
         const aggregateId =
           payloadRecord.aggregateId ||
@@ -3573,7 +3574,7 @@ function createTransactionalRepoContext(
                 : type === 'CREATE_PAYMENT' || type === 'POST_PAYMENT' || type === 'PAYMENT' || type === 'CREATE_CUSTOMER_CREDIT' || type === 'CONSUME_CUSTOMER_CREDIT' || type === 'CREATE_REFUND'
                   ? `customer:${payloadRecord.customerId || aggregateId}`
                   : type.includes('DEVICE_TYPE') ? `deviceType:${payloadRecord.deviceTypeId || aggregateId}` : undefined,
-          payload: { ...(payload || {}), resetGeneration: currentGen },
+          payload: normalizedPayload,
           expectedVersion,
           createdAt: localDb.getNextOutboxTimestamp(),
           deviceId,
