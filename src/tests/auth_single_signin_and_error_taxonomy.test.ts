@@ -346,6 +346,19 @@ describe('Auth Architecture: Single Password Authentication & Error Taxonomy', (
     expect(verifySpy).toHaveBeenCalledWith('123456', MOCK_SIGN_IN_SESSION.access_token);
   });
 
+  it('normalizes Arabic-Indic BIN digits before calling the server verifier', async () => {
+    vi.spyOn(authService, 'isSupabaseConfigured').mockReturnValue(true);
+    storageMap.set('supabase_auth_session', JSON.stringify(MOCK_SIGN_IN_SESSION));
+    const verifySpy = vi.spyOn(supabaseClient, 'rpcVerifyAdminBinWithTracking')
+      .mockResolvedValue(MOCK_BIN_SUCCESS);
+
+    const result = await authService.verifyCurrentAdminBin('١٢٣٤٥٦');
+
+    expect(result.success).toBe(true);
+    expect(verifySpy).toHaveBeenCalledTimes(1);
+    expect(verifySpy).toHaveBeenCalledWith('123456', MOCK_SIGN_IN_SESSION.access_token);
+  });
+
   it('does not label a server-rejected BIN as wrong before server verification', async () => {
     vi.spyOn(authService, 'isSupabaseConfigured').mockReturnValue(true);
     storageMap.set('supabase_auth_session', JSON.stringify(MOCK_SIGN_IN_SESSION));
