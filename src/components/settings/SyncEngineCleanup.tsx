@@ -27,6 +27,8 @@ export const SyncEngineCleanup: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [preparedArchive, setPreparedArchive] = useState<SyncEngineRecoveryArchive | null>(null);
+  const [preparedZip, setPreparedZip] = useState<Blob | null>(null);
+  const [downloadStarted, setDownloadStarted] = useState(false);
   const [downloadName, setDownloadName] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -97,13 +99,14 @@ export const SyncEngineCleanup: React.FC = () => {
         : 'sync-recovery-' + Date.now() + '-' + Math.random().toString(36).slice(2);
       const archive = await localDb.captureSyncEngineRecoveryArchive(archiveId, getSyncDiagnosticJournal());
       const zip = createSyncRecoveryZip(archive);
-      const filename = downloadSyncRecoveryZip(zip, archive.createdAt);
       setPreparedArchive(archive);
-      setDownloadName(filename);
+      setPreparedZip(zip);
+      setDownloadStarted(false);
+      setDownloadName('');
       setBin('');
       setMessage(ar
-        ? 'تم تجهيز ملف ZIP والتحقق من محتوياته وبدأ تنزيله. افتح التنزيلات وتأكد أن الملف اكتمل حفظه، ثم اضغط متابعة التصفير. إذا لم يُحفظ الملف فلا تتابع.'
-        : 'The ZIP was generated and verified, and its download has started. Check Downloads and confirm the file is fully saved before continuing. Do not continue if it was not saved.');
+        ? 'تم إنشاء ملف ZIP والتحقق من سلامته. اضغط تنزيل النسخة لحفظه في الجهاز، ثم تأكد من اكتمال الحفظ قبل متابعة التصفير.'
+        : 'The ZIP has been generated and integrity-checked. Tap Download backup to save it to the device, then verify it is fully saved before continuing.');
     } catch (e) {
       releaseBackground();
       setError(e instanceof Error ? e.message : String(e));
@@ -113,8 +116,8 @@ export const SyncEngineCleanup: React.FC = () => {
   };
 
   const finishCleanup = async () => {
-    if (!preparedArchive) {
-      setError(ar ? 'لا توجد نسخة ZIP جاهزة.' : 'No verified ZIP backup is ready.');
+    if (!preparedArchive || !downloadStarted) {
+      setError(ar ? 'نزّل نسخة ZIP وتأكد من حفظها أولاً.' : 'Download the ZIP and confirm it is saved first.');
       return;
     }
     setLoading(true);
@@ -125,6 +128,8 @@ export const SyncEngineCleanup: React.FC = () => {
       globalSyncBridge.resetRuntimeStateWhenIdle();
       clearSyncDiagnosticJournal();
       setPreparedArchive(null);
+      setPreparedZip(null);
+      setDownloadStarted(false);
       setDownloadName('');
       setMessage(ar
         ? 'اكتمل التنظيف العميق: صُفّرت العمليات والسجلات التشغيلية بعد حفظ ZIP. بقيت بيانات العمل ومؤشرات متابعة الخادم محفوظة.'
@@ -140,6 +145,8 @@ export const SyncEngineCleanup: React.FC = () => {
 
   const cancelPreparedCleanup = () => {
     setPreparedArchive(null);
+    setPreparedZip(null);
+    setDownloadStarted(false);
     setDownloadName('');
     setConfirming(false);
     releaseBackground();
@@ -197,10 +204,23 @@ export const SyncEngineCleanup: React.FC = () => {
             {ar ? 'النسخة جاهزة: ' : 'Backup file: '}<span dir="ltr">{downloadName}</span>
           </p>
           <p className="text-sm text-gray-600 dark:text-[#a8c5b5]">
-            {ar ? 'تأكد بنفسك أن ملف ZIP موجود ومكتمل في مجلد التنزيلات. لن يُمسح أي شيء قبل تأكيدك.' : 'Verify the ZIP exists and is fully saved in Downloads. Nothing will be cleared until you confirm.'}
+            {ar ? 'نزّل الملف أولاً من الزر أدناه. بعد التأكد من وجوده كاملاً في التنزيلات، فعّل متابعة التصفير.' : 'Download the file first. After verifying it is fully present in Downloads, continue with the reset.'}
           </p>
           <div className="flex flex-wrap gap-2">
-            <Button onClick={finishCleanup} disabled={loading}>
+            <Button onClick={() => {
+              if (!preparedZip || !preparedArchive) return;
+              try {
+                setDownloadName(downloadSyncRecoveryZip(preparedZip, preparedArchive.createdAt));
+                setDownloadStarted(true);
+                setMessage(ar ? 'بدأ تنزيل ZIP. تأكد من اكتمال حفظه قبل متابعة التصفير.' : 'ZIP download started. Verify it is fully saved before continuing.');
+                setError('');
+              } catch (e) {
+                setError(e instanceof Error ? e.message : String(e));
+              }
+            }} disabled={loading || !preparedZip}>
+              <Download className="h-4 w-4" />{ar ? 'تنزيل نسخة ZIP' : 'Download ZIP backup'}
+            </Button>
+            <Button onClick={finishCleanup} disabled={loading || !downloadStarted}>
               {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
               {ar ? 'تم حفظ ZIP — أكمل التصفير' : 'ZIP saved — complete reset'}
             </Button>
@@ -208,6 +228,7 @@ export const SyncEngineCleanup: React.FC = () => {
               {ar ? 'إلغاء دون مسح' : 'Cancel without clearing'}
             </Button>
           </div>
+          {downloadName && <p className="text-xs text-gray-500 dark:text-[#a8c5b5]" dir="ltr">{downloadName}</p>}
         </div>
       ) : confirming ? (
         <div className="space-y-3 rounded-xl border border-rose-200 p-3 dark:border-rose-900/60">
