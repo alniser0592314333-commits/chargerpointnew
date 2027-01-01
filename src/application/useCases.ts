@@ -97,6 +97,7 @@ export interface RepositoryContext {
   };
   commandRepo: {
     get(commandId: ID): Promise<{ type: string; payload: unknown } | null> | ({ type: string; payload: unknown } | null);
+    getSync?(commandId: ID): { type: string; payload: unknown } | null;
     record(commandId: ID, type: string, payload: unknown, expectedVersion?: number): Promise<void> | void;
   };
   mutationSnapshotRepo?: {
@@ -1588,7 +1589,7 @@ export class FinalUseCases {
         // Idempotent replay must not allocate new overlay sequence numbers or
         // rewrite the original mutation snapshot. Let commandRepo enforce the
         // exact command type/payload match before returning.
-        if (ctx.commandRepo.get(commandId)) {
+        if (ctx.commandRepo.getSync?.(commandId)) {
           ctx.commandRepo.record(commandId, 'CREATE_PAYMENT', commandPayload);
           return;
         }
