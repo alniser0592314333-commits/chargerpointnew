@@ -34,6 +34,7 @@ import {
   supabaseResendEmailOtp,
 } from "../supabase/client";
 import { config } from "../../config/env";
+import { normalizeBinDigits } from "../../utils/normalizeBinDigits";
 
 export type UserRole = "SUPER_ADMIN" | "ADMIN" | "MANAGER" | "STAFF" | "VIEWER" | "OPERATOR" | "FINANCE";
 
@@ -1203,8 +1204,8 @@ class DefaultAuthService implements AuthService {
   }
 
   async verifyCurrentAdminBin(bin: string): Promise<{ success: boolean; error: string | null; remainingAttempts?: number; failedAttempts?: number; status?: string }> {
-    const cleanBin = bin.trim();
-    if (!/^\\d{4,}$/.test(cleanBin)) return { success: false, error: 'WRONG_BIN' };
+    const cleanBin = normalizeBinDigits(bin.trim());
+    if (!/^\d{4,}$/.test(cleanBin)) return { success: false, error: 'WRONG_BIN' };
     if (!this.isSupabaseConfigured()) return { success: false, error: 'SERVER_BIN_VERIFICATION_REQUIRED' };
     const session = await this.getSupabaseAuthSession();
     const token = getSupabaseAuthToken() || session?.access_token;
@@ -1215,9 +1216,18 @@ class DefaultAuthService implements AuthService {
       if (result.isTechnicalError || result.status === 'ERROR') {
         return { success: false, error: 'BIN_VERIFICATION_UNAVAILABLE', status: result.status };
       }
+      // Only an authenticated, active account with a rejected PIN is a wrong BIN.
+      // The RPC also reports authentication/account-state failures; never disguise
+      // those as a bad PIN or consume the user's remaining BIN attempts.
+      const error =
+        result.is_locked || result.status === 'LOCKED' ? 'BIN_LOCKED_FROZEN'
+          : result.status === 'UNAUTHENTICATED' ? 'ACTIVE_ADMIN_SESSION_REQUIRED'
+          : result.status === 'INACTIVE' ? 'ADMIN_ACCOUNT_INACTIVE'
+          : result.status === 'ACTIVE' ? 'WRONG_BIN'
+          : 'BIN_VERIFICATION_UNAVAILABLE';
       return {
         success: false,
-        error: result.is_locked || result.status === 'LOCKED' ? 'BIN_LOCKED_FROZEN' : 'WRONG_BIN',
+        error,
         remainingAttempts: result.remaining_attempts,
         failedAttempts: result.failed_attempts,
         status: result.status,
