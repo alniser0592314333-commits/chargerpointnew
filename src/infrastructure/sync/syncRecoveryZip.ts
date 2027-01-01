@@ -144,10 +144,33 @@ export function createSyncRecoveryZip(archive: SyncEngineRecoveryArchive): Blob 
     offset = payloadStart + size;
   }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (view.getUint32(offset, true) !== 0x02014b50) throw new Error('SYNC_RECOVERY_ZIP_CENTRAL_DIRECTORY_INVALID');
+  const centralOffset = offset;
+  for (const entry of entries) {
+    if (view.getUint32(offset, true) !== 0x02014b50) {
+      throw new Error('SYNC_RECOVERY_ZIP_CENTRAL_DIRECTORY_INVALID');
+    }
+    const crc = view.getUint32(offset + 16, true);
+    const compressedSize = view.getUint32(offset + 20, true);
+    const uncompressedSize = view.getUint32(offset + 24, true);
+    const nameLength = view.getUint16(offset + 28, true);
+    const extraLength = view.getUint16(offset + 30, true);
+    const commentLength = view.getUint16(offset + 32, true);
+    const localHeaderOffset = view.getUint32(offset + 42, true);
+    const name = new TextDecoder().decode(bytes.subarray(offset + 46, offset + 46 + nameLength));
+    if (name !== entry.name || crc !== crc32(entry.bytes) ||
+        compressedSize !== entry.bytes.length || uncompressedSize !== entry.bytes.length ||
+        localHeaderOffset < 0 || localHeaderOffset >= centralOffset) {
+      throw new Error('SYNC_RECOVERY_ZIP_CENTRAL_DIRECTORY_MISMATCH');
+    }
+    offset += 46 + nameLength + extraLength + commentLength;
+  }
+  const centralLength = offset - centralOffset;
   const eocdOffset = bytes.length - 22;
-  if (view.getUint32(eocdOffset, true) !== 0x06054b50 ||
-      view.getUint16(eocdOffset + 10, true) !== entries.length) {
+  if (offset !== eocdOffset || view.getUint32(eocdOffset, true) !== 0x06054b50 ||
+      view.getUint16(eocdOffset + 8, true) !== entries.length ||
+      view.getUint16(eocdOffset + 10, true) !== entries.length ||
+      view.getUint32(eocdOffset + 12, true) !== centralLength ||
+      view.getUint32(eocdOffset + 16, true) !== centralOffset) {
     throw new Error('SYNC_RECOVERY_ZIP_END_RECORD_INVALID');
   }
   const blobBuffer = new ArrayBuffer(bytes.byteLength);
