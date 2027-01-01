@@ -159,7 +159,7 @@ export function createSyncRecoveryZip(archive: SyncEngineRecoveryArchive): Blob 
     const name = new TextDecoder().decode(bytes.subarray(offset + 46, offset + 46 + nameLength));
     if (name !== entry.name || crc !== crc32(entry.bytes) ||
         compressedSize !== entry.bytes.length || uncompressedSize !== entry.bytes.length ||
-        localHeaderOffset < 0 || localHeaderOffset >= centralOffset) {
+        localHeaderOffset >= centralOffset) {
       throw new Error('SYNC_RECOVERY_ZIP_CENTRAL_DIRECTORY_MISMATCH');
     }
     offset += 46 + nameLength + extraLength + commentLength;
