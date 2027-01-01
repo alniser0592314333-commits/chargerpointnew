@@ -14,7 +14,7 @@ export default defineConfig(({ mode }) => {
       react(),
       tailwindcss(),
       ...(appVariant === 'web' ? [VitePWA({
-        registerType: 'autoUpdate',
+        registerType: 'prompt',
         // The deployed web application is served from the origin root.
         // Keep the service worker and manifest aligned with the existing web entry point.
         scope: '/',
