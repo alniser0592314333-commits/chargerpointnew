@@ -201,8 +201,8 @@ export const SyncEngineCleanup: React.FC = () => {
         <div className="flex items-center gap-2 font-semibold"><ShieldAlert className="h-4 w-4" />{ar ? 'حدود التنظيف وحماية البيانات' : 'Cleanup scope and data protection'}</div>
         <p className="mt-1">
           {ar
-            ? 'سيتم مسح كل أوامر Outbox بجميع حالاتها، والسجل واللقطات والطبقات التفاؤلية وطابور إصلاح العملاء والتشخيصات. لن تُحذف الطلبات أو العملاء أو الأرصدة أو الأيام، ولن يُصفّر مؤشر تغييرات الخادم أو جيل إعادة الضبط.'
-            : 'All Outbox commands in every status, history, snapshots, overlays, customer repair work, and diagnostics will be cleared. Business records and authoritative server checkpoints are preserved.'}
+            ? 'سيتم مسح كل أوامر Outbox بجميع حالاتها، والسجل واللقطات والطبقات التفاؤلية وطابور إصلاح العملاء والتشخيصات. الأوامر التي لم يؤكدها السيرفر لن تُرسل تلقائياً بعد التصفير؛ تفاصيلها محفوظة في ZIP للاسترجاع. لن تُحذف الطلبات أو العملاء أو الأرصدة أو الأيام، ولن يُصفّر مؤشر تغييرات الخادم أو جيل إعادة الضبط.'
+            : 'All Outbox commands in every status, history, snapshots, overlays, customer repair work, and diagnostics will be cleared. Commands not confirmed by the server will not be resent automatically after reset; their details remain in the ZIP for recovery. Business records and authoritative server checkpoints are preserved.'}
         </p>
       </div>
 
