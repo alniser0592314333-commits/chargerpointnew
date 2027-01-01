@@ -144,6 +144,43 @@ describe('safe sync engine cleanup primitives', () => {
   });
 
 
+  it('does not archive a synthesized in-memory global checkpoint as if it were persisted', async () => {
+    const testDb = new IndexedDBLocalDatabase();
+    const databaseName = 'SyncEngineSyntheticCheckpointCleanupTest-' + Date.now();
+    (testDb as any).dbName = databaseName;
+    (testDb as any).isBrowser = true;
+    await testDb.init();
+
+    // The cleanup page's initial inspect() calls getSyncState('global').
+    // When no durable row exists, that API synthesizes a memory-only default.
+    const inspected = await testDb.getSyncState('global');
+    expect(inspected?.status).toBe('RECONCILIATION_REQUIRED');
+
+    const archive = await testDb.captureSyncEngineRecoveryArchive('synthetic-checkpoint-archive-' + Date.now(), []);
+    expect(archive.syncState).toHaveLength(0);
+    expect(archive.counts.syncState).toBe(0);
+
+    // The durable archive and the physical transaction now agree; no false
+    // SYNC_ENGINE_CHANGED_AFTER_ARCHIVE should be raised.
+    await expect(testDb.clearSyncEngineActiveStateAfterArchive(archive)).resolves.toBeUndefined();
+    const durableStates = await new Promise<unknown[]>((resolve, reject) => {
+      const db = (testDb as any).db as IDBDatabase;
+      const tx = db.transaction('syncState', 'readonly');
+      const request = tx.objectStore('syncState').getAll();
+      request.onsuccess = () => resolve(request.result || []);
+      request.onerror = () => reject(request.error);
+    });
+    expect(durableStates).toHaveLength(0);
+
+    (testDb as any).db?.close();
+    await new Promise<void>(resolve => {
+      const request = indexedDB.deleteDatabase(databaseName);
+      request.onsuccess = () => resolve();
+      request.onerror = () => resolve();
+      request.onblocked = () => resolve();
+    });
+  });
+
   it('aborts reset when another tab adds an Outbox command after the ZIP snapshot', async () => {
     const testDb = new IndexedDBLocalDatabase();
     const databaseName = 'SyncEngineCrossTabCleanupTest-' + Date.now();
@@ -189,7 +226,7 @@ describe('safe sync engine cleanup primitives', () => {
     });
 
     await expect(testDb.clearSyncEngineActiveStateAfterArchive(archive))
-      .rejects.toThrow('SYNC_ENGINE_CHANGED_AFTER_ARCHIVE');
+      .rejects.toThrow('SYNC_ENGINE_CHANGED_AFTER_ARCHIVE: sections=outbox');
     const actual = await new Promise<OutboxRecord[]>((resolve, reject) => {
       const tx = db.transaction('outbox', 'readonly');
       const request = tx.objectStore('outbox').getAll();
