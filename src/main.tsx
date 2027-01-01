@@ -3,6 +3,86 @@ import { createRoot } from 'react-dom/client';
 import './index.css';
 import { getPortalHostRedirect, isCustomerPortalPath } from './services/publicPortalOrigin';
 
+const appVariant = import.meta.env.VITE_APP_VARIANT;
+
+// Keep the web PWA current without interrupting an active operation.
+// Use the browser ServiceWorker API directly: native APK build modes do not
+// install the Vite PWA plugin, so importing its virtual module breaks APK builds.
+if (appVariant === 'web' && 'serviceWorker' in navigator) {
+  const PENDING_UPDATE_KEY = 'chargerpoint:pwa-update-pending';
+  let registration: ServiceWorkerRegistration | undefined;
+  let reloadOnControllerChange = false;
+  let activationTimer: number | undefined;
+
+  const reloadAfterControllerChange = () => {
+    if (!reloadOnControllerChange) return;
+    reloadOnControllerChange = false;
+    try {
+      window.localStorage.removeItem(PENDING_UPDATE_KEY);
+    } catch {
+      // The update remains safe even when storage is unavailable.
+    }
+    window.location.reload();
+  };
+
+  navigator.serviceWorker.addEventListener('controllerchange', reloadAfterControllerChange);
+
+  const activateWaitingWorkerWhenBackgrounded = () => {
+    if (document.visibilityState !== 'hidden' || !registration?.waiting || activationTimer !== undefined) return;
+    activationTimer = window.setTimeout(() => {
+      activationTimer = undefined;
+      if (document.visibilityState !== 'hidden' || !registration?.waiting) return;
+      reloadOnControllerChange = true;
+      registration.waiting.postMessage({ type: 'SKIP_WAITING' });
+    }, 5000);
+  };
+
+  const inspectForWaitingWorker = () => {
+    if (!registration) return;
+    if (registration.waiting) {
+      try {
+        window.localStorage.setItem(PENDING_UPDATE_KEY, '1');
+      } catch {
+        // The waiting worker will be detected again on the next check.
+      }
+      activateWaitingWorkerWhenBackgrounded();
+    }
+  };
+
+  void navigator.serviceWorker.register('/sw.js', { scope: '/' })
+    .then((registered) => {
+      registration = registered;
+      inspectForWaitingWorker();
+      void registration.update().then(inspectForWaitingWorker).catch((error: unknown) =>
+        console.warn('PWA update check failed; current app remains available.', error),
+      );
+      registration.addEventListener('updatefound', () => {
+        const installing = registration?.installing;
+        if (!installing) return;
+        installing.addEventListener('statechange', () => {
+          if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+            inspectForWaitingWorker();
+          }
+        });
+      });
+      window.setInterval(() => {
+        void registration?.update().then(inspectForWaitingWorker).catch((error: unknown) =>
+          console.warn('PWA periodic update check failed.', error),
+        );
+      }, 60_000);
+    })
+    .catch((error: unknown) => console.warn('PWA registration failed; app remains available.', error));
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      activateWaitingWorkerWhenBackgrounded();
+    } else if (activationTimer !== undefined) {
+      window.clearTimeout(activationTimer);
+      activationTimer = undefined;
+    }
+  });
+}
+
 const root = createRoot(document.getElementById('root')!);
 const pathnameAtEntry = window.location.pathname;
 const hostname = window.location.hostname.toLowerCase();
@@ -34,7 +114,6 @@ if (isAdminHost && pathnameAtEntry === '/') {
   window.location.replace(hostRedirect);
   root.render(<main role="status" style={{ minHeight: '100vh' }} />);
 } else {
-const appVariant = import.meta.env.VITE_APP_VARIANT;
 let pathname = window.location.pathname;
 
 // Production roots are selected by hostname. The admin PWA starts at /app;
