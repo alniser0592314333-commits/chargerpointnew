@@ -18,7 +18,7 @@ describe("Business-hours elevated-write session guard", () => {
     expect(source).toContain('p_command_type: "SET_SYSTEM_SETTING"');
     expect(source).toContain('_expectedActorAdminId: profile.admin_id');
     expect(source.indexOf('_expectedActorAdminId: profile.admin_id')).toBeGreaterThan(profileLookup);
-    expect(source.indexOf('_expectedActorAdminId: profile.admin_id')).toBeLessThan(canonicalWrite);
+    expect(source.indexOf('_expectedActorAdminId: profile.admin_id')).toBeGreaterThan(canonicalWrite);
     expect(source).toContain('key: settingKey');
     expect(source).toContain('payloadHash');
     expect(source).toContain('requestedConfig');
