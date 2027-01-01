@@ -2704,7 +2704,6 @@ const reconcileMalformedCustomerReadModels = async (): Promise<void> => {
       command.status !== 'rejected'
     ));
     if (safeIds.length === 0) return;
-    lastCustomerReadModelRepairAt = Date.now();
 
     // Read through the same authenticated, permission-checked RPC used by
     // canonical bootstrap. The customers table intentionally is not exposed to
@@ -2743,6 +2742,9 @@ const reconcileMalformedCustomerReadModels = async (): Promise<void> => {
       }
       afterId = nextCursor;
     }
+    // Failed authorization/network reads must remain retryable; throttle only
+    // after a valid canonical page set has actually been received.
+    lastCustomerReadModelRepairAt = Date.now();
 
     for (const id of safeIds) {
       const current = customersMap.get(id);
