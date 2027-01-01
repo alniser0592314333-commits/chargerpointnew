@@ -4,6 +4,21 @@
 
 import { ID, Timestamp } from '../../types/common';
 
+/**
+ * Physical IndexedDB object stores. Logical domain tables (customers, orders,
+ * orderNumberReservations, customerRepairQueue, etc.) are keys inside kvStore
+ * and must never be passed to runTransaction as physical store names.
+ */
+export type LocalDbObjectStoreName =
+  | 'outbox'
+  | 'syncHistory'
+  | 'syncState'
+  | 'kvStore'
+  | 'backupSnapshots'
+  | 'mutationSnapshots'
+  | 'optimisticOverlays'
+  | 'syncEngineArchives';
+
 export interface OutboxRecord {
   commandId: ID;
   commandType: string;
@@ -809,7 +824,7 @@ export class IndexedDBLocalDatabase {
   }
 
   async runTransaction<T = void>(
-    stores: string[],
+    stores: LocalDbObjectStoreName[],
     mode: IDBTransactionMode,
     work: (tx: IDBTransaction) => T
   ): Promise<T> {
