@@ -611,14 +611,17 @@ export class IndexedDBLocalDatabase {
     const [outbox, history, snapshots, overlays, customerRepairQueue] = await Promise.all([
       this.listOutbox(), this.listHistory(), this.listMutationSnapshots(), this.listOverlays(), this.list('customerRepairQueue'),
     ]);
-    const sameIds = (actual: string[], archived: string[]) =>
-      actual.length === archived.length && actual.slice().sort().every((id, index) => id === archived.slice().sort()[index]);
-    if (!sameIds(outbox.map(item => item.commandId), archive.outbox.map(item => item.commandId)) ||
-        !sameIds(history.map(item => item.historyId || item.commandId), archive.syncHistory.map(item => item.historyId || item.commandId)) ||
-        !sameIds(snapshots.map(item => item.commandId), archive.mutationSnapshots.map(item => item.commandId)) ||
-        !sameIds(overlays.map(item => item.commandId), archive.optimisticOverlays.map(item => item.commandId)) ||
-        JSON.stringify(customerRepairQueue.slice().sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))) !==
-          JSON.stringify(archive.customerRepairQueue.slice().sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))))) {
+    const sameRecords = (actual: unknown[], archived: unknown[]) => {
+      const normalize = (items: unknown[]) => items.map(item => JSON.stringify(item)).sort();
+      return JSON.stringify(normalize(actual)) === JSON.stringify(normalize(archived));
+    };
+    const currentSyncState = Array.from(this.memorySyncState.values());
+    if (!sameRecords(outbox, archive.outbox) ||
+        !sameRecords(history, archive.syncHistory) ||
+        !sameRecords(snapshots, archive.mutationSnapshots) ||
+        !sameRecords(overlays, archive.optimisticOverlays) ||
+        !sameRecords(customerRepairQueue, archive.customerRepairQueue) ||
+        !sameRecords(currentSyncState, archive.syncState)) {
       throw new Error('SYNC_ENGINE_CHANGED_AFTER_ARCHIVE');
     }
     if (!this.db) throw new Error('SYNC_ENGINE_PERSISTENCE_UNAVAILABLE');
