@@ -150,7 +150,9 @@ export function createSyncRecoveryZip(archive: SyncEngineRecoveryArchive): Blob 
       view.getUint16(eocdOffset + 10, true) !== entries.length) {
     throw new Error('SYNC_RECOVERY_ZIP_END_RECORD_INVALID');
   }
-  return new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)], { type: 'application/zip' });
+  const blobBuffer = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(blobBuffer).set(bytes);
+  return new Blob([blobBuffer], { type: 'application/zip' });
 }
 
 export function downloadSyncRecoveryZip(blob: Blob, createdAt: string): string {
