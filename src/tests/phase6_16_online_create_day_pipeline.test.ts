@@ -12,6 +12,7 @@ import { initializeCanonicalSyncState, setTestAppAuthSession } from './utils/tes
 import { createNewBusinessDay, getDaysList, ensureStoreHydrated } from '../components/pages/dayOrdersStore';
 import { BOOTSTRAP_COLLECTIONS, BOOTSTRAP_PAGE_SIZE } from '../infrastructure/sync/bootstrapSnapshot';
 import { clearActiveBootstrapStagingSession } from '../infrastructure/sync/bootstrapStagingStore';
+import { globalSyncBridge } from '../infrastructure/sync/syncBridge';
 
 const storageMap = new Map<string, string>();
 const localStorageMock = {
@@ -106,6 +107,9 @@ describe('Phase 6.16: Online Create Day Forensic & Regression Suite', () => {
       return { data: null, error: `Unexpected RPC: ${fnName}` };
     });
 
+    // Keep the automatic bridge asleep until the atomic local commit is inspected.
+    vi.spyOn(globalSyncBridge, 'notifyOutboxWorkAvailable').mockResolvedValue(undefined);
+
     // 2. Trigger creation via domain function
     const targetDate = '2099-05-15';
     const createRes = await createNewBusinessDay(targetDate);
@@ -119,6 +123,16 @@ describe('Phase 6.16: Online Create Day Forensic & Regression Suite', () => {
     expect(dayCmd?.payload).toMatchObject({
       businessDate: targetDate,
       isClosed: false,
+    });
+
+    // The logical reservation table must be persisted through kvStore, not
+    // passed as a physical IndexedDB object store. Outbox and its initial
+    // zero-attempt history must commit in the same transaction as the new day.
+    const dayHistory = await localDb.getHistoryByCommandId(dayCmd!.commandId);
+    expect(dayHistory).toMatchObject({
+      commandId: dayCmd!.commandId,
+      state: 'PENDING',
+      attemptCount: 0,
     });
 
     // 4. Run SyncEngine synchronize to push outbox

@@ -168,6 +168,35 @@ describe('IndexedDB mutation snapshot hydration', () => {
     })).rejects.toThrow('SIMULATED_ABORT');
     expect(await database.getOutbox('rollback-command')).toMatchObject({ status: 'pending' });
   });
+  it('clears the customer repair queue through both operational cleanup paths', async () => {
+    vi.stubGlobal('window', {});
+    const database = new IndexedDBLocalDatabase();
+    (database as any).dbName = 'customer-repair-queue-cleanup';
+    await database.init();
+
+    await database.set('customerRepairQueue', 'customer-1', {
+      id: 'customer-1',
+      queuedAt: '2027-01-01T10:00:00.000Z',
+      changeVersion: 2,
+    });
+    expect(await database.list('customerRepairQueue')).toHaveLength(1);
+
+    await database.clearOperationalData();
+    expect(await database.list('customerRepairQueue')).toHaveLength(0);
+
+    await database.set('customerRepairQueue', 'customer-2', {
+      id: 'customer-2',
+      queuedAt: '2027-01-01T10:01:00.000Z',
+      changeVersion: 3,
+    });
+    await database.runTransaction(['kvStore'], 'readwrite', (tx) => {
+      database.clearOperationalTablesWithTx(tx);
+    });
+    expect(await database.list('customerRepairQueue')).toHaveLength(0);
+
+    (database as any).db?.close();
+  });
+
   it('closes its connection on versionchange so a newer tab can upgrade the database', async () => {
     vi.stubGlobal('window', {});
     const databaseName = 'indexeddb-versionchange-lifecycle';
@@ -248,7 +277,7 @@ describe('IndexedDB mutation snapshot hydration', () => {
     (database as any).dbName = 'indexeddb-missing-required-store';
     await database.init();
 
-    await expect(database.runTransaction(['missingRequiredStore'], 'readwrite', () => undefined))
+    await expect(database.runTransaction(['missingRequiredStore'] as any, 'readwrite', () => undefined))
       .rejects.toThrow('LOCAL_DB_REQUIRED_STORE_MISSING');
     (database as any).db?.close();
   });

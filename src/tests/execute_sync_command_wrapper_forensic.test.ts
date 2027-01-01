@@ -90,16 +90,28 @@ describe('execute_sync_command Wrapper Contract Forensic Suite', () => {
     const deviceId = crypto.randomUUID();
     const cmdId = crypto.randomUUID();
 
-    // Use command repository to record idempotent command
+    // Replay the same semantic command without explicitly supplying the
+    // internal resetGeneration field. The repository must normalize it before
+    // comparing payloads, otherwise the stored generation makes a valid retry
+    // look like an idempotency conflict.
+    const payload = {
+      id: deviceId,
+      name: 'Idempotent Device',
+      basePriceMinor: 1000,
+    };
     await repoContext.transactionManager.runInTransaction((ctx) => {
-      ctx.commandRepo.record(cmdId, 'CREATE_DEVICE_TYPE', {
-        id: deviceId,
-        name: 'Idempotent Device',
-        basePriceMinor: 1000,
-      });
+      ctx.commandRepo.record(cmdId, 'CREATE_DEVICE_TYPE', payload);
+    });
+    await repoContext.transactionManager.runInTransaction((ctx) => {
+      ctx.commandRepo.record(cmdId, 'CREATE_DEVICE_TYPE', payload);
     });
 
-    const outbox = localDb.listOutboxSync();
-    expect(outbox.length).toBeGreaterThan(0);
+    const matchingCommands = localDb.listOutboxSync().filter(command => command.commandId === cmdId);
+    expect(matchingCommands).toHaveLength(1);
+    expect(await localDb.getHistoryByCommandId(cmdId)).toMatchObject({
+      commandId: cmdId,
+      state: 'PENDING',
+      attemptCount: 0,
+    });
   });
 });

@@ -97,6 +97,7 @@ export interface RepositoryContext {
   };
   commandRepo: {
     get(commandId: ID): Promise<{ type: string; payload: unknown } | null> | ({ type: string; payload: unknown } | null);
+    getSync?(commandId: ID): { type: string; payload: unknown } | null;
     record(commandId: ID, type: string, payload: unknown, expectedVersion?: number): Promise<void> | void;
   };
   mutationSnapshotRepo?: {
@@ -1549,49 +1550,90 @@ export class FinalUseCases {
     const mutationKey = `customer:${customerId}`;
 
     // A deferred offline payment is only a local authorization request. It must
-    // not enter the payments or ledger read models, because that would change the
-    // customer's balance before a fresh BIN has been verified by the server.
-    // The durable outbox record is the pending-payment record until approval.
-    if (!options?.deferBinVerification) {
-      if (this.deps.mutationSnapshotRepo) {
-        await this.deps.mutationSnapshotRepo.capture(commandId, [
-          { table: 'payments', id: commandId, existed: false },
-        ]);
-      }
-
-      await this.createOverlay(commandId, mutationKey, 'payments', commandId, 'CREATE', payment as unknown as Record<string, unknown>);
-
-      const ledgerEvent: Omit<FinancialLedgerEntity, 'id' | 'createdAt'> = {
-        eventType: 'PAYMENT',
-        amountMinor,
-        customerId,
-        actorAdminId: actor.id,
-        referenceId: payment.id,
-      };
-      await this.createOverlay(`${commandId}:ledger`, mutationKey, 'ledger', commandId, 'CREATE', ledgerEvent as unknown as Record<string, unknown>);
+    // not enter the payments or ledger read models before a fresh BIN is verified.
+    const projectOptimistically = !options?.deferBinVerification;
+    if (projectOptimistically && (!this.deps.overlayRepo?.getNextSequence)) {
+      throw new Error('ATOMIC_PAYMENT_OVERLAY_SEQUENCE_UNAVAILABLE');
     }
 
-    // Register only after all local validation/projection work succeeded, but
-    // before the Outbox write can wake SyncEngine. The credential remains memory-only.
-    if (!options?.deferBinVerification) {
+    // Reserve ordering values before opening the synchronous IndexedDB transaction.
+    // The durable writes themselves (snapshot + both overlays + Outbox + history)
+    // are committed together below or none of them are committed.
+    const paymentOverlaySequence = projectOptimistically
+      ? await this.deps.overlayRepo!.getNextSequence()
+      : 0;
+    const ledgerOverlaySequence = projectOptimistically
+      ? await this.deps.overlayRepo!.getNextSequence()
+      : 0;
+    const commandPayload = {
+      ...payment,
+      resetGeneration,
+      requiresBinAuthorization: true,
+    };
+    const ledgerEvent: Omit<FinancialLedgerEntity, 'id' | 'createdAt'> = {
+      eventType: 'PAYMENT',
+      amountMinor,
+      customerId,
+      actorAdminId: actor.id,
+      referenceId: payment.id,
+    };
+
+    if (projectOptimistically) {
+      // Register only after validation and before the atomic local commit. The
+      // credential remains memory-only and is cleared if the transaction aborts.
       setTransientBinCredential(commandId, actor.id, bin || '');
     }
 
-    // Never persist a BIN (or an offline authorization secret/flag) in the
-    // durable Outbox. The sync engine receives a just-verified online BIN from
-    // the command-scoped in-memory credential store; offline commands remain
-    // blocked by the payment command's normal fresh-BIN preflight.
     try {
-      await this.deps.commandRepo.record(commandId, 'CREATE_PAYMENT', {
-        ...payment,
-        resetGeneration,
-        requiresBinAuthorization: true,
+      await this.deps.transactionManager.runInTransaction((ctx) => {
+        // Idempotent replay must not allocate new overlay sequence numbers or
+        // rewrite the original mutation snapshot. Let commandRepo enforce the
+        // exact command type/payload match before returning.
+        if (ctx.commandRepo.getSync?.(commandId)) {
+          ctx.commandRepo.record(commandId, 'CREATE_PAYMENT', commandPayload);
+          return;
+        }
+        if (projectOptimistically) {
+          if (!ctx.mutationSnapshotRepo || !ctx.overlayRepo?.saveWithTx) {
+            throw new Error('ATOMIC_PAYMENT_PERSISTENCE_UNAVAILABLE');
+          }
+          ctx.mutationSnapshotRepo.capture(commandId, [
+            { table: 'payments', id: commandId, existed: false },
+          ]);
+          const createdAt = payment.createdAt;
+          ctx.overlayRepo.saveWithTx({
+            commandId,
+            mutationKey,
+            entityType: 'payments',
+            entityId: commandId,
+            operation: 'CREATE',
+            entityPayload: payment as unknown as Record<string, unknown>,
+            sequence: paymentOverlaySequence,
+            createdAt,
+            status: 'PENDING',
+          });
+          ctx.overlayRepo.saveWithTx({
+            commandId: `${commandId}:ledger`,
+            mutationKey,
+            entityType: 'ledger',
+            entityId: commandId,
+            operation: 'CREATE',
+            entityPayload: ledgerEvent as unknown as Record<string, unknown>,
+            sequence: ledgerOverlaySequence,
+            createdAt,
+            status: 'PENDING',
+          });
+        }
+
+        // Outbox and zero-attempt history are written by commandRepo.record in
+        // this same transaction. A failure cannot leave a visible payment/ledger
+        // projection without its durable command.
+        ctx.commandRepo.record(commandId, 'CREATE_PAYMENT', commandPayload);
       });
     } catch (error) {
-      if (!options?.deferBinVerification) clearTransientBinCredential(commandId, actor.id);
+      if (projectOptimistically) clearTransientBinCredential(commandId, actor.id);
       throw error;
     }
-
     return { success: true, data: payment };
   }
 

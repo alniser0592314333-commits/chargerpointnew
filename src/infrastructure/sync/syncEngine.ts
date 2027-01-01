@@ -6,7 +6,7 @@ import { ID } from '../../types/common';
 import { installSyncDiagnosticGlobalHandlers, recordSyncDiagnosticEvent } from './syncDiagnosticJournal';
 
 installSyncDiagnosticGlobalHandlers();
-import { localDb, OutboxRecord, SyncHistoryRecord } from '../localDb/localDb';
+import { localDb, OutboxRecord, SyncHistoryRecord, LocalDbObjectStoreName } from '../localDb/localDb';
 import { authService } from '../../services/auth/authService';
 import {
   clearTransientBinCredential,
@@ -588,10 +588,10 @@ export class SyncEngine {
   private async persistCommandState(
     item: OutboxRecord,
     history: SyncHistoryRecord,
-    extraStores: string[] = [],
+    extraStores: LocalDbObjectStoreName[] = [],
     extraWork?: (tx: IDBTransaction) => void
   ): Promise<void> {
-    const stores = Array.from(new Set([...extraStores, 'outbox', 'syncHistory']));
+    const stores = Array.from(new Set<LocalDbObjectStoreName>([...extraStores, 'outbox', 'syncHistory']));
     await localDb.runTransaction(stores, 'readwrite', (tx) => {
       if (extraWork) extraWork(tx);
       localDb.saveOutboxWithTx(tx, item);

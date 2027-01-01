@@ -2704,52 +2704,77 @@ const reconcileMalformedCustomerReadModels = async (): Promise<void> => {
       command.status !== 'rejected'
     ));
     if (safeIds.length === 0) return;
-    lastCustomerReadModelRepairAt = Date.now();
 
-    // Bound URL size and response payload; malformed rows are rare and repaired
-    // in small groups without replacing the complete customer collection.
-    for (let offset = 0; offset < safeIds.length; offset += 100) {
-      const batch = safeIds.slice(offset, offset + 100);
-      const { data, error } = await invokeSupabaseRestGet<any>(
-        'customers',
-        `select=*&id=in.(${batch.join(',')})`
-      );
-      if (error || !Array.isArray(data)) {
-        console.warn('Malformed customer cache reconciliation deferred; authoritative read failed.');
+    // Read through the same authenticated, permission-checked RPC used by
+    // canonical bootstrap. The customers table intentionally is not exposed to
+    // authenticated REST reads; bypassing that boundary here made every repair
+    // fail with SQLSTATE 42501 in production.
+    const authoritativeById = new Map<string, any>();
+    let afterId: string | null = null;
+    let hasMore = true;
+    while (hasMore && authoritativeById.size < safeIds.length) {
+      const rpcResponse: { data: any; error: string | null } = await invokeSupabaseRpc<any>('read_sync_bootstrap_page', {
+        p_entity_type: 'customers',
+        p_after_id: afterId,
+        p_limit: 500,
+      });
+      const data: any = rpcResponse.data;
+      const error: string | null = rpcResponse.error;
+      if (error || !data || typeof data !== 'object') {
+        console.warn('Malformed customer cache reconciliation deferred; authorized bootstrap read failed.');
         return;
       }
-
-      const authoritativeById = new Map(
-        data
-          .filter((row) => typeof row?.id === 'string' && hasCanonicalCustomerName(row?.name))
-          .map((row) => [row.id, row] as const)
-      );
-      for (const id of batch) {
-        const current = customersMap.get(id);
-        const serverRow = authoritativeById.get(id);
-        if ((current && hasCanonicalCustomerName(current.name)) || !serverRow) continue;
-
-        const latestOutbox = await localDb.listOutbox();
-        const hasPendingMutation = latestOutbox.some((command) =>
-          String(command.aggregateType || '').toLowerCase().includes('customer') &&
-          command.aggregateId === id &&
-          command.status !== 'accepted' &&
-          command.status !== 'rejected'
-        );
-        if (hasPendingMutation) continue;
-
-        const repaired = mergeCustomerRemoteDelta(
-          undefined,
-          serverRow,
-          id,
-          Number(serverRow.version ?? current?.version ?? 1),
-          serverRow.updated_at ?? serverRow.updatedAt
-        );
-        await localDb.set('customers', id, repaired);
-        customersMap.set(id, repaired);
-        await localDb.remove('customerRepairQueue', id);
-        notifyStore('customers', id);
+      const page: any = Array.isArray(data) ? data[0] : data;
+      if (!Array.isArray(page?.rows)) {
+        console.warn('Malformed customer cache reconciliation deferred; bootstrap page contract was invalid.');
+        return;
       }
+      for (const row of page.rows) {
+        if (safeIds.includes(String(row?.id)) && hasCanonicalCustomerName(row?.name)) {
+          authoritativeById.set(String(row.id), row);
+        }
+      }
+      hasMore = page.has_more === true;
+      const nextCursor: string | null = typeof page.next_cursor === 'string' ? page.next_cursor : null;
+      if (hasMore && (!nextCursor || nextCursor === afterId)) {
+        console.warn('Malformed customer cache reconciliation deferred; bootstrap cursor did not advance.');
+        return;
+      }
+      afterId = nextCursor;
+    }
+    // Failed authorization/network reads must remain retryable; throttle only
+    // after a valid canonical page set has actually been received.
+    lastCustomerReadModelRepairAt = Date.now();
+
+    for (const id of safeIds) {
+      const current = customersMap.get(id);
+      const serverRow = authoritativeById.get(id);
+      if ((current && hasCanonicalCustomerName(current.name)) || !serverRow) continue;
+
+      // Re-check immediately before applying the authoritative row. A local
+      // customer command created while the RPC was in flight must win.
+      const latestOutbox = await localDb.listOutbox();
+      const hasPendingMutation = latestOutbox.some((command) =>
+        String(command.aggregateType || '').toLowerCase().includes('customer') &&
+        command.aggregateId === id &&
+        command.status !== 'accepted' &&
+        command.status !== 'rejected'
+      );
+      if (hasPendingMutation) continue;
+
+      const latestCustomer = customersMap.get(id);
+      if (latestCustomer && hasCanonicalCustomerName(latestCustomer.name)) continue;
+      const repaired = mergeCustomerRemoteDelta(
+        undefined,
+        serverRow,
+        id,
+        Number(serverRow.version ?? latestCustomer?.version ?? 1),
+        serverRow.updated_at ?? serverRow.updatedAt
+      );
+      await localDb.set('customers', id, repaired);
+      customersMap.set(id, repaired);
+      await localDb.remove('customerRepairQueue', id);
+      notifyStore('customers', id);
     }
   })().catch(() => {
     console.warn('Malformed customer cache reconciliation deferred.');
@@ -3485,11 +3510,14 @@ function createTransactionalRepoContext(
     },
     commandRepo: {
       get: (cmdId: string) => commandsMap.get(cmdId) || null,
+      getSync: (cmdId: string) => commandsMap.get(cmdId) || null,
       record: (cmdId: string, type: string, payload: any, expectedVersion?: number) => {
+        const currentGen = getCurrentSyncGeneration();
+        const normalizedPayload = { ...(payload || {}), resetGeneration: currentGen };
         const existingCommand = commandsMap.get(cmdId);
         if (existingCommand) {
           const sameType = existingCommand.type === type;
-          const samePayload = JSON.stringify(existingCommand.payload) === JSON.stringify(payload);
+          const samePayload = JSON.stringify(existingCommand.payload) === JSON.stringify(normalizedPayload);
           if (!sameType || !samePayload) {
             throw new ConflictError('Command id is already associated with a different operation');
           }
@@ -3498,7 +3526,6 @@ function createTransactionalRepoContext(
         }
 
         const { actorAdminId, deviceId } = getAuthenticatedIdentity();
-        const currentGen = getCurrentSyncGeneration();
         const payloadRecord = (payload && typeof payload === 'object') ? (payload as any) : {};
         const aggregateId =
           payloadRecord.aggregateId ||
@@ -3547,7 +3574,7 @@ function createTransactionalRepoContext(
                 : type === 'CREATE_PAYMENT' || type === 'POST_PAYMENT' || type === 'PAYMENT' || type === 'CREATE_CUSTOMER_CREDIT' || type === 'CONSUME_CUSTOMER_CREDIT' || type === 'CREATE_REFUND'
                   ? `customer:${payloadRecord.customerId || aggregateId}`
                   : type.includes('DEVICE_TYPE') ? `deviceType:${payloadRecord.deviceTypeId || aggregateId}` : undefined,
-          payload: { ...(payload || {}), resetGeneration: currentGen },
+          payload: normalizedPayload,
           expectedVersion,
           createdAt: localDb.getNextOutboxTimestamp(),
           deviceId,
@@ -3561,6 +3588,26 @@ function createTransactionalRepoContext(
           resetGeneration: currentGen,
         };
         localDb.saveOutboxWithTx(tx, record);
+        // Every durable command starts with an explicit zero-attempt history row.
+        // This is part of the same IndexedDB transaction as its Outbox record, so
+        // payment proof logic can distinguish a never-attempted payment from an
+        // interrupted/unknown attempt without guessing from a missing history row.
+        localDb.saveHistoryWithTx(tx, {
+          historyId: cmdId,
+          commandId: cmdId,
+          groupId: record.groupId,
+          commandType: type,
+          entityType: record.aggregateType || 'UNKNOWN',
+          entityId: record.aggregateId || cmdId,
+          state: 'PENDING',
+          createdAt: record.createdAt,
+          updatedAt: record.createdAt,
+          attemptCount: 0,
+          dependencyCommandId: record.dependencyCommandId,
+          dependencyCommandIds: record.dependencyCommandIds,
+          dependencies: record.dependencies,
+          priority: record.priority,
+        });
         // Keep the command identity cache in the same transaction boundary.
         // It is used by idempotency checks before another optimistic overlay is created.
         commandsMap.set(cmdId, { type, payload: record.payload });
@@ -4322,7 +4369,7 @@ export const repoContext: RepositoryContext = {
         const postCommitActions: (() => void)[] = [];
 
         const result = await localDb.runTransaction(
-          ['kvStore', 'outbox', 'mutationSnapshots', 'optimisticOverlays', 'orderNumberReservations'],
+          ['kvStore', 'outbox', 'syncHistory', 'mutationSnapshots', 'optimisticOverlays'],
           'readwrite',
           (tx) => {
             const txCtx = createTransactionalRepoContext(tx, postCommitActions);
