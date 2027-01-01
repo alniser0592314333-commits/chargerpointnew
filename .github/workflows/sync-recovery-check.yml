@@ -36,6 +36,7 @@ on:
       - 'src/tests/business_day_canonical_id_reconciliation.test.ts'
       - 'src/infrastructure/localDb/localDb.ts'
       - 'src/tests/sync_engine_cleanup.test.ts'
+      - 'src/tests/sync_recovery_zip.test.ts'
       - 'src/services/auth/authService.ts'
       - 'src/components/settings/SyncEngineCleanup.tsx'
       - '.github/workflows/sync-recovery-check.yml'
@@ -105,7 +106,7 @@ jobs:
           psql -h localhost -U postgres -d day_repair_rpc_test -v ON_ERROR_STOP=1 -f supabase/tests/day_repair_rpc_fixture.sql
           psql -h localhost -U postgres -d day_repair_rpc_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261229084440_restore_missing_business_day_repair_rpc.sql
           psql -h localhost -U postgres -d day_repair_rpc_test -v ON_ERROR_STOP=1 -f supabase/tests/day_repair_rpc_runtime.test.sql
-      - run: npx vitest run --no-file-parallelism src/infrastructure/sync/outboxScheduler.test.ts src/tests/sync.test.ts src/tests/outbox_dependency_revalidation.test.ts src/tests/phase6_16_online_create_day_pipeline.test.ts src/tests/phaseB2_sync_history_and_classification.test.ts src/tests/phase6_15_auth_token_and_outbox_resume.test.ts src/tests/fifo_payment_status_allocation.test.ts src/tests/business_day_canonical_id_reconciliation.test.ts src/tests/localDb_mutation_snapshot_hydration.test.ts src/components/settings/SyncRepairPanel.test.tsx src/infrastructure/sync/syncRecovery.test.ts src/infrastructure/sync/binAuthorization.test.ts src/tests/sync_engine_account_isolation.test.ts src/tests/syncBridge.test.ts src/tests/phaseB3_dependency_scheduler.test.ts src/tests/architectural_verification.test.ts src/tests/final_verification.test.ts src/tests/sync_engine_cleanup.test.ts
+      - run: npx vitest run --no-file-parallelism src/infrastructure/sync/outboxScheduler.test.ts src/tests/sync.test.ts src/tests/outbox_dependency_revalidation.test.ts src/tests/phase6_16_online_create_day_pipeline.test.ts src/tests/phaseB2_sync_history_and_classification.test.ts src/tests/phase6_15_auth_token_and_outbox_resume.test.ts src/tests/fifo_payment_status_allocation.test.ts src/tests/business_day_canonical_id_reconciliation.test.ts src/tests/localDb_mutation_snapshot_hydration.test.ts src/components/settings/SyncRepairPanel.test.tsx src/infrastructure/sync/syncRecovery.test.ts src/infrastructure/sync/binAuthorization.test.ts src/tests/sync_engine_account_isolation.test.ts src/tests/syncBridge.test.ts src/tests/phaseB3_dependency_scheduler.test.ts src/tests/architectural_verification.test.ts src/tests/final_verification.test.ts src/tests/sync_engine_cleanup.test.ts src/tests/sync_recovery_zip.test.ts
       - name: Test day repair scoped sync isolation
         env:
           VITE_SUPABASE_URL: ''
