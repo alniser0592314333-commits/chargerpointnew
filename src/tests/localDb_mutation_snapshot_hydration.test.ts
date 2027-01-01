@@ -277,7 +277,7 @@ describe('IndexedDB mutation snapshot hydration', () => {
     (database as any).dbName = 'indexeddb-missing-required-store';
     await database.init();
 
-    await expect(database.runTransaction(['missingRequiredStore'], 'readwrite', () => undefined))
+    await expect(database.runTransaction(['missingRequiredStore'] as any, 'readwrite', () => undefined))
       .rejects.toThrow('LOCAL_DB_REQUIRED_STORE_MISSING');
     (database as any).db?.close();
   });
