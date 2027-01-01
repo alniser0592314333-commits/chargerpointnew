@@ -116,6 +116,12 @@ export class SyncBridge {
     };
   }
 
+  /** Clear coalesced runtime notifications after a successful idle engine reset. */
+  resetRuntimeStateWhenIdle(): void {
+    if (this.isSyncing || this.activeSyncPromise) throw new Error('SYNC_BRIDGE_BUSY');
+    this.pendingWorkNotify = false;
+  }
+
   async waitForIdle(timeoutMs = 15000): Promise<void> {
     const deadline = Date.now() + Math.max(1, timeoutMs);
     while (this.isSyncing) {
