@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Download, Loader2, RefreshCw, ShieldAlert, Trash2 } from 'lucide-react';
-import { localDb, SyncEngineRecoveryArchive } from '../../infrastructure/localDb/localDb';
+import { localDb, type SyncEngineRecoveryArchive } from '../../infrastructure/localDb/localDb';
 import { authService } from '../../services/auth/authService';
 import { globalSyncBridge } from '../../infrastructure/sync/syncBridge';
 import { globalSyncEngine } from '../pages/dayOrdersStore';
