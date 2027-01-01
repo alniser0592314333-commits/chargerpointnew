@@ -47,6 +47,7 @@ import { FinancialsPage } from './components/pages/FinancialsPage';
 import { FinancialCustomersPage } from './components/pages/FinancialCustomersPage';
 import { FinancialCustomerDetailPage } from './components/pages/FinancialCustomerDetailPage';
 import { FinancialPendingPaymentsPage } from './components/pages/FinancialPendingPaymentsPage';
+import { FinancialPaymentHistoryPage } from './components/pages/FinancialPaymentHistoryPage';
 import { PurchaseBookPage } from './components/pages/PurchaseBookPage';
 import { GoalsPage } from './components/pages/GoalsPage';
 import { CustomerPortalEventsAdminPage } from './components/pages/CustomerPortalEventsAdminPage';
@@ -760,6 +761,10 @@ export default function App() {
 
     if (pathname === '/app/financials/payments') {
       return <FinancialPendingPaymentsPage onBack={() => navigate('/app/financials')} />;
+    }
+
+    if (pathname === '/app/financials/history') {
+      return <FinancialPaymentHistoryPage onBack={() => navigate('/app/financials')} />;
     }
 
     if (pathname.startsWith('/app/financials/customers/') && pathname !== '/app/financials/customers') {
