@@ -1,67 +1,86 @@
 import { StrictMode } from 'react';
-import { registerSW } from 'virtual:pwa-register';
 import { createRoot } from 'react-dom/client';
 import './index.css';
 import { getPortalHostRedirect, isCustomerPortalPath } from './services/publicPortalOrigin';
 
 const appVariant = import.meta.env.VITE_APP_VARIANT;
 
-// Keep the web PWA current without interrupting an active admin operation.
-// New workers are downloaded in the background. Activation/reload is deferred
-// until the document is backgrounded, so an open form is not discarded.
+// Keep the web PWA current without interrupting an active operation.
+// Use the browser ServiceWorker API directly: native APK build modes do not
+// install the Vite PWA plugin, so importing its virtual module breaks APK builds.
 if (appVariant === 'web' && 'serviceWorker' in navigator) {
   const PENDING_UPDATE_KEY = 'chargerpoint:pwa-update-pending';
-  let updateSW: (reloadPage?: boolean) => Promise<void> = async () => undefined;
-  let reloadScheduled = false;
+  let registration: ServiceWorkerRegistration | undefined;
+  let reloadOnControllerChange = false;
+  let activationTimer: number | undefined;
 
-  const activateWhenBackgrounded = () => {
-    if (!updateSW || reloadScheduled || document.visibilityState !== 'hidden') return;
-    reloadScheduled = true;
-    window.setTimeout(() => {
-      if (document.visibilityState === 'hidden') {
-        void updateSW?.(true);
-      } else {
-        reloadScheduled = false;
-      }
+  const reloadAfterControllerChange = () => {
+    if (!reloadOnControllerChange) return;
+    reloadOnControllerChange = false;
+    try {
+      window.localStorage.removeItem(PENDING_UPDATE_KEY);
+    } catch {
+      // The update remains safe even when storage is unavailable.
+    }
+    window.location.reload();
+  };
+
+  navigator.serviceWorker.addEventListener('controllerchange', reloadAfterControllerChange);
+
+  const activateWaitingWorkerWhenBackgrounded = () => {
+    if (document.visibilityState !== 'hidden' || !registration?.waiting || activationTimer !== undefined) return;
+    activationTimer = window.setTimeout(() => {
+      activationTimer = undefined;
+      if (document.visibilityState !== 'hidden' || !registration?.waiting) return;
+      reloadOnControllerChange = true;
+      registration.waiting.postMessage({ type: 'SKIP_WAITING' });
     }, 5000);
   };
 
-  updateSW = registerSW({
-    immediate: true,
-    onNeedRefresh() {
+  const inspectForWaitingWorker = () => {
+    if (!registration) return;
+    if (registration.waiting) {
       try {
         window.localStorage.setItem(PENDING_UPDATE_KEY, '1');
       } catch {
-        // Storage may be unavailable; the waiting worker will be detected again.
+        // The waiting worker will be detected again on the next check.
       }
-      activateWhenBackgrounded();
-    },
-    onRegisteredSW(_swUrl: string, registration?: ServiceWorkerRegistration) {
-      if (!registration) return;
-      // Check at launch and periodically while the app remains open.
-      void registration.update().catch((error: unknown) =>
+      activateWaitingWorkerWhenBackgrounded();
+    }
+  };
+
+  void navigator.serviceWorker.register('/sw.js', { scope: '/' })
+    .then((registered) => {
+      registration = registered;
+      inspectForWaitingWorker();
+      void registration.update().then(inspectForWaitingWorker).catch((error: unknown) =>
         console.warn('PWA update check failed; current app remains available.', error),
       );
+      registration.addEventListener('updatefound', () => {
+        const installing = registration?.installing;
+        if (!installing) return;
+        installing.addEventListener('statechange', () => {
+          if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+            inspectForWaitingWorker();
+          }
+        });
+      });
       window.setInterval(() => {
-        void registration.update().catch((error: unknown) =>
+        void registration?.update().then(inspectForWaitingWorker).catch((error: unknown) =>
           console.warn('PWA periodic update check failed.', error),
         );
       }, 60_000);
-    },
-  });
+    })
+    .catch((error: unknown) => console.warn('PWA registration failed; app remains available.', error));
 
-  // If an update was discovered during the previous session, apply it before
-  // the next foreground use instead of asking the user to restart manually.
-  try {
-    if (window.localStorage.getItem(PENDING_UPDATE_KEY) === '1') {
-      window.localStorage.removeItem(PENDING_UPDATE_KEY);
-      void updateSW(true);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      activateWaitingWorkerWhenBackgrounded();
+    } else if (activationTimer !== undefined) {
+      window.clearTimeout(activationTimer);
+      activationTimer = undefined;
     }
-  } catch {
-    // Registration/update continues without local storage.
-  }
-
-  document.addEventListener('visibilitychange', activateWhenBackgrounded);
+  });
 }
 
 const root = createRoot(document.getElementById('root')!);
