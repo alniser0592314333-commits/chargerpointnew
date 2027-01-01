@@ -1215,9 +1215,18 @@ class DefaultAuthService implements AuthService {
       if (result.isTechnicalError || result.status === 'ERROR') {
         return { success: false, error: 'BIN_VERIFICATION_UNAVAILABLE', status: result.status };
       }
+      // Only an authenticated, active account with a rejected PIN is a wrong BIN.
+      // The RPC also reports authentication/account-state failures; never disguise
+      // those as a bad PIN or consume the user's remaining BIN attempts.
+      const error =
+        result.is_locked || result.status === 'LOCKED' ? 'BIN_LOCKED_FROZEN'
+          : result.status === 'UNAUTHENTICATED' ? 'ACTIVE_ADMIN_SESSION_REQUIRED'
+          : result.status === 'INACTIVE' ? 'ADMIN_ACCOUNT_INACTIVE'
+          : result.status === 'ACTIVE' ? 'WRONG_BIN'
+          : 'BIN_VERIFICATION_UNAVAILABLE';
       return {
         success: false,
-        error: result.is_locked || result.status === 'LOCKED' ? 'BIN_LOCKED_FROZEN' : 'WRONG_BIN',
+        error,
         remainingAttempts: result.remaining_attempts,
         failedAttempts: result.failed_attempts,
         status: result.status,
