@@ -76,7 +76,7 @@ export const SyncEngineCleanup: React.FC = () => {
   // This first-stage button must not require a BIN: the BIN field is only
   // displayed after entering the confirmation stage.
   const canStartCleanup = Boolean(snapshot && !loading && !preparedArchive);
-  const canConfirmCleanup = Boolean(snapshot && !loading && /^\\d{4,}$/.test(bin.trim()));
+  const canConfirmCleanup = Boolean(snapshot && !loading && /^\d{4,}$/.test(bin.trim()));
 
   const prepareBackup = async () => {
     if (!canConfirmCleanup) {
