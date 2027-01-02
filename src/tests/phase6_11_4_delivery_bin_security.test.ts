@@ -7,6 +7,7 @@ import {
   FinancialInvariantViolation,
 } from '../domain/errors';
 import { OrderEntity, OrderItemEntity, FinancialLedgerEntity, CustomerEntity, BusinessDayEntity } from '../domain/models';
+import { clearTransientBinCredential, getTransientBinCredential } from '../infrastructure/sync/binAuthorization';
 
 describe('Phase 6.11.4: Strict Delivery & Cancellation BIN Security Regression Suite', () => {
   const TEST_BIN = '7890';
@@ -305,6 +306,12 @@ describe('Phase 6.11.4: Strict Delivery & Cancellation BIN Security Regression S
     expect(deliveredItem.deliveredAt).toBeDefined();
     expect(ledger.filter(l => l.eventType === 'ORDER_ITEM_CHARGE' && l.orderItemId === item.id)).toHaveLength(0);
     expect([...commands.values()].filter(c => c.type === 'DELIVER_ORDER_ITEM')).toHaveLength(1);
+    const deliveryCommand = [...commands.entries()].find(([, command]) => command.type === 'DELIVER_ORDER_ITEM');
+    expect(deliveryCommand).toBeDefined();
+    expect(deliveryCommand![1].payload).toMatchObject({ requiresBinAuthorization: true });
+    expect(deliveryCommand![1].payload).not.toHaveProperty('bin');
+    expect(getTransientBinCredential(deliveryCommand![0], 'admin_1')).toBe(TEST_BIN);
+    clearTransientBinCredential(deliveryCommand![0], 'admin_1');
 
     // Retry must be rejected locally and must not queue a second delivery command.
     await expect(

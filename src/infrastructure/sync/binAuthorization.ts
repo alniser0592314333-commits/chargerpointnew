@@ -16,11 +16,12 @@ type TransientBinCredential = { actorAdminId: string; bin: string; expiresAt: nu
 const transientBinCredentials = new Map<string, TransientBinCredential>();
 
 /** Keep a just-entered BIN in memory only; it is never written into IndexedDB. */
-export function setTransientBinCredential(commandId: string, actorAdminId: string, bin: string): void {
+export function setTransientBinCredential(commandId: string, actorAdminId: string, bin: string, ttlMs = 2 * 60 * 1000): void {
   if (!commandId || !actorAdminId || !/^\d{4,}$/.test(bin)) {
     throw new Error('INVALID_TRANSIENT_BIN_CREDENTIAL');
   }
-  transientBinCredentials.set(commandId, { actorAdminId, bin, expiresAt: Date.now() + 2 * 60 * 1000 });
+  const safeTtlMs = Number.isFinite(ttlMs) ? Math.max(60_000, Math.min(15 * 60 * 1000, ttlMs)) : 2 * 60 * 1000;
+  transientBinCredentials.set(commandId, { actorAdminId, bin, expiresAt: Date.now() + safeTtlMs });
 }
 
 export function getTransientBinCredential(commandId: string, actorAdminId: string): string | null {

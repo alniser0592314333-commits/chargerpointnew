@@ -803,7 +803,7 @@ export class FinalUseCases {
     auth: AuthorizationContext,
     itemId: ID,
     bin: string,
-    options?: { deferBinVerification?: boolean; binAlreadyVerified?: boolean }
+    options?: { deferBinVerification?: boolean; binAlreadyVerified?: boolean; transientBinTtlMs?: number }
   ): Promise<Result<OrderItemEntity>> {
     const actor = auth.requireAuth();
     auth.assertPermission('orders:deliver');
@@ -865,14 +865,26 @@ export class FinalUseCases {
     }
     await this.createOverlay(commandId, mutationKey, 'order_items', itemId, 'PATCH', patch as Record<string, unknown>);
 
-    await this.deps.commandRepo.record(commandId, 'DELIVER_ORDER_ITEM', {
+    // A successful online BIN check must be handed to SyncEngine in memory before
+    // recording the Outbox command, because recording may wake background sync.
+    // Never persist the credential itself; interrupted/offline commands require a
+    // fresh authorization instead of replaying a durable secret.
+    const requiresFreshBin = !options?.deferBinVerification;
+    if (requiresFreshBin) {
+      setTransientBinCredential(commandId, actor.id, bin, options?.transientBinTtlMs);
+    }
+    try {
+      await this.deps.commandRepo.record(commandId, 'DELIVER_ORDER_ITEM', {
         id: commandId,
         itemId: item.id,
         orderItemId: item.id,
         orderId: order.id,
-        bin,
-        ...(options?.deferBinVerification ? { deferBinVerification: true } : {}),
-    }, item.version);
+        requiresBinAuthorization: true,
+      }, item.version);
+    } catch (error) {
+      if (requiresFreshBin) clearTransientBinCredential(commandId, actor.id);
+      throw error;
+    }
 
     return { success: true as const, data: { ...item, ...patch } as OrderItemEntity };
   }
