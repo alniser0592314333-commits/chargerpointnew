@@ -56,6 +56,42 @@ import { normalizeCustomerSearchText } from '../../utils/customerSearch';
 import { projectOrderSearchResult } from '../../utils/orderSearchProjection';
 import { hasCanonicalCustomerName, mergeCustomerRemoteDelta, shouldApplyCustomerRemoteDelta } from '../../utils/customerRemoteMerge';
 
+type LedgerProjectionIdentity = {
+  id?: string;
+  customerId?: string;
+  eventType?: string;
+  referenceId?: string;
+};
+
+type PendingLedgerProjectionIdentity = {
+  entityId: string;
+  entityPayload?: Record<string, unknown> | null;
+  patch?: Record<string, unknown> | null;
+};
+
+/**
+ * Accepted commands retain their optimistic ledger overlay until the final
+ * authoritative pull commits. Once that pull has supplied the same event,
+ * the overlay is only a hand-off duplicate and must not be counted again.
+ */
+export const isPendingLedgerOverlayAlreadyAuthoritative = (
+  customerId: string,
+  overlay: PendingLedgerProjectionIdentity,
+  authoritativeEvents: readonly LedgerProjectionIdentity[],
+): boolean => {
+  const payload = (overlay.entityPayload || overlay.patch || {}) as Record<string, unknown>;
+  const eventCustomerId = String(payload.customerId ?? payload.customer_id ?? '');
+  const eventType = String(payload.eventType ?? payload.event_type ?? '');
+  const referenceId = String(payload.referenceId ?? payload.reference_id ?? '');
+  if (eventCustomerId !== customerId || !eventType) return false;
+
+  return authoritativeEvents.some((event) =>
+    event.customerId === customerId &&
+    event.eventType === eventType &&
+    ((Boolean(referenceId) && event.referenceId === referenceId) || event.id === overlay.entityId)
+  );
+};
+
 const isBrowserOffline = (): boolean =>
   typeof navigator !== 'undefined' && navigator.onLine === false;
 
