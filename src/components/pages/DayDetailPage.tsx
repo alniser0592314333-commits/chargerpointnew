@@ -522,11 +522,17 @@ export const DayDetailPage: React.FC<DayDetailPageProps> = ({
               onClick={async () => {
                 if (typeof navigator !== 'undefined' && navigator.onLine === false) {
                   setIsSubmitting(true);
+                  const releaseBackgroundSync = globalSyncBridge.suspendBackgroundSync();
                   try {
+                    await globalSyncBridge.waitForIdle();
                     const res = await deliverAllOrdersInDay(dayId, '');
                     if (res.success) loadOrders();
                     else setBinError(res.error || 'تعذر وضع العملية في طابور المزامنة');
+                  } catch (err: any) {
+                    setBinError(err?.message || 'تعذر تسليم الطلبات');
                   } finally {
+                    releaseBackgroundSync();
+                    await globalSyncBridge.notifyOutboxWorkAvailable();
                     setIsSubmitting(false);
                   }
                   return;
