@@ -56,6 +56,42 @@ import { normalizeCustomerSearchText } from '../../utils/customerSearch';
 import { projectOrderSearchResult } from '../../utils/orderSearchProjection';
 import { hasCanonicalCustomerName, mergeCustomerRemoteDelta, shouldApplyCustomerRemoteDelta } from '../../utils/customerRemoteMerge';
 
+type LedgerProjectionIdentity = {
+  id?: string;
+  customerId?: string;
+  eventType?: string;
+  referenceId?: string;
+};
+
+type PendingLedgerProjectionIdentity = {
+  entityId: string;
+  entityPayload?: Record<string, unknown> | null;
+  patch?: Record<string, unknown> | null;
+};
+
+/**
+ * Accepted commands retain their optimistic ledger overlay until the final
+ * authoritative pull commits. Once that pull has supplied the same event,
+ * the overlay is only a hand-off duplicate and must not be counted again.
+ */
+export const isPendingLedgerOverlayAlreadyAuthoritative = (
+  customerId: string,
+  overlay: PendingLedgerProjectionIdentity,
+  authoritativeEvents: readonly LedgerProjectionIdentity[],
+): boolean => {
+  const payload = (overlay.entityPayload || overlay.patch || {}) as Record<string, unknown>;
+  const eventCustomerId = String(payload.customerId ?? payload.customer_id ?? '');
+  const eventType = String(payload.eventType ?? payload.event_type ?? '');
+  const referenceId = String(payload.referenceId ?? payload.reference_id ?? '');
+  if (eventCustomerId !== customerId || !eventType) return false;
+
+  return authoritativeEvents.some((event) =>
+    event.customerId === customerId &&
+    event.eventType === eventType &&
+    ((Boolean(referenceId) && event.referenceId === referenceId) || event.id === overlay.entityId)
+  );
+};
+
 const isBrowserOffline = (): boolean =>
   typeof navigator !== 'undefined' && navigator.onLine === false;
 
@@ -4030,7 +4066,12 @@ export const repoContext: RepositoryContext = {
         if (overlay.entityType === 'ledger' || overlay.entityType === 'financial_ledger') {
           const payload = (overlay.entityPayload || overlay.patch || {}) as any;
           if (payload.customerId === id || payload.customer_id === id) {
-            bal += Number(payload.amountMinor ?? payload.amount_minor ?? 0);
+            // The final sync pull applies the canonical ledger row before it
+            // removes the accepted command's optimistic overlay. During that
+            // intentional hand-off window, count the canonical row only.
+            if (!isPendingLedgerOverlayAlreadyAuthoritative(id, overlay, ledgerList)) {
+              bal += Number(payload.amountMinor ?? payload.amount_minor ?? 0);
+            }
           }
           continue;
         }
@@ -5709,11 +5750,7 @@ export const getCustomerFinancialHistory = async (
       : undefined;
     const pendingPaymentPayload = (pendingPaymentOverlay?.entityPayload || pendingPaymentOverlay?.patch || {}) as Record<string, unknown>;
     const noteText = payload.reference ?? payload.note ?? pendingPaymentPayload.reference ?? pendingPaymentPayload.note;
-    const alreadyAuthoritative = rawEvents.some((event) =>
-      event.eventType === eventType &&
-      ((referenceId && event.referenceId === referenceId) || event.id === overlay.entityId)
-    );
-    if (alreadyAuthoritative) continue;
+    if (isPendingLedgerOverlayAlreadyAuthoritative(targetId, overlay, rawEvents)) continue;
 
     pendingProjectionEvents.push({
       ...(payload as unknown as FinancialLedgerEntity),
