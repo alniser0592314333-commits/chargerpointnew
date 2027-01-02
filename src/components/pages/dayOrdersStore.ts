@@ -4030,7 +4030,12 @@ export const repoContext: RepositoryContext = {
         if (overlay.entityType === 'ledger' || overlay.entityType === 'financial_ledger') {
           const payload = (overlay.entityPayload || overlay.patch || {}) as any;
           if (payload.customerId === id || payload.customer_id === id) {
-            bal += Number(payload.amountMinor ?? payload.amount_minor ?? 0);
+            // The final sync pull applies the canonical ledger row before it
+            // removes the accepted command's optimistic overlay. During that
+            // intentional hand-off window, count the canonical row only.
+            if (!isPendingLedgerOverlayAlreadyAuthoritative(id, overlay, ledgerList)) {
+              bal += Number(payload.amountMinor ?? payload.amount_minor ?? 0);
+            }
           }
           continue;
         }
@@ -5709,11 +5714,7 @@ export const getCustomerFinancialHistory = async (
       : undefined;
     const pendingPaymentPayload = (pendingPaymentOverlay?.entityPayload || pendingPaymentOverlay?.patch || {}) as Record<string, unknown>;
     const noteText = payload.reference ?? payload.note ?? pendingPaymentPayload.reference ?? pendingPaymentPayload.note;
-    const alreadyAuthoritative = rawEvents.some((event) =>
-      event.eventType === eventType &&
-      ((referenceId && event.referenceId === referenceId) || event.id === overlay.entityId)
-    );
-    if (alreadyAuthoritative) continue;
+    if (isPendingLedgerOverlayAlreadyAuthoritative(targetId, overlay, rawEvents)) continue;
 
     pendingProjectionEvents.push({
       ...(payload as unknown as FinancialLedgerEntity),
