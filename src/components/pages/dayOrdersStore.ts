@@ -6175,7 +6175,11 @@ export const deliverEntireOrder = async (
     let count = 0;
     for (const item of items) {
       if (item.status !== 'delivered' && item.status !== 'cancelled') {
-        await phase5UseCases.deliverOrderItem(auth, item.id, bin, { deferBinVerification: offline, binAlreadyVerified: !offline });
+        await phase5UseCases.deliverOrderItem(auth, item.id, bin, {
+            deferBinVerification: offline,
+            binAlreadyVerified: !offline,
+            transientBinTtlMs: offline ? undefined : 15 * 60 * 1000,
+          });
         count++;
       }
     }
@@ -6423,7 +6427,11 @@ export const deliverAllOrdersInDay = async (
       let deliveredInThisOrder = false;
       for (const item of items) {
         if (item.status !== 'delivered' && item.status !== 'cancelled') {
-          await phase5UseCases.deliverOrderItem(auth, item.id, bin, { deferBinVerification: offline, binAlreadyVerified: !offline });
+          await phase5UseCases.deliverOrderItem(auth, item.id, bin, {
+            deferBinVerification: offline,
+            binAlreadyVerified: !offline,
+            transientBinTtlMs: offline ? undefined : 15 * 60 * 1000,
+          });
           deliveredInThisOrder = true;
         }
       }
